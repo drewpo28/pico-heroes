@@ -1,0 +1,6 @@
+[submodule "murr-sdk"]
+	path = murr-sdk
+	url = https://github.com/rh1tech/murr.git
+[submodule "third_party/zlib"]
+	path = third_party/zlib
+	url = https://github.com/madler/zlib.git

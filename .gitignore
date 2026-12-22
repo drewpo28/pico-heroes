@@ -1,0 +1,14 @@
+build*/
+release/
+__pycache__/
+.vscode/
+
+# the game's own files never go into the repository
+*.[lL][oO][dD]
+*.[sS][nN][dD]
+*.[vV][iI][dD]
+*.[hH]3[mMcC]
+*.[dD][eE][fF]
+*.[pP][cC][xX]
+*.[mM][sSpP][kK3]
+*.[fF][nN][tT]

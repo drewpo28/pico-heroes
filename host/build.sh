@@ -1,0 +1,11 @@
+#!/bin/bash
+# Builds the PC checks into build-host/: h3maps (reads maps) and h3host (draws the screens).
+set -e
+cd "$(dirname "$0")/.."
+mkdir -p build-host/z
+for f in adler32 crc32 inffast inflate inftrees zutil; do
+    [ -f build-host/z/$f.o ] || cc -O2 -w -c third_party/zlib/$f.c -o build-host/z/$f.o
+done
+CXX="c++ -std=c++17 -O2 -g -Wall -Wextra $H3_CXXFLAGS -Ithird_party/zlib"
+$CXX host/maps.cpp host/platform.cpp src/core/{lod,map,sprite,palette}.cpp build-host/z/*.o -o build-host/h3maps
+[ ! -f host/h3host.cpp ] || $CXX host/h3host.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3host

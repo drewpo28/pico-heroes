@@ -1,0 +1,64 @@
+# pico-heroes3
+
+Heroes of Might and Magic III on RP2350 boards with 8 MB of PSRAM, a microSD card and HDMI,
+on top of [murr-sdk](https://github.com/rh1tech/murr).
+
+**There is no game yet.** What is here is a test firmware: it reads the original game's
+archives and maps, shows four of its screens (adventure map, town, battle, hero) and measures
+how fast that is with the sprites in a swap file on the card.
+
+- `src/core`: the formats (LOD, DEF, PCX, FNT, H3M), the palette, the sprite swap and cache,
+  the screens. Portable.
+- `src/test`: the test firmware. `host/`: the same core on the PC.
+
+The plan and the measurements are in [docs/plan.md](docs/plan.md).
+
+You need the original game's files (tried with GOG's Complete edition). They are not in this
+repository and must not be added to it.
+
+## Build
+
+```
+git submodule update --init
+./build.sh DV            # -> build-dv/dv_heroes3-test.uf2, at the board's 504 MHz
+./build.sh DV -slow      # at 252 MHz, flash and PSRAM at 63
+./build.sh DV -uart      # DV: the console on the debug probe, the USB port takes a mouse and a keyboard
+./build.sh all
+./flash.sh DV            # onto a board in BOOTSEL
+```
+
+Boards: `DV` (Pimoroni Pico DV Demo Base with a Pico Plus 2), `M1`, `M2` (Murmulator 1.x, 2.0),
+`Z0` (Waveshare RP2350-PiZero), `OL` (Olimex RP2350pc).
+
+## The test
+
+Copy from the game's folder to the card:
+
+| From | To |
+|---|---|
+| `Data/H3sprite.lod`, `Data/H3bitmap.lod` (171 MB) | `/heroes3/data/` |
+| `Maps/*.h3m` | `/heroes3/maps/` |
+
+Or through the debug probe, with the test running (350 KB/s; what is there already is skipped):
+`tools/put.py build-dv/dv_heroes3-test.elf /heroes3/data H3sprite.lod H3bitmap.lod`.
+
+The test runs by itself at the start. The figures are on the screen, on the console
+(`~C run~` repeats it) and in `/pico-heroes3/test-<board>.txt`. After 30 seconds, or at once with
+a key, the screens follow by turns; with the first input they stop changing.
+
+| Key | |
+|---|---|
+| `1` `2` `3` `4`, Tab (pad: Start) | adventure map, town, battle, hero; the next one |
+| `V` (pad: Select) | how 800x600 goes into 640x480: a window that follows the pointer, a window that moves at its edge, scaled 0.8 |
+| `C` | the sprite cache: 512 KB, 1, 2, 4 MB |
+| `N`, `U` | the next map; the underground |
+| `F`, `R` | the figures at the top; the test again |
+| mouse, arrows, pad | the pointer; the map scrolls at the screen's edges |
+
+On the PC: `host/build.sh`, then `build-host/h3maps FILE.h3m...` and
+`build-host/h3host DATA-DIR FILE.h3m OUT-DIR`.
+
+## Licence
+
+GPL-2.0-or-later ([LICENSE](LICENSE)). murr-sdk is MIT, zlib has its own.
+Heroes of Might and Magic is a trademark of Ubisoft; this project has nothing to do with them.

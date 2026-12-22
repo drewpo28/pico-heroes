@@ -1,0 +1,570 @@
+/*
+ * pico-heroes3 - H3M maps.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include <algorithm>
+#include <cstring>
+
+#include "map.h"
+
+namespace h3
+{
+    namespace
+    {
+        struct Reader
+        {
+            const uint8_t * p;
+            const uint8_t * end;
+            bool ab, sod;
+            bool bad = false;
+
+            void skip( const uint32_t n )
+            {
+                if ( n > static_cast<uint32_t>( end - p ) ) {
+                    bad = true;
+                    p = end;
+                }
+                else
+                    p += n;
+            }
+            uint32_t get( const int n )
+            {
+                const uint8_t * q = p;
+                skip( n );
+                uint32_t v = 0;
+                if ( !bad )
+                    for ( int i = 0; i < n; ++i )
+                        v |= static_cast<uint32_t>( q[i] ) << ( 8 * i );
+                return v;
+            }
+            uint32_t u8()
+            {
+                return get( 1 );
+            }
+            uint32_t u16()
+            {
+                return get( 2 );
+            }
+            uint32_t u32()
+            {
+                return get( 4 );
+            }
+            bool flag()
+            {
+                const uint32_t v = u8();
+                if ( v > 1 )
+                    bad = true; /* read out of step */
+                return v == 1;
+            }
+            void text()
+            {
+                skip( u32() );
+            }
+            uint32_t id() /* an artifact's or a creature's */
+            {
+                return ab ? u16() : u8();
+            }
+            int idSize() const
+            {
+                return ab ? 2 : 1;
+            }
+            void creatures()
+            {
+                skip( 7 * ( idSize() + 2 ) );
+            }
+            void guards()
+            {
+                if ( !flag() )
+                    return;
+                text();
+                if ( flag() )
+                    creatures();
+                skip( 4 );
+            }
+            void artifacts()
+            {
+                if ( !flag() )
+                    return;
+                skip( ( sod ? 19 : 18 ) * idSize() );
+                skip( u16() * idSize() );
+            }
+            void event()
+            {
+                text();
+                text();
+                skip( 28 + 1 );
+                if ( sod )
+                    skip( 1 );
+                skip( 1 + 2 + 2 + 16 );
+            }
+            uint32_t quest()
+            {
+                const uint32_t type = u8();
+                switch ( type ) {
+                case 0:
+                    return 0;
+                case 1:
+                case 2:
+                case 3:
+                case 4:
+                    skip( 4 );
+                    break;
+                case 5:
+                    skip( u8() * idSize() );
+                    break;
+                case 6:
+                    skip( u8() * ( idSize() + 2 ) );
+                    break;
+                case 7:
+                    skip( 28 );
+                    break;
+                case 8:
+                case 9:
+                    skip( 1 );
+                    break;
+                default:
+                    bad = true;
+                }
+                skip( 4 );
+                text();
+                text();
+                text();
+                return type;
+            }
+            void box()
+            {
+                guards();
+                skip( 4 + 4 + 1 + 1 + 28 + 4 );
+                skip( u8() * 2 );
+                skip( u8() * idSize() );
+                skip( u8() );
+                skip( u8() * ( idSize() + 2 ) );
+                skip( 8 );
+            }
+            uint32_t hero()
+            {
+                if ( ab )
+                    skip( 4 );
+                const uint32_t owner = u8();
+                skip( 1 );
+                if ( flag() )
+                    text();
+                if ( !sod || flag() )
+                    skip( 4 );
+                if ( flag() )
+                    skip( 1 );
+                if ( flag() )
+                    skip( u32() * 2 );
+                if ( flag() )
+                    creatures();
+                skip( 1 );
+                artifacts();
+                skip( 1 );
+                if ( ab ) {
+                    if ( flag() )
+                        text();
+                    skip( 1 );
+                }
+                if ( sod ) {
+                    if ( flag() )
+                        skip( 9 );
+                    if ( flag() )
+                        skip( 4 );
+                }
+                else if ( ab )
+                    skip( 1 );
+                skip( 16 );
+                return owner;
+            }
+            uint32_t town()
+            {
+                if ( ab )
+                    skip( 4 );
+                const uint32_t owner = u8();
+                if ( flag() )
+                    text();
+                if ( flag() )
+                    creatures();
+                skip( 1 );
+                if ( flag() )
+                    skip( 12 );
+                else
+                    flag();
+                if ( ab )
+                    skip( 9 );
+                skip( 9 );
+                for ( uint32_t n = u32(); n && !bad; --n ) {
+                    event();
+                    skip( 6 + 14 + 4 );
+                }
+                if ( sod )
+                    skip( 1 );
+                skip( 3 );
+                return owner;
+            }
+            void seer()
+            {
+                const bool mission = ab ? quest() != 0 : u8() != 0xFF;
+                if ( mission ) {
+                    static const uint8_t reward[11] = { 0, 4, 4, 1, 1, 5, 2, 2, 0, 1, 2 };
+                    const uint32_t type = u8();
+                    if ( type > 10 )
+                        bad = true;
+                    else
+                        skip( reward[type] + ( type == 8 || type == 10 ? idSize() : 0 ) );
+                }
+                else
+                    skip( 1 );
+                skip( 2 );
+            }
+
+            void header( Map & map );
+            uint32_t body( uint32_t id, uint32_t sub );
+        };
+
+        void Reader::header( Map & map )
+        {
+            skip( 1 );
+            map.size = static_cast<int>( u32() );
+            map.levels = flag() ? 2 : 1;
+            const uint32_t n = u32();
+            const uint8_t * t = p;
+            skip( n );
+            if ( !bad ) {
+                const uint32_t k = std::min<uint32_t>( n, sizeof map.name - 1 );
+                memcpy( map.name, t, k );
+                map.name[k] = 0;
+            }
+            text();
+            skip( ab ? 2 : 1 );
+            for ( int i = 0; i < 8; ++i ) {
+                skip( 3 + ( sod ? 1 : 0 ) + ( ab ? 2 : 1 ) + 1 );
+                if ( flag() )
+                    skip( ( ab ? 2 : 0 ) + 3 );
+                skip( 1 );
+                if ( u8() != 0xFF ) {
+                    skip( 1 );
+                    text();
+                }
+                if ( ab ) {
+                    skip( 1 );
+                    for ( uint32_t k = u32(); k && !bad; --k ) {
+                        skip( 1 );
+                        text();
+                    }
+                }
+            }
+            const uint32_t win = u8();
+            if ( win != 0xFF ) {
+                skip( 2 );
+                static const uint8_t more[11] = { 0, 4, 5, 5, 3, 3, 3, 3, 0, 0, 4 };
+                if ( win > 10 )
+                    bad = true;
+                else
+                    skip( more[win] + ( win < 2 ? idSize() : 0 ) );
+            }
+            const uint32_t loss = u8();
+            if ( loss != 0xFF )
+                skip( loss < 2 ? 3 : 2 );
+            if ( u8() )
+                skip( 8 );
+            skip( ab ? 20 : 16 );
+            if ( ab )
+                skip( u32() );
+            if ( sod )
+                for ( uint32_t k = u8(); k && !bad; --k ) {
+                    skip( 2 );
+                    text();
+                    skip( 1 );
+                }
+            skip( 31 );
+            if ( ab )
+                skip( sod ? 18 : 17 );
+            if ( sod )
+                skip( 9 + 4 );
+            for ( uint32_t k = u32(); k && !bad; --k ) {
+                text();
+                text();
+            }
+            if ( sod )
+                for ( int i = 0; i < 156 && !bad; ++i ) {
+                    if ( !flag() )
+                        continue;
+                    if ( flag() )
+                        skip( 4 );
+                    if ( flag() )
+                        skip( u32() * 2 );
+                    artifacts();
+                    if ( flag() )
+                        text();
+                    skip( 1 );
+                    if ( flag() )
+                        skip( 9 );
+                    if ( flag() )
+                        skip( 4 );
+                }
+        }
+
+        /* what follows an object by its class; gives its owner */
+        uint32_t Reader::body( const uint32_t id, const uint32_t sub )
+        {
+            switch ( id ) {
+            case 26: /* event */
+                box();
+                skip( 1 + 1 + 1 + 4 );
+                break;
+            case 6: /* Pandora's box */
+                box();
+                break;
+            case 34:
+            case 70:
+            case 62: /* heroes, prison */
+                return hero();
+            case 54:
+            case 71:
+            case 72:
+            case 73:
+            case 74:
+            case 75:
+            case 162:
+            case 163:
+            case 164: /* monsters */
+                if ( ab )
+                    skip( 4 );
+                skip( 2 + 1 );
+                if ( flag() ) {
+                    text();
+                    skip( 28 + idSize() );
+                }
+                skip( 1 + 1 + 2 );
+                break;
+            case 59:
+            case 91: /* bottle, sign */
+                text();
+                skip( 4 );
+                break;
+            case 83:
+                seer();
+                break;
+            case 113: /* witch hut */
+                if ( ab )
+                    skip( 4 );
+                break;
+            case 81: /* scholar */
+                skip( 8 );
+                break;
+            case 33:
+            case 219: { /* garrison */
+                const uint32_t owner = u32();
+                creatures();
+                skip( ab ? 9 : 8 );
+                return owner;
+            }
+            case 5:
+            case 65:
+            case 66:
+            case 67:
+            case 68:
+            case 69: /* artifacts */
+                guards();
+                break;
+            case 93: /* spell scroll */
+                guards();
+                skip( 4 );
+                break;
+            case 76:
+            case 79: /* resources */
+                guards();
+                skip( 8 );
+                break;
+            case 77:
+            case 98:
+                return town();
+            case 53: /* mine; the abandoned one has a mask instead of an owner */
+                if ( sub >= 7 ) {
+                    skip( 4 );
+                    break;
+                }
+                return u32();
+            case 17:
+            case 18:
+            case 19:
+            case 20: /* dwellings */
+            case 42:
+            case 87: /* lighthouse, shipyard */
+                return u32();
+            case 220:
+            case 88:
+            case 89:
+            case 90:
+            case 36: /* abandoned mine, shrines, grail */
+                skip( 4 );
+                break;
+            case 216:
+            case 217:
+            case 218: { /* random dwellings */
+                const uint32_t owner = u32();
+                if ( id != 218 && u32() == 0 )
+                    skip( ab ? 2 : 1 );
+                if ( id != 217 )
+                    skip( 2 );
+                return owner;
+            }
+            case 214: { /* a place for a campaign's hero */
+                const uint32_t owner = u8();
+                if ( u8() == 0xFF )
+                    skip( 1 );
+                return owner;
+            }
+            case 215:
+                quest();
+                break;
+            default:
+                break;
+            }
+            return 255;
+        }
+    }
+
+    bool Map::parse( const uint8_t * data, const uint32_t n )
+    {
+        Reader r{ data, data + n, false, false };
+        version = r.u32();
+        r.ab = version >= 0x15;
+        r.sod = version >= 0x1C;
+        if ( version != 0x0E && version != 0x15 && version != 0x1C ) {
+            lastError = "not a RoE, AB or SoD map";
+            return false;
+        }
+        r.header( *this );
+        if ( r.bad || size < 36 || size > 144 ) {
+            lastError = "bad map header";
+            return false;
+        }
+        const uint32_t area = static_cast<uint32_t>( size * size * levels * sizeof( Tile ) );
+        const uint8_t * tiles = r.p;
+        r.skip( area );
+        kinds = static_cast<int>( r.u32() );
+        if ( r.bad || kinds > 4000 ) {
+            lastError = "bad map terrain";
+            return false;
+        }
+        tile = static_cast<Tile *>( bigAlloc( area ) );
+        kind = static_cast<Kind *>( bigAlloc( kinds * sizeof( Kind ) ) );
+        uint8_t * sub = static_cast<uint8_t *>( bigAlloc( kinds + 1 ) );
+        if ( !tile || !kind || !sub ) {
+            lastError = "no memory for the map";
+            bigFree( sub );
+            return false;
+        }
+        memcpy( tile, tiles, area );
+        for ( int i = 0; i < kinds; ++i ) {
+            Kind & k = kind[i];
+            memset( &k, 0, sizeof k );
+            const uint32_t len = r.u32();
+            const uint8_t * t = r.p;
+            r.skip( len );
+            if ( !r.bad )
+                memcpy( k.def, t, std::min<uint32_t>( len, 12 ) );
+            r.skip( 6 + 6 + 2 + 2 );
+            k.id = static_cast<uint8_t>( std::min<uint32_t>( r.u32(), 255 ) );
+            sub[i] = static_cast<uint8_t>( std::min<uint32_t>( r.u32(), 255 ) );
+            r.skip( 1 );
+            k.priority = static_cast<uint8_t>( r.u8() );
+            r.skip( 16 );
+        }
+        const uint32_t count = r.u32();
+        if ( r.bad || count > 60000 ) {
+            lastError = "bad map templates";
+            bigFree( sub );
+            return false;
+        }
+        thing = static_cast<Thing *>( bigAlloc( ( count + 1 ) * sizeof( Thing ) ) );
+        if ( !thing ) {
+            lastError = "no memory for the map";
+            bigFree( sub );
+            return false;
+        }
+        for ( uint32_t i = 0; i < count && !r.bad; ++i ) {
+            Thing & t = thing[i];
+            t.x = static_cast<uint8_t>( r.u8() );
+            t.y = static_cast<uint8_t>( r.u8() );
+            t.z = static_cast<uint8_t>( r.u8() );
+            const uint32_t k = r.u32();
+            r.skip( 5 );
+            if ( k >= static_cast<uint32_t>( kinds ) || t.z >= levels ) {
+                r.bad = true;
+                break;
+            }
+            t.kind = static_cast<uint16_t>( k );
+            t.phase = static_cast<uint16_t>( i * 7 );
+            const uint32_t owner = r.body( kind[k].id, sub[k] ) & 255;
+            t.owner = static_cast<uint8_t>( owner < 8 ? owner : 255 );
+            things = static_cast<int>( i + 1 );
+        }
+        bigFree( sub );
+        for ( uint32_t k = r.u32(); k && !r.bad; --k )
+            r.event();
+        if ( r.bad ) {
+            lastError = "bad map objects";
+            return false;
+        }
+        left = static_cast<uint32_t>( r.end - r.p );
+        const Kind * ks = kind;
+        std::sort( thing, thing + things, [ks]( const Thing & a, const Thing & b ) {
+            if ( a.z != b.z )
+                return a.z < b.z;
+            const Kind & ka = ks[a.kind];
+            const Kind & kb = ks[b.kind];
+            if ( ka.priority != kb.priority )
+                return ka.priority > kb.priority;
+            if ( a.y != b.y )
+                return a.y < b.y;
+            const bool ha = ka.id == 34 || ka.id == 70, hb = kb.id == 34 || kb.id == 70;
+            if ( ha != hb )
+                return hb;
+            return a.x < b.x;
+        } );
+        return true;
+    }
+
+    bool Map::load( const char * file )
+    {
+        drop();
+        File * f = fileOpen( file, false );
+        if ( !f ) {
+            lastError = "no map file";
+            return false;
+        }
+        const uint32_t n = fileSize( f );
+        uint8_t * in = static_cast<uint8_t *>( bigAlloc( n ) );
+        bool ok = in && n > 20 && fileRead( f, 0, in, n );
+        fileClose( f );
+        if ( !ok )
+            lastError = "map not read";
+        else if ( in[0] == 0x1F && in[1] == 0x8B ) {
+            uint32_t full;
+            memcpy( &full, in + n - 4, 4 );
+            uint8_t * out = full < 8u << 20 ? static_cast<uint8_t *>( bigAlloc( full ) ) : nullptr;
+            if ( !out )
+                lastError = "no memory for the map";
+            ok = out && inflateAll( in, n, out, full, true ) && parse( out, full );
+            bigFree( out );
+        }
+        else
+            ok = parse( in, n );
+        bigFree( in );
+        if ( !ok )
+            drop();
+        alive();
+        return ok;
+    }
+
+    void Map::drop()
+    {
+        bigFree( tile );
+        bigFree( kind );
+        bigFree( thing );
+        *this = Map();
+    }
+}

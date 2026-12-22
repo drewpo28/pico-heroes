@@ -1,0 +1,144 @@
+/*
+ * pico-heroes3 - the original game's files, sprites and pictures; the same code runs on the
+ * board and on the PC (host/).
+ *
+ * A sprite's pixels never stay in PSRAM for good: a DEF is packed once into the swap file on
+ * the card, and its frames come back one at a time into a cache of a fixed size.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#ifndef H3_FAST /* the board puts the drawing loops in SRAM */
+#define H3_FAST( name ) name
+#endif
+#ifndef H3_COLD /* and big things used once a screen in PSRAM */
+#define H3_COLD
+#endif
+
+namespace h3
+{
+    /* ---- what the platform gives (src/test/platform.cpp, host/h3host.cpp) ---- */
+    struct File;
+    File * fileOpen( const char * name, bool create );
+    void fileClose( File * );
+    uint32_t fileSize( File * );
+    bool fileRead( File *, uint32_t at, void * to, uint32_t n );
+    bool fileWrite( File *, uint32_t at, const void * from, uint32_t n );
+    void * bigAlloc( size_t n ); /* PSRAM; nullptr when there is none left */
+    void bigFree( void * p );
+    void * scratch( size_t n ); /* fast memory, good until the next fileRead() */
+    uint64_t nowUs();
+    void alive(); /* called from long jobs: feeds the watchdog */
+
+    struct Stats
+    {
+        uint64_t readUs, inflateUs, packUs, writeUs, pageUs;
+        uint32_t readBytes, inflatedBytes, packedBytes, pageBytes, pages;
+    };
+    extern Stats stats;
+    extern const char * lastError;
+
+    bool inflateAll( const uint8_t * in, uint32_t inSize, uint8_t * out, uint32_t outSize, bool gzip );
+
+    /* ---- LOD archives ---- */
+    class Lod
+    {
+    public:
+        bool open( const char * name );
+        void close();
+        bool has( const char * name ) const
+        {
+            return find( name ) >= 0;
+        }
+        uint8_t * load( const char * name, uint32_t & size ) const; /* bigFree() it */
+
+    private:
+        struct Entry
+        {
+            char name[16];
+            uint32_t offset, size, type, packed;
+        };
+        int find( const char * name ) const;
+        File * _file = nullptr;
+        Entry * _dir = nullptr; /* sorted by name, as the archives are */
+        uint32_t _count = 0;
+    };
+
+    /* ---- the palette: one for a whole screen, made of the colours its sprites use ---- */
+    constexpr int PAL_BLACK = 0, PAL_PLAYER = 1, PAL_WHITE = 255; /* 1..8: red blue tan green orange purple teal pink */
+    constexpr int PAL_NEUTRAL = 9, PAL_FREE = 10;
+    extern uint8_t palette[256][3];
+    extern uint8_t shade[2][256];    /* a colour under a light and a heavy shadow */
+    extern uint8_t mix[256][256];    /* two colours half and half, for the scaled picture */
+    bool paletteBegin();
+    void paletteCount( int r, int g, int b, uint32_t n );
+    void paletteEnd( bool withMix );
+    uint8_t paletteNearest( int r, int g, int b );
+    float palettePsnr(); /* over all counted pixels */
+
+    /* ---- where things are drawn: a piece of the 800x600 screen ---- */
+    struct Band
+    {
+        uint8_t * px; /* SRAM */
+        int stride;
+        int x, y, w, h; /* what of the screen it holds */
+        Band cut( int cx, int cy, int cw, int ch ) const;
+    };
+
+    /* ---- sprites ---- */
+    struct Frame
+    {
+        int16_t x, y; /* of the box inside the full size: must be kept, or creatures float */
+        uint16_t w, h;
+        uint32_t swapAt, bytes;
+        uint32_t cached; /* offset in the cache + 1 */
+    };
+    struct Group
+    {
+        uint16_t id, first, count;
+    };
+    struct Sprite
+    {
+        char name[16];
+        uint16_t fullW, fullH, frames, groups;
+        Frame * frame;
+        Group * group;
+        uint8_t rgb[256][3];
+        uint8_t lut[256]; /* the sprite's colour -> the screen's */
+        const Group * find( int id ) const;
+    };
+    struct Look
+    {
+        bool mirrorX = false, mirrorY = false;
+        uint8_t flag = 0; /* the owner's colour; 0: flags are not drawn */
+    };
+
+    bool swapOpen( const char * name );
+    void swapReset(); /* a new screen: all sprites forgotten */
+    uint32_t swapUsed();
+    bool cacheSize( uint32_t bytes ); /* empties it; 0 gives the memory back */
+    uint32_t cacheSize();
+    Sprite * spriteLoad( const Lod & lod, const char * name ); /* once a name; nullptr if there is none */
+    void spritesRemap(); /* after paletteEnd() */
+    int spriteCount();
+    uint32_t spriteTables(); /* bytes of frame tables */
+    uint32_t spriteBytes( const Sprite & s );
+    /* x, y: the corner of the full size */
+    void draw( const Band & b, Sprite & s, int frame, int x, int y, const Look & look = Look() );
+
+    /* ---- whole pictures (PCX), 8 bits a pixel in PSRAM ---- */
+    struct Image
+    {
+        int w = 0, h = 0;
+        uint8_t * px = nullptr;
+        uint8_t * raw = nullptr;
+        bool deep = false;
+        bool load( const Lod & lod, const char * name );
+        void remap();
+        void drop();
+        void draw( const Band & b, int x, int y ) const;
+    };
+}

@@ -1,0 +1,13 @@
+# pico-heroes3
+
+Heroes of Might and Magic III as an RP2350 firmware on murr-sdk; the sister of pico-heroes2.
+Read `docs/plan.md` first: the state, the numbers, the memory design, the stages.
+
+- `src/core` is portable and knows nothing of the board: the platform's part is at the top of
+  `src/core/h3.h`, done in `src/test/platform.cpp` and `host/platform.cpp`.
+- After a change in the core: `host/build.sh`, `h3maps` over all the maps, `h3host` and a look at
+  its pictures; then `./build.sh all`. SRAM is nearly full: look at the RAM line.
+- Licence GPL-2.0-or-later. Do not copy code from GPL-3.0 projects (frank-diablo). Game data
+  (LOD, maps, music, sounds, video) never enters the repository.
+- No DMA to or from PSRAM while the picture runs. What core 1 calls from the scanout is in SRAM.
+- Every finding is marked `hw-confirmed <date>` (and on what board) or `NOT hw-tested`.

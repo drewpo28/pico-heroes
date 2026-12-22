@@ -1,0 +1,634 @@
+/*
+ * pico-heroes3 - DEF sprites: packed into the swap file, drawn from the cache.
+ *
+ * A packed frame: a 16-bit offset for each row, then runs: the top two bits say what, the rest
+ * how many pixels (see Op). The colours in the file are the sprite's own; they become the
+ * screen's when a frame comes into the cache, so a new palette needs no new file.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include <algorithm>
+#include <cstring>
+#include <strings.h>
+
+#include "h3.h"
+
+namespace h3
+{
+    namespace
+    {
+        enum Op : uint8_t
+        {
+            SKIP = 0,
+            COPY = 1, /* 1..63 colours follow */
+            SHADOW = 2, /* bit 5: the heavy one; 1..31 */
+            FLAG = 3
+        };
+
+        constexpr int MAX_SPRITES = 1024, MAX_W = 1024;
+        Sprite ** sprites;
+        int count;
+        uint32_t tables;
+        File * swap;
+        uint32_t swapEnd;
+
+        uint8_t * cache;
+        uint32_t cacheBytes, head, next, lapEnd;
+        struct Slot
+        {
+            Frame * owner;
+            uint32_t bytes; /* with this header */
+        };
+
+        inline uint32_t le32( const uint8_t * p )
+        {
+            return p[0] | p[1] << 8 | p[2] << 16 | static_cast<uint32_t>( p[3] ) << 24;
+        }
+        inline uint32_t le16( const uint8_t * p )
+        {
+            return p[0] | p[1] << 8;
+        }
+
+        /* the low colours are marks, not colours; an artist's palette may have real ones there */
+        enum Kind : uint8_t
+        {
+            PLAIN,
+            CLEAR,
+            LIGHT,
+            HEAVY,
+            OWNER
+        };
+        void kinds( const uint8_t rgb[256][3], const uint32_t type, Kind kind[256] )
+        {
+            static const uint8_t marks[8][3] = { { 0, 255, 255 }, { 255, 150, 255 }, { 255, 100, 255 }, { 255, 50, 255 },
+                                                 { 255, 0, 255 }, { 255, 255, 0 }, { 180, 0, 255 }, { 0, 255, 0 } };
+            static const Kind what[8] = { CLEAR, LIGHT, LIGHT, HEAVY, HEAVY, OWNER, HEAVY, LIGHT };
+            memset( kind, PLAIN, 256 );
+            for ( int i = 0; i < 8; ++i ) {
+                bool same = true;
+                for ( int k = 0; k < 3; ++k )
+                    same = same && std::abs( rgb[i][k] - marks[i][k] ) < 9;
+                if ( same )
+                    kind[i] = what[i];
+            }
+            if ( type != 0x45 )
+                kind[0] = CLEAR;
+            if ( type == 0x42 && kind[5] == OWNER )
+                kind[5] = CLEAR; /* a creature's outline when it is chosen */
+        }
+
+        /* one row of a frame: from its source to w bytes; false: the data ends before it */
+        struct RowReader
+        {
+            const uint8_t * base;
+            const uint8_t * end;
+            uint32_t format;
+            int w;
+            const uint8_t * at; /* formats 0 and 2 go on from row to row */
+            bool row( const int y, uint8_t * to )
+            {
+                if ( format == 0 ) {
+                    if ( at + w > end )
+                        return false;
+                    memcpy( to, at, w );
+                    at += w;
+                    return true;
+                }
+                if ( format == 1 ) {
+                    if ( base + y * 4 + 4 > end )
+                        return false;
+                    at = base + le32( base + y * 4 );
+                }
+                else if ( format == 3 ) {
+                    const uint8_t * o = base + y * 2 * ( w / 32 );
+                    if ( o + 2 > end )
+                        return false;
+                    at = base + le16( o );
+                }
+                for ( int x = 0; x < w; ) {
+                    if ( at + 2 > end || at < base )
+                        return false;
+                    int code = *at++, n;
+                    bool literal;
+                    if ( format == 1 ) {
+                        n = *at++ + 1;
+                        literal = code == 0xFF;
+                    }
+                    else {
+                        n = ( code & 31 ) + 1;
+                        code >>= 5;
+                        literal = code == 7;
+                    }
+                    if ( n > w - x )
+                        n = w - x;
+                    if ( literal ) {
+                        if ( at + n > end )
+                            return false;
+                        memcpy( to + x, at, n );
+                        at += n;
+                    }
+                    else
+                        memset( to + x, code, n );
+                    x += n;
+                }
+                return true;
+            }
+        };
+
+        uint32_t packRow( const uint8_t * row, const int w, const Kind * kind, uint32_t * used, uint8_t * to )
+        {
+            uint8_t * p = to;
+            int end = w;
+            while ( end && kind[row[end - 1]] == CLEAR )
+                --end;
+            for ( int x = 0; x < end; ) {
+                const Kind k = kind[row[x]];
+                const int most = k == LIGHT || k == HEAVY ? 31 : 63;
+                int n = 1;
+                while ( x + n < end && n < most && kind[row[x + n]] == k )
+                    ++n;
+                switch ( k ) {
+                case CLEAR:
+                    *p++ = static_cast<uint8_t>( n );
+                    break;
+                case LIGHT:
+                case HEAVY:
+                    *p++ = static_cast<uint8_t>( SHADOW << 6 | ( k == HEAVY ? 32 : 0 ) | n );
+                    break;
+                case OWNER:
+                    *p++ = static_cast<uint8_t>( FLAG << 6 | n );
+                    break;
+                default:
+                    *p++ = static_cast<uint8_t>( COPY << 6 | n );
+                    for ( int i = 0; i < n; ++i ) {
+                        ++used[row[x + i]];
+                        *p++ = row[x + i];
+                    }
+                }
+                x += n;
+            }
+            *p++ = 0; /* the row's end */
+            return static_cast<uint32_t>( p - to );
+        }
+
+        void evict( const uint32_t at )
+        {
+            const Slot * s = reinterpret_cast<const Slot *>( cache + at );
+            s->owner->cached = 0;
+        }
+
+        /* room for n bytes at the head of the ring; the oldest frames go */
+        uint32_t room( const uint32_t n )
+        {
+            if ( head + n > cacheBytes ) {
+                for ( ; next < lapEnd; next += reinterpret_cast<const Slot *>( cache + next )->bytes )
+                    evict( next );
+                lapEnd = head;
+                head = next = 0;
+            }
+            while ( next < lapEnd && next < head + n ) {
+                evict( next );
+                next += reinterpret_cast<const Slot *>( cache + next )->bytes;
+            }
+            const uint32_t at = head;
+            head += n;
+            if ( next < head )
+                next = head;
+            if ( lapEnd < head )
+                lapEnd = head;
+            return at;
+        }
+
+        void H3_FAST( recolour )( uint8_t * p, const uint8_t * const end, const uint8_t * lut )
+        {
+            while ( p < end ) {
+                const uint8_t op = *p++;
+                if ( op >> 6 == COPY )
+                    for ( int n = op & 63; n; --n, ++p )
+                        *p = lut[*p];
+            }
+        }
+
+        const uint8_t * fetch( Sprite & s, Frame & f )
+        {
+            if ( f.cached )
+                return cache + f.cached - 1 + sizeof( Slot );
+            const uint32_t n = ( f.bytes + sizeof( Slot ) + 7 ) & ~7u;
+            if ( !cache || n > cacheBytes )
+                return nullptr;
+            const uint64_t t = nowUs();
+            const uint32_t at = room( n );
+            Slot * slot = reinterpret_cast<Slot *>( cache + at );
+            slot->owner = &f;
+            slot->bytes = n;
+            uint8_t * data = cache + at + sizeof( Slot );
+            const bool ok = fileRead( swap, f.swapAt, data, f.bytes );
+            f.cached = at + 1;
+            if ( !ok ) {
+                memset( data, 0, f.bytes ); /* row offsets 0: an op of nothing */
+                lastError = "swap read failed";
+            }
+            else
+                recolour( data + f.h * 2, data + f.bytes, s.lut );
+            stats.pageUs += nowUs() - t;
+            stats.pageBytes += f.bytes;
+            ++stats.pages;
+            return data;
+        }
+
+        template <bool MIRROR>
+        void H3_FAST( drawRow )( const uint8_t * p, uint8_t * line, int x, const int w, const uint8_t flag )
+        {
+            /* line is the band's row, x where the frame's left (mirrored: right) pixel falls in it */
+            for ( ;; ) {
+                const uint8_t op = *p++;
+                if ( !op )
+                    return;
+                const int kind = op >> 6;
+                const int n = kind == SHADOW ? op & 31 : op & 63;
+                int from = MIRROR ? x - n + 1 : x;
+                int lo = from < 0 ? 0 : from;
+                const int hi = from + n > w ? w : from + n;
+                if ( lo < hi ) {
+                    if ( kind == COPY ) {
+                        if ( MIRROR )
+                            for ( const uint8_t * q = p + ( x - lo ); lo < hi; )
+                                line[lo++] = *q--;
+                        else {
+                            const uint8_t * q = p + ( lo - from );
+                            uint8_t * d = line + lo;
+                            int left = hi - lo;
+                            for ( ; left >= 4; left -= 4, d += 4, q += 4 ) {
+                                uint32_t v;
+                                __builtin_memcpy( &v, q, 4 );
+                                __builtin_memcpy( d, &v, 4 );
+                            }
+                            while ( left-- )
+                                *d++ = *q++;
+                        }
+                    }
+                    else if ( kind == SHADOW ) {
+                        const uint8_t * t = shade[op >> 5 & 1];
+                        for ( ; lo < hi; ++lo )
+                            line[lo] = t[line[lo]];
+                    }
+                    else if ( kind == FLAG && flag )
+                        while ( lo < hi )
+                            line[lo++] = flag;
+                }
+                if ( kind == COPY )
+                    p += n;
+                x += MIRROR ? -n : n;
+            }
+        }
+    }
+
+    const Group * Sprite::find( const int id ) const
+    {
+        for ( int i = 0; i < groups; ++i )
+            if ( group[i].id == id )
+                return &group[i];
+        return nullptr;
+    }
+
+    bool swapOpen( const char * name )
+    {
+        if ( !swap )
+            swap = fileOpen( name, true );
+        if ( !swap )
+            lastError = "no swap file";
+        return swap != nullptr;
+    }
+
+    void swapReset()
+    {
+        for ( int i = 0; i < count; ++i )
+            bigFree( sprites[i] );
+        count = 0;
+        tables = 0;
+        swapEnd = 0;
+        head = next = lapEnd = 0;
+    }
+
+    uint32_t swapUsed()
+    {
+        return swapEnd;
+    }
+
+    bool cacheSize( const uint32_t bytes )
+    {
+        for ( int i = 0; i < count; ++i )
+            for ( int f = 0; f < sprites[i]->frames; ++f )
+                sprites[i]->frame[f].cached = 0;
+        head = next = lapEnd = 0;
+        if ( bytes != cacheBytes ) {
+            bigFree( cache );
+            cache = bytes ? static_cast<uint8_t *>( bigAlloc( bytes ) ) : nullptr;
+            cacheBytes = cache ? bytes : 0;
+            if ( !cache && bytes )
+                lastError = "no memory for the sprite cache";
+        }
+        return cache || !bytes;
+    }
+
+    uint32_t cacheSize()
+    {
+        return cacheBytes;
+    }
+
+    int spriteCount()
+    {
+        return count;
+    }
+
+    uint32_t spriteTables()
+    {
+        return tables;
+    }
+
+    uint32_t spriteBytes( const Sprite & s )
+    {
+        uint32_t n = 0;
+        for ( int i = 0; i < s.frames; ++i )
+            if ( !i || s.frame[i].swapAt > s.frame[i - 1].swapAt )
+                n += s.frame[i].bytes;
+        return n;
+    }
+
+    Sprite * spriteLoad( const Lod & lod, const char * name )
+    {
+        if ( !sprites )
+            sprites = static_cast<Sprite **>( bigAlloc( MAX_SPRITES * sizeof( Sprite * ) ) );
+        if ( !sprites )
+            return nullptr;
+        for ( int i = 0; i < count; ++i )
+            if ( !strcasecmp( sprites[i]->name, name ) )
+                return sprites[i];
+        if ( count == MAX_SPRITES ) {
+            lastError = "too many sprites";
+            return nullptr;
+        }
+        uint32_t size = 0;
+        uint8_t * def = lod.load( name, size );
+        if ( !def )
+            return nullptr;
+        const uint64_t t0 = nowUs();
+        const uint64_t w0 = stats.writeUs;
+        const uint8_t * end = def + size;
+        const uint32_t type = le32( def ), blocks = size >= 784 ? le32( def + 12 ) : 0;
+        /* how many frames, and is the file whole */
+        uint32_t frames = 0;
+        const uint8_t * p = def + 784;
+        bool ok = blocks > 0 && blocks <= 64;
+        for ( uint32_t b = 0; ok && b < blocks; ++b ) {
+            ok = p + 16 <= end;
+            const uint32_t n = ok ? le32( p + 4 ) : 0;
+            ok = ok && n <= 1024 && p + 16 + n * 17 <= end;
+            frames += n;
+            p += 16 + n * 17;
+        }
+        const uint32_t bytes = static_cast<uint32_t>( sizeof( Sprite ) + frames * sizeof( Frame ) + blocks * sizeof( Group ) );
+        Sprite * s = ok ? static_cast<Sprite *>( bigAlloc( bytes ) ) : nullptr;
+        /* the packed form is never longer than this; the most of what one frame of the game needs */
+        constexpr uint32_t ROOM = 512 * 1024;
+        uint8_t * out = s ? static_cast<uint8_t *>( bigAlloc( ROOM ) ) : nullptr;
+        if ( !out ) {
+            lastError = ok ? "no memory" : "bad DEF";
+            bigFree( s );
+            bigFree( def );
+            return nullptr;
+        }
+        memset( s, 0, bytes );
+        strncpy( s->name, name, sizeof s->name - 1 );
+        s->fullW = static_cast<uint16_t>( le32( def + 4 ) );
+        s->fullH = static_cast<uint16_t>( le32( def + 8 ) );
+        s->frame = reinterpret_cast<Frame *>( s + 1 );
+        s->group = reinterpret_cast<Group *>( s->frame + frames );
+        s->groups = static_cast<uint16_t>( blocks );
+        memcpy( s->rgb, def + 16, 768 );
+        static Kind kind[256];
+        static uint32_t used[256];
+        kinds( s->rgb, type, kind );
+        memset( used, 0, sizeof used );
+
+        static uint8_t row[MAX_W];
+        static uint8_t packed[MAX_W * 2 + 2];
+        uint32_t fill = 0;
+        uint32_t * from = static_cast<uint32_t *>( bigAlloc( ( frames + 1 ) * sizeof( uint32_t ) ) ); /* frames used twice are packed once */
+        ok = from != nullptr;
+        const auto flush = [&]() {
+            const uint64_t t = nowUs();
+            const bool good = !fill || fileWrite( swap, swapEnd, out, fill );
+            stats.writeUs += nowUs() - t;
+            stats.packedBytes += fill;
+            swapEnd += fill;
+            fill = 0;
+            if ( !good )
+                lastError = "swap write failed";
+            return good;
+        };
+        p = def + 784;
+        for ( uint32_t b = 0; ok && b < blocks; ++b ) {
+            const uint32_t n = le32( p + 4 );
+            s->group[b] = { static_cast<uint16_t>( le32( p ) ), s->frames, static_cast<uint16_t>( n ) };
+            const uint8_t * offsets = p + 16 + n * 13;
+            for ( uint32_t i = 0; ok && i < n; ++i ) {
+                const uint32_t at = le32( offsets + i * 4 );
+                Frame & f = s->frame[s->frames];
+                from[s->frames] = at;
+                int twin = -1;
+                for ( int j = 0; j < s->frames && twin < 0; ++j )
+                    if ( from[j] == at )
+                        twin = j;
+                ++s->frames;
+                if ( twin >= 0 ) {
+                    f = s->frame[twin];
+                    continue;
+                }
+                if ( at + 32 > size ) {
+                    ok = false;
+                    lastError = "bad DEF frame";
+                    break;
+                }
+                const uint8_t * h = def + at;
+                uint32_t w = le32( h + 16 ), rows = le32( h + 20 );
+                int left = static_cast<int32_t>( le32( h + 24 ) ), top = static_cast<int32_t>( le32( h + 28 ) );
+                RowReader r = { h + 32, end, le32( h + 4 ), 0, nullptr };
+                if ( r.format == 1 && w > le32( h + 8 ) && rows > le32( h + 12 ) ) { /* a few old files have a short header */
+                    left = top = 0;
+                    w = le32( h + 8 );
+                    rows = le32( h + 12 );
+                    r.base -= 16;
+                }
+                r.w = static_cast<int>( w );
+                r.at = r.format == 2 ? r.base + le16( r.base ) : r.base;
+                if ( w > MAX_W || rows > 1024 || r.format > 3 ) {
+                    ok = false;
+                    lastError = "bad DEF frame";
+                    break;
+                }
+                if ( fill + rows * 2 + rows * ( w + w / 16 + 4 ) > ROOM )
+                    ok = flush();
+                f = { static_cast<int16_t>( left ), static_cast<int16_t>( top ), static_cast<uint16_t>( w ), static_cast<uint16_t>( rows ), swapEnd + fill, 0, 0 };
+                uint32_t len = rows * 2;
+                for ( uint32_t y = 0; y < rows; ++y ) {
+                    if ( !r.row( static_cast<int>( y ), row ) )
+                        memset( row, 0, w );
+                    const uint32_t got = packRow( row, static_cast<int>( w ), kind, used, packed );
+                    if ( len + got > 65535 + rows * 2 || fill + len + got > ROOM ) {
+                        ok = false;
+                        lastError = "DEF frame too big";
+                        break;
+                    }
+                    const uint16_t o = static_cast<uint16_t>( len - rows * 2 );
+                    memcpy( out + fill + y * 2, &o, 2 );
+                    memcpy( out + fill + len, packed, got );
+                    len += got;
+                }
+                f.bytes = len;
+                fill += len;
+            }
+            p += 16 + n * 17;
+        }
+        const uint64_t t1 = nowUs();
+        stats.packUs += t1 - t0 - ( stats.writeUs - w0 );
+        ok = ok && flush();
+        bigFree( from );
+        bigFree( out );
+        bigFree( def );
+        alive();
+        if ( !ok ) {
+            bigFree( s );
+            return nullptr;
+        }
+        for ( int i = 0; i < 256; ++i )
+            if ( used[i] )
+                paletteCount( s->rgb[i][0], s->rgb[i][1], s->rgb[i][2], used[i] );
+        tables += bytes;
+        sprites[count++] = s;
+        return s;
+    }
+
+    void spritesRemap()
+    {
+        for ( int i = 0; i < count; ++i ) {
+            for ( int c = 0; c < 256; ++c )
+                sprites[i]->lut[c] = paletteNearest( sprites[i]->rgb[c][0], sprites[i]->rgb[c][1], sprites[i]->rgb[c][2] );
+            alive();
+        }
+    }
+
+    Band Band::cut( const int cx, const int cy, const int cw, const int ch ) const
+    {
+        const int l = std::max( x, cx ), t = std::max( y, cy );
+        const int r = std::min( x + w, cx + cw ), b = std::min( y + h, cy + ch );
+        return { px + ( t - y ) * stride + ( l - x ), stride, l, t, std::max( 0, r - l ), std::max( 0, b - t ) };
+    }
+
+    void H3_FAST( draw )( const Band & b, Sprite & s, const int frame, const int x, const int y, const Look & look )
+    {
+        Frame & f = s.frame[frame];
+        const int left = x + ( look.mirrorX ? s.fullW - f.x - f.w : f.x ) - b.x;
+        const int top = y + ( look.mirrorY ? s.fullH - f.y - f.h : f.y ) - b.y;
+        if ( left >= b.w || left + f.w <= 0 || top >= b.h || top + f.h <= 0 )
+            return;
+        const uint8_t * data = fetch( s, f );
+        if ( !data )
+            return;
+        const uint16_t * rows = reinterpret_cast<const uint16_t *>( data );
+        const int from = top < 0 ? -top : 0, to = top + f.h > b.h ? b.h - top : f.h;
+        for ( int i = from; i < to; ++i ) {
+            const uint8_t * p = data + f.h * 2 + rows[look.mirrorY ? f.h - 1 - i : i];
+            uint8_t * line = b.px + ( top + i ) * b.stride;
+            if ( look.mirrorX )
+                drawRow<true>( p, line, left + f.w - 1, b.w, look.flag );
+            else
+                drawRow<false>( p, line, left, b.w, look.flag );
+        }
+    }
+
+    /* ---- pictures ---- */
+
+    bool Image::load( const Lod & lod, const char * name )
+    {
+        drop();
+        uint32_t size = 0;
+        raw = lod.load( name, size );
+        if ( !raw )
+            return false;
+        w = static_cast<int>( le32( raw + 4 ) );
+        h = static_cast<int>( le32( raw + 8 ) );
+        const uint32_t n = static_cast<uint32_t>( w * h );
+        deep = le32( raw ) != n;
+        if ( size < 12 + ( deep ? n * 3 : n + 768 ) ) {
+            lastError = "bad PCX";
+            drop();
+            return false;
+        }
+        const uint8_t * p = raw + 12;
+        if ( deep )
+            for ( uint32_t i = 0; i < n; ++i, p += 3 )
+                paletteCount( p[2], p[1], p[0], 1 );
+        else {
+            static uint32_t used[256];
+            memset( used, 0, sizeof used );
+            for ( uint32_t i = 0; i < n; ++i )
+                ++used[p[i]];
+            for ( int i = 0; i < 256; ++i )
+                if ( used[i] )
+                    paletteCount( p[n + i * 3], p[n + i * 3 + 1], p[n + i * 3 + 2], used[i] );
+        }
+        alive();
+        return true;
+    }
+
+    void Image::remap()
+    {
+        if ( !raw )
+            return;
+        const uint32_t n = static_cast<uint32_t>( w * h );
+        const uint8_t * p = raw + 12;
+        px = static_cast<uint8_t *>( bigAlloc( n ) );
+        if ( px && deep ) {
+            uint8_t * known = static_cast<uint8_t *>( bigAlloc( 32768 ) ); /* a colour is looked for once; 0: not yet */
+            if ( known )
+                memset( known, 0, 32768 );
+            for ( uint32_t i = 0; known && i < n; ++i, p += 3 ) {
+                uint8_t & k = known[( p[2] >> 3 ) << 10 | ( p[1] >> 3 ) << 5 | p[0] >> 3];
+                if ( !k )
+                    k = paletteNearest( ( p[2] & 0xF8 ) | p[2] >> 5, ( p[1] & 0xF8 ) | p[1] >> 5, ( p[0] & 0xF8 ) | p[0] >> 5 );
+                px[i] = k;
+                if ( !( i & 16383 ) )
+                    alive();
+            }
+            bigFree( known );
+        }
+        else if ( px ) {
+            uint8_t lut[256];
+            for ( int i = 0; i < 256; ++i )
+                lut[i] = paletteNearest( p[n + i * 3], p[n + i * 3 + 1], p[n + i * 3 + 2] );
+            for ( uint32_t i = 0; i < n; ++i )
+                px[i] = lut[p[i]];
+        }
+        else
+            lastError = "no memory for a picture";
+        bigFree( raw );
+        raw = nullptr;
+        alive();
+    }
+
+    void Image::drop()
+    {
+        bigFree( raw );
+        bigFree( px );
+        raw = px = nullptr;
+        w = h = 0;
+    }
+
+    void Image::draw( const Band & b, const int x, const int y ) const
+    {
+        const Band c = b.cut( x, y, w, h );
+        if ( px && c.w )
+            for ( int i = 0; i < c.h; ++i )
+                memcpy( c.px + i * c.stride, px + ( c.y + i - y ) * w + ( c.x - x ), c.w );
+    }
+}
