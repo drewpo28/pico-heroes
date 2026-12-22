@@ -35,8 +35,8 @@ namespace h3
 
     struct Stats
     {
-        uint64_t readUs, inflateUs, packUs, writeUs, pageUs;
-        uint32_t readBytes, inflatedBytes, packedBytes, pageBytes, pages;
+        uint64_t readUs, inflateUs, packUs, writeUs, pageUs, paletteUs, remapUs;
+        uint32_t readBytes, inflatedBytes, packedBytes, pageBytes, pages, drawnPx;
     };
     extern Stats stats;
     extern const char * lastError;
@@ -54,6 +54,12 @@ namespace h3
             return find( name ) >= 0;
         }
         uint8_t * load( const char * name, uint32_t & size ) const; /* bigFree() it */
+        int find( const char * name ) const; /* its number, -1: no such */
+        uint32_t count() const
+        {
+            return _count;
+        }
+        uint32_t stamp() const; /* another archive, another number */
 
     private:
         struct Entry
@@ -61,7 +67,6 @@ namespace h3
             char name[16];
             uint32_t offset, size, type, packed;
         };
-        int find( const char * name ) const;
         File * _file = nullptr;
         Entry * _dir = nullptr; /* sorted by name, as the archives are */
         uint32_t _count = 0;
@@ -77,6 +82,7 @@ namespace h3
     void paletteCount( int r, int g, int b, uint32_t n );
     void paletteEnd( bool withMix );
     uint8_t paletteNearest( int r, int g, int b );
+    uint8_t paletteQuick( int r, int g, int b ); /* the same by 5 bits a channel, remembered */
     float palettePsnr(); /* over all counted pixels */
 
     /* ---- where things are drawn: a piece of the 800x600 screen ---- */
@@ -116,9 +122,13 @@ namespace h3
         uint8_t flag = 0; /* the owner's colour; 0: flags are not drawn */
     };
 
-    bool swapOpen( const char * name );
-    void swapReset(); /* a new screen: all sprites forgotten */
+    /* The swap file keeps every sprite ever loaded, packed, and a table of where they are:
+     * the archive is read and unpacked once. Another archive: it starts empty. */
+    bool swapOpen( const char * name, const Lod & lod );
+    bool swapSync();     /* writes the table: what was packed since is there the next time */
+    void swapForget();   /* everything is packed anew */
     uint32_t swapUsed();
+    void spritesDrop();  /* a new screen: all sprites leave the memory */
     bool cacheSize( uint32_t bytes ); /* empties it; 0 gives the memory back */
     uint32_t cacheSize();
     Sprite * spriteLoad( const Lod & lod, const char * name ); /* once a name; nullptr if there is none */

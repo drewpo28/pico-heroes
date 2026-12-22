@@ -24,7 +24,7 @@ namespace h3
     namespace
     {
         File files[4];
-        constexpr uint32_t SWAP_BYTES = 16u << 20;
+        constexpr uint32_t SWAP_BYTES = 96u << 20; /* all of the archive packed is 86 MB */
 
         /* A sprite starts and ends anywhere: read as it lies it is up to three commands to the
          * card, 1 ms each. Whole sectors into this and a copy are one. In SRAM: the SD driver

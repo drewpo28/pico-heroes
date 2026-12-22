@@ -21,7 +21,8 @@ namespace h3
         Screen now = SCREENS;
         Map theMap;
         uint32_t clockMs;
-        int camX, camY, camZ;
+        int exactX, exactY;   /* where the view was put */
+        int camX, camY, camZ; /* where it is drawn: whole fives, which scale into whole pixels */
 
         Image back, bar, extra;
         uint8_t * mini;
@@ -39,9 +40,33 @@ namespace h3
         int buttonCount;
 
         constexpr int MAX_VISIBLE = 1500;
-        uint16_t visible[MAX_VISIBLE];
+        struct Visible /* a thing near the view: what of it is drawn and where, on the screen */
+        {
+            int16_t x, y;                /* of the full size */
+            int16_t left, top, right, bottom; /* of the frame */
+            uint16_t thing, frame;
+        };
+        Visible visible[MAX_VISIBLE] H3_COLD;
         int visibleCount;
         bool stale;
+        /* the same by rows of blocks: going through all of them for each piece drawn takes longer than the drawing */
+        uint8_t rowsOf[MAX_VISIBLE][2];
+        uint16_t close[MAX_VISIBLE / 3];
+        int closeCount, closeFrom = -1, closeTo = -1;
+
+        /* what is to be drawn anew: blocks of 20x20, a word of them a row */
+        constexpr int BLOCK = 20, COLS = GAME_W / BLOCK, ROWS = GAME_H / BLOCK;
+        static_assert( BLOCK % BAND_H == 0, "a band is in one row of blocks" );
+        uint64_t dirty[ROWS];
+        constexpr uint64_t ALL = ( 1ull << COLS ) - 1;
+        struct
+        {
+            bool whole; /* the picture has nothing of this screen */
+            int x, y, z;
+            uint32_t ms;
+            Over over[4];
+            int overs;
+        } shown = { false, 0, 0, 0, 0, {}, 0 };
 
         struct Stack
         {
@@ -187,6 +212,12 @@ namespace h3
             }
         }
 
+        /* they do not all move at the same moment: a few of them in each picture */
+        inline int frameOf( const Thing & t, const Group & g, const uint32_t ms )
+        {
+            return g.first + static_cast<int>( ( ms + t.phase * 29u ) / 180 + t.phase ) % g.count;
+        }
+
         void findVisible()
         {
             visibleCount = 0;
@@ -199,8 +230,45 @@ namespace h3
                 /* the largest things are 8x6 cells; whole tiles of margin, as the list serves a tile of movement */
                 if ( right <= -32 || bottom <= -32 || right > MAP_W + 288 || bottom > MAP_H + 224 )
                     continue;
-                if ( theMap.kind[t.kind].sprite )
-                    visible[visibleCount++] = static_cast<uint16_t>( i );
+                const Sprite * s = theMap.kind[t.kind].sprite;
+                if ( s && s->group[0].count )
+                    visible[visibleCount++].thing = static_cast<uint16_t>( i );
+            }
+        }
+
+        /* the things' frames and places for this moment; those that moved since the last picture are to be drawn */
+        void placeVisible()
+        {
+            if ( stale )
+                findVisible();
+            closeFrom = -1;
+            for ( int i = 0; i < visibleCount; ++i ) {
+                Visible & v = visible[i];
+                const Thing & t = theMap.thing[v.thing];
+                const Sprite & s = *theMap.kind[t.kind].sprite;
+                const Group & g = s.group[0];
+                const int now = frameOf( t, g, clockMs );
+                const Frame & f = s.frame[now];
+                v.x = static_cast<int16_t>( ( t.x + 1 ) * 32 - camX + MAP_X - s.fullW );
+                v.y = static_cast<int16_t>( ( t.y + 1 ) * 32 - camY + MAP_Y - s.fullH );
+                v.left = static_cast<int16_t>( v.x + f.x );
+                v.top = static_cast<int16_t>( v.y + f.y );
+                v.right = static_cast<int16_t>( v.left + f.w );
+                v.bottom = static_cast<int16_t>( v.top + f.h );
+                v.frame = static_cast<uint16_t>( now );
+                const bool seen = v.bottom > MAP_Y && v.top < MAP_Y + MAP_H && v.right > MAP_X && v.left < MAP_X + MAP_W;
+                rowsOf[i][0] = static_cast<uint8_t>( seen ? std::max<int>( v.top, 0 ) / BLOCK : 255 );
+                rowsOf[i][1] = static_cast<uint8_t>( seen ? ( v.bottom - 1 ) / BLOCK : 0 );
+                if ( g.count == 1 || !shown.whole )
+                    continue;
+                const Frame & was = s.frame[frameOf( t, g, shown.ms )];
+                if ( was.swapAt == f.swapAt )
+                    continue;
+                /* only what is seen: a thing may lie beside the map's window */
+                const int l = std::max<int>( std::min<int>( v.left, v.x + was.x ), MAP_X ), u = std::max<int>( std::min<int>( v.top, v.y + was.y ), MAP_Y );
+                const int e = std::min<int>( std::max<int>( v.right, v.x + was.x + was.w ), MAP_X + MAP_W );
+                const int d = std::min<int>( std::max<int>( v.bottom, v.y + was.y + was.h ), MAP_Y + MAP_H );
+                touch( l, u, e - l, d - u );
             }
         }
 
@@ -213,6 +281,9 @@ namespace h3
             const int ox = camX - MAP_X, oy = camY - MAP_Y;
             const int x0 = ( b.x + ox ) >> 5, x1 = ( b.x + b.w - 1 + ox ) >> 5;
             const int y0 = ( b.y + oy ) >> 5, y1 = ( b.y + b.h - 1 + oy ) >> 5;
+            if ( x1 >= theMap.size || y1 >= theMap.size )
+                for ( int i = 0; i < b.h; ++i )
+                    memset( b.px + i * b.stride, PAL_BLACK, b.w );
             for ( int y = std::max( 0, y0 ); y <= std::min( y1, theMap.size - 1 ); ++y )
                 for ( int x = std::max( 0, x0 ); x <= std::min( x1, theMap.size - 1 ); ++x ) {
                     const Tile & t = theMap.at( x, y, camZ );
@@ -221,28 +292,40 @@ namespace h3
                         drawTile( b, rivers[t.river % 5], t.riverDir, x * 32 - ox, y * 32 - oy, t.mirror >> 2 );
                 }
             /* roads lie half a tile lower */
-            for ( int y = std::max( 0, y0 - 1 ); y <= std::min( y1, theMap.size - 1 ); ++y )
+            for ( int y = std::max( 0, ( b.y + oy - 16 ) >> 5 ); y <= std::min( ( b.y + b.h - 17 + oy ) >> 5, theMap.size - 1 ); ++y )
                 for ( int x = std::max( 0, x0 ); x <= std::min( x1, theMap.size - 1 ); ++x ) {
                     const Tile & t = theMap.at( x, y, camZ );
                     if ( t.road )
                         drawTile( b, roads[t.road & 3], t.roadDir, x * 32 - ox, y * 32 - oy + 16, t.mirror >> 4 );
                 }
-            if ( stale )
-                findVisible();
-            for ( int i = 0; i < visibleCount; ++i ) {
-                const Thing & t = theMap.thing[visible[i]];
-                const Kind & k = theMap.kind[t.kind];
-                Sprite & s = *k.sprite;
-                const int y = ( t.y + 1 ) * 32 - oy - s.fullH;
-                if ( y >= b.y + b.h || y + s.fullH <= b.y )
+            const int right = b.x + b.w, bottom = b.y + b.h;
+            const int from = b.y / BLOCK, to = ( bottom - 1 ) / BLOCK;
+            if ( from != closeFrom || to != closeTo ) {
+                closeFrom = from;
+                closeTo = to;
+                closeCount = 0;
+                for ( int i = 0; i < visibleCount; ++i )
+                    if ( rowsOf[i][0] <= to && rowsOf[i][1] >= from && closeCount < static_cast<int>( sizeof close / sizeof close[0] ) )
+                        close[closeCount++] = static_cast<uint16_t>( i );
+            }
+            for ( int i = 0; i < closeCount; ++i ) {
+                const Visible * v = &visible[close[i]];
+                if ( v->top >= bottom || v->bottom <= b.y || v->left >= right || v->right <= b.x )
                     continue;
-                const Group & g = s.group[0];
-                if ( !g.count )
-                    continue;
+                const Thing & t = theMap.thing[v->thing];
                 Look look;
                 look.flag = static_cast<uint8_t>( t.owner < 8 ? PAL_PLAYER + t.owner : PAL_NEUTRAL );
-                draw( b, s, g.first + ( clockMs / 180 + t.phase ) % g.count, ( t.x + 1 ) * 32 - ox - s.fullW, y, look );
+                draw( b, *theMap.kind[t.kind].sprite, v->frame, v->x, v->y, look );
             }
+        }
+
+        /* the screen's picture around the map: under it there is nothing to see */
+        void drawAround( const Band & b )
+        {
+            back.draw( b.cut( 0, 0, GAME_W, MAP_Y ), 0, 0 );
+            back.draw( b.cut( 0, MAP_Y, MAP_X, MAP_H ), 0, 0 );
+            back.draw( b.cut( MAP_X + MAP_W, MAP_Y, GAME_W - MAP_X - MAP_W, MAP_H ), 0, 0 );
+            back.draw( b.cut( 0, MAP_Y + MAP_H, GAME_W, GAME_H - MAP_Y - MAP_H ), 0, 0 );
         }
 
         void drawBattle( const Band & b )
@@ -324,7 +407,8 @@ namespace h3
             s = nullptr;
         for ( Sprite *& s : rivers )
             s = nullptr;
-        swapReset();
+        spritesDrop();
+        touchAll();
     }
 
     bool screenLoad( const Archives & a, const Screen s, const char * mapFile, const bool withMix )
@@ -349,16 +433,21 @@ namespace h3
         default:
             break;
         }
+        spriteLoad( a.sprites, "cradvntr.def" ); /* the cursor */
+        ok = swapSync() && ok;
         if ( !ok ) {
             screenDrop();
             return false;
         }
-        spriteLoad( a.sprites, "cradvntr.def" ); /* the cursor */
+        const uint64_t t = nowUs();
         paletteEnd( withMix );
+        const uint64_t t2 = nowUs();
         spritesRemap();
         back.remap();
         bar.remap();
         extra.remap();
+        stats.paletteUs += t2 - t;
+        stats.remapUs += nowUs() - t2;
         clockMs = 0;
         now = s;
         if ( s == ADVENTURE )
@@ -385,8 +474,11 @@ namespace h3
     {
         const int oldX = camX >> 5, oldY = camY >> 5, oldZ = camZ;
         camZ = z < theMap.levels ? z : 0;
-        camX = std::max( 0, std::min( x, theMap.size * 32 - MAP_W ) );
-        camY = std::max( 0, std::min( y, theMap.size * 32 - MAP_H ) );
+        /* up to four pixels past the map's end, so that the last ones are seen */
+        exactX = std::max( 0, std::min( x, ( theMap.size * 32 - MAP_W + 4 ) / 5 * 5 ) );
+        exactY = std::max( 0, std::min( y, ( theMap.size * 32 - MAP_H + 4 ) / 5 * 5 ) );
+        camX = exactX / 5 * 5;
+        camY = exactY / 5 * 5;
         if ( oldX != camX >> 5 || oldY != camY >> 5 || oldZ != camZ || !visibleCount )
             stale = true;
         if ( oldZ != camZ && now == ADVENTURE )
@@ -394,26 +486,26 @@ namespace h3
     }
     void viewMove( const int dx, const int dy )
     {
-        viewSet( camX + dx, camY + dy, camZ );
+        viewSet( exactX + dx, exactY + dy, camZ );
     }
     int viewX()
     {
-        return camX;
+        return exactX;
     }
     int viewY()
     {
-        return camY;
+        return exactY;
     }
     int viewZ()
     {
         return camZ;
     }
 
-    void screenDraw( const Band & b )
+    static void drawPiece( const Band & b )
     {
         switch ( now ) {
         case ADVENTURE:
-            back.draw( b, 0, 0 );
+            drawAround( b );
             bar.draw( b, 3, 575 );
             drawMap( b );
             if ( mini ) {
@@ -448,6 +540,13 @@ namespace h3
         }
     }
 
+    void screenDraw( const Band & b )
+    {
+        if ( now == ADVENTURE )
+            placeVisible();
+        drawPiece( b );
+    }
+
     namespace
     {
         __attribute__( ( noinline ) ) void H3_FAST( scaleRow )( const uint8_t * s, uint8_t * d, const int w )
@@ -466,12 +565,101 @@ namespace h3
         }
     }
 
-    void present( uint8_t * out, uint8_t * band, const Fit fit, const int winX, const int winY, void ( *over )( const Band & ) )
+    void touchAll()
     {
+        shown.whole = false;
+    }
+
+    void touch( const int x, const int y, const int w, const int h )
+    {
+        const int l = std::max( 0, x ) / BLOCK, r = ( std::min( GAME_W, x + w ) - 1 ) / BLOCK;
+        const int t = std::max( 0, y ) / BLOCK, b = ( std::min( GAME_H, y + h ) - 1 ) / BLOCK;
+        if ( w <= 0 || h <= 0 || x >= GAME_W || y >= GAME_H || x + w <= 0 || y + h <= 0 )
+            return;
+        const uint64_t bits = ( ALL >> ( COLS - 1 - r + l ) ) << l;
+        for ( int i = t; i <= b; ++i )
+            dirty[i] |= bits;
+    }
+
+    namespace
+    {
+        /* a piece of the screen, all in fives, drawn and scaled into the picture; no higher than a band */
+        void drawScaled( uint8_t * out, uint8_t * band, const int x, const int y, const int w, const int h, void ( *over )( const Band & ) )
+        {
+            drawPiece( { band, w, x, y, w, h } );
+            /* in place: 5 rows into 4, 5 pixels into 4 */
+            const int to = w * 4 / 5;
+            uint8_t * d = band;
+            for ( int i = 0; i < h; i += 5 ) {
+                uint8_t * r = band + i * w;
+                for ( int k = 0; k < 5; ++k )
+                    scaleRow( r + k * w, r + k * w, w );
+                memmove( d, r, to );
+                mixRows( r + w, r + 2 * w, d + to, to );
+                mixRows( r + 2 * w, r + 3 * w, d + 2 * to, to );
+                memmove( d + 3 * to, r + 4 * w, to );
+                d += 4 * to;
+            }
+            const int ox = x * 4 / 5, oy = y * 4 / 5, rows = h * 4 / 5;
+            if ( over )
+                over( { band, to, ox, oy, to, rows } );
+            for ( int i = 0; i < rows; ++i )
+                memcpy( out + ( oy + i ) * OUT_W + ox, band + i * to, to );
+        }
+
+        struct Piece
+        {
+            int x, y, w, h;
+        };
+
+        void touchOver( const Over & o, const int dx, const int dy )
+        {
+            const int x = ( o.x + dx ) * 5 / 4 - 5, y = ( o.y + dy ) * 5 / 4 - 5;
+            touch( x, y, o.w * 5 / 4 + 10, o.h * 5 / 4 + 10 );
+        }
+
+        /* The map's window in the picture moves with the view; what comes in, and the window's
+         * edges, which are not whole fives, are left to be drawn. */
+        int scroll( uint8_t * out, Piece * piece )
+        {
+            constexpr int L = ( MAP_X + 4 ) / 5 * 5, T = ( MAP_Y + 4 ) / 5 * 5, R = ( MAP_X + MAP_W ) / 5 * 5, B = ( MAP_Y + MAP_H ) / 5 * 5;
+            const int dx = camX - shown.x, dy = camY - shown.y;
+            if ( !dx && !dy )
+                return 0;
+            touch( MINI_X, MINI_Y, MINI, MINI );
+            if ( std::abs( dx ) > ( R - L ) / 2 || std::abs( dy ) > ( B - T ) / 2 ) {
+                touch( MAP_X, MAP_Y, MAP_W, MAP_H );
+                return 0;
+            }
+            const int w = ( R - L - std::abs( dx ) ) * 4 / 5, h = ( B - T - std::abs( dy ) ) * 4 / 5;
+            const int toX = ( L + std::max( 0, -dx ) ) * 4 / 5, toY = ( T + std::max( 0, -dy ) ) * 4 / 5;
+            for ( int i = 0; i < h; ++i ) {
+                const int y = toY + ( dy > 0 ? i : h - 1 - i );
+                uint8_t * to = out + y * OUT_W + toX;
+                memmove( to, to + ( dy * OUT_W + dx ) * 4 / 5, w );
+            }
+            for ( int i = 0; i < shown.overs; ++i ) /* they went with it */
+                touchOver( shown.over[i], -dx * 4 / 5, -dy * 4 / 5 );
+            int n = 0;
+            piece[n++] = { L - 5, T - 5, 5 + std::max( 0, -dx ), B - T + 10 };
+            piece[n++] = { R - std::max( 0, dx ), T - 5, 5 + std::max( 0, dx ), B - T + 10 };
+            piece[n++] = { L, T - 5, R - L, 5 + std::max( 0, -dy ) };
+            piece[n++] = { L, B - std::max( 0, dy ), R - L, 5 + std::max( 0, dy ) };
+            return n;
+        }
+    }
+
+    void present( uint8_t * out, uint8_t * band, const Fit fit, const int winX, const int winY, void ( *over )( const Band & ), const Over * overs,
+                  const int count )
+    {
+        const bool adventure = now == ADVENTURE;
         if ( fit == WINDOW ) {
+            shown.whole = false;
+            if ( adventure )
+                placeVisible();
             for ( int y = 0; y < OUT_H; y += BAND_H ) {
                 Band b = { band, OUT_W, winX, winY + y, OUT_W, BAND_H };
-                screenDraw( b );
+                drawPiece( b );
                 b.x = 0;
                 b.y = y;
                 if ( over )
@@ -480,26 +668,59 @@ namespace h3
             }
             return;
         }
-        for ( int y = 0; y < GAME_H; y += BAND_H ) {
-            const Band b = { band, GAME_W, 0, y, GAME_W, BAND_H };
-            screenDraw( b );
-            /* in place: 5 rows into 4, 5 pixels into 4 */
-            uint8_t * d = band;
-            for ( int i = 0; i < BAND_H; i += 5 ) {
-                uint8_t * r = band + i * GAME_W;
-                for ( int k = 0; k < 5; ++k )
-                    scaleRow( r + k * GAME_W, r + k * GAME_W, GAME_W );
-                memmove( d, r, OUT_W );
-                mixRows( r + GAME_W, r + 2 * GAME_W, d + OUT_W, OUT_W );
-                mixRows( r + 2 * GAME_W, r + 3 * GAME_W, d + 2 * OUT_W, OUT_W );
-                memmove( d + 3 * OUT_W, r + 4 * GAME_W, OUT_W );
-                d += 4 * OUT_W;
+        if ( adventure && shown.z != camZ )
+            shown.whole = false;
+        if ( now == BATTLE ) /* until there is a real one */
+            shown.whole = false;
+        Piece piece[4];
+        int pieces = 0;
+        if ( shown.whole ) {
+            if ( adventure )
+                pieces = scroll( out, piece );
+            const auto same = []( const Over & a, const Over & b ) { return a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h && !b.changed; };
+            for ( int i = 0; i < std::max( count, shown.overs ); ++i ) {
+                if ( i < count && i < shown.overs && same( shown.over[i], overs[i] ) && !pieces )
+                    continue;
+                if ( i < shown.overs )
+                    touchOver( shown.over[i], 0, 0 );
+                if ( i < count )
+                    touchOver( overs[i], 0, 0 );
             }
-            constexpr int H = BAND_H * 4 / 5;
-            if ( over )
-                over( { band, OUT_W, 0, y * 4 / 5, OUT_W, H } );
-            memcpy( out + y * 4 / 5 * OUT_W, band, OUT_W * H );
         }
+        if ( adventure )
+            placeVisible();
+        if ( !shown.whole )
+            for ( uint64_t & row : dirty )
+                row = ALL;
+
+        for ( int y = 0; y < GAME_H; y += BAND_H ) {
+            uint64_t row = dirty[y / BLOCK];
+            row |= row << 1 & row >> 1; /* a hole of one is not worth a second go */
+            while ( row ) {
+                const int from = __builtin_ctzll( row );
+                const uint64_t rest = ~( row >> from );
+                const int n = __builtin_ctzll( rest );
+                drawScaled( out, band, from * BLOCK, y, n * BLOCK, BAND_H, over );
+                row &= ~( ( ALL >> ( COLS - n ) ) << from );
+                stats.drawnPx += n * BLOCK * BAND_H;
+            }
+            for ( int i = 0; i < pieces; ++i ) {
+                const int t = std::max( y, piece[i].y ), h = std::min( y + BAND_H, piece[i].y + piece[i].h ) - t;
+                if ( h <= 0 )
+                    continue;
+                drawScaled( out, band, piece[i].x, t, piece[i].w, h, over );
+                stats.drawnPx += piece[i].w * h;
+            }
+        }
+        memset( dirty, 0, sizeof dirty );
+        shown.whole = true;
+        shown.x = camX;
+        shown.y = camY;
+        shown.z = camZ;
+        shown.ms = clockMs;
+        shown.overs = std::min( count, 4 );
+        for ( int i = 0; i < shown.overs; ++i )
+            shown.over[i] = overs[i];
     }
 
     /* a .fnt: 32 bytes (the height is the sixth), 256 x { left, width, right }, 256 offsets, a byte a pixel: 0, 1 shadow, 255 */

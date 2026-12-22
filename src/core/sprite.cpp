@@ -3,7 +3,8 @@
  *
  * A packed frame: a 16-bit offset for each row, then runs: the top two bits say what, the rest
  * how many pixels (see Op). The colours in the file are the sprite's own; they become the
- * screen's when a frame comes into the cache, so a new palette needs no new file.
+ * screen's when a frame comes into the cache, so a new palette needs no new file, and what was
+ * packed once serves all screens.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -28,8 +29,29 @@ namespace h3
         Sprite ** sprites;
         int count;
         uint32_t tables;
+        /* the swap file: a header, the table by the sprite's number in the archive, then for each
+         * sprite its frames and a record of what else is to be known */
+        struct Where
+        {
+            uint32_t at, bytes; /* of the record; 0: not packed yet */
+        };
+        struct Record /* frames, groups after it */
+        {
+            char name[16];
+            uint16_t fullW, fullH, frames, groups;
+            uint8_t rgb[256][3];
+            uint32_t used[256]; /* pixels of each colour, for the palette */
+        };
+        constexpr uint32_t MAGIC = 0x31573348, TABLE_AT = 512; /* "H3W1": change it with the format */
         File * swap;
-        uint32_t swapEnd;
+        uint32_t swapEnd, swapStamp, whereCount;
+        Where * where;
+        bool unsaved;
+
+        uint32_t dataAt()
+        {
+            return ( TABLE_AT + whereCount * sizeof( Where ) + 511 ) & ~511u;
+        }
 
         uint8_t * cache;
         uint32_t cacheBytes, head, next, lapEnd;
@@ -290,22 +312,55 @@ namespace h3
         return nullptr;
     }
 
-    bool swapOpen( const char * name )
+    bool swapOpen( const char * name, const Lod & lod )
     {
         if ( !swap )
             swap = fileOpen( name, true );
-        if ( !swap )
-            lastError = "no swap file";
-        return swap != nullptr;
+        whereCount = lod.count();
+        swapStamp = lod.stamp();
+        bigFree( where );
+        where = static_cast<Where *>( bigAlloc( whereCount * sizeof( Where ) ) );
+        if ( !swap || !where ) {
+            lastError = swap ? "no memory for the swap's table" : "no swap file";
+            return false;
+        }
+        uint32_t head[4];
+        unsaved = false;
+        if ( fileRead( swap, 0, head, sizeof head ) && head[0] == MAGIC && head[1] == swapStamp && head[2] == whereCount
+             && fileRead( swap, TABLE_AT, where, whereCount * sizeof( Where ) ) )
+            swapEnd = head[3];
+        else
+            swapForget();
+        return true;
     }
 
-    void swapReset()
+    bool swapSync()
+    {
+        if ( !unsaved )
+            return true;
+        const uint64_t t = nowUs();
+        const uint32_t head[4] = { MAGIC, swapStamp, whereCount, swapEnd };
+        const bool ok = fileWrite( swap, TABLE_AT, where, whereCount * sizeof( Where ) ) && fileWrite( swap, 0, head, sizeof head );
+        stats.writeUs += nowUs() - t;
+        unsaved = !ok;
+        if ( !ok )
+            lastError = "swap write failed";
+        return ok;
+    }
+
+    void swapForget()
+    {
+        memset( where, 0, whereCount * sizeof( Where ) );
+        swapEnd = dataAt();
+        unsaved = true;
+    }
+
+    void spritesDrop()
     {
         for ( int i = 0; i < count; ++i )
             bigFree( sprites[i] );
         count = 0;
         tables = 0;
-        swapEnd = 0;
         head = next = lapEnd = 0;
     }
 
@@ -354,23 +409,13 @@ namespace h3
         return n;
     }
 
-    Sprite * spriteLoad( const Lod & lod, const char * name )
+    /* from the archive into the swap */
+    static bool pack( const Lod & lod, const char * name, Where & w )
     {
-        if ( !sprites )
-            sprites = static_cast<Sprite **>( bigAlloc( MAX_SPRITES * sizeof( Sprite * ) ) );
-        if ( !sprites )
-            return nullptr;
-        for ( int i = 0; i < count; ++i )
-            if ( !strcasecmp( sprites[i]->name, name ) )
-                return sprites[i];
-        if ( count == MAX_SPRITES ) {
-            lastError = "too many sprites";
-            return nullptr;
-        }
         uint32_t size = 0;
         uint8_t * def = lod.load( name, size );
         if ( !def )
-            return nullptr;
+            return false;
         const uint64_t t0 = nowUs();
         const uint64_t w0 = stats.writeUs;
         const uint8_t * end = def + size;
@@ -386,8 +431,8 @@ namespace h3
             frames += n;
             p += 16 + n * 17;
         }
-        const uint32_t bytes = static_cast<uint32_t>( sizeof( Sprite ) + frames * sizeof( Frame ) + blocks * sizeof( Group ) );
-        Sprite * s = ok ? static_cast<Sprite *>( bigAlloc( bytes ) ) : nullptr;
+        const uint32_t bytes = static_cast<uint32_t>( sizeof( Record ) + frames * sizeof( Frame ) + blocks * sizeof( Group ) );
+        Record * s = ok ? static_cast<Record *>( bigAlloc( bytes ) ) : nullptr;
         /* the packed form is never longer than this; the most of what one frame of the game needs */
         constexpr uint32_t ROOM = 512 * 1024;
         uint8_t * out = s ? static_cast<uint8_t *>( bigAlloc( ROOM ) ) : nullptr;
@@ -395,20 +440,18 @@ namespace h3
             lastError = ok ? "no memory" : "bad DEF";
             bigFree( s );
             bigFree( def );
-            return nullptr;
+            return false;
         }
         memset( s, 0, bytes );
         strncpy( s->name, name, sizeof s->name - 1 );
         s->fullW = static_cast<uint16_t>( le32( def + 4 ) );
         s->fullH = static_cast<uint16_t>( le32( def + 8 ) );
-        s->frame = reinterpret_cast<Frame *>( s + 1 );
-        s->group = reinterpret_cast<Group *>( s->frame + frames );
+        Frame * frame = reinterpret_cast<Frame *>( s + 1 );
+        Group * group = reinterpret_cast<Group *>( frame + frames );
         s->groups = static_cast<uint16_t>( blocks );
         memcpy( s->rgb, def + 16, 768 );
         static Kind kind[256];
-        static uint32_t used[256];
         kinds( s->rgb, type, kind );
-        memset( used, 0, sizeof used );
 
         static uint8_t row[MAX_W];
         static uint8_t packed[MAX_W * 2 + 2];
@@ -429,11 +472,11 @@ namespace h3
         p = def + 784;
         for ( uint32_t b = 0; ok && b < blocks; ++b ) {
             const uint32_t n = le32( p + 4 );
-            s->group[b] = { static_cast<uint16_t>( le32( p ) ), s->frames, static_cast<uint16_t>( n ) };
+            group[b] = { static_cast<uint16_t>( le32( p ) ), s->frames, static_cast<uint16_t>( n ) };
             const uint8_t * offsets = p + 16 + n * 13;
             for ( uint32_t i = 0; ok && i < n; ++i ) {
                 const uint32_t at = le32( offsets + i * 4 );
-                Frame & f = s->frame[s->frames];
+                Frame & f = frame[s->frames];
                 from[s->frames] = at;
                 int twin = -1;
                 for ( int j = 0; j < s->frames && twin < 0; ++j )
@@ -441,7 +484,7 @@ namespace h3
                         twin = j;
                 ++s->frames;
                 if ( twin >= 0 ) {
-                    f = s->frame[twin];
+                    f = frame[twin];
                     continue;
                 }
                 if ( at + 32 > size ) {
@@ -473,7 +516,7 @@ namespace h3
                 for ( uint32_t y = 0; y < rows; ++y ) {
                     if ( !r.row( static_cast<int>( y ), row ) )
                         memset( row, 0, w );
-                    const uint32_t got = packRow( row, static_cast<int>( w ), kind, used, packed );
+                    const uint32_t got = packRow( row, static_cast<int>( w ), kind, s->used, packed );
                     if ( len + got > 65535 + rows * 2 || fill + len + got > ROOM ) {
                         ok = false;
                         lastError = "DEF frame too big";
@@ -492,27 +535,86 @@ namespace h3
         const uint64_t t1 = nowUs();
         stats.packUs += t1 - t0 - ( stats.writeUs - w0 );
         ok = ok && flush();
+        const uint64_t t2 = nowUs();
+        ok = ok && fileWrite( swap, swapEnd, s, bytes );
+        stats.writeUs += nowUs() - t2;
+        if ( ok ) {
+            w = { swapEnd, bytes };
+            swapEnd += bytes;
+            unsaved = true;
+        }
         bigFree( from );
         bigFree( out );
         bigFree( def );
+        bigFree( s );
         alive();
-        if ( !ok ) {
-            bigFree( s );
+        return ok;
+    }
+
+    Sprite * spriteLoad( const Lod & lod, const char * name )
+    {
+        if ( !sprites )
+            sprites = static_cast<Sprite **>( bigAlloc( MAX_SPRITES * sizeof( Sprite * ) ) );
+        if ( !sprites )
+            return nullptr;
+        for ( int i = 0; i < count; ++i )
+            if ( !strcasecmp( sprites[i]->name, name ) )
+                return sprites[i];
+        if ( count == MAX_SPRITES ) {
+            lastError = "too many sprites";
             return nullptr;
         }
-        for ( int i = 0; i < 256; ++i )
-            if ( used[i] )
-                paletteCount( s->rgb[i][0], s->rgb[i][1], s->rgb[i][2], used[i] );
-        tables += bytes;
-        sprites[count++] = s;
-        return s;
+        const int number = lod.find( name );
+        if ( number < 0 || static_cast<uint32_t>( number ) >= whereCount ) {
+            lastError = "not in the archive";
+            return nullptr;
+        }
+        Where & w = where[number];
+        if ( !w.at && !pack( lod, name, w ) )
+            return nullptr;
+        const uint32_t extra = w.bytes - sizeof( Record ), bytes = static_cast<uint32_t>( sizeof( Sprite ) + extra );
+        Record * r = static_cast<Record *>( bigAlloc( w.bytes ) );
+        Sprite * s = static_cast<Sprite *>( bigAlloc( bytes ) );
+        const uint64_t t = nowUs();
+        bool ok = r && s;
+        if ( !ok )
+            lastError = "no memory";
+        else if ( !fileRead( swap, w.at, r, w.bytes ) || strcasecmp( r->name, name ) || extra != r->frames * sizeof( Frame ) + r->groups * sizeof( Group ) ) {
+            lastError = "bad swap file";
+            w = {}; /* packed again the next time */
+            unsaved = true;
+            ok = false;
+        }
+        stats.readUs += nowUs() - t;
+        stats.readBytes += w.bytes;
+        if ( ok ) {
+            memset( s, 0, sizeof( Sprite ) );
+            memcpy( s->name, r->name, sizeof s->name );
+            s->fullW = r->fullW;
+            s->fullH = r->fullH;
+            s->frames = r->frames;
+            s->groups = r->groups;
+            s->frame = reinterpret_cast<Frame *>( s + 1 );
+            s->group = reinterpret_cast<Group *>( s->frame + s->frames );
+            memcpy( s->rgb, r->rgb, sizeof s->rgb );
+            memcpy( s->frame, r + 1, extra );
+            for ( int i = 0; i < 256; ++i )
+                if ( r->used[i] )
+                    paletteCount( r->rgb[i][0], r->rgb[i][1], r->rgb[i][2], r->used[i] );
+            tables += bytes;
+            sprites[count++] = s;
+        }
+        else
+            bigFree( s );
+        bigFree( r );
+        return ok ? s : nullptr;
     }
 
     void spritesRemap()
     {
         for ( int i = 0; i < count; ++i ) {
             for ( int c = 0; c < 256; ++c )
-                sprites[i]->lut[c] = paletteNearest( sprites[i]->rgb[c][0], sprites[i]->rgb[c][1], sprites[i]->rgb[c][2] );
+                sprites[i]->lut[c] = paletteQuick( sprites[i]->rgb[c][0], sprites[i]->rgb[c][1], sprites[i]->rgb[c][2] );
             alive();
         }
     }
@@ -589,23 +691,16 @@ namespace h3
         const uint8_t * p = raw + 12;
         px = static_cast<uint8_t *>( bigAlloc( n ) );
         if ( px && deep ) {
-            uint8_t * known = static_cast<uint8_t *>( bigAlloc( 32768 ) ); /* a colour is looked for once; 0: not yet */
-            if ( known )
-                memset( known, 0, 32768 );
-            for ( uint32_t i = 0; known && i < n; ++i, p += 3 ) {
-                uint8_t & k = known[( p[2] >> 3 ) << 10 | ( p[1] >> 3 ) << 5 | p[0] >> 3];
-                if ( !k )
-                    k = paletteNearest( ( p[2] & 0xF8 ) | p[2] >> 5, ( p[1] & 0xF8 ) | p[1] >> 5, ( p[0] & 0xF8 ) | p[0] >> 5 );
-                px[i] = k;
+            for ( uint32_t i = 0; i < n; ++i, p += 3 ) {
+                px[i] = paletteQuick( p[2], p[1], p[0] );
                 if ( !( i & 16383 ) )
                     alive();
             }
-            bigFree( known );
         }
         else if ( px ) {
             uint8_t lut[256];
             for ( int i = 0; i < 256; ++i )
-                lut[i] = paletteNearest( p[n + i * 3], p[n + i * 3 + 1], p[n + i * 3 + 2] );
+                lut[i] = paletteQuick( p[n + i * 3], p[n + i * 3 + 1], p[n + i * 3 + 2] );
             for ( uint32_t i = 0; i < n; ++i )
                 px[i] = lut[p[i]];
         }

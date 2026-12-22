@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -32,7 +33,7 @@ namespace
         }
         h3::viewSet( 0, 0, 0 );
         h3::stats = {};
-        h3::present( out, band, h3::WINDOW, 0, 0, nullptr );
+        h3::present( out, band, h3::WINDOW, 0, 0, nullptr, nullptr, 0 );
         const uint32_t first = h3::stats.pageBytes, firstPages = h3::stats.pages;
         h3::stats = {};
         double worst = 0, sum = 0;
@@ -49,7 +50,7 @@ namespace
                 y = h3::viewY() + 546 >= side ? side : h3::viewY();
             }
             h3::screenStep( 40 );
-            h3::present( out, band, h3::WINDOW, 0, 0, nullptr );
+            h3::present( out, band, h3::WINDOW, 0, 0, nullptr, nullptr, 0 );
             const double ms = ( h3::stats.pages - p ) * 0.9 + ( h3::stats.pageBytes - n ) / 3800.0;
             worst = ms > worst ? ms : worst;
             sum += ms;
@@ -60,6 +61,49 @@ namespace
                 cache / 1024, speed, firstPages, first / 1024, double( h3::stats.pages ) / frames, h3::stats.pageBytes / 1024.0 / frames, sum / frames,
                 worst, slow, frames );
     }
+
+    /* the kept picture must be the one drawn anew, whatever the view, the pointer and the clock did */
+    h3::Sprite * cursor;
+    int px, py;
+    void over( const h3::Band & b )
+    {
+        h3::draw( b, *cursor, 0, px, py );
+    }
+    bool keeps( const h3::Archives & a )
+    {
+        static uint8_t fresh[sizeof out];
+        cursor = h3::spriteLoad( a.sprites, "cradvntr.def" );
+        const h3::Frame & f = cursor->frame[0];
+        const auto draw = [&]( uint8_t * to ) {
+            const h3::Over o = { int16_t( px + f.x ), int16_t( py + f.y ), int16_t( f.w ), int16_t( f.h ), false };
+            h3::present( to, band, h3::SCALED, 0, 0, over, &o, 1 );
+        };
+        uint32_t r = 1, drawn = 0;
+        const auto random = [&]( const int n ) { return int( ( r = r * 1664525 + 1013904223 ) >> 8 ) % n; };
+        h3::touchAll();
+        for ( int i = 0; i < 600; ++i ) {
+            if ( random( 2 ) )
+                h3::viewMove( random( 81 ) - 40, random( 81 ) - 40 );
+            if ( random( 40 ) == 0 )
+                h3::viewSet( random( 4000 ), random( 4000 ), random( 2 ) );
+            if ( random( 2 ) )
+                px = random( 640 ), py = random( 480 );
+            h3::screenStep( random( 60 ) );
+            h3::stats = {};
+            draw( out );
+            drawn += h3::stats.drawnPx / 600;
+            memcpy( fresh, out, sizeof out );
+            h3::touchAll();
+            draw( out );
+            for ( size_t k = 0; k < sizeof out; ++k )
+                if ( out[k] != fresh[k] ) {
+                    printf( "  WRONG: picture %d differs at %zu,%zu\n", i, k % h3::OUT_W, k / h3::OUT_W );
+                    return false;
+                }
+        }
+        printf( "  the kept picture is right in 600 steps, %u of %u pixels drawn a step\n", drawn, h3::GAME_W * h3::GAME_H );
+        return true;
+    }
 }
 
 int main( int argc, char ** argv )
@@ -69,7 +113,7 @@ int main( int argc, char ** argv )
     const std::string to = argv[3];
     memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
     h3::Archives a;
-    if ( !a.open( argv[1] ) || !h3::swapOpen( ( to + "/swap.bin" ).c_str() ) || !h3::textLoad( a.pictures, "smalfont.fnt" ) )
+    if ( !a.open( argv[1] ) || !h3::swapOpen( ( to + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures, "smalfont.fnt" ) )
         return printf( "%s\n", h3::lastError ), 1;
     printf( "archives open: %zu KB\n", memoryNow / 1024 );
     int bad = 0;
@@ -93,10 +137,11 @@ int main( int argc, char ** argv )
         h3::screenDraw( { whole.data(), h3::GAME_W, 0, 0, h3::GAME_W, h3::GAME_H } );
         const std::string name = to + "/" + std::to_string( s );
         save( name + "-800x600.ppm", whole.data(), h3::GAME_W, h3::GAME_H );
-        h3::present( out, band, h3::WINDOW, 80, 60, nullptr );
+        h3::present( out, band, h3::WINDOW, 80, 60, nullptr, nullptr, 0 );
         save( name + "-window.ppm", out, h3::OUT_W, h3::OUT_H );
-        h3::present( out, band, h3::SCALED, 0, 0, nullptr );
+        h3::present( out, band, h3::SCALED, 0, 0, nullptr, nullptr, 0 );
         save( name + "-scaled.ppm", out, h3::OUT_W, h3::OUT_H );
+        bad += !keeps( a );
         if ( s == h3::ADVENTURE )
             for ( const uint32_t kb : { 4096, 3072, 2048, 1024, 512 } )
                 for ( const int speed : { 8, 32 } )
@@ -107,7 +152,7 @@ int main( int argc, char ** argv )
                 h3::stats = {};
                 for ( int i = 0; i < 1000; ++i ) {
                     h3::screenStep( 40 );
-                    h3::present( out, band, h3::WINDOW, 80, 60, nullptr );
+                    h3::present( out, band, h3::WINDOW, 80, 60, nullptr, nullptr, 0 );
                 }
                 printf( "  %4u KB: %u sprites read in 1000 frames, %u KB\n", kb, h3::stats.pages, h3::stats.pageBytes / 1024 );
             }

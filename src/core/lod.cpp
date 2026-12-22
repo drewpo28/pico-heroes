@@ -87,6 +87,15 @@ namespace h3
         return -1;
     }
 
+    uint32_t Lod::stamp() const
+    {
+        uint32_t h = 2166136261u ^ _count;
+        const uint32_t * p = reinterpret_cast<const uint32_t *>( _dir );
+        for ( uint32_t i = 0; i < _count * sizeof( Entry ) / 4; ++i )
+            h = ( h ^ p[i] ) * 16777619u;
+        return h;
+    }
+
     uint8_t * Lod::load( const char * name, uint32_t & size ) const
     {
         const int i = find( name );

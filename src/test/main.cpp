@@ -93,6 +93,7 @@ namespace
         static uint8_t rgb[256][3];
         memset( rgb[h3::PAL_WHITE], 255, 3 );
         screenClear( 0 );
+        h3::touchAll();
         screenPalette( rgb );
         for ( int i = 0; i < reportRow; ++i )
             screenText( 0, i, lines[i], h3::PAL_WHITE );
@@ -143,6 +144,23 @@ namespace
         }
     }
 
+    int overs( h3::Over * o )
+    {
+        static bool had;
+        static char was[sizeof figureLine];
+        int n = 0;
+        if ( cursor ) {
+            const h3::Frame & f = cursor->frame[0];
+            o[n++] = { static_cast<int16_t>( pointX * 4 / 5 + f.x ), static_cast<int16_t>( pointY * 4 / 5 + f.y ), static_cast<int16_t>( f.w ),
+                       static_cast<int16_t>( f.h ), false };
+        }
+        if ( figures || had )
+            o[n++] = { 0, 0, SCREEN_W, 16, strcmp( was, figureLine ) != 0 || had != figures };
+        had = figures;
+        strcpy( was, figureLine );
+        return n;
+    }
+
     void placeWindow()
     {
         constexpr int MX = h3::GAME_W - SCREEN_W, MY = h3::GAME_H - SCREEN_H, EDGE_PX = 24;
@@ -166,7 +184,9 @@ namespace
     void show()
     {
         placeWindow();
-        h3::present( h3screen, band, look == SCALE ? h3::SCALED : h3::WINDOW, winX, winY, over );
+        h3::Over o[2];
+        const int n = overs( o );
+        h3::present( h3screen, band, look == SCALE ? h3::SCALED : h3::WINDOW, winX, winY, over, o, n );
     }
 
     /* the cache's memory is lent to the loading: whole DEFs are unpacked then */
@@ -190,6 +210,7 @@ namespace
              static_cast<uint32_t>( st.inflateUs / 1000 ) );
         say( " pack %lu ms, swap %lu KB %lu ms, %d sprites", static_cast<uint32_t>( st.packUs / 1000 ), st.packedBytes / 1024,
              static_cast<uint32_t>( st.writeUs / 1000 ), h3::spriteCount() );
+        say( " palette %lu ms, recolouring %lu ms", static_cast<uint32_t>( st.paletteUs / 1000 ), static_cast<uint32_t>( st.remapUs / 1000 ) );
         say( " PSRAM free %u KB, palette %.1f dB", static_cast<unsigned>( frank_psram_free() / 1024 ), h3::palettePsnr() );
         while ( !h3::cacheSize( cacheKb * 1024 ) && cacheKb > 256 )
             cacheKb /= 2;
@@ -202,12 +223,13 @@ namespace
 
     struct Meter
     {
-        uint32_t frames = 0, worst = 0, pages, bytes;
+        uint32_t frames = 0, worst = 0, pages, bytes, px;
         uint64_t sum = 0, pageUs;
         Meter()
         {
             pages = h3::stats.pages;
             bytes = h3::stats.pageBytes;
+            px = h3::stats.drawnPx;
             pageUs = h3::stats.pageUs;
         }
         void frame()
@@ -223,7 +245,7 @@ namespace
         void tell( const char * what ) const
         {
             say( " %s: %.1f ms a frame, worst %.0f", what, sum / 1000.0 / frames, worst / 1000.0 );
-            say( "  of it card %.1f ms: %.1f sprites, %.1f KB", ( h3::stats.pageUs - pageUs ) / 1000.0 / frames,
+            say( "  drawn %.0f%%; card %.1f ms: %.1f sprites, %.1f KB", ( h3::stats.drawnPx - px ) / 4800.0 / frames, ( h3::stats.pageUs - pageUs ) / 1000.0 / frames,
                  static_cast<double>( h3::stats.pages - pages ) / frames, ( h3::stats.pageBytes - bytes ) / 1024.0 / frames );
         }
     };
@@ -276,6 +298,8 @@ namespace
             static const uint16_t sizes[] = { 4096, 2048, 1024 };
             for ( const int l : { FOLLOW, SCALE } )
                 for ( const uint32_t kb : sizes ) {
+                    if ( l == FOLLOW && kb != 2048 )
+                        continue;
                     look = l;
                     if ( !h3::cacheSize( kb * 1024 ) ) {
                         say( " no %lu KB for the cache", kb );
@@ -300,6 +324,22 @@ namespace
                     snprintf( what, sizeof what, "%s, cache %lu KB", l == SCALE ? "scaled" : "window", kb );
                     m.tell( what );
                 }
+            /* a walking hero's pace, a view that stands, and all of it drawn anew */
+            static const char * const pace[] = { "a step of 5 px", "standing", "all anew" };
+            for ( int k = 0; k < 3; ++k ) {
+                h3::viewSet( 0, h3::map().size * 16 - 273, 0 );
+                show();
+                Meter m;
+                for ( int i = 0; i < 200; ++i ) {
+                    if ( k == 0 )
+                        h3::viewMove( 5, 0 );
+                    if ( k == 2 )
+                        h3::touchAll();
+                    h3::screenStep( 40 );
+                    m.frame();
+                }
+                m.tell( pace[k] );
+            }
         }
         cacheKb = 2048;
         for ( const h3::Screen s : { h3::TOWN, h3::BATTLE, h3::HERO } )
@@ -460,7 +500,7 @@ int main()
         }
         char swap[40];
         snprintf( swap, sizeof swap, "%s/swap.bin", OWN );
-        ready = ready && h3::swapOpen( swap ) && h3::textLoad( archives.pictures, "smalfont.fnt" );
+        ready = ready && h3::swapOpen( swap, archives.sprites ) && h3::textLoad( archives.pictures, "smalfont.fnt" );
     }
     else
         h3::lastError = "no card";

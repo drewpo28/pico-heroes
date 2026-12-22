@@ -51,24 +51,34 @@ same clocks; pico-heroes2 itself now starts at 252 MHz (`./build.sh DV -slow`).
 
 ### On the board (DV, 504 MHz, hw-confirmed 2026-12-23)
 
-Myth and Legend, 16 px a frame; the card: 3.92 MB/s, a sprite of 2.5 KB in 1.04 ms.
+Myth and Legend, 16 px a frame; the card: 3.92 MB/s, a sprite of 2.5 KB in 1.04 ms. "Before" drew all
+of the screen in every frame.
 
-| | Window: mean, worst | Scaled 0.8: mean, worst | of it the card (scaled) |
-|---|---|---|---|
-| Adventure, cache 4 MB | 30.8, 59 ms | 49.5, 76 ms | 3.0 ms |
-| Adventure, cache 2 MB | 30.8, 51 ms | 49.6, 74 ms | 3.0 ms |
-| Adventure, cache 1 MB | 31.9, 59 ms | 51.5, 78 ms | 4.9 ms |
-| Town | 8.0, 8 ms | 20.2, 20 ms | 0 |
-| Battle | 11.8, 26 ms | 23.3, 23 ms | 0 |
-| Hero | 13.8, 14 ms | 27.9, 28 ms | 0 |
+| | Scaled before: mean, worst | Scaled now: mean, worst | of it the card | Window |
+|---|---|---|---|---|
+| Adventure, cache 4 MB | 49.5, 76 ms | 15.5, 34 ms | 2.8 ms | |
+| Adventure, cache 2 MB | 49.6, 74 ms | 15.5, 33 ms | 2.7 ms | 24.3, 42 ms |
+| Adventure, cache 1 MB | 51.5, 78 ms | 16.9, 34 ms | 4.0 ms | |
+| Adventure, 5 px a frame (a walking hero) | | 14.7, 27 ms | 2.6 ms | |
+| Adventure, standing | | 3.5, 13 ms | 0.6 ms | |
+| Adventure, all drawn anew | | 29.0, 45 ms | 0.1 ms | |
+| Town, hero | 20.2, 27.9 ms | 0 when nothing changes | 0 | 8.0, 13.7 ms |
+| Battle (all of it each time) | 23.3 ms | 23.5, 24 ms | 0 | 11.6, 26 ms |
 
-The swap costs little; 1-2 MB of cache are enough. The time goes into drawing: the adventure map
-is at 20 frames a second when scaled. Everything is redrawn in each frame now; a map that stands
-still and a scroll that keeps what is on the screen are the first things to gain from.
+How: the picture is kept. A scroll moves it (the view stands at multiples of 5 pixels, which are whole
+pixels when scaled) and draws what came in; things whose frame changed mark 20x20 blocks to draw.
+`h3host` checks 600 random steps against pictures drawn anew.
 
-Loading: adventure map 9.3 s (swap written 2.7, card read 1.4, inflate 1.2, packing 1.0, the rest,
-3 s, is not broken down), town 1.8, battle 3.4, hero 1.5. Packing once for all screens would take most
-of it away. PSRAM free with the adventure map loaded and no cache: 6.2 MB.
+The swap keeps what was packed (96 MB of file: all 2565 DEFs of the archive packed are 86):
+
+| Loading | First time | Afterwards |
+|---|---|---|
+| Adventure map | 9.9 s | 2.1 s |
+| Town | 1.8 s | 1.4 s |
+| Battle | 3.4 s | 0.9 s |
+
+Of the 2.1 s making the palette is 1.0. PSRAM free with the adventure map loaded and no cache: 6.2 MB.
+Two DEFs do not go into the swap's format (a frame over 64 KB): OVSLOT and TPMrkS.
 
 ## 800x600 on a 640x480 screen
 
@@ -94,13 +104,13 @@ its server alone, live heap (64 bits; pointers of 32 bits would take perhaps 40-
 
 The AI, the client and its pictures are not in it: the client aborted when the game started, before
 a turn was played. The rules alone are two times all the PSRAM even at 32 bits: **VCMI as it is does
-not fit.** So the proposal is **an engine of our own** on `src/core`, with compact tables made from
+not fit.** So there is **an engine of our own** (drew, 2026-12-23) on `src/core`, with compact tables made from
 the game's own text files, and VCMI as the reference for the rules (its licence allows taking code).
 
 ## Stages
 
 1. The test firmware, its figures from DV. **Done.**
-2. Faster scaled adventure map; the sprites packed into the swap once.
+2. Faster scaled adventure map; the sprites packed into the swap once. **Done.**
 3. A hero walks the adventure map; then towns, battles, saves, the AI, sound.
 
 Left for later: town buildings (their places are in the game's exe, so the town is empty here),

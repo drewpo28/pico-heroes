@@ -106,6 +106,16 @@ namespace h3
         return static_cast<uint8_t>( nearestOf( r, g, b, PAL_FREE, 256 ) );
     }
 
+    /* the counters' memory: they are done with when this is used */
+    uint8_t paletteQuick( const int r, const int g, const int b )
+    {
+        const int cell = ( r >> 3 ) << 10 | ( g >> 3 ) << 5 | b >> 3;
+        uint8_t & k = reinterpret_cast<uint8_t *>( counts )[cell]; /* 0: not looked for yet, and never an answer */
+        if ( !k )
+            k = paletteNearest( ( r & 0xF8 ) | r >> 5, ( g & 0xF8 ) | g >> 5, ( b & 0xF8 ) | b >> 5 );
+        return k;
+    }
+
     float palettePsnr()
     {
         return psnr;
@@ -197,6 +207,7 @@ namespace h3
             psnr = error > 0 ? static_cast<float>( 10 * std::log10( 255.0 * 255.0 * total / error ) ) : 99;
             bigFree( list );
         }
+        memset( counts, 0, CELLS );
         for ( int i = 0; i < 256; ++i ) {
             const uint8_t * p = palette[i];
             shade[0][i] = paletteNearest( p[0] * 3 / 4, p[1] * 3 / 4, p[2] * 3 / 4 );

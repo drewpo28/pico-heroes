@@ -23,7 +23,9 @@ namespace h3
 
     File * fileOpen( const char * name, const bool create )
     {
-        FILE * f = fopen( name, create ? "w+b" : "rb" );
+        FILE * f = fopen( name, create ? "r+b" : "rb" );
+        if ( !f && create )
+            f = fopen( name, "w+b" );
         if ( !f && !create ) { /* the card's file system does not tell cases apart */
             const std::string s = name;
             const size_t cut = s.rfind( '/' );
