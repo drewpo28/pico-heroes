@@ -193,7 +193,8 @@ namespace h3
         void evict( const uint32_t at )
         {
             const Slot * s = reinterpret_cast<const Slot *>( cache + at );
-            s->owner->cached = 0;
+            if ( s->owner ) /* its sprite may have gone */
+                s->owner->cached = 0;
         }
 
         /* room for n bytes at the head of the ring; the oldest frames go */
@@ -377,9 +378,11 @@ namespace h3
 
     void spritesRelease( const int mark )
     {
-        cacheSize( cacheBytes );
         while ( count > own ) {
             Sprite * s = sprites[--count];
+            for ( int f = 0; f < s->frames; ++f )
+                if ( s->frame[f].cached )
+                    reinterpret_cast<Slot *>( cache + s->frame[f].cached - 1 )->owner = nullptr;
             tables -= static_cast<uint32_t>( sizeof( Sprite ) + s->frames * sizeof( Frame ) + s->groups * sizeof( Group ) );
             bigFree( s );
         }
@@ -724,8 +727,16 @@ namespace h3
         }
         const uint8_t * p = raw + 12;
         if ( deep )
-            for ( uint32_t i = 0; i < n; ++i, p += 3 )
-                paletteCount( p[2], p[1], p[0], 1 );
+            for ( uint32_t i = 0; i < n; ) { /* the neighbours are often alike, and the counters are in PSRAM */
+                const uint32_t v = ( p[0] | p[1] << 8 | p[2] << 16 ) & 0xF8F8F8;
+                const uint8_t * const first = p;
+                uint32_t run = 0;
+                do
+                    ++run, p += 3;
+                while ( i + run < n && ( ( p[0] | p[1] << 8 | p[2] << 16 ) & 0xF8F8F8 ) == v );
+                paletteCount( first[2], first[1], first[0], run );
+                i += run;
+            }
         else {
             static uint32_t used[256] H3_COLD;
             memset( used, 0, sizeof used );
@@ -747,8 +758,14 @@ namespace h3
         const uint8_t * p = raw + 12;
         px = static_cast<uint8_t *>( bigAlloc( n ) );
         if ( px && deep ) {
+            uint32_t was = ~0u;
+            uint8_t is = 0;
             for ( uint32_t i = 0; i < n; ++i, p += 3 ) {
-                px[i] = paletteQuick( p[2], p[1], p[0] );
+                const uint32_t v = ( p[0] | p[1] << 8 | p[2] << 16 ) & 0xF8F8F8;
+                if ( v != was )
+                    is = paletteQuick( p[2], p[1], p[0] );
+                was = v;
+                px[i] = is;
                 if ( !( i & 16383 ) )
                     alive();
             }

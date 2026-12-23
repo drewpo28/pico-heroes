@@ -1439,6 +1439,7 @@ namespace h3
         sceneCover( nullptr );
         for ( Image * i : images )
             i->drop();
+        cacheSize( 0 ); /* the town's is another size */
         spritesRelease( t.mark );
         paletteBack( t.palette );
         inksFind();

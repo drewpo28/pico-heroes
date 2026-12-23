@@ -60,7 +60,11 @@ namespace h3
     };
     constexpr int ABLE = 8; /* a hero has no more */
 
-    struct Extra /* a town's or a hero's, one in a prison too */
+    /* Artifacts: 0 none, then the game's numbers; a scroll is ART_SCROLL + its spell, a place that a combined one takes ART_LOCK + the place it is at */
+    constexpr int WORN = 19, PACK = 64;
+    constexpr uint16_t ART_SCROLL = 0x100, ART_LOCK = 0x8000;
+
+    struct Extra /* a town's or a hero's, one in a prison too; or what guards a thing, and what it gives */
     {
         char name[24]; /* "": to be made up */
         Force army[ARMY];
@@ -77,6 +81,10 @@ namespace h3
         uint32_t teaches;          /* a witch: bits of what she may */
         uint8_t spells[9];         /* bits: a hero's, or what a town's guild must have */
         uint8_t never[9];          /* and what it must not */
+        bool ownArts, book;        /* a hero's artifacts are the map's; has he a book */
+        uint16_t worn[WORN], pack[16]; /* pack[0]: what monsters have with them */
+        int goods[7];              /* and these */
+        uint32_t text;             /* what the map says there, in Map::text; 0: nothing */
     };
     constexpr uint16_t NO_EXTRA = 0xFFFF;
 
@@ -111,12 +119,15 @@ namespace h3
         uint8_t heroes[20] = {}; /* a bit for each that may be hired */
         uint8_t noSpells[9] = {}; /* a bit for each that is not in this game */
         uint32_t noAble = 0;      /* and for each secondary skill */
+        uint8_t noArts[18] = {};  /* and for each artifact */
         char name[64] = "";
         Tile * tile = nullptr;
         Kind * kind = nullptr;
         Thing * thing = nullptr; /* in the order they are drawn */
         int extras = 0;
         Extra * extra = nullptr;
+        char * text = nullptr; /* of all the extras, each ends with a 0 */
+        uint32_t texts = 0;
         char * about = nullptr; /* what the map's author says of it; nullptr: nothing */
         uint32_t left = 0; /* bytes after the last thing read: 0..some for a map read right */
 
@@ -134,6 +145,10 @@ namespace h3
 
     private:
         int kindRoom = 0, extraRoom = 0;
+        uint32_t textRoom = 0;
+    public:
+        uint32_t addText( const uint8_t * from, uint32_t n ); /* its place, 0: none */
+    private:
         bool addExtra( const Extra & e );
         bool parse( const uint8_t * data, uint32_t n );
     };

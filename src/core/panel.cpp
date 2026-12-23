@@ -158,7 +158,7 @@ namespace h3
             p.face[world().now].large.draw( b, BOX_X + 3, BOX_Y + 2 );
             textDraw( b, BOX_X + 66, BOX_Y + 1, h.name, PAL_WHITE );
             for ( int i = 0; i < 4; ++i ) {
-                snprintf( s, sizeof s, "%u", h.skill[i] );
+                snprintf( s, sizeof s, "%d", h.value( i ) );
                 textMiddle( b, BOX_X + 76 + 28 * i, BOX_Y + 50, s, PAL_WHITE );
             }
             snprintf( s, sizeof s, "%d", h.mana );

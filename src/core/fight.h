@@ -234,7 +234,20 @@ namespace h3
         bool book;
         int power, mana;
         uint8_t spells[9];
+        /* what his artifacts do */
+        int8_t cheer, fortune, quick; /* morale, luck, speed */
+        uint8_t shooting, resisting, raising; /* % */
+        uint8_t harm[4], lasting;    /* % of the damage by School's bits; rounds */
+        uint8_t life, lifePart, heals, dragons;
+        uint8_t ceiling, ward;       /* levels of spells; 0: none */
+        bool noMorale, noLuck, noMagic, noRetreat, bare, company, farShots, wallShots, endless, betterDead;
+        uint8_t immune[9], expert[9]; /* bits of spells; expert: he casts it so whatever he has learnt */
+        struct
+        {
+            uint8_t id, power;
+        } opens[4];
     };
+    FightSide fightSide( const Hero & h ); /* all but the army */
     enum Wants : uint8_t /* what a spell is to be aimed at */
     {
         WANTS_NOTHING, /* it is cast at once */
@@ -281,6 +294,7 @@ namespace h3
         void begin( const FightSide & left, const FightSide & right, uint8_t ground, bool shore, uint32_t seed, const Siege & siege = {} );
         bool act( const Order & o ); /* false: it cannot be done, nothing happened */
         Order think() const;         /* what the computer would do */
+        bool canFlee() const { return !side[0].noRetreat && !side[1].noRetreat; }
         void flee();                 /* the attacker leaves the field */
 
         const Nature & nature( int i ) const
@@ -288,6 +302,9 @@ namespace h3
             return NATURES[f[i].who];
         }
         int speed( int i ) const;
+        int guard( int i ) const; /* its defense */
+        int full( int i ) const; /* the life of one of them, unhurt */
+        bool dragon( int i ) const { return ( f[i].who >= 26 && f[i].who <= 27 ) || ( f[i].who >= 68 && f[i].who <= 69 ) || ( f[i].who >= 82 && f[i].who <= 83 ) || ( f[i].who >= 132 && f[i].who <= 135 ); }
         int tail( int i, int at ) const; /* -1: it has none */
         int tail( int i ) const
         {
@@ -345,6 +362,7 @@ namespace h3
 
     private:
         void open(); /* the first round */
+        void opening(); /* spells of artifacts */
         void machines(); /* the towers and the catapult, before all others */
         bool throwAt( int who, int part ); /* false: nothing is left to break */
         void breakWall( Told how, int who, int part, int much );
@@ -365,7 +383,6 @@ namespace h3
         /* ---- */
         void dicesOf( int i, int & low, int & high ) const; /* of one of them */
         int strength( int i, int j, bool shot ) const;
-        int guard( int i ) const;
         bool takes( int id, int grade, int j ) const;
         bool resists( int j );
         void charm( int j, int id, int turns, int grade );
@@ -389,5 +406,5 @@ namespace h3
     /* the places of the stacks that wild creatures make, by how strong the hero is against them */
     void fightSplit( int who, int many, double ratio, Force * to );
     double armyStrength( const Force * army );
-    int armyMorale( const Force * army ); /* by how its creatures get on */
+    int armyMorale( const Force * army, bool company = false ); /* company: those that are not evil are as of one town */ /* by how its creatures get on */
 }

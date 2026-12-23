@@ -4,6 +4,7 @@
  */
 #include "meet.h"
 
+#include "doll.h"
 #include "panel.h"
 
 #include <algorithm>
@@ -34,7 +35,8 @@ namespace h3
             int mark;
             uint32_t cache;
             Image back, face[2];
-            Sprite *army, *split, *okay, *skills;
+            Sprite *army, *split, *okay, *skills, *ables;
+            Doll doll[2];
             int from; /* the chosen cell, -1 */
             Act armed;
             char status[96];
@@ -74,9 +76,12 @@ namespace h3
                 textMiddle( b, NAMES_X[k], 17, s, PAL_WHITE );
                 t.face[k].draw( b, FACES_X[k], FACES_Y );
                 for ( int i = 0; i < 4; ++i ) {
-                    snprintf( s, sizeof s, "%u", h.skill[i] );
+                    snprintf( s, sizeof s, "%d", h.value( i ) );
                     textMiddle( b, k ? 446 : 352, 28 + 36 * i, s, PAL_WHITE );
                 }
+                for ( int i = 0; i < ABLE; ++i )
+                    if ( const Able & a = h.able[i]; a.level )
+                        put( b, t.ables, a.what * 3 + a.level + 2, 32 + 36 * i + 454 * k, 88 );
                 for ( int i = 0; i < ARMY; ++i ) {
                     const Force & f = h.army[i];
                     const int x = CELLS_X[k] + STEP * i;
@@ -89,6 +94,8 @@ namespace h3
                     textDraw( b, x + CELL - textWidth( s ), CELLS_Y + CELL - 12, s, PAL_WHITE );
                 }
             }
+            for ( int k = 0; k < 2; ++k )
+                dollDraw( b, t.doll[k] );
             for ( int i = 0; i < 4; ++i )
                 put( b, t.skills, i, 385, 19 + 36 * i );
             for ( int i = 0; i < ACTS; ++i )
@@ -135,8 +142,7 @@ namespace h3
     bool meetOpen( const Archives & a, const int left, const int right )
     {
         t = {};
-        t.cache = cacheSize();
-        cacheSize( 0 ); /* its memory is lent to the loading */
+        t.cache = cacheLend( 1280 * 1024 );
         t.palette = paletteKeep();
         if ( !t.palette ) {
             cacheGive( t.cache );
@@ -147,6 +153,8 @@ namespace h3
         t.open = true;
         t.who[0] = left;
         t.who[1] = right;
+        t.doll[0] = { left, -334, 151, 0 };
+        t.doll[1] = { right, 98, 151, 0 };
         t.from = -1;
         t.armed = NO_ACT;
         lastError = nullptr;
@@ -158,6 +166,7 @@ namespace h3
         }
         ok = ok && ( t.army = spriteLoad( a.sprites, "cprsmall.def" ) ) && ( t.split = spriteLoad( a.sprites, "tsbtns.def" ) )
              && ( t.okay = spriteLoad( a.sprites, "iokay.def" ) ) && ( t.skills = spriteLoad( a.sprites, "pskil32.def" ) )
+             && ( t.ables = spriteLoad( a.sprites, "secsk32.def" ) ) && dollLoad( a )
              && spriteLoad( a.sprites, "cradvntr.def" ) && swapSync();
         if ( ok )
             inksCount();
@@ -182,10 +191,10 @@ namespace h3
     {
         if ( !t.open )
             return;
+        dollStop();
         sceneCover( nullptr );
         for ( Image * i : { &t.back, &t.face[0], &t.face[1] } )
             i->drop();
-        cacheSize( 0 );
         spritesRelease( t.mark );
         paletteBack( t.palette );
         inksFind();
@@ -210,6 +219,11 @@ namespace h3
             const int c = cellAt( x, y );
             if ( c >= 0 )
                 clickCell( c );
+            for ( int k = 0; k < 2 && c < 0; ++k )
+                if ( const int at = dollAt( t.doll[k], x, y ); at >= 0 ) {
+                    status( dollClick( t.doll, 2, k, at ) ? "" : "It is not worn there, or the pack is full" );
+                    touch( 324, 0, 152, 160 ); /* the skills */
+                }
         }
         else if ( t.armed != NO_ACT ) {
             const bool in = under == t.armed;
@@ -240,6 +254,9 @@ namespace h3
             const Creature & k = worldCreature( cell( c ).who );
             snprintf( s, sizeof s, "%u %s", cell( c ).many, cell( c ).many == 1 ? k.name : k.plural );
         }
+        for ( int k = 0; k < 2 && c < 0; ++k )
+            if ( const int at = dollAt( t.doll[k], x, y ); at >= 0 )
+                dollName( t.doll[k], at, s, sizeof s );
         status( s );
     }
 

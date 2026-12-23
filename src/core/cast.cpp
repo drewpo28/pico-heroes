@@ -99,12 +99,12 @@ namespace h3
 
     int Fight::guard( const int i ) const
     {
-        return std::max( 0, worldCreature( f[i].who ).defense + side[f[i].side].defense + effect( i, STONE_SKIN ) + effect( i, PRAYER ) - f[i].rays - ( siege.fort > 1 && ( wet( i, f[i].at ) || ( tail( i ) >= 0 && wet( i, tail( i ) ) ) ) ? 3 : 0 ) );
+        return std::max( 0, worldCreature( f[i].who ).defense + side[f[i].side].defense + ( dragon( i ) ? side[f[i].side].dragons : 0 ) + effect( i, STONE_SKIN ) + effect( i, PRAYER ) - f[i].rays - ( siege.fort > 1 && ( wet( i, f[i].at ) || ( tail( i ) >= 0 && wet( i, tail( i ) ) ) ) ? 3 : 0 ) );
     }
 
     int Fight::strength( const int i, const int j, const bool shot ) const
     {
-        int n = worldCreature( f[i].who ).attack + side[f[i].side].attack + effect( i, PRAYER ) - effect( i, WEAKNESS ) + effect( i, shot ? PRECISION : BLOODLUST );
+        int n = worldCreature( f[i].who ).attack + side[f[i].side].attack + ( dragon( i ) ? side[f[i].side].dragons : 0 ) + effect( i, PRAYER ) - effect( i, WEAKNESS ) + effect( i, shot ? PRECISION : BLOODLUST );
         if ( under( i, FRENZY ) )
             n += guard( i ) * effect( i, FRENZY ) / 100;
         if ( under( i, SLAYER ) && nature( j ).king && nature( j ).king - 1 <= f[i].grade[SLAYER - SHIELD] )
@@ -117,7 +117,7 @@ namespace h3
     int Fight::grade( const int s, const int id ) const
     {
         static const uint8_t school[4] = { EARTH_MAGIC, WATER_MAGIC, FIRE_MAGIC, AIR_MAGIC };
-        int n = 0;
+        int n = has( side[s].expert, id ) ? 3 : 0;
         for ( int k = 0; k < 4; ++k )
             if ( worldSpell( id ).schools >> k & 1 )
                 n = std::max<int>( n, side[s].can[school[k]] );
@@ -144,6 +144,11 @@ namespace h3
         const FightSide & s = side[mine()];
         if ( !s.hero || !s.book || !has( s.spells, id ) )
             return "The hero does not know this spell";
+        if ( side[0].noMagic || side[1].noMagic )
+            return "An artifact lets nobody cast spells here";
+        for ( const FightSide & k : side )
+            if ( k.ceiling && worldSpell( id ).level > k.ceiling )
+                return "An artifact lets nobody cast such strong spells here";
         if ( cast[mine()] )
             return "The hero has cast a spell in this round already";
         if ( s.mana < price( mine(), id ) )
@@ -200,16 +205,21 @@ namespace h3
             return true;
         if ( machine( j ) && ( one( id, { IMPLOSION, DEATH_RIPPLE, RESURRECTION, ANIMATE_DEAD, SACRIFICE, BLOODLUST, HASTE, SLOW, COUNTERSTRIKE, TELEPORT, CLONE } ) ) )
             return false;
-        const int above = std::max<int>( n.above, under( j, ANTI_MAGIC ) ? effect( j, ANTI_MAGIC ) - 1 : 0 );
+        const FightSide & own = side[f[j].side];
+        const bool bare = side[0].bare || side[1].bare;
+        const uint16_t ward = bare ? 0 : n.ward;
+        if ( has( own.immune, id ) )
+            return false;
+        const int above = std::max<int>( { bare ? 0 : n.above, own.ward, under( j, ANTI_MAGIC ) ? effect( j, ANTI_MAGIC ) - 1 : 0 } );
         if ( s.level <= above )
             return false;
-        if ( ( s.schools == FIRE && n.ward & NO_FIRE ) || ( id == BLIND && n.ward & NO_BLIND ) )
+        if ( ( s.schools == FIRE && ward & NO_FIRE ) || ( id == BLIND && ward & NO_BLIND ) )
             return false;
-        if ( ( n.ward & OF_WATER && one( id, { ICE_BOLT, FROST_RING } ) ) || ( n.ward & OF_AIR && id == METEORS )
-             || ( n.ward & OF_EARTH && one( id, { LIGHTNING, CHAIN, ARMAGEDDON, TITANS_BOLT } ) ) )
+        if ( ( ward & OF_WATER && one( id, { ICE_BOLT, FROST_RING } ) ) || ( ward & OF_AIR && id == METEORS )
+             || ( ward & OF_EARTH && one( id, { LIGHTNING, CHAIN, ARMAGEDDON, TITANS_BOLT } ) ) )
             return false;
         const bool dead = ( n.does & UNDEAD ) != 0, thing = ( n.does & LIFELESS ) != 0;
-        if ( m.traits & MINDS && ( dead || thing || n.ward & NO_MIND ) )
+        if ( m.traits & MINDS && ( dead || thing || ward & NO_MIND ) )
             return false;
         if ( ( m.traits & LIVING && dead ) || ( m.traits & ARCHERS && !( n.does & SHOOTS ) ) )
             return false;
@@ -303,7 +313,7 @@ namespace h3
             }
             if ( id == HYPNOTIZE && j >= 0 ) {
                 const FightSide & s = side[mine()];
-                if ( ( f[j].many - 1 ) * worldCreature( f[j].who ).hp + f[j].hp > s.power * worldSpell( id ).power + worldSpell( id ).effect[g] )
+                if ( ( f[j].many - 1 ) * full( j ) + f[j].hp > s.power * worldSpell( id ).power + worldSpell( id ).effect[g] )
                     return false;
             }
             return j >= 0 && ( team( j ) == mine() ) == ( ( m.traits & GOOD ) != 0 ) && takes( id, g, j );
@@ -312,7 +322,7 @@ namespace h3
         case HEAL: {
             if ( j < 0 || team( j ) != mine() || !takes( id, g, j ) )
                 return false;
-            bool ill = f[j].hp < worldCreature( f[j].who ).hp;
+            bool ill = f[j].hp < full( j );
             for ( int k = 0; k < CHARMS; ++k )
                 ill |= f[j].turns[k] && magic( SHIELD + k ).traits & BAD;
             return ill;
@@ -321,7 +331,7 @@ namespace h3
             const int d = lying( hex, mine() );
             const Creature * const c = d < 0 ? nullptr : &worldCreature( f[d].who );
             const int life = side[mine()].power * worldSpell( id ).power + worldSpell( id ).effect[g];
-            return c && takes( id, g, d ) && ( f[d].many ? c->hp - f[d].hp : 0 ) + life >= c->hp;
+            return c && takes( id, g, d ) && ( f[d].many ? full( d ) - f[d].hp : 0 ) + life >= full( d );
         }
         case TRADE: {
             const int d = lying( hex, mine() );
@@ -369,7 +379,11 @@ namespace h3
             return SIEGES[siege.type].hurts;
         double sum = ( side[s].power * p.power + p.effect[g] ) * ( 100 + 5 * side[s].can[SORCERY] ) / 100.0;
         static const uint8_t from[4] = { FROM_EARTH, FROM_WATER, FROM_FIRE, FROM_AIR };
-        int part = 100;
+        int part = 100, more = 0;
+        for ( int k = 0; k < 4; ++k )
+            if ( p.schools >> k & 1 )
+                more = std::max<int>( more, side[s].harm[k] );
+        sum = sum * ( 100 + more ) / 100;
         for ( int k = 0; k < 4; ++k )
             if ( p.schools >> k & 1 && under( j, from[k] ) )
                 part = std::min( part, effect( j, from[k] ) );
@@ -383,7 +397,9 @@ namespace h3
     bool Fight::resists( const int j )
     {
         static const uint8_t percent[4] = { 0, 5, 10, 20 };
-        int n = nature( j ).resist + percent[side[f[j].side].can[RESISTANCE]], aura = 0;
+        if ( side[0].bare || side[1].bare )
+            return false;
+        int n = nature( j ).resist + percent[side[f[j].side].can[RESISTANCE]] + side[f[j].side].resisting, aura = 0;
         for ( int k = 0; k < count; ++k )
             if ( k != j && f[k].many && f[k].side == f[j].side && nature( k ).ward & AURA )
                 for ( const int a : { static_cast<int>( f[j].at ), tail( j ) } )
@@ -434,7 +450,7 @@ namespace h3
     void Fight::raise( const int j, const int64_t life, const bool forNow )
     {
         Fighter & t = f[j];
-        const int full = worldCreature( t.who ).hp, before = t.many;
+        const int full = this->full( j ), before = t.many;
         const int64_t had = t.many ? int64_t( t.many - 1 ) * full + t.hp : 0, all = std::min( had + life, int64_t( t.was ) * full );
         if ( !t.many ) {
             memset( t.turns, 0, sizeof t.turns );
@@ -465,7 +481,7 @@ namespace h3
             return -1;
         ++count;
         t.many = t.was = static_cast<uint16_t>( std::max( 1, many ) );
-        t.hp = static_cast<int16_t>( worldCreature( who ).hp );
+        t.hp = static_cast<int16_t>( full( i ) );
         t.at = static_cast<uint8_t>( best );
         t.slot = NO_HEX;
         t.shots = static_cast<uint8_t>( std::min<int>( worldCreature( who ).shots, 255 ) );
@@ -535,6 +551,19 @@ namespace h3
             add( TOLD_SPOTS, -1, -1, 0, 0 );
     }
 
+    void Fight::opening()
+    {
+        for ( int s = 0; s < 2; ++s )
+            for ( const auto & o : side[s].opens )
+                if ( o.id ) {
+                    add( TOLD_CAST, -1, -1, NO_HEX, NO_HEX, o.id );
+                    const bool good = spellMood( o.id ) > 0;
+                    for ( int j = 0; j < count; ++j )
+                        if ( f[j].many && ( f[j].side == s ) == good && takes( o.id, 3, j ) && ( good || !resists( j ) ) )
+                            charm( j, o.id, o.power, 3 );
+                }
+    }
+
     bool Fight::castSpell( const int id, const int hex, const int to )
     {
         if ( cannot( id ) )
@@ -546,7 +575,7 @@ namespace h3
         const Spell & s = worldSpell( id );
         const Magic & m = magic( id );
         FightSide & hero = side[me];
-        const int turns = std::max( 1, std::min( hero.power, 250 ) ), sum = hero.power * s.power + s.effect[g];
+        const int turns = std::max( 1, std::min( hero.power + hero.lasting, 250 ) ), sum = hero.power * s.power + s.effect[g];
         hero.mana -= price( me, id );
         cast[me] = true;
         add( TOLD_CAST, -1, -1, to, w == WANTS_NOTHING ? static_cast<int>( NO_HEX ) : hex, id );
@@ -638,7 +667,7 @@ namespace h3
             for ( int j = 0; j < count; ++j )
                 if ( f[j].many && ( w == WANTS_NOTHING ? team( j ) == me && takes( id, g, j ) : j == at( hex ) ) ) {
                     wither( j, -1 );
-                    raise( j, std::min( sum, worldCreature( f[j].who ).hp - f[j].hp ), false );
+                    raise( j, std::min( sum, full( j ) - f[j].hp ), false );
                 }
             break;
         case RAISE:
@@ -646,7 +675,7 @@ namespace h3
             break;
         case TRADE: {
             const int j = at( to ), d = lying( hex, me );
-            const int64_t life = int64_t( hero.power + worldCreature( f[j].who ).hp + s.effect[g] ) * f[j].many;
+            const int64_t life = int64_t( hero.power + full( j ) + s.effect[g] ) * f[j].many;
             const int gone = f[j].many;
             f[j].many = 0;
             f[j].hp = 0;

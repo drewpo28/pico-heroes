@@ -7,8 +7,7 @@ namespace h3
 {
     bool Box::begin( const Archives & a )
     {
-        cache = cacheSize();
-        cacheSize( 0 ); /* its memory is lent to the loading */
+        cache = cacheLend( 768 * 1024 );
         mark = spritesMark();
         open = true;
         lastError = nullptr;
@@ -29,7 +28,7 @@ namespace h3
         x = ( GAME_W - w ) / 2;
         y = std::max( 0, ( GAME_H - h ) / 2 );
         cacheGive( cache );
-        sceneCover( draw );
+        sceneWindow( draw, x, y, w, h );
         return true;
     }
 
@@ -41,7 +40,6 @@ namespace h3
         sceneCover( nullptr );
         back.drop();
         frame = nullptr;
-        cacheSize( 0 );
         spritesRelease( mark );
         cacheGive( cache );
     }

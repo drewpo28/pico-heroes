@@ -1504,7 +1504,7 @@ namespace h3
             const FightSide & s = t.fight.side[o.side];
             const int times = t.fight.machine( i ) ? s.attack + 1 : 1; /* the ballista's blows */
             snprintf( t.title, sizeof t.title, "%s", nameOf( i, o.many ) );
-            int n = snprintf( t.says, sizeof t.says, "%u of %u, the first has %d of %u life\nAttack %u%+d, defense %u%+d\nDamage %u-%u, speed %d", o.many, o.was, o.hp, c.hp, c.attack,
+            int n = snprintf( t.says, sizeof t.says, "%u of %u, the first has %d of %u life\nAttack %u%+d, defense %u%+d\nDamage %u-%u, speed %d", o.many, o.was, o.hp, t.fight.full( i ), c.attack,
                               s.attack, c.defense, s.defense, c.low * times, c.high * times, t.fight.speed( i ) );
             if ( c.shots )
                 n += snprintf( t.says + n, sizeof t.says - n, ", shots %u", o.shots );
@@ -1530,19 +1530,22 @@ namespace h3
                     t.experience += f.f[i].guest ? 0 : ( f.f[i].was - f.f[i].many + f.f[i].risen ) * worldCreature( f.f[i].who ).hp;
             t.experience = f.winner ? 0 : worldLearnt( world().hero(), t.experience );
             t.raised = { NOBODY, 0 };
-            if ( const int skill = f.side[0].can[NECROMANCY]; skill && !f.winner ) {
+            const int skill = f.side[0].can[NECROMANCY], cloak = f.side[0].betterDead;
+            if ( ( skill || cloak ) && !f.winner ) {
+                static const uint8_t DEAD[4] = { SKELETON, 58, 60, 64 }; /* with the cloak: walking dead, wights, liches */
+                const int who = DEAD[cloak ? skill : 0], full = worldCreature( who ).hp;
                 int life = 0;
-                const int full = worldCreature( SKELETON ).hp;
                 for ( int i = 0; i < f.count; ++i )
                     if ( f.f[i].side && !f.f[i].guest )
                         life += ( f.f[i].was - f.f[i].many + f.f[i].risen ) * std::min<int>( full, worldCreature( f.f[i].who ).hp );
-                t.raised = { SKELETON, static_cast<uint16_t>( std::max( 1, std::min( life * skill / 10 / full, 9999 ) ) ) };
+                const int part = std::min( 10 * skill + f.side[0].raising, 100 );
+                t.raised = { static_cast<uint16_t>( who ), static_cast<uint16_t>( std::max( 1, std::min( static_cast<int>( int64_t( life ) * part / 100 / full ), 9999 ) ) ) };
             }
             if ( !f.winner ) {
                 const int n = snprintf( t.ending, sizeof t.ending, "A glorious victory!\nFor valor in combat, %s receives %d experience.", t.left, t.experience );
                 if ( t.raised.many )
                     snprintf( t.ending + n, sizeof t.ending - n, "\nNecromancy raises %u of the enemy's dead as %s.", t.raised.many,
-                              t.raised.many == 1 ? worldCreature( SKELETON ).name : worldCreature( SKELETON ).plural );
+                              t.raised.many == 1 ? worldCreature( t.raised.who ).name : worldCreature( t.raised.who ).plural );
             }
             else if ( f.fled )
                 snprintf( t.ending, sizeof t.ending, "The cowardly %s flees from battle.", t.left );
@@ -1714,20 +1717,9 @@ namespace h3
         t.luck = what.seed | 1;
         t.aim.about = t.aim.hex = t.aim.tail = -1;
         const Hero & h = world().hero();
-        FightSide side[2] = {};
+        FightSide side[2] = { fightSide( h ), {} };
         for ( int s = 0; s < 2; ++s )
             memcpy( side[s].army, what.army[s], sizeof side[s].army );
-        side[0].hero = true;
-        side[0].attack = h.skill[0];
-        side[0].defense = h.skill[1];
-        side[0].book = h.book;
-        side[0].power = h.skill[2];
-        side[0].mana = h.mana;
-        side[0].machines = h.machines;
-        for ( const Able & k : h.able )
-            if ( k.level )
-                side[0].can[k.what] = k.level;
-        memcpy( side[0].spells, h.spells, sizeof h.spells );
         t.fight.begin( side[0], side[1], what.ground, what.shore, what.seed, what.siege );
         const Siege & siege = t.fight.siege;
         const SiegeFacts & walls = SIEGES[siege.type];
@@ -2079,6 +2071,11 @@ namespace h3
             t.pause = 0;
             touch( 0, FIELD_H, GAME_W, GAME_H - FIELD_H );
         }
+        else if ( k == 'r' && t.fight.winner < 0 && !t.fight.canFlee() ) {
+            snprintf( t.title, sizeof t.title, "%s", t.left );
+            snprintf( t.says, sizeof t.says, "The Shackles of War let nobody leave this battle." );
+            t.told = true;
+        }
         else if ( k == 'r' && t.fight.winner < 0 ) {
             snprintf( t.ask, sizeof t.ask, "Are you sure you want to retreat? The army is lost, and %s waits in the taverns.", t.left );
             t.asks = true;
@@ -2160,16 +2157,16 @@ namespace h3
         if ( t.raised.many ) { /* to the others of their kind, or into an empty place; else the better ones get fewer */
             Force * to = nullptr;
             for ( int i = ARMY; i--; )
-                if ( mine[i].who == SKELETON || ( mine[i].who == NOBODY && !( to && to->who == SKELETON ) ) )
+                if ( mine[i].who == t.raised.who || ( mine[i].who == NOBODY && !( to && to->who == t.raised.who ) ) )
                     to = &mine[i];
             int many = t.raised.many;
             for ( int i = 0; i < ARMY && !to; ++i )
-                if ( mine[i].who == SKELETON + 1 ) {
+                if ( mine[i].who == t.raised.who + 1 ) {
                     to = &mine[i];
                     many = many * 2 / 3;
                 }
             if ( to )
-                *to = { static_cast<uint16_t>( to->who == NOBODY ? SKELETON : to->who ), static_cast<uint16_t>( std::min( ( to->who == NOBODY ? 0 : to->many ) + many, 65535 ) ) };
+                *to = { static_cast<uint16_t>( to->who == NOBODY ? t.raised.who : to->who ), static_cast<uint16_t>( std::min( ( to->who == NOBODY ? 0 : to->many ) + many, 65535 ) ) };
         }
         how = t.fight.winner == 0 ? BATTLE_WON : t.fight.fled ? BATTLE_FLED : BATTLE_LOST;
         experience = t.experience;

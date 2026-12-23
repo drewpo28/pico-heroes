@@ -80,10 +80,7 @@ namespace h3
 
         void drawBook( const Band & b )
         {
-            if ( t.before )
-                t.before( b );
-            else
-                sceneUnder( b );
+            sceneUnder( b, t.before );
             textCover( X, Y, t.back.w, t.back.h );
             t.back.draw( b, X, Y );
             if ( t.page )
@@ -137,8 +134,7 @@ namespace h3
     bool bookOpen( const Archives & a, const Fight * const fight )
     {
         t = {};
-        t.cache = cacheSize();
-        cacheSize( 0 ); /* its memory is lent to the loading */
+        t.cache = cacheLend( 1280 * 1024 );
         t.mark = spritesMark();
         t.open = true;
         t.a = &a;
@@ -149,7 +145,7 @@ namespace h3
         t.battle = fight != nullptr;
         t.chosen = -1;
         t.mana = fight ? fight->side[0].mana : world().hero().mana;
-        t.before = sceneCover( nullptr );
+        t.before = sceneCover();
         lastError = nullptr;
         bool ok = t.back.load( a.pictures, "spelback.pcx" );
         const struct
@@ -188,7 +184,7 @@ namespace h3
                 fill();
             }
         }
-        sceneCover( drawBook );
+        sceneWindow( drawBook, X, Y, t.back.w, t.back.h );
         return true;
     }
 
@@ -200,7 +196,6 @@ namespace h3
         for ( Image * i : { &t.back, &t.left, &t.right, &t.line } )
             i->drop();
         const uint32_t bytes = t.cache;
-        cacheSize( 0 );
         spritesRelease( t.mark );
         t = {};
         cacheGive( bytes );

@@ -53,7 +53,12 @@ namespace h3
     /* a screen shown for a while over the map, which stays as it was; nullptr: the map again. Gives what was there */
     using Cover = void ( * )( const Band & );
     Cover sceneCover( Cover draw );
-    void sceneUnder( const Band & b ); /* for a cover that leaves some of the map to be seen */
+    Cover sceneCover(); /* what is there now */
+    /* the same for a window, which hides all that is under it; sceneCover() takes it away */
+    void sceneWindow( Cover draw, int x, int y, int w, int h );
+    void sceneUnder( const Band & b, Cover under = nullptr ); /* what is seen around the window; under: not the map but that */
+    /* before a window is loaded: the cache stays if there is so much memory without it; what is to be given to cacheGive() */
+    uint32_t cacheLend( uint32_t need );
     void cacheGive( uint32_t bytes ); /* cacheSize() of so much or less, as the memory allows */
     bool tileAt( int x, int y, int & tx, int & ty ); /* under a point of the 800x600 screen; false: not on the map */
     /* the frame of cradvntr.def for a point of the 800x600 screen; its spot is the pixel that points */

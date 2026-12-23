@@ -68,7 +68,8 @@ namespace h3
         };
         struct
         {
-            bool whole; /* the picture has nothing of this screen */
+            bool whole; /* false: the picture has nothing of this screen */
+            bool left;  /* there was a window in it a moment ago */
             int x, y, z;
             uint32_t ms;
             Over over[4];
@@ -129,6 +130,10 @@ namespace h3
             bool on;
         } later H3_COLD;
         void ( *cover )( const Band & );
+        struct
+        {
+            int x, y, w, h;
+        } window; /* where the cover is, and nothing else of its; w 0: all over */
 
         const char * const TERRAIN[10] = { "DIRTTL.def", "SANDTL.def", "GRASTL.def", "SNOWTL.def", "SWMPTL.def",
                                            "ROUGTL.def", "SUBBTL.def", "LAVATL.def", "WATRTL.def", "ROCKTL.def" };
@@ -649,6 +654,7 @@ namespace h3
     {
         now = SCREENS;
         cover = nullptr;
+        window = {};
         panelDrop();
         worldDrop();
         theMap.drop();
@@ -704,7 +710,6 @@ namespace h3
             screenDrop();
             return false;
         }
-        const uint64_t t = nowUs();
         inksCount();
         paletteEnd( withMix );
         inksFind();
@@ -714,7 +719,6 @@ namespace h3
         bar.remap();
         extra.remap();
         panelRemap();
-        stats.paletteUs += t2 - t;
         stats.remapUs += nowUs() - t2;
         clockMs = 0;
         now = s;
@@ -782,6 +786,8 @@ namespace h3
     /* as much as there is, up to what is wanted; a megabyte is left for the windows */
     void cacheGive( uint32_t bytes )
     {
+        if ( cacheSize() && cacheSize() >= bytes )
+            return; /* it was not taken */
         void * room = bigAlloc( 1024 * 1024 );
         while ( bytes > 512 * 1024 && !cacheSize( bytes ) )
             bytes -= 256 * 1024;
@@ -790,12 +796,40 @@ namespace h3
             cacheSize( 512 * 1024 );
     }
 
+    uint32_t cacheLend( const uint32_t need )
+    {
+        const uint32_t bytes = cacheSize();
+        void * const room = bigAlloc( need );
+        bigFree( room );
+        if ( !room )
+            cacheSize( 0 );
+        return bytes;
+    }
+
+    Cover sceneCover()
+    {
+        return cover;
+    }
+
     Cover sceneCover( const Cover draw )
     {
         const Cover was = cover;
         cover = draw;
-        touchAll();
+        if ( window.w ) {
+            touch( window.x, window.y, window.w, window.h );
+            shown.left = true;
+        }
+        else
+            touchAll();
+        window = {};
         return was;
+    }
+
+    void sceneWindow( const Cover draw, const int x, const int y, const int w, const int h )
+    {
+        cover = draw;
+        window = { x, y, w, h };
+        touch( x, y, w, h );
     }
 
     const Image & sceneBar()
@@ -947,11 +981,25 @@ namespace h3
         }
     }
 
-    void sceneUnder( const Band & b )
+    void sceneUnder( const Band & b, const Cover under )
     {
         const Cover over = cover;
-        cover = nullptr;
-        drawPiece( b );
+        cover = under;
+        const auto draw = [&b]( const int x, const int y, const int w, const int h ) {
+            const Band p = b.cut( x, y, w, h );
+            if ( p.w && p.h )
+                drawPiece( p );
+        };
+        /* what the window hides is not drawn */
+        const int right = window.x + window.w, bottom = window.y + window.h;
+        if ( !window.w )
+            drawPiece( b );
+        else {
+            draw( 0, 0, GAME_W, window.y );
+            draw( 0, window.y, window.x, window.h );
+            draw( right, window.y, GAME_W - right, window.h );
+            draw( 0, bottom, GAME_W, GAME_H - bottom );
+        }
         cover = over;
     }
 
@@ -1127,8 +1175,10 @@ namespace h3
             }
             return;
         }
-        if ( adventure && shown.z != camZ )
+        const bool moved = shown.x != camX || shown.y != camY || shown.z != camZ;
+        if ( adventure ? shown.z != camZ || ( moved && shown.left ) : moved && window.w ) /* it cannot be shifted with a window in it */
             shown.whole = false;
+        shown.left = false;
         if ( now == BATTLE && !cover ) /* until there is a real one */
             shown.whole = false;
         Piece piece[4];

@@ -56,7 +56,7 @@ function(h3_firmware target name main)
     target_link_options(${target} PRIVATE LINKER:--defsym=__dso_handle=0)   # murr-sdk's linker script lacks it
     frank_firmware(${target} NAME ${name})
     # HoMM2's image begins there (src/two/two.h)
-    target_link_options(${target} PRIVATE LINKER:--defsym=__frank_flash_reserve=0x80000)
+    target_link_options(${target} PRIVATE LINKER:--defsym=__frank_flash_reserve=0x100000)
 endfunction()
 # the clocks' choice, the date and the flash's writing are the same code as HoMM2's
 file(GLOB H3_APP CONFIGURE_DEPENDS src/app/*.cpp)

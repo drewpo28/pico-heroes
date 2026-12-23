@@ -10,7 +10,7 @@ namespace h3
     namespace
     {
         constexpr int SIDE = 32, BUTTON_W = 64, BUTTON_H = 30, GAP = 40;
-        const char * const PICTURES[ASK_SETS] = { "resour82.def", "pskill.def", "twcrport.def" };
+        const char * const PICTURES[ASK_SETS] = { "resour82.def", "pskill.def", "twcrport.def", "artifact.def" };
         enum Button
         {
             TICK,

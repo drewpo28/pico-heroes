@@ -20,6 +20,8 @@ namespace h3
             bool bad = false;
             uint32_t amount = 0; /* of the object read last */
             Extra extra = {};    /* the same, for a town and a hero */
+            Map * map = nullptr; /* for its texts */
+            bool some = false;   /* something is guarded or given there */
 
             void skip( const uint32_t n )
             {
@@ -100,23 +102,51 @@ namespace h3
                         f.who = NOBODY;
                 }
             }
+            void said()
+            {
+                const uint32_t n = u32();
+                const uint8_t * const t = p;
+                skip( n );
+                if ( !bad && n && map )
+                    extra.text = map->addText( t, n );
+                some |= extra.text != 0;
+            }
             void guards()
             {
                 if ( !flag() )
                     return;
-                text();
-                if ( flag() )
-                    creatures();
+                said();
+                if ( flag() ) {
+                    army();
+                    some = true;
+                }
                 skip( 4 );
+            }
+            uint16_t artifact() /* 0: none */
+            {
+                const uint32_t a = id();
+                return static_cast<uint16_t>( a && a < 141 && a != 1 ? a : 0 );
             }
             void artifacts()
             {
                 if ( !flag() )
                     return;
-                for ( int slot = 0; slot < ( sod ? 19 : 18 ); ++slot )
-                    if ( const uint32_t what = id(); what >= 4 && what <= 6 )
-                        extra.machines |= what == 4 ? 1 : what == 5 ? 4 : 2;
-                skip( u16() * idSize() );
+                extra.ownArts = true;
+                for ( int slot = 0; slot < ( sod ? 19 : 18 ); ++slot ) {
+                    if ( slot == 17 ) { /* the book's */
+                        extra.book = id() == 0;
+                        continue;
+                    }
+                    const uint16_t what = artifact();
+                    if ( what >= 3 && what <= 6 )
+                        extra.machines |= what == 3 ? 0 : what == 4 ? 1 : what == 5 ? 4 : 2;
+                    else
+                        extra.worn[slot] = what;
+                }
+                int k = 0;
+                for ( uint32_t n = u16(); n && !bad; --n )
+                    if ( const uint16_t what = artifact(); what > 6 && k < 16 )
+                        extra.pack[k++] = what;
             }
             void event()
             {
@@ -352,7 +382,8 @@ namespace h3
                 }
             skip( 31 );
             if ( ab )
-                skip( sod ? 18 : 17 );
+                for ( int i = 0; i < ( sod ? 18 : 17 ); ++i )
+                    map.noArts[i] = static_cast<uint8_t>( u8() );
             if ( sod ) {
                 bits( map.noSpells );
                 map.noAble = u32();
@@ -409,8 +440,11 @@ namespace h3
                 amount = u16();
                 skip( 1 );
                 if ( flag() ) {
-                    text();
-                    skip( 28 + idSize() );
+                    some = true;
+                    said();
+                    for ( int & g : extra.goods )
+                        g = static_cast<int>( u32() );
+                    extra.pack[0] = artifact();
                 }
                 skip( 1 ); /* never flees */
                 amount = std::min<uint32_t>( amount, SAME_AMOUNT - 1 );
@@ -449,7 +483,7 @@ namespace h3
                 break;
             case 93: /* spell scroll */
                 guards();
-                skip( 4 );
+                amount = u32();
                 break;
             case 76:
             case 79: /* resources */
@@ -550,6 +584,28 @@ namespace h3
         return true;
     }
 
+    uint32_t Map::addText( const uint8_t * from, uint32_t n )
+    {
+        constexpr uint32_t MORE = 8192;
+        n = std::min<uint32_t>( n, 2000 );
+        texts = std::max<uint32_t>( texts, 1 );
+        if ( texts + n + 1 > textRoom ) {
+            char * const all = static_cast<char *>( bigAlloc( texts + n + 1 + MORE ) );
+            if ( !all )
+                return 0;
+            if ( text )
+                memcpy( all, text, texts );
+            bigFree( text );
+            text = all;
+            textRoom = texts + n + 1 + MORE;
+        }
+        const uint32_t at = texts;
+        memcpy( text + at, from, n );
+        text[at + n] = 0;
+        texts += n + 1;
+        return at;
+    }
+
     bool mapHead( const char * path, MapHead & to, char * about, const uint32_t aboutSize )
     {
         constexpr uint32_t OUT = 32768;
@@ -614,6 +670,7 @@ namespace h3
     bool Map::parse( const uint8_t * data, const uint32_t n )
     {
         Reader r{ data, data + n, false, false };
+        r.map = this;
         version = r.u32();
         r.ab = version >= 0x15;
         r.sod = version >= 0x1C;
@@ -688,11 +745,12 @@ namespace h3
             t.phase = static_cast<uint16_t>( i * 7 );
             r.amount = 0;
             r.extra = {};
+            r.some = false;
             const uint32_t owner = r.body( kind[k].id, kind[k].sub ) & 255;
             t.amount = static_cast<uint16_t>( std::min<uint32_t>( r.amount, 65535 ) );
             t.owner = static_cast<uint8_t>( owner < 8 ? owner : 255 );
             const uint8_t id = kind[k].id;
-            const bool more = id == 34 || id == 62 || id == 70 || id == 77 || id == 98 || id == 113; /* heroes, towns and witches */
+            const bool more = id == 34 || id == 62 || id == 70 || id == 77 || id == 98 || id == 113 || r.some; /* heroes, towns and witches */
             t.extra = more && addExtra( r.extra ) ? static_cast<uint16_t>( extras - 1 ) : NO_EXTRA;
             things = static_cast<int>( i + 1 );
         }
@@ -759,6 +817,7 @@ namespace h3
         bigFree( kind );
         bigFree( thing );
         bigFree( extra );
+        bigFree( text );
         bigFree( about );
         *this = Map();
     }

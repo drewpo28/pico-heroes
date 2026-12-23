@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "arts.h"
 #include "map.h"
 #include "towns.h"
 
@@ -40,7 +41,7 @@ namespace h3
         int points, most; /* of movement: left today, a day's */
         bool sleeps;
         uint8_t id;       /* 0..155: the portrait */
-        uint8_t skill[4]; /* attack, defense, power, knowledge */
+        uint8_t skill[4]; /* attack, defense, power, knowledge: his own, see value() */
         int mana, experience;
         bool book;         /* of magic: without it no spell is learnt */
         uint8_t machines;  /* machineBit() of each he has */
@@ -52,6 +53,10 @@ namespace h3
         Force army[ARMY];
         Step path[256];
         int steps, at; /* the path from the tile after the hero's: path[at] is next */
+        uint16_t worn[WORN], pack[PACK]; /* artifacts */
+        uint8_t packed;
+        int gives( int gift, int of = -1 ) const; /* what those he wears do, all together */
+        int value( int i ) const;                 /* a primary skill with them */
         int can( const int what ) const /* 0..3 */
         {
             for ( const Able & a : able )
@@ -175,6 +180,7 @@ namespace h3
         ASK_RESOURCE, /* by Resource */
         ASK_SKILL,    /* the primary ones, then experience */
         ASK_ARMY,     /* a creature + 2 */
+        ASK_ART,      /* by its number */
         ASK_SETS
     };
     struct Ask
@@ -208,6 +214,12 @@ namespace h3
     /* ---- the heroes: numbers in world().list ---- */
     int worldWanderers( int * to = nullptr ); /* those on the map; to: room for WANDERING */
     void worldSelect( int hero );
+    /* ---- artifacts ---- */
+    void worldArt( uint16_t art, char * name, uint32_t size, char * about = nullptr, uint32_t aboutSize = 0 );
+    bool worldArtMove( int a, int from, int b, int to ); /* places of two heroes, or of one: artMove() */
+    int worldArtWhole( int hero, int place );            /* what it would make with the others he wears; 0 */
+    bool worldArtJoin( int hero, int whole );
+    bool worldArtSplit( int hero, int place );
     /* ---- battles ---- */
     struct Siege
     {
@@ -282,7 +294,7 @@ namespace h3
     void worldSpellAbout( const Lod & texts, int id, char * to, uint32_t size );
     int worldGuild( const Town & t );                 /* its level, 0: none */
     int worldScrolls( const Town & t, int level );    /* how many spells the level (0..4) has */
-    bool worldKnows( const Hero & h, int spell );
+    bool worldKnows( const Hero & h, int spell ); /* by his artifacts too */
     int worldMastery( const Hero & h, int spell ); /* 0..3: of the best of its schools */
     bool worldBuyBook( int hero ); /* he is in a town with a guild; its spells are learnt at once */
     int worldSmith( const Town & t, int id ); /* the war machine that is sold in the building, 0: none is */

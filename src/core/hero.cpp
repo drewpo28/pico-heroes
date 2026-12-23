@@ -4,6 +4,7 @@
  */
 #include "hero.h"
 
+#include "doll.h"
 #include "fight.h"
 #include "panel.h"
 
@@ -44,7 +45,8 @@ namespace h3
             BOOK_HERE = 44,
             HERO_0 = 48,
             LEAVES = 64,
-            GOES
+            GOES,
+            ART_0 = 100 /* + a place of the doll, or its arrows */
         };
 
         struct State
@@ -54,6 +56,8 @@ namespace h3
             int list[WANDERING];
             uint32_t cache;
             const Archives * a;
+            Doll doll;
+            bool wrong; /* it does not go there */
             Image back, face, small[WANDERING];
             Sprite *primary, *abilities, *special, *morale, *luck, *army, *things, *exit, *dismiss, *okay, *crest;
             char specialty[40];
@@ -74,8 +78,7 @@ namespace h3
         {
             t = {};
             t.a = &a;
-            t.cache = cacheSize();
-            cacheSize( 0 ); /* its memory is lent to the loading */
+            t.cache = cacheLend( 1280 * 1024 );
             t.mark = spritesMark();
             t.open = true;
             t.under = t.armed = t.choice = NOTHING_HERE;
@@ -92,12 +95,11 @@ namespace h3
             for ( Image & i : t.small )
                 i.drop();
             const uint32_t bytes = t.cache;
-            cacheSize( 0 );
             spritesRelease( t.mark );
             t = {};
             cacheGive( bytes );
         }
-        bool ready( const bool ok, const Cover cover )
+        bool ready( const bool ok, const Cover cover, const int x, const int y, const int w, const int h )
         {
             if ( !ok || !t.back.px ) {
                 const char * const why = lastError;
@@ -106,7 +108,7 @@ namespace h3
                 return false;
             }
             cacheGive( t.cache );
-            sceneCover( cover );
+            sceneWindow( cover, x, y, w, h );
             return true;
         }
         void face( Image & to, const bool large, const int id )
@@ -126,11 +128,11 @@ namespace h3
         /* ---- the hero's screen ---- */
         int luckOf( const Hero & h )
         {
-            return h.can( LUCK );
+            return std::max( -3, std::min( h.can( LUCK ) + h.gives( GOOD_LUCK ), h.gives( NO_LUCK ) ? 0 : 3 ) );
         }
         int moraleOf( const Hero & h )
         {
-            return std::max( -3, std::min( armyMorale( h.army ) + h.can( LEADERSHIP ), 3 ) );
+            return std::max( -3, std::min( armyMorale( h.army, h.gives( GOOD_COMPANY ) ) + h.can( LEADERSHIP ) + h.gives( MORALE ), h.gives( NO_MORALE ) ? 0 : 3 ) );
         }
         Box ableBox( const int i )
         {
@@ -167,6 +169,8 @@ namespace h3
         void showHero( const int who )
         {
             t.who = who;
+            t.doll = { who, X - 65, Y - 8, 0 };
+            dollDrop();
             face( t.face, true, hero().id );
             readSpecialty();
             touch( X, Y, W, H );
@@ -200,6 +204,8 @@ namespace h3
             for ( int i = 0; i < t.count; ++i )
                 if ( in( LIST_X + 2, LIST_Y + LIST_STEP * i, 48, 32 ) )
                     return HERO_0 + i;
+            if ( const int at = dollAt( t.doll, x, y ); at >= 0 )
+                return ART_0 + at;
             return EXIT.has( x, y ) ? LEAVES : DISMISS.has( x, y ) ? GOES : NOTHING_HERE;
         }
 
@@ -208,7 +214,9 @@ namespace h3
         {
             const Hero & h = hero();
             to[0] = 0;
-            if ( item >= HERO_0 && item < HERO_0 + t.count )
+            if ( item >= ART_0 )
+                dollName( t.doll, item - ART_0, to, size );
+            else if ( item >= HERO_0 && item < HERO_0 + t.count )
                 snprintf( to, size, "%s, %s", world().list[t.list[item - HERO_0]].name, world().list[t.list[item - HERO_0]].rank );
             else if ( item >= STACK_0 && item < STACK_0 + ARMY ) {
                 const Force & f = h.army[item - STACK_0];
@@ -219,7 +227,7 @@ namespace h3
             else if ( item >= ABLE_0 && item < ABLE_0 + ABLE )
                 worldAbility( h.able[item - ABLE_0].what, h.able[item - ABLE_0].level, to, size );
             else if ( item >= PRIMARY_0 && item < 4 )
-                snprintf( to, size, "%s: %u", PRIMARY[item], h.skill[item] );
+                snprintf( to, size, "%s: %d", PRIMARY[item], h.value( item ) );
             else {
                 static const char * const names[] = { "Specialty", "Morale", "Luck", "Experience", "Spell points" };
                 const char * const s = item >= SPECIALTY && item <= POINTS ? names[item - SPECIALTY] : item == LEAVES ? "Back to the map" : item == GOES ? "Dismiss the hero" : "";
@@ -240,7 +248,7 @@ namespace h3
             }
             else if ( item >= STACK_0 && item < STACK_0 + ARMY ) {
                 const Creature & c = worldCreature( h.army[item - STACK_0].who );
-                snprintf( s, N, "Attack %u (+%u), defense %u (+%u)\nDamage %u-%u, health %u, speed %u", c.attack, h.skill[0], c.defense, h.skill[1], c.low, c.high, c.hp, c.speed );
+                snprintf( s, N, "Attack %u (+%d), defense %u (+%d)\nDamage %u-%u, health %u, speed %u", c.attack, h.value( 0 ), c.defense, h.value( 1 ), c.low, c.high, c.hp, c.speed );
             }
             else if ( item >= MACHINE_0 && item <= BOOK_HERE ) {
                 static const char * const what[5] = { "It breaks the walls of a town that is stormed. Every hero has one.", "It shoots at the enemy after the creatures of a round.",
@@ -248,21 +256,23 @@ namespace h3
                                                       "The hero's spells: C opens it on the map and in a battle." };
                 int n = snprintf( s, N, "%s", what[item - MACHINE_0] );
                 if ( const Creature & c = worldCreature( CATAPULT + std::min( item - MACHINE_0, 3 ) ); item != BOOK_HERE )
-                    n += snprintf( s + n, N - n, "\n\nHealth %u, defense %u (+%u)", c.hp, c.defense, h.skill[1] );
+                    n += snprintf( s + n, N - n, "\n\nHealth %u, defense %u (+%d)", c.hp, c.defense, h.value( 1 ) );
                 if ( const Creature & c = worldCreature( BALLISTA ); item == MACHINE_0 + 1 )
-                    snprintf( s + n, N - n, "\nAttack %u (+%u), damage %u-%u, shots %u", c.attack, h.skill[0], c.low * ( h.skill[0] + 1 ), c.high * ( h.skill[0] + 1 ), c.shots );
+                    snprintf( s + n, N - n, "\nAttack %u (+%d), damage %u-%u, shots %u", c.attack, h.value( 0 ), c.low * ( h.value( 0 ) + 1 ), c.high * ( h.value( 0 ) + 1 ), c.shots );
             }
             else if ( item >= PRIMARY_0 && item < 4 ) {
                 static const char * const what[4] = { "It is added to the attack of all of the hero's creatures.", "It is added to the defense of all of the hero's creatures.",
                                                       "The hero's spells are the stronger for it, and last longer.", "Each point of it gives ten spell points." };
-                snprintf( s, N, "%s", what[item] );
+                const int more = h.value( item ) - h.skill[item];
+                snprintf( s, N, more ? "%s\n\n%u of the hero's own, %+d by artifacts." : "%s", what[item], h.skill[item], more );
             }
             else if ( item == SPECIALTY )
                 snprintf( s, N, "%s\n\nThe heroes' specialties do nothing yet in this version.", t.specialty );
             else if ( item == MORALE )
-                snprintf( s, N, "%+d: %+d for the creatures and how they get on, %+d for leadership", moraleOf( h ), armyMorale( h.army ), h.can( LEADERSHIP ) );
+                snprintf( s, N, "%+d: %+d for the creatures and how they get on, %+d for leadership, %+d by artifacts", moraleOf( h ), armyMorale( h.army, h.gives( GOOD_COMPANY ) ), h.can( LEADERSHIP ),
+                          h.gives( MORALE ) );
             else if ( item == LUCK_HERE )
-                snprintf( s, N, "%+d", luckOf( h ) );
+                snprintf( s, N, "%+d: %+d for the skill, %+d by artifacts", luckOf( h ), h.can( LUCK ), h.gives( GOOD_LUCK ) );
             else if ( item == EXPERIENCE ) {
                 if ( h.level < MOST_LEVELS )
                     snprintf( s, N, "Level %u. The next level comes at %d experience: %d more.", h.level, worldExperience( h.level + 1 ), std::max( 0, worldExperience( h.level + 1 ) - h.experience ) );
@@ -271,7 +281,7 @@ namespace h3
             }
             else if ( item == POINTS )
                 snprintf( s, N, "%d of %d. A day gives back %d, a night in a town with a guild of magic all of them.\nMovement: %d of %d today.", h.mana, worldManaMost( h ),
-                          1 + h.can( MYSTICISM ), h.points, h.most );
+                          h.gives( ALL_MANA ) ? worldManaMost( h ) : 1 + h.can( MYSTICISM ) + h.gives( MANA ), h.points, h.most );
             else
                 return;
             t.told = true;
@@ -292,7 +302,7 @@ namespace h3
             for ( int i = 0; i < 4; ++i ) {
                 textMiddle( b, X + 53 + 70 * i, Y + 92, PRIMARY[i], inkYellow );
                 put( b, t.primary, i, X + 32 + 70 * i, Y + 111 );
-                snprintf( s, sizeof s, "%u", h.skill[i] );
+                snprintf( s, sizeof s, "%d", h.value( i ) );
                 textMiddle( b, X + 53 + 70 * i, Y + 158, s, PAL_WHITE );
             }
             put( b, t.special, h.id, X + 18, Y + 180 );
@@ -331,6 +341,7 @@ namespace h3
             for ( int i = 0; i < 5; ++i )
                 if ( worn( i ) )
                     put( b, t.things, CELLS[i][2], X + CELLS[i][0], Y + CELLS[i][1] );
+            dollDraw( b, t.doll );
             for ( int i = 0; i < t.count; ++i ) {
                 t.small[i].draw( b, X + LIST_X + 2, Y + LIST_Y + LIST_STEP * i );
                 if ( t.list[i] == t.who )
@@ -342,7 +353,10 @@ namespace h3
             button( t.exit, EXIT, LEAVES, false );
             button( t.dismiss, DISMISS, GOES, false );
             textBox( b, X + 508, Y + 429, 80, 36, "Dismiss", PAL_WHITE );
-            hint( t.under, s, sizeof s );
+            if ( t.wrong )
+                snprintf( s, sizeof s, "It is not worn there" );
+            else
+                hint( t.under, s, sizeof s );
             textMiddle( b, X + 337, Y + 562, s, PAL_WHITE );
         }
 
@@ -411,7 +425,7 @@ namespace h3
                      { &t.army, "twcrport.def" }, { &t.things, "artifact.def" }, { &t.exit, "hsbtns.def" }, { &t.dismiss, "hsbtns2.def" }, { &t.crest, "crest58.def" } };
         for ( const auto & l : list )
             ok = ok && ( *l.to = spriteLoad( a.sprites, l.name ) );
-        ok = ok && swapSync();
+        ok = ok && dollLoad( a ) && swapSync();
         if ( ok ) {
             t.back.remap();
             t.count = worldWanderers( t.list );
@@ -419,11 +433,12 @@ namespace h3
                 face( t.small[i], false, world().list[t.list[i]].id );
             showHero( who );
         }
-        return ready( ok, drawHero );
+        return ready( ok, drawHero, X, Y, W, H );
     }
 
     void heroClose()
     {
+        dollStop();
         close();
     }
 
@@ -453,6 +468,11 @@ namespace h3
             t.inside = true;
             look();
         }
+        else if ( click && under >= ART_0 ) {
+            t.wrong = !dollClick( &t.doll, 1, 0, under - ART_0 );
+            touch( X, Y, W, H ); /* the numbers too, */
+            touch( X + W, 0, GAME_W - X - W, GAME_H ); /* those on the panel as well */
+        }
         else if ( click && under >= HERO_0 )
             showHero( t.list[under - HERO_0] );
         else if ( click )
@@ -468,6 +488,8 @@ namespace h3
                 t.armed = NOTHING_HERE;
             }
         }
+        if ( under != t.under )
+            t.wrong = false;
         if ( under != t.under )
             touch( X + 7, Y + 558, 660, 24 );
         t.under = under;
@@ -518,7 +540,7 @@ namespace h3
             if ( r.choices == 1 )
                 t.choice = 0;
         }
-        return ready( ok, drawLevel );
+        return ready( ok, drawLevel, LX, LY, LW, LH );
     }
 
     void levelClose()

@@ -77,8 +77,7 @@ namespace h3
         /* the town's picture, by its type */
         static const char * const views[9] = { "cs", "rm", "tw", "in", "nc", "dn", "st", "fr", "el" };
         t = {};
-        t.cache = cacheSize();
-        cacheSize( 0 ); /* its memory is lent to the loading */
+        t.cache = cacheLend( 2560 * 1024 ); /* the large picture is in 24 bits */
         t.palette = paletteKeep();
         if ( !t.palette ) {
             cacheGive( t.cache );
@@ -131,7 +130,6 @@ namespace h3
         sceneCover( t.cover );
         for ( Image * i : { &t.back, &t.view, &t.bar } )
             i->drop();
-        cacheSize( 0 );
         spritesRelease( t.mark );
         paletteBack( t.palette );
         inksFind();

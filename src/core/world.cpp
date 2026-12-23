@@ -27,6 +27,7 @@ namespace h3
         enum Id : uint8_t
         {
             ARTIFACT = 5,
+            SCROLL = 93,
             ARENA = 4,
             CAMPFIRE = 12,
             TOWER_OF_DEFENSE = 23,
@@ -161,6 +162,8 @@ namespace h3
         struct /* what a place on the map wants to be answered, or only says */
         {
             bool tells;
+            uint32_t text; /* the map's own, in Map::text; 0 */
+            int art;       /* it was found: the game's artevent.txt says how; 0 */
             uint8_t kind;
             int thing, line, sum;
             char about[32]; /* for the %s of the text */
@@ -175,6 +178,8 @@ namespace h3
         constexpr int BEEN = 1024;
         Been been[BEEN] H3_COLD;
         int beens;
+        uint8_t artsOut[18]; /* bits: those that random things became */
+        bool hasSea;
 
         int random( const int n )
         {
@@ -455,7 +460,9 @@ namespace h3
             const Kind & k = m->kind[t.kind];
             s[0] = 0;
             if ( k.id == ARTIFACT )
-                artifacts.cell( k.sub + 2, 0, s, sizeof s );
+                worldArt( k.sub, s, sizeof s );
+            else if ( k.id == SCROLL )
+                worldArt( static_cast<uint16_t>( ART_SCROLL + t.amount ), s, sizeof s );
             else if ( k.id == RESOURCE )
                 resources.cell( k.sub, 0, s, sizeof s );
             else if ( k.id == MINE )
@@ -566,7 +573,7 @@ namespace h3
             for ( const Force & f : h.army )
                 if ( f.who < CREATURES )
                     slowest = std::min<int>( slowest, creature[f.who].speed );
-            return by[std::max( slowest, 3 ) - 3] * ( 10 + h.can( LOGISTICS ) ) / 10;
+            return by[std::max( slowest, 3 ) - 3] * ( 10 + h.can( LOGISTICS ) ) / 10 + h.gives( LAND );
         }
 
         /* the numbers of a line, from its first column on */
@@ -1096,7 +1103,6 @@ namespace h3
                 if ( next.choices && !own )
                     learn( h, next.choice[random( next.choices )] );
             }
-            h.mana = worldManaMost( h );
             h.book = f.spell < SPELLS;
             memset( h.spells, 0, sizeof h.spells );
             if ( e && e->ownSpells ) {
@@ -1108,6 +1114,19 @@ namespace h3
                 h.spells[f.spell / 8] = static_cast<uint8_t>( 1 << f.spell % 8 );
             noArmy( h.army );
             h.machines = e ? e->machines : 0;
+            memset( h.worn, 0, sizeof h.worn );
+            memset( h.pack, 0, sizeof h.pack );
+            h.packed = 0;
+            if ( e && e->ownArts ) {
+                h.book = e->book || e->ownSpells;
+                for ( int i = 0; i < WORN; ++i )
+                    if ( e->worn[i] && !artWear( h, e->worn[i], i ) )
+                        artGive( h, e->worn[i] );
+                for ( const uint16_t a : e->pack )
+                    if ( a && h.packed < PACK )
+                        h.pack[h.packed++] = a;
+            }
+            h.mana = worldManaMost( h );
             const int type = h.type / 2 % TOWN_TYPES;
             if ( e && e->hasArmy )
                 takeArmy( h.army, e->army, type );
@@ -1185,6 +1204,7 @@ namespace h3
             const Thing & t = m->thing[i];
             const Kind & k = m->kind[t.kind];
             const int n = townOf( i );
+            const Extra * const guards = t.extra == NO_EXTRA ? nullptr : &m->extra[t.extra];
             memset( &battle, 0, sizeof battle );
             battle.thing = i;
             memcpy( battle.army[0], me().army, sizeof battle.army[0] );
@@ -1195,7 +1215,11 @@ namespace h3
             }
             else {
                 noArmy( battle.army[1] );
-                if ( k.sub < CREATURES ) {
+                if ( !monster( k.id ) && guards ) {
+                    takeArmy( battle.army[1], guards->army, t.kind % 8 );
+                    snprintf( battle.name, sizeof battle.name, "The guards" );
+                }
+                else if ( k.sub < CREATURES ) {
                     const double wild = double( creature[k.sub].value ) * herd( t );
                     fightSplit( k.sub, herd( t ), armyStrength( me().army ) / std::max( wild, 1.0 ), battle.army[1] );
                     snprintf( battle.name, sizeof battle.name, "%s", creature[k.sub].plural );
@@ -1355,6 +1379,49 @@ namespace h3
             strcpy( place.ask.option[place.ask.options++], "Not now" );
         }
 
+        bool watched( const Thing & t ) /* creatures stand by it */
+        {
+            return t.extra != NO_EXTRA && m->extra[t.extra].hasArmy && guarded( m->extra[t.extra].army );
+        }
+
+        bool find( const uint16_t art, const int thing )
+        {
+            if ( !artGive( me(), art ) ) {
+                tell( "The pack is full" );
+                return false;
+            }
+            says( thing, 0 );
+            place.art = artNumber( art );
+            place.ask.picture[0] = { ASK_ART, static_cast<uint8_t>( place.art ) };
+            place.ask.options = 1;
+            worldArt( art, place.ask.option[0], sizeof place.ask.option[0] );
+            ++changes;
+            return true;
+        }
+
+        /* what lies there is his: a resource, an artifact, a scroll */
+        void collect( const int i, const bool fought )
+        {
+            const Thing & t = m->thing[i];
+            const Kind & k = m->kind[t.kind];
+            const uint32_t text = t.extra == NO_EXTRA || fought ? 0 : m->extra[t.extra].text;
+            if ( k.id == RESOURCE ) {
+                const int what = std::min<int>( k.sub, GOLD );
+                int n = t.amount;
+                if ( !n )
+                    n = what == GOLD || what == WOOD || what == ORE ? 5 + random( 6 ) : 3 + random( 3 );
+                gain( what, what == GOLD ? n * 100 : n );
+                if ( text ) {
+                    says( i, 0 );
+                    option( ASK_RESOURCE, what, "%d", what == GOLD ? n * 100 : n );
+                }
+            }
+            else if ( !find( k.id == SCROLL ? static_cast<uint16_t>( ART_SCROLL + t.amount % SPELLS ) : k.sub, i ) )
+                return;
+            place.text = text;
+            remove( i );
+        }
+
         void learnt( const int thing )
         {
             if ( beens < BEEN )
@@ -1488,15 +1555,18 @@ namespace h3
                 return;
             }
             switch ( k.id ) {
-            case RESOURCE: {
-                const int what = std::min<int>( k.sub, GOLD );
-                int n = t.amount;
-                if ( !n )
-                    n = what == GOLD ? 5 + random( 6 ) : what == WOOD || what == ORE ? 5 + random( 6 ) : 3 + random( 3 );
-                gain( what, what == GOLD ? n * 100 : n );
-                remove( i );
+            case RESOURCE:
+            case ARTIFACT:
+            case SCROLL:
+                if ( watched( t ) ) { /* does he want to fight for it */
+                    says( i, -1, ARTIFACT );
+                    place.text = m->extra[t.extra].text;
+                    option( k.id == RESOURCE ? ASK_RESOURCE : ASK_ART, k.id == SCROLL ? 1 : k.sub, "Fight for it" );
+                    refusal();
+                }
+                else
+                    collect( i, false );
                 break;
-            }
             case CAMPFIRE: {
                 const int n = 4 + random( 3 );
                 w.have[GOLD] += n * 100;
@@ -1527,10 +1597,6 @@ namespace h3
             case GARDEN:
             case LEARNING_STONE:
                 lesson( i );
-                break;
-            case ARTIFACT:
-                tell( "%s", nameOf( t ) );
-                remove( i );
                 break;
             case TOWN: {
                 const int n = townOf( i );
@@ -1651,13 +1717,28 @@ namespace h3
             if ( id >= ANY_ARTIFACT && id <= RELIC ) {
                 static const char letters[] = "TNJR";
                 real = ARTIFACT;
-                for ( int i = 0; i < 300; ++i ) {
-                    sub = 7 + random( 120 );
-                    char s[4];
-                    artifacts.cell( sub + 2, 21, s, sizeof s );
-                    if ( id == ANY_ARTIFACT ? s[0] && strchr( letters, s[0] ) : s[0] == letters[id - ANY_ARTIFACT - 1] )
+                for ( int pass = 0; pass < 2; ++pass ) { /* none for the second time as long as there are others */
+                    int n = 0;
+                    const auto may = [&]( const int a ) {
+                        const char c = artClass( a );
+                        return !artSet( a ) && !( m->noArts[a / 8] >> a % 8 & 1 ) && !( artsOut[a / 8] >> a % 8 & 1 ) && ( hasSea || !artOnWater( a ) )
+                               && ( id == ANY_ARTIFACT ? c && strchr( letters, c ) : c == letters[id - ANY_ARTIFACT - 1] );
+                    };
+                    for ( int a = 7; a < ARTS; ++a )
+                        n += may( a );
+                    if ( n )
+                        for ( sub = 7, n = random( n ); !may( sub ) || n--; )
+                            ++sub;
+                    if ( n < 0 ) {
+                        artsOut[sub / 8] |= static_cast<uint8_t>( 1 << sub % 8 );
                         return true;
+                    }
+                    for ( int a = 7; a < ARTS; ++a )
+                        if ( id == ANY_ARTIFACT || artClass( a ) == letters[id - ANY_ARTIFACT - 1] )
+                            artsOut[a / 8] &= static_cast<uint8_t>( ~( 1 << a % 8 ) );
                 }
+                sub = 7;
+                return true;
             }
             return false;
         }
@@ -1739,6 +1820,12 @@ namespace h3
         ranks.load( lod, "hctraits.txt" );
         abilities.load( lod, "sstraits.txt" );
         grades.load( lod, "skilllev.txt" );
+
+        artRead( artifacts.p, artifacts.n );
+        memset( artsOut, 0, sizeof artsOut );
+        hasSea = false;
+        for ( int i = 0; i < map.size * map.size; ++i )
+            hasSea |= map.tile[i].terrain == 8;
 
         Templates all = {};
         all.list.load( lod, "objects.txt" );
@@ -1940,7 +2027,7 @@ namespace h3
         for ( int i = 0; i < w.heroes; ++i ) {
             Hero & h = w.list[i];
             h.most = h.points = dayPoints( h );
-            h.mana = std::max( h.mana, std::min( h.mana + 1 + h.can( MYSTICISM ), worldManaMost( h ) ) );
+            h.mana = std::max( h.mana, h.gives( ALL_MANA ) ? worldManaMost( h ) : std::min( h.mana + 1 + h.can( MYSTICISM ) + h.gives( MANA ), worldManaMost( h ) ) );
         }
         for ( int i = 0; i < towns; ++i ) /* a night in a town with a guild */
             for ( const int who : { worldVisitor( town[i] ), worldKeeper( town[i] ) } )
@@ -2079,7 +2166,7 @@ namespace h3
     int worldManaMost( const Hero & h )
     {
         static const uint8_t percent[4] = { 100, 125, 150, 200 };
-        return h.skill[3] * percent[h.can( INTELLIGENCE )] / 10;
+        return h.value( 3 ) * percent[h.can( INTELLIGENCE )] / 10;
     }
 
     const Rise * worldRise()
@@ -2148,11 +2235,17 @@ namespace h3
             return false;
         place.tells = false;
         to = place.ask;
-        Text list = {};
-        list.load( lod, "advevent.txt" );
         char s[sizeof to.text];
-        list.cell( place.line, 0, s, sizeof s );
-        list.drop();
+        if ( place.text )
+            snprintf( s, sizeof s, "%s", m->text + place.text );
+        else if ( place.line < 0 )
+            snprintf( s, sizeof s, "Creatures guard it. Do you want to fight them?" );
+        else {
+            Text list = {};
+            list.load( lod, place.art ? "artevent.txt" : "advevent.txt" );
+            list.cell( place.art ? place.art : place.line, 0, s, sizeof s );
+            list.drop();
+        }
         const char * from = s;
         if ( char * const end = s[0] == '{' ? strchr( s, '}' ) : nullptr ) {
             *end = 0;
@@ -2190,6 +2283,10 @@ namespace h3
                 gain( GOLD, place.sum );
             remove( i );
             ++changes;
+            return;
+        case ARTIFACT:
+            if ( !n )
+                attack( i, h.x, h.y, false );
             return;
         case FACTORY:
             if ( n < place.ask.options - 1 )
@@ -2240,8 +2337,19 @@ namespace h3
                 noArmy( town[n].guard );
                 capture( n );
             }
-            else
+            else if ( !monster( m->kind[m->thing[i].kind].id ) )
+                collect( i, true );
+            else {
+                if ( const uint16_t x = m->thing[i].extra; x != NO_EXTRA ) { /* what they had with them */
+                    const Extra & e = m->extra[x];
+                    for ( int r = 0; r < RESOURCES; ++r )
+                        if ( e.goods[r] )
+                            gain( r, e.goods[r] );
+                    if ( e.pack[0] )
+                        find( e.pack[0], i );
+                }
                 remove( i );
+            }
             ++changes;
             if ( arrived )
                 arrive( comeX, comeY );
@@ -2249,7 +2357,7 @@ namespace h3
         }
         if ( n >= 0 )
             memcpy( town[n].guard, theirs, sizeof town[n].guard );
-        else {
+        else if ( monster( m->kind[m->thing[i].kind].id ) ) {
             int left = 0;
             for ( int k = 0; k < ARMY; ++k )
                 left += theirs[k].who == NOBODY ? 0 : theirs[k].many;
@@ -2271,6 +2379,58 @@ namespace h3
         else
             tell( "%s is defeated", h.name );
         dismiss( now );
+    }
+
+    /* ---- artifacts ---- */
+
+    void worldArt( const uint16_t art, char * name, const uint32_t size, char * about, const uint32_t aboutSize )
+    {
+        const int number = artNumber( art ), id = art - ART_SCROLL;
+        const bool scroll = art >= ART_SCROLL && id < SPELLS;
+        char s[64];
+        artifacts.cell( number + 2, 0, s, sizeof s );
+        if ( scroll )
+            snprintf( name, size, "Scroll: %s", spell[id].name );
+        else
+            snprintf( name, size, "%s", s );
+        if ( !about )
+            return;
+        static char all[700] H3_COLD;
+        artifacts.cell( number + 2, 22, all, sizeof all );
+        const char * from = strchr( all, '}' ); /* its name is in front */
+        from = from ? from + 1 : all;
+        while ( *from == ' ' )
+            ++from;
+        const char * const hole = strstr( from, "[spell name]" );
+        if ( hole && scroll )
+            snprintf( about, aboutSize, "%.*s%s%s", static_cast<int>( hole - from ), from, spell[id].name, hole + 12 );
+        else
+            snprintf( about, aboutSize, "%s", from );
+    }
+
+    static bool moved( const bool did )
+    {
+        if ( did ) {
+            ++changes;
+            field.good = false;
+        }
+        return did;
+    }
+    bool worldArtMove( const int a, const int from, const int b, const int to )
+    {
+        return a >= 0 && b >= 0 && a < w.heroes && b < w.heroes && moved( artMove( w.list[a], from, w.list[b], to ) );
+    }
+    int worldArtWhole( const int hero, const int at )
+    {
+        return hero >= 0 && hero < w.heroes ? artWhole( w.list[hero], at ) : 0;
+    }
+    bool worldArtJoin( const int hero, const int whole )
+    {
+        return hero >= 0 && hero < w.heroes && moved( artJoin( w.list[hero], whole ) );
+    }
+    bool worldArtSplit( const int hero, const int at )
+    {
+        return hero >= 0 && hero < w.heroes && moved( artSplit( w.list[hero], at ) );
     }
 
     int worldSmith( const Town & t, const int id )
@@ -2518,13 +2678,23 @@ namespace h3
 
     bool worldKnows( const Hero & h, const int id )
     {
-        return in( h.spells, id );
+        if ( in( h.spells, id ) )
+            return true;
+        if ( !h.book )
+            return false;
+        for ( const uint16_t a : h.worn )
+            if ( a == ART_SCROLL + id )
+                return true;
+        bool any = h.gives( SPELL, id ) || h.gives( LEVEL_OF, spell[id].level );
+        for ( int s = EARTH; s <= AIR && !any; s *= 2 )
+            any = spell[id].schools & s && h.gives( SCHOOL_OF, s );
+        return any;
     }
 
     int worldMastery( const Hero & h, const int id )
     {
         static const uint8_t SCHOOL[4] = { EARTH_MAGIC, WATER_MAGIC, FIRE_MAGIC, AIR_MAGIC }; /* School's bits */
-        int n = 0;
+        int n = std::min( h.gives( SPELL, id ), 3 );
         for ( int i = 0; i < 4; ++i )
             if ( spell[id].schools >> i & 1 )
                 n = std::max( n, h.can( SCHOOL[i] ) );
@@ -2665,7 +2835,15 @@ namespace h3
         for ( int i = 0; i < 2; ++i )
             if ( f.horde[i] == level && t.has & bit( i ? HORDE_2 : HORDE_1 ) )
                 n += c.horde;
-        return n;
+        if ( t.owner != w.player )
+            return n;
+        int part = 0;
+        for ( int i = 0; i < w.heroes; ++i ) {
+            part = std::max( part, w.list[i].gives( GROWTH_PART ) );
+            if ( w.list[i].town == &t - town || i == worldVisitor( t ) )
+                n += w.list[i].gives( GROWTH, level );
+        }
+        return n + c.growth * part / 100;
     }
 
     /* a cell for this creature: where it is already, or an empty one */
@@ -2775,6 +2953,9 @@ namespace h3
         for ( int i = 0; i < w.heroes; ++i )
             if ( const int level = w.list[i].can( ESTATES ) )
                 sum[GOLD] += 125 << ( level - 1 );
+        for ( int i = 0; i < w.heroes; ++i )
+            for ( int r = 0; r < RESOURCES; ++r )
+                sum[r] += w.list[i].gives( INCOME, r );
     }
 
     void worldSleep( const bool yes )
@@ -2945,7 +3126,11 @@ namespace h3
         lastError = nullptr;
         m->kinds = static_cast<int>( kinds.count );
         copy( m->kind, sizeof( Kind ), k, kinds );
-        copy( m->thing, sizeof( Thing ), g, things );
+        for ( uint32_t i = 0; i < things.count; ++i ) { /* the number of its extra is this program's own reading of the map */
+            const uint16_t extra = m->thing[i].extra;
+            copy( m->thing + i, sizeof( Thing ), g + i * things.each, { things.name, things.each, 1 } );
+            m->thing[i].extra = extra;
+        }
         copy( town, sizeof( Town ), t, places );
         copy( w.list, sizeof( Hero ), h, heroes );
         copy( w.offer, sizeof( Hero ), o, offers );

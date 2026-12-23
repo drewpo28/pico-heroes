@@ -264,7 +264,64 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    On the PC `h3save` saves, loads, saves again and plays on both ways, and offers it 60 spoiled files (40 maps, nothing wrong).
    Not there: the original's settings of speed and sound in System Options.
    The boards' consoles are UART ones or none at all: the USB port is always for the mouse and keys (`-usb` and `-uart` of build.sh are gone).
-4. Spells on the map, artifacts, shipyard; the AI, sound.
+4. **Artifacts** (`arts` the table and the rules, `arts.inc` made by `tools/arts.py` out of VCMI's files; `doll` the figure with the backpack,
+   shared by the hero's screen and the meeting). **Done.** On the ground, guarded, for a price and with a monster's treasure, the map's own on its heroes;
+   random ones by their class, without repeats and the banned; the text of each when it is found. A click takes one, the next puts it down; the parts
+   of a combined one ask whether to put them together, and it can be taken apart. Their numbers work: skills, movement, spell points, income,
+   creatures' growth, spells and schools, morale, luck, speed, life, shots, resistance, immunities, spells at a battle's beginning, necromancy, no retreat.
+   hw-confirmed 2026-12-23 (DV, 252 MHz): one picked up, its window (48 ms), it on the doll, taken in the hand, put into the backpack; the Bow of
+   the Sharpshooter put together (its parts written into the memory by the debugger). NOT hw-tested: guarded ones, a hero's to another, scrolls, the numbers
+   in a battle. On the PC `h3arts` checks the moves, the sets, the numbers, the map and the screens (40 maps, nothing wrong).
+   Not there: artifacts' merchants, the black market, the altar (with the other markets, stage 6), those that work on the sea.
+   Windows open faster (the same day; ms on DV): the map's sprites stay in the cache if there is memory without them (`cacheLend`), only the
+   window's part is drawn and nothing under it (`sceneWindow`). The hero's screen: loaded in 450 before, in 215 now, drawn in 75;
+   the menu, both together: 350 to 91; the book 514 to 266; a window goes away in 27-63, it was 267. A palette, for each screen with one of its own, 1.1 s to 0.27: the nearest colour is looked for among those that can be it, by parts
+   of the colour cube. The lists of maps and games 1.75 s to 1.17, a loaded game 2.7 to 1.9; what is left there is mostly the 24-bit background read and unpacked.
+   The first image outgrew its 512 KB of the flash: HoMM2 begins at 1 MB now (`HEROES2_AT`), with 0.2 MB to spare below its store.
+5. **The unseen map** (fog of war): black until a hero, a town or a mine has seen it; its edges (`tshrc.def`, `tshre.def`), the small map, no pointer and no way
+   into it, Scouting, observatory, pillar of fire, cartographer, cover of darkness, hut and eyes of the magi. In the saves: a bit a tile.
+6. **Places without a fight**: the artifacts' merchants, black market, altar and freelancers' guild; dwellings and refugee camps, windmill, water wheel, garden, lean-to, wagon, corpse, tomb, wells and springs, scholar, shrines,
+   what gives luck, morale or movement until the next battle or day, stables, hill fort, university, trading post, tavern, den of thieves, signs, sanctuary.
+7. **Places with a fight and with a key**: banks, crypt, dragon utopia, pyramid, abandoned mine, garrisons; keymasters, guards and gates of the border, seers, quest
+   guards, events, Pandora's box, obelisks and the grail. The map's dated events, for the player and for towns.
+8. **The end of a game**: a victory and a defeat by the usual rule and by the map's own, seven days without a town, the high scores.
+9. **The sea**: boats, shipyards, whirlpools, what floats, battles on ships, Navigation. **Spells on the map**, magic plains and cursed ground.
+10. **The computer players**: their heroes and towns, the turn of each, allies, their moves on the map (after VCMI's Nullkiller in small), casting and moving in
+    battles after VCMI's BattleAI; surrender; creatures that join or flee, Diplomacy.
+11. **The rest of the rules**: heroes' specialties, what creatures cast, special buildings of the towns, the native ground, moving stacks on the hero's screen, formations.
+12. **Sound and music**, the animated water and lava.
+13. Overview of the kingdom, puzzle, quest log, world view, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
+
+### Against VCMI, point by point
+
+Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own
+`Map` over the game's 159 maps. The first plan was made without this, so the unseen map and the dwellings were not in it at all.
+
+What a hero can come to and only reads "nothing happens yet", or that does not work, as *maps / objects*:
+
+| Stage | |
+|---|---|
+| 4 | spell scroll 21/100 (done) |
+| 5 | observatory 94/284, cartographer 65/104, cover of darkness 50/105, eye 46/173 and hut 44/106 of the magi, pillar of fire 37/70 |
+| 6 | black market 105/154, altar of sacrifice 88/177, freelancers' guild 40/86, dwellings 115/1980 (four kinds at once 38/80, random ones 75/1326 and 22/276), well 145/915, windmill 145/780, idol 133/563, scholar 131/694, shrines 126/530 + 113/375 + 109/338, water wheel 118/430, temple 117/409, fountain of fortune 115/385, den of thieves 107/227, mystical garden 103/286, faerie ring 102/255, refugee camp 101/321, fountain of youth 100/271, rally flag 91/331, trading post 87/204 (snow 27/33), corpse 82/321, warrior's tomb 82/261, university 75/143, wagon 74/163, swan pond 73/183, sanctuary 71/127, hill fort 69/146, stables 65/143, sign 65/327, lean-to 57/101, tavern 47/93, watering hole 43/55, magic spring 39/70, oasis 37/55 |
+| 7 | creature bank 143/1215, obelisk 126/1050, crypt 97/277, keymaster 87/280, border guard 73/217, event 67/484, seer 66/265, dragon utopia 55/74, garrison 53/168 + 25/70, pyramid 41/60, border gate 32/72, abandoned mine 32/94, quest guard 31/114, Pandora's box 20/46, grail 20/20 |
+| 9 | flotsam 90/2019, shipyard 81/330, sea chest 80/826, survivor 72/362, shipwreck 69/401, whirlpool 62/224, mermaid 59/133, one-way monoliths 59/193 (on land, with stage 6), derelict ship 58/170, sirens 57/107, buoy 56/209, lighthouse 54/83, boat 41/118, bottle 15/29, cursed ground 53/382, magic plains 41/413 |
+
+A tenth or more of the first level is water on 99 maps. 51 maps have a victory of their own (a hero defeated 14, a town taken 5, creatures killed 7, an artifact 5,
+all dwellings 5, all mines 4, a grail or a building 7, the rest 4), 19 a defeat of their own (a town, a hero, a day).
+
+The rules:
+
+| | There is | There is not (stage) |
+|---|---|---|
+| Hero | levels, 24 of 28 skills | artifacts (4), specialties (11), Scouting (5), Diplomacy in full (10), Navigation (9), Eagle Eye (11) |
+| Movement | ground, roads, the slowest creature | the native ground (11), sea (9), flying and walking on water (9) |
+| Magic | all of battle | Summon and Scuttle Boat, Visions, View Earth and Air, Disguise, Fly, Water Walk, Dimension Door, Town Portal (9) |
+| Creatures | 25 qualities, wards against magic | hate, fear, stone gaze, blinding, curses, disease, acid, death stare of numbers, rebirth, fire shield, mana drain, casters (genies, ogre magi, pit lords raising demons, enchanters), crystals of the dragons (11) |
+| Battle | walls, towers, moat, machines, tactics | the enemy hero with his spells, surrender (10), a quick battle by the rules alone (10) |
+| Towns | halls, dwellings, hordes, guild, market, smith, silo, library, tavern | shipyard (9); Brotherhood of the Sword, stables, fountain of fortune, treasury, lookout tower (5), Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11); the grail's building (7) |
+| Players | one person; other colours' towns only stand there | turns of others, allies, giving resources (10) |
+| Screens | | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13), high scores (8) |
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

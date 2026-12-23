@@ -61,13 +61,14 @@ namespace h3
         return sum;
     }
 
-    int armyMorale( const Force * army )
+    int armyMorale( const Force * army, const bool company )
     {
         uint32_t towns = 0;
         bool dead = false, alive = false;
         for ( int i = 0; i < ARMY; ++i )
             if ( army[i].who < CREATURES && army[i].many ) {
-                towns |= 1u << townOf( army[i].who );
+                const int t = townOf( army[i].who );
+                towns |= 1u << ( company && ( t < 3 || t > 5 ) ? 0 : t ); /* the evil ones: Inferno, Necropolis, Dungeon */
                 ( NATURES[army[i].who].does & UNDEAD ? dead : alive ) = true;
             }
         const int kinds = __builtin_popcount( towns );
@@ -141,8 +142,15 @@ namespace h3
         const int home = townOf( f[i].who );
         if ( machine( i ) )
             return 0;
-        const int n = worldCreature( f[i].who ).speed + ( home < 9 && HOME[home] == ground ) + effect( i, HASTE ) + effect( i, PRAYER );
+        const int n = worldCreature( f[i].who ).speed + side[f[i].side].quick + ( home < 9 && HOME[home] == ground ) + effect( i, HASTE ) + effect( i, PRAYER );
         return under( i, SLOW ) ? std::max( 1, n * effect( i, SLOW ) / 100 ) : n;
+    }
+
+    int Fight::full( const int i ) const
+    {
+        const int hp = worldCreature( f[i].who ).hp;
+        const FightSide & s = side[f[i].side];
+        return machine( i ) ? hp : hp + s.life + ( nature( i ).does & ( UNDEAD | LIFELESS ) ? 0 : hp * s.lifePart / 100 );
     }
 
     /* an angel cheers its army, a dead dragon frightens the other one; the rest only themselves */
@@ -161,7 +169,7 @@ namespace h3
         }
         if ( f[i].who != 12 && f[i].who != 13 && nature( i ).morale > 0 )
             n += nature( i ).morale;
-        return std::max( -3, std::min( 3, n + angel - fear ) );
+        return std::max( -3, std::min( side[0].noMorale || side[1].noMorale ? 0 : 3, n + angel - fear ) );
     }
 
     int Fight::left( const int s ) const
@@ -195,6 +203,8 @@ namespace h3
     /* ---- the war machines ---- */
     bool Fight::fed( const int i ) const
     {
+        if ( side[f[i].side].endless && !machine( i ) )
+            return true;
         for ( int k = 0; k < count; ++k )
             if ( f[k].many && f[k].who == CART && f[k].side == f[i].side )
                 return true;
@@ -207,7 +217,7 @@ namespace h3
     }
     bool Fight::canHeal( const int j ) const
     {
-        return now >= 0 && !arranging && f[now].who == TENT && f[j].many && !machine( j ) && team( j ) == team( now ) && f[j].hp < worldCreature( f[j].who ).hp;
+        return now >= 0 && !arranging && f[now].who == TENT && f[j].many && !machine( j ) && team( j ) == team( now ) && f[j].hp < full( j );
     }
 
     /* ---- before the battle ---- */
@@ -219,6 +229,7 @@ namespace h3
     void Fight::open()
     {
         newRound();
+        opening();
         if ( !over() )
             advance();
     }
@@ -232,7 +243,7 @@ namespace h3
     bool Fight::farAway( const int i, const int j ) const
     {
         const int t = tail( j );
-        return !( nature( i ).does & FAR_SHOT ) && hexFar( f[i].at, f[j].at ) > 10 && ( t < 0 || hexFar( f[i].at, t ) > 10 );
+        return !( nature( i ).does & FAR_SHOT ) && !( side[f[i].side].farShots && !machine( i ) ) && hexFar( f[i].at, f[j].at ) > 10 && ( t < 0 || hexFar( f[i].at, t ) > 10 );
     }
 
     /* ---- sieges ---- */
@@ -268,7 +279,7 @@ namespace h3
     /* the shortest way from one to the other is looked at, as VCMI does */
     bool Fight::walled( const int i, const int j ) const
     {
-        if ( !siege.fort || nature( i ).does & OVER_WALLS || !outside( f[i].at ) || outside( f[j].at ) )
+        if ( !siege.fort || nature( i ).does & OVER_WALLS || ( side[f[i].side].wallShots && !machine( i ) ) || !outside( f[i].at ) || outside( f[j].at ) )
             return false;
         const int to = f[j].at;
         for ( int h = f[i].at, steps = 0; h != to && steps < HEXES; ++steps ) {
@@ -425,6 +436,59 @@ namespace h3
         }
     }
 
+    FightSide fightSide( const Hero & h )
+    {
+        FightSide s = {};
+        s.hero = true;
+        s.attack = h.value( 0 );
+        s.defense = h.value( 1 );
+        s.power = h.value( 2 );
+        s.book = h.book;
+        s.mana = h.mana;
+        s.machines = h.machines;
+        for ( const Able & k : h.able )
+            if ( k.level )
+                s.can[k.what] = k.level;
+        for ( int id = 0; id < SPELLS; ++id ) {
+            if ( worldKnows( h, id ) )
+                s.spells[id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
+            if ( h.gives( IMMUNE, id ) )
+                s.immune[id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
+            s.expert[id / 8] |= static_cast<uint8_t>( ( h.gives( SPELL, id ) != 0 ) << id % 8 );
+        }
+        const auto small = [&]( const Gift g, const int of = -1 ) { return static_cast<uint8_t>( std::min( h.gives( g, of ), 255 ) ); };
+        s.cheer = static_cast<int8_t>( h.gives( MORALE ) );
+        s.fortune = static_cast<int8_t>( h.gives( GOOD_LUCK ) );
+        s.quick = static_cast<int8_t>( h.gives( SPEED ) );
+        s.shooting = small( SHOOTING );
+        s.resisting = small( RESISTING );
+        s.raising = small( RAISING );
+        for ( int k = 0; k < 4; ++k )
+            s.harm[k] = small( HARM, 1 << k );
+        s.lasting = small( LASTING );
+        s.life = small( LIFE );
+        s.lifePart = small( LIFE_PART );
+        s.heals = small( HEALING );
+        s.dragons = small( DRAGONS );
+        s.ceiling = small( CEILING );
+        s.ward = small( WARD );
+        s.noMorale = h.gives( NO_MORALE );
+        s.noLuck = h.gives( NO_LUCK );
+        s.noMagic = h.gives( NO_MAGIC );
+        s.noRetreat = h.gives( NO_RETREAT );
+        s.bare = h.gives( BARE );
+        s.company = h.gives( GOOD_COMPANY );
+        s.farShots = h.gives( FAR_SHOTS );
+        s.wallShots = h.gives( WALL_SHOTS );
+        s.endless = h.gives( ENDLESS_SHOTS );
+        s.betterDead = h.gives( BETTER_DEAD );
+        int n = 0;
+        for ( int id = QUICKSAND; id < SPELLS && n < 4; ++id )
+            if ( const int power = h.gives( OPENING, id ) )
+                s.opens[n++] = { static_cast<uint8_t>( id ), static_cast<uint8_t>( power ) };
+        return s;
+    }
+
     void Fight::begin( const FightSide & l, const FightSide & r, const uint8_t what, const bool beach, const uint32_t from, const Siege & town )
     {
         memset( this, 0, sizeof *this );
@@ -449,8 +513,8 @@ namespace h3
                 Fighter & t = f[count++];
                 t.who = a.who;
                 t.many = t.was = a.many;
-                t.hp = static_cast<int16_t>( c.hp );
                 t.side = static_cast<uint8_t>( s );
+                t.hp = static_cast<int16_t>( full( count - 1 ) );
                 t.slot = static_cast<uint8_t>( i );
                 t.shots = static_cast<uint8_t>( std::min<int>( c.shots, 255 ) );
                 const int wide = ( NATURES[a.who].does & WIDE ) != 0;
@@ -471,7 +535,7 @@ namespace h3
                 t.at = MACHINE_HEX[s][k];
                 t.guest = true;
             }
-            morale[s] = static_cast<int8_t>( armyMorale( side[s].army ) + side[s].can[LEADERSHIP] );
+            morale[s] = static_cast<int8_t>( armyMorale( side[s].army, side[s].company ) + side[s].can[LEADERSHIP] + side[s].cheer );
         }
         siege = town;
         /* who knows more of tactics places his stacks first */
@@ -655,9 +719,9 @@ namespace h3
             }
             if ( !t.waited ) {
                 t.defends = false;
-                const int full = worldCreature( t.who ).hp;
-                if ( does & REGENERATES && t.hp < full ) {
-                    const int by = std::min( 50, full - t.hp );
+                const int heals = std::max<int>( does & REGENERATES ? 50 : 0, does & ( UNDEAD | LIFELESS ) || machine( i ) ? 0 : side[t.side].heals ), whole = full( i );
+                if ( heals && t.hp < whole ) {
+                    const int by = std::min( heals, whole - t.hp );
                     t.hp = static_cast<int16_t>( t.hp + by );
                     add( TOLD_HEAL, i, -1, 0, 0, by );
                 }
@@ -701,7 +765,8 @@ namespace h3
             defense += std::max( 1, defense / 5 );
         defense -= defense * a.cut / 100;
         static const uint8_t archery[4] = { 0, 10, 25, 50 };
-        double up = 1 + ( shot ? archery[side[f[i].side].can[ARCHERY]] : 10 * side[f[i].side].can[OFFENSE] ) / 100.0;
+        const FightSide & mine = side[f[i].side];
+        double up = 1 + ( shot ? archery[mine.can[ARCHERY]] + ( mine.can[ARCHERY] ? mine.shooting : 0 ) : 10 * side[f[i].side].can[OFFENSE] ) / 100.0;
         double down = 1 - side[f[j].side].can[ARMORER] * 0.05;
         if ( attack > defense )
             up += std::min( 0.05 * ( attack - defense ), 3.0 );
@@ -738,7 +803,7 @@ namespace h3
     int Fight::hurt( const int j, const int damage )
     {
         Fighter & t = f[j];
-        const int full = worldCreature( t.who ).hp;
+        const int full = this->full( j );
         const int64_t life = int64_t( t.many - 1 ) * full + t.hp - damage;
         const int before = t.many;
         if ( damage > 0 )
@@ -756,7 +821,6 @@ namespace h3
     void Fight::strike( const int i, const int j, const bool shot, const int hex, const int walked )
     {
         const Nature & a = nature( i );
-        const Creature & c = worldCreature( f[i].who );
         /* who is hurt beside the one it is meant for */
         uint32_t all = 1u << j;
         if ( shot && a.does & CLOUD ) {
@@ -791,7 +855,8 @@ namespace h3
                 }
         }
         int more = 0;
-        int fortune = std::max<int>( a.luck + side[f[i].side].can[LUCK] + effect( i, FORTUNE ) - effect( i, MISFORTUNE ), 0 );
+        int fortune = std::max<int>( a.luck + side[f[i].side].can[LUCK] + side[f[i].side].fortune + effect( i, FORTUNE ) - effect( i, MISFORTUNE ), 0 );
+        fortune = side[0].noLuck || side[1].noLuck ? 0 : std::min( fortune, 3 );
         for ( int k = 0; k < count && fortune; ++k ) /* the devils' enemies have less of it */
             if ( f[k].many && f[k].side != f[i].side && nature( k ).luck < 0 ) {
                 --fortune;
@@ -819,7 +884,7 @@ namespace h3
                 for ( int r = 0; r < n; ++r )
                     sum += low + roll( high - low + 1 );
                 sum = sum * f[i].many / n * percent( i, k, shot, walked, more ) / 10000;
-                const int life = ( f[k].many - 1 ) * worldCreature( f[k].who ).hp + f[k].hp;
+                const int life = ( f[k].many - 1 ) * full( k ) + f[k].hp;
                 const int damage = static_cast<int>( std::max<int64_t>( 1, std::min<int64_t>( sum, 9999999 ) ) );
                 const int killed = hurt( k, damage );
                 add( TOLD_HURT, i, k, f[i].at, f[k].at, damage, killed );
@@ -843,10 +908,11 @@ namespace h3
         }
         if ( a.does & DRAINS && drained ) {
             Fighter & t = f[i];
-            const int64_t life = std::min( int64_t( t.many - 1 ) * c.hp + t.hp + drained, int64_t( t.was ) * c.hp );
-            const int before = t.many, had = ( t.many - 1 ) * c.hp + t.hp;
-            t.many = static_cast<uint16_t>( ( life + c.hp - 1 ) / c.hp );
-            t.hp = static_cast<int16_t>( life - int64_t( t.many - 1 ) * c.hp );
+            const int whole = full( i );
+            const int64_t life = std::min( int64_t( t.many - 1 ) * whole + t.hp + drained, int64_t( t.was ) * whole );
+            const int before = t.many, had = ( t.many - 1 ) * whole + t.hp;
+            t.many = static_cast<uint16_t>( ( life + whole - 1 ) / whole );
+            t.hp = static_cast<int16_t>( life - int64_t( t.many - 1 ) * whole );
             if ( life > had )
                 add( TOLD_DRAIN, i, -1, 0, 0, static_cast<int>( life - had ), t.many - before );
         }
@@ -956,7 +1022,7 @@ namespace h3
             if ( j < 0 || !canHeal( j ) )
                 return false;
             t.acted = true;
-            const int life = std::min( skill ? static_cast<int>( most[skill] ) : 1 + roll( most[0] ), worldCreature( f[j].who ).hp - f[j].hp );
+            const int life = std::min( skill ? static_cast<int>( most[skill] ) : 1 + roll( most[0] ), full( j ) - f[j].hp );
             f[j].hp = static_cast<int16_t>( f[j].hp + life );
             add( TOLD_TENT, i, j, t.at, f[j].at, life );
             break;
@@ -1034,7 +1100,7 @@ namespace h3
 
     void Fight::flee()
     {
-        if ( winner >= 0 )
+        if ( winner >= 0 || !canFlee() )
             return;
         fled = true;
         winner = 1;
@@ -1055,7 +1121,7 @@ namespace h3
             return { DO_START, 0, 0 };
         if ( t.who == TENT ) { /* the worst wounds */
             int worst = -1;
-            const auto hurts = [&]( const int j ) { return worldCreature( f[j].who ).hp - f[j].hp; };
+            const auto hurts = [&]( const int j ) { return full( j ) - f[j].hp; };
             for ( int j = 0; j < count; ++j )
                 if ( canHeal( j ) && ( worst < 0 || hurts( j ) > hurts( worst ) ) )
                     worst = j;
@@ -1067,8 +1133,8 @@ namespace h3
             int low, high;
             dicesOf( i, low, high );
             const double hit = percent( i, j, shot, walked, 0 ) / 10000.0 * ( low + high ) / 2 * many;
-            const double life = double( f[j].many - 1 ) * d.hp + f[j].hp;
-            return std::min( hit, life ) / d.hp * d.value * ( hit >= life ? 1.2 : 1 );
+            const double life = double( f[j].many - 1 ) * full( j ) + f[j].hp;
+            return std::min( hit, life ) / full( j ) * d.value * ( hit >= life ? 1.2 : 1 );
         };
         Order best = { DO_DEFEND, t.at, NO_HEX };
         double most = -1e30;
@@ -1099,11 +1165,10 @@ namespace h3
                 if ( nature( j ).does & SHOOTS && f[j].shots )
                     v *= 1.25;
                 if ( !( does & NO_ANSWER ) && f[j].answers ) {
-                    const Creature & d = worldCreature( f[j].who );
                     int low, high;
                     dicesOf( now, low, high );
                     const double hit = percent( now, j, false, far[h], 0 ) / 10000.0 * ( low + high ) / 2 * t.many;
-                    const int alive = static_cast<int>( std::max( 0.0, f[j].many - hit / d.hp ) );
+                    const int alive = static_cast<int>( std::max( 0.0, f[j].many - hit / full( j ) ) );
                     if ( alive )
                         v -= worth( j, now, false, 0, alive ) * 0.6;
                 }

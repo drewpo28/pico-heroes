@@ -24,6 +24,7 @@
 #include "../core/battle.h"
 #include "../core/book.h"
 #include "../core/guild.h"
+#include "../core/doll.h"
 #include "../core/hero.h"
 #include "../core/mainmenu.h"
 #include "../core/meet.h"
@@ -196,9 +197,25 @@ namespace
     h3::Figure strip[] = { { "FPS", "", 80 }, { "Processor", "", 126 }, { "Picture", "", 110 }, { "Memory", "", 126 }, { "Card", "", 118 }, { "", "", 80 } };
     bool stripNew;
 
+    /* the pointer's picture now; an artifact hangs at it */
+    h3::Sprite * pointerSprite( int & frame )
+    {
+        h3::Sprite * things = nullptr;
+        if ( ( inHero || meeting ) && ( frame = h3::dollHeld( things ) ) )
+            return things;
+        frame = pointing % h3::SPELL_POINTER;
+        return pointing >= h3::SPELL_POINTER ? wand : cursor;
+    }
+
     void pointerPoint( int & x, int & y )
     {
-        if ( fighting && !reading )
+        int frame;
+        h3::Sprite * const s = pointerSprite( frame );
+        if ( s && s != cursor && s != wand ) {
+            x = s->fullW / 2;
+            y = s->fullH / 2;
+        }
+        else if ( fighting && !reading )
             h3::battlePointer( x, y );
         else
             h3::pointerSpot( pointing, x, y );
@@ -209,9 +226,10 @@ namespace
         if ( figures && !meeting && !inGuild && !fighting )
             h3::stripDraw( b, inTown >= 0 ? h3::townBar() : h3::sceneBar(), strip, sizeof strip / sizeof strip[0] );
         if ( cursor ) {
-            int x, y;
+            int x, y, frame;
             pointerPoint( x, y );
-            h3::draw( b, *( pointing >= h3::SPELL_POINTER ? wand : cursor ), pointing % h3::SPELL_POINTER, input.x * 4 / 5 - x, input.y * 4 / 5 - y );
+            h3::Sprite * const s = pointerSprite( frame );
+            h3::draw( b, *s, frame, input.x * 4 / 5 - x, input.y * 4 / 5 - y );
         }
     }
 
@@ -221,14 +239,16 @@ namespace
         h3::Over o[2];
         int n = 0;
         if ( cursor ) {
-            static int was;
-            int x, y;
+            static int was, wasFrame;
+            int x, y, frame;
             pointing = inTown >= 0 || meeting || reading || inHero || rising || asking || choosing ? 0 : fighting ? h3::battlePointer( x, y ) : h3::pointerFrame( input.x, input.y );
             pointerPoint( x, y );
-            const h3::Frame & f = ( pointing >= h3::SPELL_POINTER ? wand : cursor )->frame[pointing % h3::SPELL_POINTER];
+            h3::Sprite * const s = pointerSprite( frame );
+            const h3::Frame & f = s->frame[frame];
             o[n++] = { static_cast<int16_t>( input.x * 4 / 5 + f.x - x ), static_cast<int16_t>( input.y * 4 / 5 + f.y - y ), static_cast<int16_t>( f.w ),
-                       static_cast<int16_t>( f.h ), pointing != was };
+                       static_cast<int16_t>( f.h ), pointing != was || frame != wasFrame };
             was = pointing;
+            wasFrame = frame;
         }
         const bool strips = figures && !meeting && !inGuild && !fighting; /* there it would need the other palette's bar */
         if ( strips || had )
@@ -572,7 +592,6 @@ namespace
         show();
         choosing = h3::optionsOpen( archives, s );
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
-        h3::touchAll();
         if ( !choosing )
             say( "System options", h3::lastError ? h3::lastError : "The menu could not be shown." );
     }
@@ -602,7 +621,6 @@ namespace
         choosing = false;
         h3::optionsClose();
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
-        h3::touchAll();
         switch ( what ) {
         case h3::OPTION_LOAD:
             if ( chooseGame( false, true ) )
@@ -706,7 +724,6 @@ namespace
         on = ok;
         printf( "h3: %s: %lu ms%s%s\n", what, static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), ok ? "" : ", ", ok ? "" : h3::lastError );
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
-        h3::touchAll();
         if ( !ok )
             say( "Hero", h3::lastError ? h3::lastError : "The hero could not be shown." );
     }
@@ -719,6 +736,23 @@ namespace
         show();
         const uint64_t from = time_us_64();
         overMap( inHero, h3::heroOpen( archives, h3::world().now ), "the hero's screen", from );
+    }
+
+    /* what an artifact has to say, and to ask */
+    void dollTalk()
+    {
+        const char *title, *text;
+        bool asks;
+        if ( !h3::dollSays( title, text, asks ) )
+            return;
+        if ( asks ) {
+            bool yes = false;
+            windowed( [&] { yes = !menuAsk( title, text, "Yes", "No", true ); } );
+            h3::dollAnswer( yes );
+            h3::touchAll();
+        }
+        else
+            say( title, text );
     }
 
     /* MAIN_MENU: the player has nothing left */
@@ -737,6 +771,7 @@ namespace
         const char *title, *text;
         if ( h3::heroSays( title, text ) )
             say( title, text );
+        dollTalk();
         const int who = h3::heroShown();
         if ( h3::heroDismissed() || dismiss ) {
             bool yes = false;
@@ -893,7 +928,6 @@ namespace
         reading = h3::bookOpen( archives, fighting ? &h3::battleFight() : nullptr );
         printf( "h3: the book of spells: %lu ms%s%s\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), reading ? "" : ", ", reading ? "" : h3::lastError );
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
-        h3::touchAll();
         if ( !reading )
             say( h.name, h3::lastError ? h3::lastError : "The book could not be shown." );
     }
@@ -1005,6 +1039,7 @@ namespace
         for ( int i = 0; i < input.keyCount; ++i )
             done |= input.keys[i] == KEY_ESC || input.keys[i] == KEY_ENTER || input.keys[i] == 0x58;
         h3::meetMouse( input.x, input.y, input.click, input.held );
+        dollTalk();
         if ( !done && !h3::meetDone() )
             return;
         cursor = nullptr;
