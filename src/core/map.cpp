@@ -246,7 +246,7 @@ namespace h3
             }
 
             void header( Map & map );
-            void rules();
+            void rules( Map & map );
             uint32_t body( uint32_t id, uint32_t sub );
         };
 
@@ -314,9 +314,10 @@ namespace h3
                 i = teams ? static_cast<uint8_t>( u8() ) : 255;
         }
 
-        void Reader::rules()
+        void Reader::rules( Map & map )
         {
-            skip( ab ? 20 : 16 );
+            for ( int i = 0; i < ( ab ? 20 : 16 ); ++i )
+                map.heroes[i] = static_cast<uint8_t>( u8() );
             if ( ab )
                 skip( u32() );
             if ( sod )
@@ -592,7 +593,7 @@ namespace h3
             return false;
         }
         r.header( *this );
-        r.rules();
+        r.rules( *this );
         if ( r.bad || size < 36 || size > 144 ) {
             lastError = "bad map header";
             return false;
@@ -662,7 +663,7 @@ namespace h3
             t.amount = static_cast<uint16_t>( std::min<uint32_t>( r.amount, 65535 ) );
             t.owner = static_cast<uint8_t>( owner < 8 ? owner : 255 );
             const uint8_t id = kind[k].id;
-            const bool more = id == 34 || id == 70 || id == 77 || id == 98; /* heroes and towns */
+            const bool more = id == 34 || id == 62 || id == 70 || id == 77 || id == 98; /* heroes and towns */
             t.extra = more && addExtra( r.extra ) ? static_cast<uint16_t>( extras - 1 ) : NO_EXTRA;
             things = static_cast<int>( i + 1 );
         }

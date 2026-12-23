@@ -12,4 +12,5 @@ $CXX host/maps.cpp host/platform.cpp src/core/{lod,map,sprite,palette}.cpp build
 $CXX host/town.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3town &
 $CXX host/start.cpp host/platform.cpp src/core/{start,mainmenu,paint,dialog,lod,palette,sprite}.cpp build-host/z/*.o -o build-host/h3start &
 $CXX host/choose.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3choose &
-for i in 1 2 3 4 5; do wait -n; done
+$CXX host/heroes.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3heroes &
+for i in 1 2 3 4 5 6; do wait -n; done

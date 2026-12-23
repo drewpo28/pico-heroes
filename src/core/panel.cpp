@@ -30,8 +30,14 @@ namespace h3
         {
             Sprite *button[PANEL_BUTTONS], *up, *wake; /* the last two: out of the underground, awake */
             Sprite *points, *mana, *towns, *town, *halls, *forts, *army;
-            Image small, large, none, boxHero, boxTown;
-            int chosen, first, pressed, level;
+            Image none, boxHero, boxTown;
+            struct Face
+            {
+                Image small, large;
+                bool there;
+            } face[MOST_HEROES]; /* the player's heroes, by their numbers */
+            const Lod * pictures;
+            int chosen, first, firstHero, pressed, level;
             uint32_t buttons, lists, box; /* what is in the picture */
         };
         State p H3_COLD;
@@ -40,7 +46,7 @@ namespace h3
         {
             int n = 0;
             for ( int i = 0; i < worldTowns() && n < MOST_TOWNS; ++i )
-                if ( worldPlays() && worldTown( i ).owner == world().hero.owner )
+                if ( worldPlays() && worldTown( i ).owner == world().player )
                     to[n++] = i;
             return n;
         }
@@ -100,6 +106,28 @@ namespace h3
             }
         }
 
+        /* false: there was nothing new */
+        bool loadFaces()
+        {
+            bool fresh = false;
+            for ( int i = 0; i < world().heroes; ++i ) {
+                State::Face & f = p.face[i];
+                if ( f.there || !p.pictures )
+                    continue;
+                char name[16];
+                portraitName( world().list[i].id, name, sizeof name, false );
+                f.small.load( *p.pictures, name );
+                portraitName( world().list[i].id, name, sizeof name, true );
+                f.large.load( *p.pictures, name );
+                f.there = fresh = true;
+                if ( !paletteCounting() ) {
+                    f.small.remap();
+                    f.large.remap();
+                }
+            }
+            return fresh;
+        }
+
         void drawBox( const Band & all )
         {
             const Band b = all.cut( BOX_X, BOX_Y, BOX_W, BOX_H );
@@ -115,12 +143,14 @@ namespace h3
                 put( b, p.forts, fortLevel( t ), BOX_X + 105, BOX_Y + 31 );
                 snprintf( s, sizeof s, "%d", worldTownIncome( t ) );
                 textMiddle( b, BOX_X + 157, BOX_Y + 50, s, PAL_WHITE );
-                drawArmy( b, t.guard );
+                drawArmy( b, worldGuard( t ) );
                 return;
             }
-            const Hero & h = world().hero;
+            if ( world().now == MOST_HEROES )
+                return;
+            const Hero & h = world().hero();
             p.boxHero.draw( b, BOX_X, BOX_Y );
-            p.large.draw( b, BOX_X + 3, BOX_Y + 2 );
+            p.face[world().now].large.draw( b, BOX_X + 3, BOX_Y + 2 );
             textDraw( b, BOX_X + 66, BOX_Y + 1, h.name, PAL_WHITE );
             for ( int i = 0; i < 4; ++i ) {
                 snprintf( s, sizeof s, "%u", h.skill[i] );
@@ -132,10 +162,9 @@ namespace h3
         }
     }
 
-    void portraitName( char * to, const uint32_t size, const bool large )
+    void portraitName( const int id, char * to, const uint32_t size, const bool large )
     {
         static const char kind[16][3] = { "kn", "cl", "rn", "dr", "al", "wz", "hr", "dm", "dk", "nc", "ov", "wl", "br", "bm", "bs", "wh" };
-        const int id = world().hero.id;
         const char * const s = id < 128 ? kind[id / 8] : id < 136 ? "pl" : id < 144 ? "el" : "sh";
         snprintf( to, size, "hp%c%03d%s.pcx", large ? 'l' : 's', id < 128 ? id : id < 136 ? id - 128 : id < 144 ? id - 136 : ( id - 144 ) % 10, s );
     }
@@ -159,11 +188,8 @@ namespace h3
         p.halls = spriteLoad( a.sprites, "itmtls.def" );
         p.forts = spriteLoad( a.sprites, "itmcls.def" );
         p.army = spriteLoad( a.sprites, "cprsmall.def" );
-        char name[16];
-        portraitName( name, sizeof name, false );
-        p.small.load( a.pictures, name );
-        portraitName( name, sizeof name, true );
-        p.large.load( a.pictures, name );
+        p.pictures = &a.pictures;
+        loadFaces();
         p.boxHero.load( a.pictures, "adstathr.pcx" );
         p.boxTown.load( a.pictures, "adstatcs.pcx" );
         return true;
@@ -171,14 +197,22 @@ namespace h3
 
     void panelRemap()
     {
-        for ( Image * i : { &p.small, &p.large, &p.none, &p.boxHero, &p.boxTown } )
+        for ( Image * i : { &p.none, &p.boxHero, &p.boxTown } )
             i->remap();
+        for ( State::Face & f : p.face ) {
+            f.small.remap();
+            f.large.remap();
+        }
     }
 
     void panelDrop()
     {
-        for ( Image * i : { &p.small, &p.large, &p.none, &p.boxHero, &p.boxTown } )
+        for ( Image * i : { &p.none, &p.boxHero, &p.boxTown } )
             i->drop();
+        for ( State::Face & f : p.face ) {
+            f.small.drop();
+            f.large.drop();
+        }
         p = {};
         p.chosen = p.pressed = -1;
     }
@@ -188,19 +222,27 @@ namespace h3
         const World & w = world();
         int own[MOST_TOWNS];
         const int n = mine( own );
+        loadFaces();
+        int heroes[WANDERING];
+        const int many = worldWanderers( heroes );
         p.first = std::max( 0, std::min( p.first, n - ROWS ) );
+        p.firstHero = std::max( 0, std::min( p.firstHero, many - ROWS ) );
         p.level = level;
-        if ( p.chosen >= 0 && worldTown( p.chosen ).owner != w.hero.owner )
+        if ( p.chosen >= 0 && worldTown( p.chosen ).owner != w.player )
             p.chosen = -1;
 
         Sum b;
         b.add( p.pressed );
-        b.add( level | w.hero.sleeps << 1 | panelWorks( PANEL_MOVE ) << 2 | panelWorks( PANEL_TOWN_UP ) << 3 | panelWorks( PANEL_TOWN_DOWN ) << 4 );
+        b.add( level | w.hero().sleeps << 1 | panelWorks( PANEL_MOVE ) << 2 | panelWorks( PANEL_TOWN_UP ) << 3 | panelWorks( PANEL_TOWN_DOWN ) << 4 | panelWorks( PANEL_HERO_UP ) << 5 | panelWorks( PANEL_HERO_DOWN ) << 6
+               | panelWorks( PANEL_NEXT ) << 7 );
         changed( p.buttons, b, 603, 194, 194, 196 );
 
         Sum l, t;
-        l.add( std::min( w.hero.points / 100, 25 ) );
-        l.add( std::min( w.hero.mana / 5, 25 ) );
+        l.add( w.now );
+        for ( int i = p.firstHero; i < std::min( many, p.firstHero + ROWS ); ++i ) {
+            const Hero & h = w.list[heroes[i]];
+            l.add( heroes[i] << 16 | std::min( h.points / 100, 25 ) << 8 | std::min( h.mana / 5, 25 ) );
+        }
         l.add( p.chosen );
         for ( int i = p.first; i < std::min( n, p.first + ROWS ); ++i )
             l.add( own[i] << 8 | townFrame( worldTown( own[i] ) ) );
@@ -211,12 +253,13 @@ namespace h3
             const Town & town = worldTown( p.chosen );
             t.add( &town.has, sizeof town.has );
             t.add( town.built );
-            t.add( town.guard, sizeof town.guard );
+            t.add( worldGuard( town ), sizeof town.guard );
         }
         else {
-            t.add( w.hero.skill, sizeof w.hero.skill );
-            t.add( w.hero.mana );
-            t.add( w.hero.army, sizeof w.hero.army );
+            t.add( w.now );
+            t.add( w.hero().skill, sizeof w.hero().skill );
+            t.add( w.hero().mana );
+            t.add( w.hero().army, sizeof w.hero().army );
         }
         changed( p.box, t, BOX_X, BOX_Y, BOX_W, BOX_H );
     }
@@ -227,19 +270,23 @@ namespace h3
         if ( !b.w || !b.h )
             return;
         for ( int i = 0; i < PANEL_BUTTONS; ++i ) {
-            Sprite * const s = i == PANEL_LEVEL && p.level ? p.up : i == PANEL_SLEEP && world().hero.sleeps ? p.wake : p.button[i];
+            Sprite * const s = i == PANEL_LEVEL && p.level ? p.up : i == PANEL_SLEEP && world().hero().sleeps ? p.wake : p.button[i];
             put( b, s, p.pressed == i ? 1 : panelWorks( i ) ? 0 : 2, BUTTON[i].x, BUTTON[i].y );
         }
         int own[MOST_TOWNS];
         const int n = mine( own );
+        int heroes[WANDERING];
+        const int many = worldPlays() ? worldWanderers( heroes ) : 0;
         for ( int i = 0; i < ROWS; ++i ) {
             const int y = LIST_Y + 32 * i;
-            if ( !i && worldPlays() ) {
-                put( b, p.points, std::min( world().hero.points / 100, 25 ), HERO_X, y + 1 );
-                p.small.draw( b, HERO_X + 7, y );
-                if ( p.chosen < 0 )
+            if ( p.firstHero + i < many ) {
+                const int number = heroes[p.firstHero + i];
+                const Hero & h = world().list[number];
+                put( b, p.points, std::min( h.points / 100, 25 ), HERO_X, y + 1 );
+                p.face[number].small.draw( b, HERO_X + 7, y );
+                if ( p.chosen < 0 && number == world().now )
                     frameDraw( b, HERO_X + 7, y, 48, 32, inkYellow );
-                put( b, p.mana, std::min( world().hero.mana / 5, 25 ), HERO_X + 56, y + 1 );
+                put( b, p.mana, std::min( h.mana / 5, 25 ), HERO_X + 56, y + 1 );
             }
             else
                 p.none.draw( b, HERO_X + 7, y );
@@ -259,8 +306,11 @@ namespace h3
                 return i;
         if ( !worldPlays() )
             return -1;
-        if ( in( HERO_X, LIST_Y, 62, 32 ) )
-            return PANEL_HERO;
+        if ( in( HERO_X, LIST_Y, 62, 32 * ROWS ) ) {
+            int heroes[WANDERING];
+            const int n = worldWanderers( heroes ), at = p.firstHero + ( y - LIST_Y ) / 32;
+            return at < n ? PANEL_HERO + heroes[at] : -1;
+        }
         if ( in( BOX_X, BOX_Y, BOX_W, BOX_H ) )
             return PANEL_BOX;
         if ( in( TOWN_X, LIST_Y, 48, 32 * ROWS ) ) {
@@ -280,10 +330,16 @@ namespace h3
         case PANEL_LEVEL:
             return map().levels > 1;
         case PANEL_MOVE:
-            return worldPlays() && w.at < w.steps;
+            return worldPlays() && w.hero().at < w.hero().steps;
+        case PANEL_NEXT:
+            return worldPlays() && worldNext() >= 0;
+        case PANEL_SLEEP:
+        case PANEL_SPELLS:
+            return worldPlays() && w.now < MOST_HEROES;
         case PANEL_HERO_UP:
+            return p.firstHero > 0;
         case PANEL_HERO_DOWN:
-            return false; /* there is one hero */
+            return p.firstHero + ROWS < worldWanderers();
         case PANEL_TOWN_UP:
             return p.first > 0;
         case PANEL_TOWN_DOWN:
@@ -309,7 +365,7 @@ namespace h3
         if ( item == PANEL_LEVEL && panelWorks( item ) )
             s = viewZ() ? "To the surface" : "To the underground";
         else if ( item == PANEL_SLEEP )
-            s = !worldPlays() ? "" : world().hero.sleeps ? "Wake the hero" : "Let the hero sleep";
+            s = !worldPlays() ? "" : world().hero().sleeps ? "Wake the hero" : "Let the hero sleep";
         else if ( item == PANEL_LEVEL )
             s = "This map has no underground";
         else if ( item == PANEL_MOVE && !panelWorks( item ) )
@@ -318,8 +374,8 @@ namespace h3
             const Town & t = worldTown( item - PANEL_TOWN );
             snprintf( to, size, "%s", t.name );
         }
-        else if ( item == PANEL_HERO )
-            snprintf( to, size, "%s, %s", world().hero.name, world().hero.rank );
+        else if ( item >= PANEL_HERO )
+            snprintf( to, size, "%s, %s", world().list[item - PANEL_HERO].name, world().list[item - PANEL_HERO].rank );
         else
             snprintf( to, size, "%s", s );
     }
@@ -327,6 +383,12 @@ namespace h3
     void panelChoose( const int town )
     {
         p.chosen = town;
+        if ( town < 0 ) {
+            int heroes[WANDERING];
+            for ( int i = 0, n = worldWanderers( heroes ); i < n; ++i )
+                if ( heroes[i] == world().now )
+                    p.firstHero = std::max( i - ROWS + 1, std::min( p.firstHero, i ) );
+        }
         int own[MOST_TOWNS];
         const int n = mine( own );
         for ( int i = 0; i < n; ++i )
@@ -339,8 +401,12 @@ namespace h3
         return p.chosen;
     }
 
-    void panelScroll( const int by )
+    void panelScroll( const int by, const bool heroes )
     {
+        if ( heroes ) {
+            p.firstHero = std::max( 0, std::min( p.firstHero + by, worldWanderers() - ROWS ) );
+            return;
+        }
         int own[MOST_TOWNS];
         p.first = std::max( 0, std::min( p.first + by, mine( own ) - ROWS ) );
     }

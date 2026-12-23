@@ -27,6 +27,7 @@ namespace h3
     uint32_t fileSize( File * );
     bool fileRead( File *, uint32_t at, void * to, uint32_t n );
     bool fileWrite( File *, uint32_t at, const void * from, uint32_t n );
+    bool fileSync( File * ); /* what was written is on the card now */
     void * bigAlloc( size_t n ); /* PSRAM; nullptr when there is none left */
     void bigFree( void * p );
     void * scratch( size_t n ); /* fast memory, good until the next fileRead() */

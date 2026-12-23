@@ -1,0 +1,250 @@
+/*
+ * pico-heroes3 - see meet.h. Places of things on the screen follow VCMI's (GPL-2.0-or-later).
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "meet.h"
+
+#include "panel.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+namespace h3
+{
+    namespace
+    {
+        constexpr int CELLS_X[2] = { 69, 487 }, CELLS_Y = 131, STEP = 36, CELL = 32;
+        constexpr int FACES_X[2] = { 257, 485 }, FACES_Y = 13, NAMES_X[2] = { 147, 653 };
+        enum Act : int8_t
+        {
+            NO_ACT = -1,
+            HALF_LEFT, /* either does the same: it is on both sides, as in the game */
+            HALF_RIGHT,
+            OKAY,
+            ACTS
+        };
+        constexpr int16_t BUTTON[ACTS][4] = { { 10, 132, 48, 28 }, { 744, 132, 48, 28 }, { 732, 567, 64, 30 } };
+
+        struct State
+        {
+            bool open, done, half, inside;
+            int who[2];
+            void * palette;
+            int mark;
+            uint32_t cache;
+            Image back, face[2];
+            Sprite *army, *split, *okay, *skills;
+            int from; /* the chosen cell, -1 */
+            Act armed;
+            char status[96];
+        };
+        State t H3_COLD;
+
+        const Hero & hero( const int side )
+        {
+            return world().list[t.who[side]];
+        }
+        const Force & cell( const int i )
+        {
+            return hero( i / ARMY ).army[i % ARMY];
+        }
+
+        void status( const char * s )
+        {
+            if ( !strcmp( s, t.status ) )
+                return;
+            snprintf( t.status, sizeof t.status, "%s", s );
+            touch( 0, 574, 728, 26 );
+        }
+
+        void put( const Band & b, Sprite * s, const int frame, const int x, const int y )
+        {
+            if ( s && frame < s->frames )
+                draw( b, *s, frame, x, y );
+        }
+
+        void drawMeet( const Band & b )
+        {
+            t.back.draw( b, 0, 0 );
+            char s[64];
+            for ( int k = 0; k < 2; ++k ) {
+                const Hero & h = hero( k );
+                snprintf( s, sizeof s, "%s, %s", h.name, h.rank );
+                textMiddle( b, NAMES_X[k], 17, s, PAL_WHITE );
+                t.face[k].draw( b, FACES_X[k], FACES_Y );
+                for ( int i = 0; i < 4; ++i ) {
+                    snprintf( s, sizeof s, "%u", h.skill[i] );
+                    textMiddle( b, k ? 446 : 352, 28 + 36 * i, s, PAL_WHITE );
+                }
+                for ( int i = 0; i < ARMY; ++i ) {
+                    const Force & f = h.army[i];
+                    const int x = CELLS_X[k] + STEP * i;
+                    if ( f.who == NOBODY )
+                        continue;
+                    put( b, t.army, f.who + 2, x, CELLS_Y );
+                    if ( t.from == k * ARMY + i )
+                        put( b, t.army, 1, x, CELLS_Y );
+                    snprintf( s, sizeof s, "%u", f.many );
+                    textDraw( b, x + CELL - textWidth( s ), CELLS_Y + CELL - 12, s, PAL_WHITE );
+                }
+            }
+            for ( int i = 0; i < 4; ++i )
+                put( b, t.skills, i, 385, 19 + 36 * i );
+            for ( int i = 0; i < ACTS; ++i )
+                put( b, i == OKAY ? t.okay : t.split, ( t.armed == i && t.inside ) || ( i != OKAY && t.half ), BUTTON[i][0], BUTTON[i][1] );
+            textMiddle( b, 365, 580, t.status, PAL_WHITE );
+        }
+
+        int cellAt( const int x, const int y )
+        {
+            for ( int k = 0; k < 2; ++k )
+                if ( y >= CELLS_Y && y < CELLS_Y + CELL && x >= CELLS_X[k] && x < CELLS_X[k] + ARMY * STEP )
+                    return k * ARMY + ( x - CELLS_X[k] ) / STEP;
+            return -1;
+        }
+
+        void touchHalf()
+        {
+            for ( int i = 0; i < OKAY; ++i )
+                touch( BUTTON[i][0], BUTTON[i][1], BUTTON[i][2], BUTTON[i][3] );
+        }
+
+        void clickCell( const int c )
+        {
+            for ( const int x : CELLS_X )
+                touch( x - 2, CELLS_Y - 2, ARMY * STEP + 4, CELL + 4 );
+            if ( t.from < 0 ) {
+                if ( cell( c ).who != NOBODY )
+                    t.from = c;
+                return;
+            }
+            const int from = t.from;
+            t.from = -1;
+            if ( from == c )
+                return;
+            if ( !worldTrade( t.who[0], t.who[1], from, c, t.half ) )
+                status( t.half ? "The half goes to an empty cell" : "A hero must keep at least one stack" );
+            else if ( t.half ) {
+                t.half = false;
+                touchHalf();
+            }
+        }
+    }
+
+    bool meetOpen( const Archives & a, const int left, const int right )
+    {
+        t = {};
+        t.cache = cacheSize();
+        cacheSize( 0 ); /* its memory is lent to the loading */
+        t.palette = paletteKeep();
+        if ( !t.palette ) {
+            cacheGive( t.cache );
+            lastError = "no memory for the heroes' meeting";
+            return false;
+        }
+        t.mark = spritesMark();
+        t.open = true;
+        t.who[0] = left;
+        t.who[1] = right;
+        t.from = -1;
+        t.armed = NO_ACT;
+        lastError = nullptr;
+        bool ok = paletteBegin() && t.back.load( a.pictures, "trade2.pcx" );
+        for ( int k = 0; k < 2 && ok; ++k ) {
+            char name[16];
+            portraitName( hero( k ).id, name, sizeof name, true );
+            t.face[k].load( a.pictures, name );
+        }
+        ok = ok && ( t.army = spriteLoad( a.sprites, "cprsmall.def" ) ) && ( t.split = spriteLoad( a.sprites, "tsbtns.def" ) )
+             && ( t.okay = spriteLoad( a.sprites, "iokay.def" ) ) && ( t.skills = spriteLoad( a.sprites, "pskil32.def" ) )
+             && spriteLoad( a.sprites, "cradvntr.def" ) && swapSync();
+        if ( ok )
+            inksCount();
+        if ( paletteCounting() )
+            paletteEnd( true );
+        if ( !ok ) {
+            const char * const why = lastError;
+            meetClose();
+            lastError = why ? why : "a picture of the heroes' meeting is missing";
+            return false;
+        }
+        inksFind();
+        spritesRemap();
+        for ( Image * i : { &t.back, &t.face[0], &t.face[1] } )
+            i->remap();
+        cacheGive( 512 * 1024 );
+        sceneCover( drawMeet );
+        return true;
+    }
+
+    void meetClose()
+    {
+        if ( !t.open )
+            return;
+        sceneCover( nullptr );
+        for ( Image * i : { &t.back, &t.face[0], &t.face[1] } )
+            i->drop();
+        cacheSize( 0 );
+        spritesRelease( t.mark );
+        paletteBack( t.palette );
+        inksFind();
+        const uint32_t bytes = t.cache;
+        t = {};
+        cacheGive( bytes );
+    }
+
+    void meetMouse( const int x, const int y, const bool click, const bool held )
+    {
+        int under = NO_ACT;
+        for ( int i = 0; i < ACTS; ++i )
+            if ( x >= BUTTON[i][0] && x < BUTTON[i][0] + BUTTON[i][2] && y >= BUTTON[i][1] && y < BUTTON[i][1] + BUTTON[i][3] )
+                under = i;
+        const auto look = [] { touch( BUTTON[t.armed][0], BUTTON[t.armed][1], BUTTON[t.armed][2], BUTTON[t.armed][3] ); };
+        if ( click && under >= 0 ) {
+            t.armed = static_cast<Act>( under );
+            t.inside = true;
+            look();
+        }
+        else if ( click ) {
+            const int c = cellAt( x, y );
+            if ( c >= 0 )
+                clickCell( c );
+        }
+        else if ( t.armed != NO_ACT ) {
+            const bool in = under == t.armed;
+            if ( in != t.inside || !held )
+                look();
+            t.inside = in;
+            if ( !held ) {
+                if ( in && t.armed == OKAY )
+                    t.done = true;
+                else if ( in ) {
+                    t.half = !t.half;
+                    touchHalf();
+                    status( t.half ? "Choose a stack, then an empty cell for the half of it" : "" );
+                }
+                t.armed = NO_ACT;
+            }
+        }
+        if ( click || held )
+            return;
+        static int wasX, wasY;
+        if ( x == wasX && y == wasY )
+            return;
+        wasX = x;
+        wasY = y;
+        const int c = cellAt( x, y );
+        char s[64] = "";
+        if ( c >= 0 && cell( c ).who != NOBODY ) {
+            const Creature & k = worldCreature( cell( c ).who );
+            snprintf( s, sizeof s, "%u %s", cell( c ).many, cell( c ).many == 1 ? k.name : k.plural );
+        }
+        status( s );
+    }
+
+    bool meetDone()
+    {
+        return t.done;
+    }
+}

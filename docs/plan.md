@@ -69,6 +69,11 @@ How: the picture is kept. A scroll moves it (the view stands at multiples of 5 p
 pixels when scaled) and draws what came in; things whose frame changed mark 20x20 blocks to draw.
 `h3host` checks 600 random steps against pictures drawn anew.
 
+The swap file until 2026-12-23 had its table written before its end, without a flush: a reset between them
+let the next sprites be written over others (seen on DV: red stripes for a hero). Now the end goes first
+and each step is flushed; the format's mark is new, so an old file is packed anew once. The rebuilt file draws right (hw-confirmed 2026-12-23, DV); a reset that
+surely hits the writing itself is NOT hw-tested.
+
 The swap keeps what was packed (96 MB of file: all 2565 DEFs of the archive packed are 86):
 
 | Loading | First time | Afterwards |
@@ -137,7 +142,15 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    on its way), Begin, Back, and there from a game; dragging the slider NOT hw-tested. Not there: the advanced options (the player is the
    first a person may be), a random map. The special victory and loss conditions are shown, the game
    does not know them yet.
-4. Several heroes, tavern, market, mage guild and spells, blacksmith, shipyard; battles, saves, the AI, sound.
+   Several heroes and the tavern (`world`, `meet`, `town`): hw-confirmed 2026-12-23 (DV, 252 MHz): the
+   tavern, hiring, a hero into the garrison and out of it, two on the map, their meeting and a stack given
+   over. Up to 8 on the map, 16 in all; each keeps his way. The map's own heroes are all the player's from
+   the start; one in a prison joins who comes to him (NOT hw-tested). Without a hero on the map only towns
+   can be entered. `build-host/h3heroes` checks it on the PC: no creature is lost, two never stand on one tile.
+   NOT hw-tested either: scrolling the list of heroes, the next week's offers, the limits of 8 and 16.
+   Not there: levels, secondary skills, artifacts, dismissing a hero, the thieves' guild, the map's own
+   rumours; the tavern's film is the house itself.
+4. Market, mage guild and spells, blacksmith, shipyard; battles, saves, the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

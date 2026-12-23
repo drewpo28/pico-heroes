@@ -96,31 +96,31 @@ namespace
         for ( int i = 0; i < steps; ++i ) {
             if ( plays && random( 4 ) == 0 ) {
                 const h3::World & w = h3::world();
-                if ( !w.hero.walking && random( 3 ) == 0 )
+                if ( !w.hero().walking && random( 3 ) == 0 )
                     h3::worldGo();
-                else if ( !w.hero.walking || random( 100 ) == 0 )
+                else if ( !w.hero().walking || random( 100 ) == 0 )
 {
-                    const int y = w.hero.y + random( 21 ) - 10, x = w.hero.x + random( 21 ) - 10, size = h3::map().size;
-                    const bool stands = !w.hero.walking;
+                    const int y = w.hero().y + random( 21 ) - 10, x = w.hero().x + random( 21 ) - 10, size = h3::map().size;
+                    const bool stands = !w.hero().walking;
                     int turn = 0;
                     h3::Aim aim;
-                    while ( ( aim = h3::worldLook( x, y, w.hero.z, turn ) ) == h3::AIM_LATER )
+                    while ( ( aim = h3::worldLook( x, y, w.hero().z, turn ) ) == h3::AIM_LATER )
                         ;
-                    h3::worldClick( x, y );
+                    h3::worldClick( x, y, w.hero().z );
                     /* the pointer promises what the click does */
-                    if ( stands && !w.hero.walking && aim != h3::AIM_TOWN && x >= 0 && y >= 0 && x < size && y < size ) {
-                        const bool way = aim == h3::AIM_MOVE || aim == h3::AIM_ATTACK || aim == h3::AIM_VISIT;
-                        if ( way != ( w.steps > 0 ) || ( way && w.steps < 256 && w.path[w.steps - 1].turn != turn ) ) {
-                            printf( "  WRONG: the pointer says %d in %d days at %d,%d, the path has %d steps\n", aim, turn, x, y, w.steps );
+                    if ( stands && !w.hero().walking && aim != h3::AIM_TOWN && x >= 0 && y >= 0 && x < size && y < size ) {
+                        const bool way = aim == h3::AIM_MOVE || aim == h3::AIM_ATTACK || aim == h3::AIM_VISIT || aim == h3::AIM_MEET;
+                        if ( way != ( w.hero().steps > 0 ) || ( way && w.hero().steps < 256 && w.hero().path[w.hero().steps - 1].turn != turn ) ) {
+                            printf( "  WRONG: the pointer says %d in %d days at %d,%d, the path has %d steps\n", aim, turn, x, y, w.hero().steps );
                             return false;
                         }
                     }
                     ++aims[aim];
                 }
-                if ( !w.hero.walking && w.hero.points < 100 )
+                if ( !w.hero().walking && w.hero().points < 100 )
                     h3::worldEndTurn(), ++days;
             }
-            const int hx = plays ? h3::world().hero.x : 0, hy = plays ? h3::world().hero.y : 0;
+            const int hx = plays ? h3::world().hero().x : 0, hy = plays ? h3::world().hero().y : 0;
             if ( random( 2 ) )
                 h3::viewMove( random( 81 ) - 40, random( 81 ) - 40 );
             if ( random( 40 ) == 0 )
@@ -128,7 +128,7 @@ namespace
             if ( random( 2 ) )
                 px = random( 640 ), py = random( 480 );
             h3::screenStep( random( 60 ) );
-            tiles += plays && ( h3::world().hero.x != hx || h3::world().hero.y != hy );
+            tiles += plays && ( h3::world().hero().x != hx || h3::world().hero().y != hy );
             h3::stats = {};
             frame = h3::pointerFrame( px * 5 / 4, py * 5 / 4 );
             draw( out );

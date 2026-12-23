@@ -60,6 +60,11 @@ namespace h3
         static_assert( BLOCK % BAND_H == 0, "a band is in one row of blocks" );
         uint64_t dirty[ROWS];
         constexpr uint64_t ALL = ( 1ull << COLS ) - 1;
+        struct Actor : Visible /* thing: 1 mirrored */
+        {
+            Sprite * s;
+            int before; /* the first visible thing drawn over it */
+        };
         struct
         {
             bool whole; /* the picture has nothing of this screen */
@@ -67,15 +72,18 @@ namespace h3
             uint32_t ms;
             Over over[4];
             int overs;
-            Visible actor[2];
+            Actor actor[2 * WANDERING];
             int actors;
             int have[RESOURCES], day, points;
         } shown = {};
 
-        /* the hero and the flag behind: they move by pixels, so they are not among the map's things */
-        Sprite *heroSprite, *flagSprite, *arrows;
-        Visible actor[2]; /* thing: 1 mirrored */
-        int actors, actorsBefore; /* the first visible thing drawn over them */
+        /* the heroes and the flags behind: they move by pixels, so they are not among the map's things */
+        constexpr int HERO_TYPES = 18;
+        const Archives * archives;
+        Sprite *heroSprite[HERO_TYPES], *flagSprite, *arrows;
+        uint32_t heroTried;
+        Actor actor[2 * WANDERING] H3_COLD;
+        int actors;
         bool follows;             /* the view goes with the hero */
 
         /* pieces of the map that changed, in its pixels: where they are on the screen is known when it is drawn */
@@ -130,15 +138,34 @@ namespace h3
                 buttons[buttonCount++] = { s, static_cast<int16_t>( x ), static_cast<int16_t>( y ), static_cast<int16_t>( frame ) };
         }
 
+        /* a hero's class has its own sprite: loaded when the first one of it is on the map */
+        void loadHeroes()
+        {
+            int list[WANDERING];
+            bool some = false;
+            for ( int i = 0, n = worldWanderers( list ); i < n; ++i ) {
+                const int type = world().list[list[i]].type % HERO_TYPES;
+                if ( heroTried >> type & 1 || !archives )
+                    continue;
+                char name[16];
+                snprintf( name, sizeof name, "ah%02d_.def", type );
+                heroSprite[type] = spriteLoad( archives->sprites, name );
+                heroTried |= 1u << type;
+                some = true;
+            }
+            if ( some )
+                swapSync();
+        }
+
         bool loadAdventure( const Archives & a, const char * mapFile )
         {
             if ( !theMap.load( mapFile ) )
                 return false;
             if ( worldStart( theMap, a.pictures, static_cast<uint32_t>( nowUs() ) ) ) {
                 char name[16];
-                snprintf( name, sizeof name, "ah%02d_.def", world().hero.type );
-                heroSprite = spriteLoad( a.sprites, name );
-                snprintf( name, sizeof name, "af%02d.def", world().hero.owner );
+                archives = &a;
+                loadHeroes();
+                snprintf( name, sizeof name, "af%02d.def", world().player );
                 flagSprite = spriteLoad( a.sprites, name );
                 arrows = spriteLoad( a.sprites, "adag.def" );
             }
@@ -299,7 +326,8 @@ namespace h3
             const Group * g = s ? s->find( group ) : nullptr;
             if ( !g || !g->count )
                 return;
-            Visible & v = actor[actors++];
+            Actor & v = actor[actors++];
+            v.s = s;
             v.frame = static_cast<uint16_t>( g->first + phase % g->count );
             v.thing = mirror;
             const Frame & f = s->frame[v.frame];
@@ -311,26 +339,46 @@ namespace h3
             v.bottom = static_cast<int16_t>( v.top + f.h );
         }
 
-        /* always two of them or none: the flag, then the hero */
+        /* two for each hero, the flag and then the hero; the farther ones first */
         void placeActors()
         {
             actors = 0;
-            if ( !worldPlays() || world().hero.z != camZ || !heroSprite || !flagSprite )
+            if ( !worldPlays() || !flagSprite )
                 return;
             static const int8_t DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
-            const Hero & h = world().hero;
-            const bool mirror = h.dir > 4;
-            const int group = ( mirror ? 8 - h.dir : h.dir ) + ( h.walking ? 5 : 0 );
-            /* against the exact view: the drawn one goes in fives, and the hero would tremble */
-            const int x = ( h.x - 1 ) * 32 + DX[h.dir] * h.done - ( follows ? exactX : camX ) + MAP_X;
-            const int y = ( h.y - 1 ) * 32 + DY[h.dir] * h.done - ( follows ? exactY : camY ) + MAP_Y;
-            placeActor( flagSprite, group, mirror, static_cast<int>( clockMs / 100 ), x, y );
-            placeActor( heroSprite, group, mirror, h.done / 4, x, y );
-            const int row = h.y + ( h.done && DY[h.dir] > 0 );
-            for ( actorsBefore = 0; actorsBefore < visibleCount; ++actorsBefore ) {
-                const Thing & t = theMap.thing[visible[actorsBefore].thing];
-                if ( !theMap.kind[t.kind].priority && t.y > row )
-                    break;
+            const World & w = world();
+            int list[WANDERING], rows[WANDERING], n = 0;
+            for ( int i = 0, all = worldWanderers( list ); i < all; ++i ) {
+                const int number = list[i];
+                const Hero & h = w.list[number];
+                if ( h.z != camZ || !heroSprite[h.type % HERO_TYPES] )
+                    continue;
+                const int row = h.y + ( h.done && DY[h.dir] > 0 );
+                int at = n++;
+                for ( ; at && rows[at - 1] > row; --at ) {
+                    rows[at] = rows[at - 1];
+                    list[at] = list[at - 1];
+                }
+                rows[at] = row;
+                list[at] = number;
+            }
+            for ( int i = 0; i < n; ++i ) {
+                const Hero & h = w.list[list[i]];
+                const bool mirror = h.dir > 4, follow = follows && list[i] == w.now;
+                const int group = ( mirror ? 8 - h.dir : h.dir ) + ( h.walking ? 5 : 0 ), first = actors;
+                /* against the exact view: the drawn one goes in fives, and the hero would tremble */
+                const int x = ( h.x - 1 ) * 32 + DX[h.dir] * h.done - ( follow ? exactX : camX ) + MAP_X;
+                const int y = ( h.y - 1 ) * 32 + DY[h.dir] * h.done - ( follow ? exactY : camY ) + MAP_Y;
+                placeActor( flagSprite, group, mirror, static_cast<int>( clockMs / 100 ), x, y );
+                placeActor( heroSprite[h.type % HERO_TYPES], group, mirror, h.done / 4, x, y );
+                int before = 0;
+                for ( ; before < visibleCount; ++before ) {
+                    const Thing & t = theMap.thing[visible[before].thing];
+                    if ( !theMap.kind[t.kind].priority && t.y > rows[i] )
+                        break;
+                }
+                for ( int k = first; k < actors; ++k )
+                    actor[k].before = before;
             }
         }
 
@@ -343,17 +391,17 @@ namespace h3
             }
             spotCount = 0;
             const int dx = shown.x - camX, dy = shown.y - camY;
-            for ( int i = 0; i < 2; ++i ) {
-                const Visible &a = actor[i], &b = shown.actor[i];
+            for ( int i = 0; i < std::max( actors, shown.actors ); ++i ) {
+                const Actor &a = actor[i], &b = shown.actor[i];
                 const bool is = i < actors, was = i < shown.actors;
-                if ( is && was && a.x == b.x + dx && a.y == b.y + dy && a.frame == b.frame && a.thing == b.thing )
+                if ( is && was && a.x == b.x + dx && a.y == b.y + dy && a.frame == b.frame && a.thing == b.thing && a.s == b.s )
                     continue;
                 if ( is )
                     touchMap( a.left, a.top, a.right, a.bottom );
                 if ( was )
                     touchMap( b.left + dx, b.top + dy, b.right + dx, b.bottom + dy );
             }
-            for ( int i = 0; i < 2; ++i )
+            for ( int i = 0; i < actors; ++i )
                 shown.actor[i] = actor[i];
             shown.actors = actors;
 
@@ -361,10 +409,10 @@ namespace h3
             char now[sizeof line];
             if ( w.messageMs )
                 snprintf( now, sizeof now, "%s", w.message );
-            else if ( hint[0] || !worldPlays() )
+            else if ( hint[0] || !worldPlays() || w.now == MOST_HEROES )
                 snprintf( now, sizeof now, "%s", hint[0] ? hint : theMap.name );
             else
-                snprintf( now, sizeof now, "%s: movement %d of %d", theMap.name, w.hero.points, w.hero.most );
+                snprintf( now, sizeof now, "%s: movement %d of %d", theMap.name, w.hero().points, w.hero().most );
             if ( strcmp( now, line ) ) {
                 strcpy( line, now );
                 touch( 0, 553, 610, 20 );
@@ -376,33 +424,35 @@ namespace h3
             }
         }
 
-        void drawActors( const Band & b )
+        /* from the first one on, those before this thing; gives the next one */
+        int drawActors( const Band & b, int i, const int thing )
         {
-            for ( int i = 0; i < actors; ++i ) {
-                const Visible & v = actor[i];
+            for ( ; i < actors && actor[i].before <= thing; ++i ) {
+                const Actor & v = actor[i];
                 if ( v.top >= b.y + b.h || v.bottom <= b.y || v.left >= b.x + b.w || v.right <= b.x )
                     continue;
                 Look look;
                 look.mirrorX = v.thing;
-                look.flag = static_cast<uint8_t>( PAL_PLAYER + world().hero.owner );
-                draw( b, i ? *heroSprite : *flagSprite, v.frame, v.x, v.y, look );
+                look.flag = static_cast<uint8_t>( PAL_PLAYER + world().player );
+                draw( b, *v.s, v.frame, v.x, v.y, look );
             }
+            return i;
         }
 
         /* the arrows: see docs/plan.md for the order of the frames */
         void drawPath( const Band & b )
         {
             const World & w = world();
-            if ( !arrows || arrows->frames < 50 || !worldPlays() || w.hero.z != camZ )
+            if ( !arrows || arrows->frames < 50 || !worldPlays() || w.hero().z != camZ )
                 return;
-            for ( int i = w.at; i < w.steps; ++i ) {
-                const Step & s = w.path[i];
+            for ( int i = w.hero().at; i < w.hero().steps; ++i ) {
+                const Step & s = w.hero().path[i];
                 const int x = s.x * 32 - camX + MAP_X, y = s.y * 32 - camY + MAP_Y;
                 if ( x >= b.x + b.w || y >= b.y + b.h || x + 32 <= b.x || y + 32 <= b.y )
                     continue;
                 int frame = 0;
-                if ( i + 1 < w.steps ) {
-                    const int out = w.path[i + 1].dir, turn = ( out - s.dir + 8 ) & 7;
+                if ( i + 1 < w.hero().steps ) {
+                    const int out = w.hero().path[i + 1].dir, turn = ( out - s.dir + 8 ) & 7;
                     /* the straight one, or the curve that ends the same way */
                     if ( !turn )
                         frame = 9 + out;
@@ -502,12 +552,9 @@ namespace h3
                     if ( rowsOf[i][0] <= to && rowsOf[i][1] >= from && closeCount < static_cast<int>( sizeof close / sizeof close[0] ) )
                         close[closeCount++] = static_cast<uint16_t>( i );
             }
-            bool there = false;
+            int there = 0;
             for ( int i = 0; i < closeCount; ++i ) {
-                if ( !there && close[i] >= actorsBefore ) {
-                    drawActors( b );
-                    there = true;
-                }
+                there = drawActors( b, there, close[i] );
                 const Visible * v = &visible[close[i]];
                 if ( v->top >= bottom || v->bottom <= b.y || v->left >= right || v->right <= b.x )
                     continue;
@@ -516,8 +563,7 @@ namespace h3
                 look.flag = static_cast<uint8_t>( t.owner < 8 ? PAL_PLAYER + t.owner : PAL_NEUTRAL );
                 draw( b, *theMap.kind[t.kind].sprite, v->frame, v->x, v->y, look );
             }
-            if ( !there )
-                drawActors( b );
+            drawActors( b, there, visibleCount );
             drawPath( b );
         }
 
@@ -600,7 +646,11 @@ namespace h3
         panelDrop();
         worldDrop();
         theMap.drop();
-        heroSprite = flagSprite = arrows = nullptr;
+        for ( Sprite *& s : heroSprite )
+            s = nullptr;
+        flagSprite = arrows = nullptr;
+        archives = nullptr;
+        heroTried = 0;
         actors = spotCount = 0;
         follows = false;
         hint[0] = 0;
@@ -682,7 +732,9 @@ namespace h3
         clockMs += ms;
         if ( now != ADVENTURE || !worldPlays() )
             return;
-        const Hero & h = world().hero;
+        if ( !cover )
+            loadHeroes();
+        const Hero & h = world().hero();
         const uint8_t x = h.x, y = h.y, z = h.z;
         const bool was = h.walking;
         worldStep( ms );
@@ -698,13 +750,26 @@ namespace h3
     void viewHero()
     {
         static const int8_t DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
-        const Hero & h = world().hero;
+        const Hero & h = world().hero();
+        if ( h.z == NOWHERE )
+            return;
         const int most[2] = { ( theMap.size * 32 - MAP_W + 4 ) / 5 * 5, ( theMap.size * 32 - MAP_H + 4 ) / 5 * 5 };
         const auto rest = [&]( const int tile, const int axis ) {
             return std::max( 0, std::min( most[axis], ( tile * 32 + 16 - ( axis ? MAP_H : MAP_W ) / 2 ) / 5 * 5 ) );
         };
         const int x = rest( h.x, 0 ), y = rest( h.y, 1 );
         viewSet( x + ( rest( h.x + DX[h.dir], 0 ) - x ) * h.done / 32, y + ( rest( h.y + DY[h.dir], 1 ) - y ) * h.done / 32, h.z );
+    }
+
+    /* as much as there is, up to what is wanted; a megabyte is left for the windows */
+    void cacheGive( uint32_t bytes )
+    {
+        void * room = bigAlloc( 1024 * 1024 );
+        while ( bytes > 512 * 1024 && !cacheSize( bytes ) )
+            bytes -= 256 * 1024;
+        bigFree( room );
+        if ( !cacheSize() )
+            cacheSize( 512 * 1024 );
     }
 
     void sceneCover( void ( *draw )( const Band & ) )
@@ -730,7 +795,7 @@ namespace h3
     int pointerFrame( const int x, const int y )
     {
         constexpr int SIDE = 4;
-        if ( now != ADVENTURE || cover || world().hero.walking )
+        if ( now != ADVENTURE || cover || world().hero().walking )
             return 0;
         const int right = ( x > GAME_W - 1 - SIDE ) - ( x < SIDE ), down = ( y > GAME_H - 1 - SIDE ) - ( y < SIDE );
         if ( right || down ) {
@@ -753,6 +818,8 @@ namespace h3
             return 5 + later;
         case AIM_VISIT:
             return 9 + later;
+        case AIM_MEET:
+            return 8 + later;
         default:
             return 0;
         }

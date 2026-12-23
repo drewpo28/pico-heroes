@@ -42,11 +42,11 @@ namespace h3
             uint8_t rgb[256][3];
             uint32_t used[256]; /* pixels of each colour, for the palette */
         };
-        constexpr uint32_t MAGIC = 0x31573348, TABLE_AT = 512; /* "H3W1": change it with the format */
+        constexpr uint32_t MAGIC = 0x32573348, TABLE_AT = 512; /* "H3W2": change it with the format */
         File * swap;
         uint32_t swapEnd, swapStamp, whereCount;
         Where * where;
-        bool unsaved;
+        bool unsaved, begun; /* begun: anew, the table in the file is not this one's */
 
         uint32_t dataAt()
         {
@@ -325,7 +325,7 @@ namespace h3
             return false;
         }
         uint32_t head[4];
-        unsaved = false;
+        unsaved = begun = false;
         if ( fileRead( swap, 0, head, sizeof head ) && head[0] == MAGIC && head[1] == swapStamp && head[2] == whereCount
              && fileRead( swap, TABLE_AT, where, whereCount * sizeof( Where ) ) )
             swapEnd = head[3];
@@ -340,9 +340,15 @@ namespace h3
             return true;
         const uint64_t t = nowUs();
         const uint32_t head[4] = { MAGIC, swapStamp, whereCount, swapEnd };
-        const bool ok = fileWrite( swap, TABLE_AT, where, whereCount * sizeof( Where ) ) && fileWrite( swap, 0, head, sizeof head );
+        /* The board may be reset at any moment. The end first: were it the old one beside the new table, the next
+         * sprites would be written over those the table has */
+        const uint32_t none[4] = {};
+        bool ok = !begun || ( fileWrite( swap, 0, none, sizeof none ) && fileSync( swap ) && fileWrite( swap, TABLE_AT, where, whereCount * sizeof( Where ) ) && fileSync( swap ) );
+        ok = ok && fileWrite( swap, 0, head, sizeof head ) && fileSync( swap ) && fileWrite( swap, TABLE_AT, where, whereCount * sizeof( Where ) )
+                        && fileSync( swap );
         stats.writeUs += nowUs() - t;
         unsaved = !ok;
+        begun = begun && !ok;
         if ( !ok )
             lastError = "swap write failed";
         return ok;
@@ -352,7 +358,7 @@ namespace h3
     {
         memset( where, 0, whereCount * sizeof( Where ) );
         swapEnd = dataAt();
-        unsaved = true;
+        unsaved = begun = true;
     }
 
     void spritesDrop()

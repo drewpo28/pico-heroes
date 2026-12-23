@@ -57,6 +57,11 @@ namespace h3
         return !fseek( f->f, at, SEEK_SET ) && fwrite( from, 1, n, f->f ) == n;
     }
 
+    bool fileSync( File * f )
+    {
+        return !fflush( f->f );
+    }
+
     void * bigAlloc( const size_t n )
     {
         if ( memoryNow + n + 16 > memoryLimit )

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the game on the adventure map: the hero, where one can walk, what lies there.
+ * pico-heroes3 - the game on the adventure map: the heroes, where one can walk, what lies there.
  * The rules follow VCMI's (GPL-2.0-or-later) where the original's texts do not say them.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -22,9 +22,17 @@ namespace h3
         RESOURCES
     };
 
+    struct Step
+    {
+        uint8_t x, y, dir;
+        uint8_t turn; /* 0: today */
+    };
+
+    constexpr uint8_t NOWHERE = 255;
     struct Hero
     {
-        uint8_t x, y, z;
+        uint8_t x, y, z;     /* NOWHERE: in a garrison */
+        uint8_t town;        /* whose garrison, NOWHERE: on the map */
         uint8_t owner, type; /* type: 0..17, two for a town */
         uint8_t dir;         /* 0 up, then clockwise */
         bool walking;
@@ -36,7 +44,11 @@ namespace h3
         int mana;
         char name[24], rank[24];
         Force army[ARMY];
+        Step path[256];
+        int steps, at; /* the path from the tile after the hero's: path[at] is next */
     };
+    constexpr int WANDERING = 8, MOST_HEROES = 16; /* a player's: on the map, with those in garrisons */
+    constexpr int HERO_COST = 2500, OFFERS = 2;
 
     struct Creature
     {
@@ -68,24 +80,24 @@ namespace h3
         NEVER
     };
 
-    struct Step
-    {
-        uint8_t x, y, dir;
-        uint8_t turn; /* 0: today */
-    };
-
     struct World
     {
         int day; /* from 0 */
         int have[RESOURCES];
-        Hero hero;
-        Step path[256];
-        int steps, at; /* the path from the tile after the hero's: path[at] is next */
+        uint8_t player; /* the person's colour */
+        Hero list[MOST_HEROES + 1]; /* the player's; the last place is for none: nowhere, without movement */
+        int heroes, now;            /* now: the chosen one, MOST_HEROES: none is on the map */
+        Hero offer[OFFERS];         /* in the taverns this week */
+        bool offered[OFFERS];
+        const Hero & hero() const
+        {
+            return list[now];
+        }
         char message[96];
         uint32_t messageMs; /* for how long yet */
     };
 
-    /* before the sprites are loaded: random things become real ones, the first player gets a hero.
+    /* before the sprites are loaded: random things become real ones, the first player gets the map's heroes, or one.
      * false: nobody to play for (the map can still be looked at) */
     bool worldStart( Map & map, const Lod & texts, uint32_t seed );
     void worldDifficulty( int level ); /* 0 easy .. 4 impossible: what the next worldStart() gives */
@@ -93,7 +105,7 @@ namespace h3
     const World & world();
     bool worldPlays();
     void worldStep( uint32_t ms );
-    void worldClick( int x, int y ); /* a tile of the hero's level: a path there; the same again: go */
+    void worldClick( int x, int y, int z ); /* a tile of the hero's level: a path there; the same again: go */
     /* what a click there would do, for the pointer */
     enum Aim
     {
@@ -103,9 +115,17 @@ namespace h3
         AIM_TOWN,
         AIM_MOVE,
         AIM_ATTACK,
-        AIM_VISIT
+        AIM_VISIT,
+        AIM_MEET /* another hero of the player's */
     };
     Aim worldLook( int x, int y, int z, int & turn ); /* turn: 0 today, 1 tomorrow... */
+    /* ---- the heroes: numbers in world().list ---- */
+    int worldWanderers( int * to = nullptr ); /* those on the map; to: room for WANDERING */
+    void worldSelect( int hero );
+    int worldNext();                          /* the next one that can still go today, -1 */
+    int worldMet();                           /* the chosen one came to this one, once; -1 */
+    /* stacks between two heroes: cell 0..6 of the first, 7..13 of the second */
+    bool worldTrade( int a, int b, int from, int to, bool half );
     void worldGo();
     void worldStop();
     void worldEndTurn();
@@ -116,7 +136,29 @@ namespace h3
     const Town & worldTown( int i );
     int worldEntered(); /* the town the player goes into now, once; -1: none */
     void worldEnter( int i );
-    bool worldVisiting( const Town & t ); /* is the hero at its gate */
+    int worldVisitor( const Town & t ); /* the hero at its gate, -1 */
+    int worldKeeper( const Town & t );  /* the hero in its garrison, -1 */
+    const Force * worldGuard( const Town & t ); /* what stands in the garrison: the hero's army, if one is there */
+    /* the hero at the gate into the garrison, the one there out of it, or both */
+    enum SwapState
+    {
+        SWAPPED,
+        SWAP_NOBODY,
+        SWAP_ROOM, /* the armies do not go together */
+        SWAP_MANY  /* there are eight on the map */
+    };
+    SwapState worldSwap( int town );
+    enum HireState
+    {
+        HIRE_CAN,
+        HIRE_POOR,
+        HIRE_MANY,
+        HIRE_GATE, /* another hero stands there */
+        HIRE_NOBODY
+    };
+    HireState worldHireState( const Town & t, int offer );
+    bool worldHire( int town, int offer );
+    void worldRumor( const Lod & texts, char * to, uint32_t size ); /* this week's */
     BuildState worldBuildState( const Town & t, int id );
     const uint16_t * worldCost( const Town & t, int id ); /* by Resource */
     uint64_t worldMissing( const Town & t, int id );      /* what is to be built before */
@@ -124,8 +166,8 @@ namespace h3
     bool worldBuild( int town, int id );
     const Creature & worldCreature( int who );
     int worldGrowth( const Town & t, int level ); /* a week */
-    bool worldRecruit( int town, int level, int who, int many ); /* into the garrison, or to the hero */
-    /* stacks: cell 0..6 the garrison's, 7..13 the hero's. half: only half of it, to an empty cell */
+    bool worldRecruit( int town, int level, int who, int many ); /* into the garrison, or to the hero at the gate */
+    /* stacks: cell 0..6 the garrison's, 7..13 the hero's at the gate. half: only half of it, to an empty cell */
     bool worldMove( int town, int from, int to, bool half );
     void worldIncome( int sum[RESOURCES] ); /* a day, all of it */
     int worldTownIncome( const Town & t );  /* gold */
@@ -134,7 +176,6 @@ namespace h3
     const char * worldMapName();
 
     /* the scene's part: a thing looks different now, or is not there (its z is NOWHERE) */
-    constexpr uint8_t NOWHERE = 255;
     void sceneThing( int number );
     void sceneTile( int x, int y ); /* of the hero's level: an arrow comes or goes */
 }

@@ -21,7 +21,7 @@ namespace h3
     constexpr uint16_t NOBODY = 0xFFFF, ANY_CREATURE = 0x8000; /* + level * 2 (+ 1: the better one) */
     constexpr int ARMY = 7;
 
-    struct Extra /* a town's or a hero's */
+    struct Extra /* a town's or a hero's, one in a prison too */
     {
         char name[24]; /* "": to be made up */
         Force army[ARMY];
@@ -59,6 +59,7 @@ namespace h3
         uint8_t win = 255, loss = 255; /* the format's special conditions; 255: none */
         bool alsoUsual = true;  /* all enemies defeated is a victory too */
         uint8_t team[8] = {};   /* 255: nobody's friend */
+        uint8_t heroes[20] = {}; /* a bit for each that may be hired */
         char name[64] = "";
         Tile * tile = nullptr;
         Kind * kind = nullptr;

@@ -17,7 +17,7 @@ namespace h3
     {
         constexpr int PANEL_Y = 374, MOST_PLACES = 56, FRAME_MS = 180;
         constexpr int CELLS_X = 305, CELLS_STEP = 62, CELL_W = 58, CELL_H = 64, CELLS_Y[2] = { 387, 483 };
-        constexpr int BUILD_X = 202, BUILD_Y = 39, HIRE_X = 157, HIRE_Y = 102;
+        constexpr int BUILD_X = 202, BUILD_Y = 39, HIRE_X = 157, HIRE_Y = 102, INN_X = 202, INN_Y = 34, FACES_X = 241;
         constexpr int TRACK_X = HIRE_X + 173, TRACK_Y = HIRE_Y + 279, TRACK_W = 140, THUMB = 16;
         constexpr int CARD_W = 100, CARD_H = 130, YARD_CARD_H = 120;
 
@@ -31,7 +31,8 @@ namespace h3
         {
             NONE,
             BUILD,
-            HIRE
+            HIRE,
+            INN
         };
         enum Act : uint8_t
         {
@@ -45,7 +46,8 @@ namespace h3
             CANCEL,
             MOST,
             LESS,
-            MORE
+            MORE,
+            GUILD
         };
         struct Button
         {
@@ -65,10 +67,14 @@ namespace h3
 
             int number;
             const TownFacts * facts;
-            Image back, panel, bar, barHigh, hall, yard, build, hire, card, stats, hero;
+            Image back, panel, bar, barHigh, hall, yard, build, hire, card, stats, inn;
+            /* portraits: in the garrison, at the gate, the two in the tavern; whose they are, + 1 */
+            Image face[2 + OFFERS];
+            int faceOf[2 + OFFERS];
+            const Archives * a;
             Sprite *place[MOST_PLACES], *creature[LEVELS][2];
             Sprite *icons, *plates, *marks, *halls, *forts, *towns, *town, *large, *small, *crest, *corner, *up, *down;
-            Sprite *okay, *buy30, *no30, *buy32, *no32, *most, *slider, *goods;
+            Sprite *okay, *buy30, *no30, *buy32, *no32, *most, *slider, *goods, *hireHero, *guild;
             bool seen[MOST_PLACES];
 
             View view;
@@ -79,6 +85,9 @@ namespace h3
             bool inside, dragging;
             int building, level, which, many; /* what the windows are about */
             int from;                         /* the chosen cell, -1 */
+            int row;                          /* the chosen hero: 0 the garrison's, 1 the one at the gate, -1 */
+            int guest;                        /* of the two in the tavern */
+            char rumor[400];
             bool half;
             int first; /* in the list of towns */
             int next;
@@ -232,6 +241,8 @@ namespace h3
                 touch( BUILD_X, BUILD_Y, 395 + 8, 521 + 8 );
             else if ( t.window == HIRE )
                 touch( HIRE_X, HIRE_Y, 485 + 8, 395 + 8 );
+            else if ( t.window == INN )
+                touch( INN_X, INN_Y, 395 + 8, 504 + 8 );
         }
         void openWindow( const Window w )
         {
@@ -246,7 +257,7 @@ namespace h3
             t.window = NONE;
             t.view = v;
             t.armed = NO_ACT;
-            t.from = -1;
+            t.from = t.row = -1;
             t.half = false;
             t.status[0] = 0;
             touchAll();
@@ -271,12 +282,81 @@ namespace h3
             openWindow( BUILD );
         }
 
+        /* ---- the heroes ---- */
+        int heroIn( const int row )
+        {
+            return row ? worldVisitor( here() ) : worldKeeper( here() );
+        }
+
+        /* the portraits of those who are here now */
+        void loadFaces()
+        {
+            const World & w = world();
+            for ( int i = 0; i < 2 + OFFERS; ++i ) {
+                const int number = i < 2 ? heroIn( i ) : w.offered[i - 2] ? i - 2 : -1;
+                const int is = number < 0 ? 0 : ( i < 2 ? w.list[number] : w.offer[number] ).id + 1;
+                if ( is == t.faceOf[i] )
+                    continue;
+                t.faceOf[i] = is;
+                t.face[i].drop();
+                char name[16];
+                if ( !is )
+                    continue;
+                portraitName( is - 1, name, sizeof name, true );
+                t.face[i].load( t.a->pictures, name );
+                if ( !paletteCounting() )
+                    t.face[i].remap();
+            }
+        }
+
+        void touchArmies()
+        {
+            touch( FACES_X - 4, CELLS_Y[0] - 4, CELLS_X + ARMY * CELLS_STEP + 8 - FACES_X, CELLS_Y[1] + CELL_H - CELLS_Y[0] + 8 );
+        }
+
+        void swapHeroes()
+        {
+            static const char * const say[] = { "", "", "There is no room in the garrison for this army", "There are eight heroes on the map already" };
+            const SwapState is = worldSwap( t.number );
+            t.row = t.from = -1;
+            loadFaces();
+            touchArmies();
+            status( say[is] );
+        }
+
+        void openInn()
+        {
+            if ( !t.inn.px ) { /* loaded for the first look: most towns are left without it */
+                const uint32_t cache = cacheSize();
+                if ( !t.inn.load( t.a->pictures, "tptavern.pcx" ) && cacheSize( 0 ) )
+                    t.inn.load( t.a->pictures, "tptavern.pcx" );
+                t.inn.remap();
+                if ( !cacheSize() )
+                    cacheGive( cache );
+                worldRumor( t.a->pictures, t.rumor, sizeof t.rumor );
+            }
+            if ( !t.inn.px ) {
+                tell( here().name, "There is no memory for the tavern." );
+                return;
+            }
+            loadFaces();
+            t.guest = world().offered[0] ? 0 : 1;
+            openWindow( INN );
+        }
+
+        /* why nobody can be hired; "": one can */
+        const char * innTrouble()
+        {
+            static const char * const say[] = { "", "Not enough gold", "You already have eight heroes", "Another hero stands at the gate", "Nobody waits here" };
+            return say[worldHireState( here(), t.guest )];
+        }
+
         /* ---- buttons ---- */
         int mine( int * to, const int most )
         {
             int n = 0;
             for ( int i = 0; i < worldTowns() && n < most; ++i )
-                if ( worldTown( i ).owner == world().hero.owner )
+                if ( worldTown( i ).owner == world().player )
                     to[n++] = i;
             return n;
         }
@@ -300,6 +380,11 @@ namespace h3
                 add( CANCEL, t.no32, HIRE_X + 290, HIRE_Y + 313 );
                 add( LESS, t.slider, TRACK_X, TRACK_Y );
                 add( MORE, t.slider, TRACK_X + TRACK_W - 16, TRACK_Y, true, 2 );
+            }
+            else if ( t.window == INN ) {
+                add( GUILD, t.guild, INN_X + 22, INN_Y + 428 );
+                add( BUY, t.hireHero, INN_X + 272, INN_Y + 355, worldHireState( here(), t.guest ) == HIRE_CAN );
+                add( CANCEL, t.no30, INN_X + 310, INN_Y + 428 );
             }
             else if ( t.view == STREET ) {
                 int own[48];
@@ -354,6 +439,16 @@ namespace h3
                 go( STREET );
                 status( s );
             }
+            else if ( t.window == INN ) {
+                snprintf( name, sizeof name, "%s", world().offer[t.guest].name );
+                if ( !worldHire( t.number, t.guest ) )
+                    return;
+                openWindow( NONE );
+                loadFaces();
+                touch( 0, PANEL_Y, GAME_W, GAME_H - PANEL_Y );
+                snprintf( s, sizeof s, "%s joined you", name );
+                status( s );
+            }
             else if ( t.window == HIRE && t.many ) {
                 if ( !worldRecruit( t.number, t.level, hired(), t.many ) ) {
                     tell( here().name, "There is no room in the garrison for these creatures." );
@@ -393,6 +488,9 @@ namespace h3
             case CANCEL:
                 openWindow( NONE );
                 break;
+            case GUILD:
+                tell( "Thieves' guild", "There is none yet in this version: it would tell of the other players." );
+                break;
             case MOST:
                 setMany( affordable() );
                 break;
@@ -429,13 +527,20 @@ namespace h3
         {
             for ( int row = 0; row < 2; ++row )
                 if ( y >= CELLS_Y[row] && y < CELLS_Y[row] + CELL_H && x >= CELLS_X && ( x - CELLS_X ) / CELLS_STEP < ARMY
-                     && ( x - CELLS_X ) % CELLS_STEP < CELL_W && ( !row || worldVisiting( here() ) ) )
+                     && ( x - CELLS_X ) % CELLS_STEP < CELL_W && ( !row || worldVisitor( here() ) >= 0 ) )
                     return row * ARMY + ( x - CELLS_X ) / CELLS_STEP;
             return -1;
         }
         const Force & cell( const int i )
         {
-            return i < ARMY ? here().guard[i] : world().hero.army[i - ARMY];
+            return i < ARMY ? worldGuard( here() )[i] : world().list[worldVisitor( here() )].army[i - ARMY];
+        }
+        int faceAt( const int x, const int y )
+        {
+            for ( int row = 0; row < 2; ++row )
+                if ( x >= FACES_X && x < FACES_X + CELL_W && y >= CELLS_Y[row] && y < CELLS_Y[row] + CELL_H )
+                    return row;
+            return -1;
         }
         int growthAt( const int x, const int y )
         {
@@ -455,7 +560,8 @@ namespace h3
 
         void clickCell( const int c )
         {
-            touch( CELLS_X - 4, CELLS_Y[0] - 4, ARMY * CELLS_STEP + 8, CELLS_Y[1] + CELL_H - CELLS_Y[0] + 8 );
+            touchArmies();
+            t.row = -1;
             if ( t.from < 0 ) {
                 if ( cell( c ).who != NOBODY )
                     t.from = c;
@@ -473,8 +579,24 @@ namespace h3
             }
         }
 
+        void clickFace( const int row )
+        {
+            touchArmies();
+            t.from = -1;
+            if ( t.row >= 0 && t.row != row )
+                swapHeroes();
+            else {
+                t.row = t.row < 0 && heroIn( row ) >= 0 ? row : -1;
+                status( t.row < 0 ? "" : t.row ? "Choose the place above: the hero goes into the garrison" : "Choose the place below: the hero goes to the gate" );
+            }
+        }
+
         void clickBuilding( const int id )
         {
+            if ( id == TAVERN ) {
+                openInn();
+                return;
+            }
             if ( id >= VILLAGE_HALL && id <= CAPITOL ) {
                 go( HALL );
                 return;
@@ -490,7 +612,7 @@ namespace h3
             }
             char name[64], about[480];
             worldBuilding( here(), id, name, sizeof name, about, sizeof about );
-            const bool later = id <= TAVERN || id == SHIPYARD || id == MARKETPLACE || id == BLACKSMITH;
+            const bool later = id < TAVERN || id == SHIPYARD || id == MARKETPLACE || id == BLACKSMITH;
             snprintf( t.says, sizeof t.says, "%s%s", about, later ? "\n\nIt stands here, but nothing can be done in it yet in this version." : "" );
             tell( name, t.says );
         }
@@ -517,8 +639,10 @@ namespace h3
                     nameOf( id, s, sizeof s );
             }
             else if ( t.view == STREET ) {
-                const int c = cellAt( t.x, t.y ), g = growthAt( t.x, t.y ), other = listAt( t.x, t.y );
-                if ( c >= 0 && cell( c ).who != NOBODY )
+                const int c = cellAt( t.x, t.y ), g = growthAt( t.x, t.y ), other = listAt( t.x, t.y ), face = faceAt( t.x, t.y );
+                if ( face >= 0 && heroIn( face ) >= 0 )
+                    snprintf( s, sizeof s, "%s, %s%s", world().list[heroIn( face )].name, world().list[heroIn( face )].rank, face ? "" : ", in the garrison" );
+                else if ( c >= 0 && cell( c ).who != NOBODY )
                     snprintf( s, sizeof s, "%u %s", cell( c ).many, creatureName( cell( c ) ) );
                 else if ( g >= 0 && has( DWELLING + g ) )
                     snprintf( s, sizeof s, "Recruit %s: %u available", worldCreature( t.facts->creature[g][upgraded( g )] ).plural, here().pool[g] );
@@ -541,6 +665,16 @@ namespace h3
                         }
                     }
                 t.dragging = t.x >= TRACK_X + 16 && t.x < TRACK_X + TRACK_W - 16 && t.y >= TRACK_Y && t.y < TRACK_Y + 17;
+                return;
+            }
+            if ( t.window == INN ) {
+                for ( int i = 0; i < OFFERS; ++i ) {
+                    const int x = INN_X + 72 + 90 * i;
+                    if ( t.x >= x && t.x < x + CELL_W && t.y >= INN_Y + 299 && t.y < INN_Y + 299 + CELL_H && world().offered[i] && t.guest != i ) {
+                        t.guest = i;
+                        touchWindow();
+                    }
+                }
                 return;
             }
             if ( t.window != NONE )
@@ -574,8 +708,10 @@ namespace h3
                     clickBuilding( id );
                 return;
             }
-            const int c = cellAt( t.x, t.y ), g = growthAt( t.x, t.y ), other = listAt( t.x, t.y );
-            if ( c >= 0 )
+            const int c = cellAt( t.x, t.y ), g = growthAt( t.x, t.y ), other = listAt( t.x, t.y ), face = faceAt( t.x, t.y );
+            if ( face >= 0 )
+                clickFace( face );
+            else if ( c >= 0 )
                 clickCell( c );
             else if ( g >= 0 )
                 openHire( g );
@@ -593,19 +729,24 @@ namespace h3
             textMiddle( b, x, 556, t.status, PAL_WHITE );
         }
 
+        /* the buildings, the picture's corner at x, y; moves: with what moves in them */
+        void drawBuildings( const Band & top, const int x, const int y, const bool moves )
+        {
+            if ( !top.w || !top.h )
+                return;
+            t.back.draw( top, x, y );
+            for ( int i = 0; i < places(); ++i )
+                if ( t.seen[i] && t.place[i] ) {
+                    const int over = moves ? frameNow( i, t.ms ) : 0;
+                    put( top, t.place[i], 0, x + placeAt( i ).x, y + placeAt( i ).y );
+                    if ( over )
+                        put( top, t.place[i], over, x + placeAt( i ).x, y + placeAt( i ).y );
+                }
+        }
+
         void drawStreet( const Band & b )
         {
-            const Band top = b.cut( 0, 0, GAME_W, PANEL_Y );
-            if ( top.w && top.h ) {
-                t.back.draw( top, 0, 0 );
-                for ( int i = 0; i < places(); ++i )
-                    if ( t.seen[i] && t.place[i] ) {
-                        const int over = frameNow( i, t.ms );
-                        put( top, t.place[i], 0, placeAt( i ).x, placeAt( i ).y );
-                        if ( over )
-                            put( top, t.place[i], over, placeAt( i ).x, placeAt( i ).y );
-                    }
-            }
+            drawBuildings( b.cut( 0, 0, GAME_W, PANEL_Y ), 0, 0, true );
             if ( b.y + b.h <= PANEL_Y )
                 return;
             const Town & town = here();
@@ -627,10 +768,15 @@ namespace h3
                 snprintf( s, sizeof s, "%u", town.pool[i] );
                 textMiddle( b, x + 24, y + 31, s, PAL_WHITE );
             }
-            put( b, t.crest, w.hero.owner, 241, CELLS_Y[0] );
-            const bool visits = worldVisiting( town );
+            if ( worldKeeper( town ) >= 0 )
+                t.face[0].draw( b, FACES_X, CELLS_Y[0] );
+            else
+                put( b, t.crest, w.player, FACES_X, CELLS_Y[0] );
+            const bool visits = worldVisitor( town ) >= 0;
             if ( visits )
-                t.hero.draw( b, 241, CELLS_Y[1] );
+                t.face[1].draw( b, FACES_X, CELLS_Y[1] );
+            if ( t.row >= 0 )
+                put( b, t.large, 1, FACES_X, CELLS_Y[t.row] );
             for ( int i = 0; i < ( visits ? 2 * ARMY : ARMY ); ++i ) {
                 const int x = CELLS_X + CELLS_STEP * ( i % ARMY ), y = CELLS_Y[i / ARMY];
                 const Force & f = cell( i );
@@ -830,6 +976,46 @@ namespace h3
             put( b, t.slider, 4, TRACK_X + 16 + ( most ? run * t.many / most : 0 ), TRACK_Y );
         }
 
+        void drawInn( const Band & b )
+        {
+            constexpr int X = INN_X, Y = INN_Y;
+            textCover( X, Y, t.inn.w + 8, t.inn.h + 8 );
+            t.inn.draw( b, X, Y );
+            shadow( b, X, Y, t.inn.w, t.inn.h );
+            /* the original plays a film here: the house itself, as it stands in the town */
+            for ( int i = 0; i < places(); ++i )
+                if ( placeAt( i ).id == TAVERN && t.place[i] ) {
+                    const Frame & f = t.place[i]->frame[0];
+                    const int left = std::max( 0, std::min( placeAt( i ).x + f.x + f.w / 2 - 128, GAME_W - 256 ) );
+                    const int top = std::max( 0, std::min( placeAt( i ).y + f.y + f.h / 2 - 60, PANEL_Y - 120 ) );
+                    drawBuildings( b.cut( X + 70, Y + 56, 256, 120 ), X + 70 - left, Y + 56 - top, false );
+                    break;
+                }
+            const World & w = world();
+            textMiddle( b, X + 197, Y + 20, "Tavern", inkYellow, BIG );
+            textBox( b, X + 32, Y + 192, 330, 66, t.rumor, PAL_WHITE );
+            textMiddle( b, X + 145, Y + 275, "Heroes for Hire", inkYellow, MEDIUM );
+            char s[128];
+            snprintf( s, sizeof s, "%d", HERO_COST );
+            textMiddle( b, X + 320, Y + 321, s, PAL_WHITE );
+            for ( int i = 0; i < OFFERS; ++i ) {
+                const int x = X + 72 + 90 * i;
+                if ( !w.offered[i] )
+                    continue;
+                t.face[2 + i].draw( b, x, Y + 299 );
+                if ( i != t.guest )
+                    continue;
+                frameDraw( b, x - 1, Y + 298, CELL_W + 2, CELL_H + 2, inkYellow );
+                const Hero & h = w.offer[i];
+                int many = 0;
+                for ( const Force & f : h.army )
+                    many += f.who == NOBODY ? 0 : f.many;
+                snprintf( s, sizeof s, "%s is a level 1 %s with %d creature%s", h.name, h.rank, many, many == 1 ? "" : "s" );
+                textBox( b, X + 30, Y + 374, 233, 32, s, PAL_WHITE );
+            }
+            textMiddle( b, X + 197, Y + 482, innTrouble(), PAL_WHITE );
+        }
+
         void drawTown( const Band & b )
         {
             /* without what a window hides */
@@ -846,6 +1032,8 @@ namespace h3
                 t.window = w;
                 if ( w == BUILD )
                     drawBuild( b );
+                else if ( w == INN )
+                    drawInn( b );
                 else
                     drawHire( b );
             }
@@ -869,8 +1057,7 @@ namespace h3
             image( t.barHigh, "kresbar" );
             image( t.card, t.facts->creatures );
             image( t.stats, "tpcainfo" );
-            portraitName( name, sizeof name, true );
-            t.hero.load( pic, name );
+            loadFaces();
             for ( int i = 0; i < places(); ++i ) {
                 snprintf( name, sizeof name, "%s.def", placeAt( i ).def );
                 t.place[i] = spriteLoad( spr, name );
@@ -888,7 +1075,8 @@ namespace h3
             } list[] = { { &t.plates, "tpthbar" },  { &t.marks, "tpthchk" },    { &t.halls, "itmtl" },     { &t.forts, "itmcl" },    { &t.towns, "itpa" },
                          { &t.town, "itpt" },       { &t.large, "twcrport" },   { &t.small, "cprsmall" },  { &t.crest, "crest58" },  { &t.corner, "tsbtns" },
                          { &t.up, "iam014" },       { &t.down, "iam015" },      { &t.okay, "tpmage1" },    { &t.buy30, "ibuy30" },   { &t.no30, "icancel" },
-                         { &t.buy32, "iby6432" },   { &t.no32, "icn6432" },     { &t.most, "ircbtns" },    { &t.slider, "igpcrdiv" }, { &t.goods, "resource" } };
+                         { &t.buy32, "iby6432" },   { &t.no32, "icn6432" },     { &t.most, "ircbtns" },    { &t.slider, "igpcrdiv" }, { &t.goods, "resource" },
+                         { &t.hireHero, "tptav01" }, { &t.guild, "tptav02" } };
             for ( const auto & l : list ) {
                 snprintf( name, sizeof name, "%s.def", l.name );
                 if ( !( *l.to = spriteLoad( spr, name ) ) )
@@ -897,18 +1085,8 @@ namespace h3
             return t.icons != nullptr && spriteLoad( spr, "cradvntr.def" ) != nullptr;
         }
 
-        /* as much as there is, up to what is wanted; a megabyte is left for the windows */
-        void giveCache( uint32_t bytes )
-        {
-            void * room = bigAlloc( 1024 * 1024 );
-            while ( bytes > 512 * 1024 && !cacheSize( bytes ) )
-                bytes -= 256 * 1024;
-            bigFree( room );
-            if ( !cacheSize() )
-                cacheSize( 512 * 1024 );
-        }
-
-        Image * const images[] = { &t.back, &t.panel, &t.bar, &t.barHigh, &t.hall, &t.yard, &t.build, &t.hire, &t.card, &t.stats, &t.hero };
+        Image * const images[] = { &t.back, &t.panel, &t.bar, &t.barHigh, &t.hall, &t.yard, &t.build, &t.hire, &t.card, &t.stats, &t.inn,
+                                   &t.face[0], &t.face[1], &t.face[2], &t.face[3] };
     }
 
     bool townOpen( const Archives & a, const int number )
@@ -918,14 +1096,15 @@ namespace h3
         cacheSize( 0 ); /* its memory is lent to the loading */
         t.palette = paletteKeep();
         if ( !t.palette ) {
-            giveCache( t.cache );
+            cacheGive( t.cache );
             lastError = "no memory for the town";
             return false;
         }
         t.mark = spritesMark();
         t.open = true;
         t.number = number;
-        t.from = -1;
+        t.a = &a;
+        t.from = t.row = -1;
         t.next = -1;
         t.x = t.y = -1;
         lastError = nullptr;
@@ -943,7 +1122,7 @@ namespace h3
         spritesRemap();
         for ( Image * i : images )
             i->remap();
-        giveCache( 3072 * 1024 );
+        cacheGive( 3072 * 1024 );
         findSeen();
         int own[48];
         const int n = mine( own, 48 );
@@ -966,7 +1145,7 @@ namespace h3
         inksFind();
         const uint32_t bytes = t.cache;
         clear();
-        giveCache( bytes );
+        cacheGive( bytes );
     }
 
     void townStep( const uint32_t ms )
@@ -1060,6 +1239,17 @@ namespace h3
             buy();
         else if ( t.view == STREET )
             go( HALL );
+    }
+
+    void townTavern()
+    {
+        if ( !has( TAVERN ) )
+            status( "There is no tavern in this town" );
+        else if ( t.window == NONE ) {
+            if ( t.view != STREET )
+                go( STREET );
+            openInn();
+        }
     }
 
     int townNext()

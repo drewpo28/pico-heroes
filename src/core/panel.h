@@ -26,7 +26,7 @@ namespace h3
         PANEL_TOWN_DOWN,
         PANEL_BUTTONS,
         PANEL_BOX = PANEL_BUTTONS, /* the picture below */
-        PANEL_HERO,
+        PANEL_HERO = 16, /* + its number in world().list */
         PANEL_TOWN = 32 /* + its number in the world */
     };
 
@@ -41,10 +41,10 @@ namespace h3
     bool panelWorks( int item ); /* false: a grey button */
     void panelPress( int item ); /* a button is held down; -1: none */
     void panelHint( int item, char * to, uint32_t size );
-    void panelChoose( int town ); /* what the box tells of; -1: the hero */
+    void panelChoose( int town ); /* what the box tells of; -1: the chosen hero */
     int panelChosen();
-    void panelScroll( int by ); /* the list of towns */
+    void panelScroll( int by, bool heroes ); /* the list of towns, or the other one */
 
-    /* the hero's large portrait for the town's screen: a name of a picture */
-    void portraitName( char * to, uint32_t size, bool large );
+    /* a hero's portrait, by the hero's id: a name of a picture */
+    void portraitName( int id, char * to, uint32_t size, bool large );
 }

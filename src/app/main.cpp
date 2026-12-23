@@ -4,8 +4,8 @@
  * From the card: /heroes3/data/H3sprite.lod, H3bitmap.lod and /heroes3/maps/ *.h3m of the
  * original game; HoMM2 is an image of its own (src/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
- * H the hero, U the level under, Enter goes, F or F12 figures, Esc the menu. In the list of
- * scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
+ * H the next hero, U the level under, Enter goes, F or F12 figures, Esc the menu; in a town T the
+ * tavern. In the list of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -16,6 +16,7 @@
 #include "../board/receive.h"
 #include "../board/screen.h"
 #include "../core/mainmenu.h"
+#include "../core/meet.h"
 #include "../core/paint.h"
 #include "../core/scenario.h"
 #include "../core/scene.h"
@@ -169,12 +170,13 @@ namespace
 
     /* ---- the game ---- */
     int inTown = -1; /* its number; -1: on the map */
+    bool meeting;    /* two heroes, over the map */
     h3::Figure strip[] = { { "FPS", "", 80 }, { "Processor", "", 126 }, { "Picture", "", 110 }, { "Memory", "", 126 }, { "Card", "", 118 }, { "", "", 80 } };
     bool stripNew;
 
     void over( const h3::Band & b )
     {
-        if ( figures )
+        if ( figures && !meeting )
             h3::stripDraw( b, inTown >= 0 ? h3::townBar() : h3::sceneBar(), strip, sizeof strip / sizeof strip[0] );
         if ( cursor ) {
             int x, y;
@@ -191,16 +193,17 @@ namespace
         if ( cursor ) {
             static int was;
             int x, y;
-            pointing = inTown >= 0 ? 0 : h3::pointerFrame( input.x, input.y );
+            pointing = inTown >= 0 || meeting ? 0 : h3::pointerFrame( input.x, input.y );
             h3::pointerSpot( pointing, x, y );
             const h3::Frame & f = cursor->frame[pointing];
             o[n++] = { static_cast<int16_t>( input.x * 4 / 5 + f.x - x ), static_cast<int16_t>( input.y * 4 / 5 + f.y - y ), static_cast<int16_t>( f.w ),
                        static_cast<int16_t>( f.h ), pointing != was };
             was = pointing;
         }
-        if ( figures || had )
-            o[n++] = { 0, 0, SCREEN_W, h3::STRIP_H, stripNew || had != figures };
-        had = figures;
+        const bool strips = figures && !meeting; /* there it would need the other palette's bar */
+        if ( strips || had )
+            o[n++] = { 0, 0, SCREEN_W, h3::STRIP_H, stripNew || had != strips };
+        had = strips;
         stripNew = false;
         h3::present( h3screen, band, h3::SCALED, 0, 0, over, o, n );
     }
@@ -334,7 +337,7 @@ namespace
     int listTown( int i ) /* the player's i-th town; -1: no more */
     {
         for ( int k = 0; k < h3::worldTowns(); ++k )
-            if ( h3::worldTown( k ).owner == h3::world().hero.owner && i-- == 0 )
+            if ( h3::worldTown( k ).owner == h3::world().player && i-- == 0 )
                 return k;
         return -1;
     }
@@ -361,7 +364,7 @@ namespace
             l.visible = std::min( towns, 10 );
             l.row = []( const int i, h3::DialogRow & r ) {
                 const h3::Town & t = h3::worldTown( listTown( i ) );
-                snprintf( r.name, sizeof r.name, "%s%s", t.name, h3::worldVisiting( t ) ? " (the hero is here)" : "" );
+                snprintf( r.name, sizeof r.name, "%s%s", t.name, h3::worldVisitor( t ) >= 0 || h3::worldKeeper( t ) >= 0 ? " (a hero is here)" : "" );
                 snprintf( r.value, sizeof r.value, "%d", h3::worldTownIncome( t ) );
             };
             l.buttons[0] = "Okay";
@@ -385,8 +388,10 @@ namespace
     {
         static uint8_t stack[h3::ARMY];
         static int stacks;
+        if ( h3::world().now == h3::MOST_HEROES )
+            return;
         stacks = 0;
-        const h3::Hero & h = h3::world().hero;
+        const h3::Hero & h = h3::world().hero();
         for ( int i = 0; i < h3::ARMY; ++i )
             if ( h.army[i].who != h3::NOBODY )
                 stack[stacks++] = static_cast<uint8_t>( i );
@@ -399,7 +404,7 @@ namespace
             l.rows = l.visible = 6 + stacks;
             l.row = []( const int i, h3::DialogRow & r ) {
                 static const char * const names[6] = { "Attack", "Defense", "Power", "Knowledge", "Spell points", "Movement" };
-                const h3::Hero & h = h3::world().hero;
+                const h3::Hero & h = h3::world().hero();
                 if ( i < 6 ) {
                     strcpy( r.name, names[i] );
                     if ( i < 4 )
@@ -436,10 +441,46 @@ namespace
         say( h3::worldMapName(), s );
     }
 
+    void chooseHero( const int number )
+    {
+        h3::worldSelect( number );
+        h3::panelChoose( -1 );
+        h3::viewHero();
+    }
+
+    /* the chosen hero came to another one of the player's */
+    void meet( const int other )
+    {
+        cursor = nullptr;
+        show();
+        const uint64_t from = time_us_64();
+        meeting = h3::meetOpen( archives, h3::world().now, other );
+        printf( "h3: two heroes meet: %lu ms%s%s\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), meeting ? "" : ", ", meeting ? "" : h3::lastError );
+        h3::touchAll();
+        showNew();
+        if ( !meeting )
+            say( "Heroes", h3::lastError ? h3::lastError : "The meeting could not be shown." );
+    }
+
+    void meetControl()
+    {
+        inputPoll( false );
+        bool done = false;
+        for ( int i = 0; i < input.keyCount; ++i )
+            done |= input.keys[i] == KEY_ESC || input.keys[i] == KEY_ENTER || input.keys[i] == 0x58;
+        h3::meetMouse( input.x, input.y, input.click, input.held );
+        if ( !done && !h3::meetDone() )
+            return;
+        cursor = nullptr;
+        meeting = false;
+        h3::meetClose();
+        showNew();
+    }
+
     /* a button of the panel, or its key */
     Leave press( const int item )
     {
-        if ( !h3::panelWorks( item ) || ( h3::world().hero.walking && item != h3::PANEL_SYSTEM ) )
+        if ( !h3::panelWorks( item ) || ( h3::world().hero().walking && item != h3::PANEL_SYSTEM ) )
             return STAY;
         switch ( item ) {
         case h3::PANEL_KINGDOM:
@@ -452,7 +493,7 @@ namespace
             say( "Quest log", "There are no quests: this version has none yet." );
             break;
         case h3::PANEL_SLEEP:
-            h3::worldSleep( !h3::world().hero.sleeps );
+            h3::worldSleep( !h3::world().hero().sleeps );
             break;
         case h3::PANEL_MOVE:
             h3::worldGo();
@@ -466,15 +507,18 @@ namespace
         case h3::PANEL_SYSTEM:
             return gameMenu();
         case h3::PANEL_NEXT:
-            h3::panelChoose( -1 );
-            h3::viewHero();
+            chooseHero( h3::worldNext() );
+            break;
+        case h3::PANEL_HERO_UP:
+        case h3::PANEL_HERO_DOWN:
+            h3::panelScroll( item == h3::PANEL_HERO_UP ? -1 : 1, true );
             break;
         case h3::PANEL_END:
             h3::worldEndTurn();
             break;
         case h3::PANEL_TOWN_UP:
         case h3::PANEL_TOWN_DOWN:
-            h3::panelScroll( item == h3::PANEL_TOWN_UP ? -1 : 1 );
+            h3::panelScroll( item == h3::PANEL_TOWN_UP ? -1 : 1, false );
             break;
         default:
             break;
@@ -500,7 +544,7 @@ namespace
             return press( h3::PANEL_MOVE );
         case KEY_SPACE: /* the town the hero stands in */
             for ( int i = 0; i < h3::worldTowns(); ++i )
-                if ( h3::worldPlays() && !h3::world().hero.walking && h3::worldTown( i ).owner == h3::world().hero.owner && h3::worldVisiting( h3::worldTown( i ) ) )
+                if ( h3::worldPlays() && !h3::world().hero().walking && h3::world().now < h3::MOST_HEROES && h3::worldVisitor( h3::worldTown( i ) ) == h3::world().now )
                     h3::worldEnter( i );
             break;
         case KEY_F:
@@ -519,20 +563,20 @@ namespace
     {
         int x, y;
         if ( h3::tileAt( input.x, input.y, x, y ) ) {
-            if ( h3::worldPlays() && ( h3::viewZ() == h3::world().hero.z || h3::world().hero.walking ) )
-                h3::worldClick( x, y );
+            if ( h3::worldPlays() )
+                h3::worldClick( x, y, h3::viewZ() );
             return;
         }
         const int item = h3::panelAt( input.x, input.y );
-        if ( item < 0 || ( h3::world().hero.walking && item != h3::PANEL_SYSTEM ) )
+        if ( item < 0 || ( h3::world().hero().walking && item != h3::PANEL_SYSTEM ) )
             return;
         if ( item < h3::PANEL_BUTTONS )
             armed = item;
-        else if ( item == h3::PANEL_HERO || ( item == h3::PANEL_BOX && h3::panelChosen() < 0 ) ) {
-            if ( h3::panelChosen() < 0 )
+        else if ( ( item >= h3::PANEL_HERO && item < h3::PANEL_TOWN ) || ( item == h3::PANEL_BOX && h3::panelChosen() < 0 ) ) {
+            const int number = item == h3::PANEL_BOX ? h3::world().now : item - h3::PANEL_HERO;
+            if ( h3::panelChosen() < 0 && number == h3::world().now ) /* once chooses, again shows */
                 heroWindow();
-            h3::panelChoose( -1 );
-            h3::viewHero();
+            chooseHero( number );
         }
         else {
             const int town = item == h3::PANEL_BOX ? h3::panelChosen() : item - h3::PANEL_TOWN;
@@ -554,19 +598,19 @@ namespace
         const h3::World & w = h3::world();
         int x = -1, y = -1;
         const int item = h3::tileAt( input.x, input.y, x, y ) ? -1 : h3::panelAt( input.x, input.y );
-        const int state = h3::viewZ() * 2 + w.hero.sleeps;
-        if ( x == wasX && y == wasY && item == wasItem && state == wasState && w.hero.walking == wasWalking && w.day == wasDay )
+        const int state = ( w.now * 2 + h3::viewZ() ) * 2 + w.hero().sleeps;
+        if ( x == wasX && y == wasY && item == wasItem && state == wasState && w.hero().walking == wasWalking && w.day == wasDay )
             return;
         wasX = x;
         wasY = y;
         wasItem = item;
         wasState = state;
-        wasWalking = w.hero.walking;
+        wasWalking = w.hero().walking;
         wasDay = w.day;
         char s[64] = "";
-        if ( x >= 0 && !w.hero.walking )
+        if ( x >= 0 && !w.hero().walking )
             h3::worldName( x, y, h3::viewZ(), s, sizeof s );
-        else if ( item >= 0 && !w.hero.walking )
+        else if ( item >= 0 && !w.hero().walking )
             h3::panelHint( item, s, sizeof s );
         h3::screenHint( s );
     }
@@ -580,6 +624,8 @@ namespace
                 h3::townBack();
             else if ( k == KEY_ENTER || k == 0x58 )
                 h3::townEnter();
+            else if ( k == KEY_T )
+                h3::townTavern();
             else if ( k == KEY_F || k == KEY_F12 )
                 figures = !figures;
         }
@@ -618,7 +664,7 @@ namespace
             if ( to != STAY || inTown >= 0 )
                 return to;
         }
-        if ( !h3::world().hero.walking ) {
+        if ( !h3::world().hero().walking ) {
             const int go = static_cast<int>( ms );
             const int sx = ( input.arrows & 2 || input.x > h3::GAME_W - 5 ? go : 0 ) - ( input.arrows & 1 || input.x < 4 ? go : 0 );
             const int sy = ( input.arrows & 8 || input.y > h3::GAME_H - 5 ? go : 0 ) - ( input.arrows & 4 || input.y < 4 ? go : 0 );
@@ -683,6 +729,7 @@ namespace
         screenPointer( false );
         figures = settings.figures;
         inTown = armed = -1;
+        meeting = false;
         show();
         screenPalette( h3::palette );
         uint64_t last = time_us_64(), second = last;
@@ -696,7 +743,9 @@ namespace
             const uint64_t now = time_us_64();
             const uint32_t ms = static_cast<uint32_t>( std::min<uint64_t>( ( now - last ) / 1000, 100 ) );
             last += ( now - last ) / 1000 * 1000; /* the rest counts the next time */
-            if ( inTown >= 0 ) {
+            if ( meeting )
+                meetControl();
+            else if ( inTown >= 0 ) {
                 townControl();
                 h3::townStep( ms );
             }
@@ -707,6 +756,9 @@ namespace
                 const int gate = h3::worldEntered();
                 if ( gate >= 0 && to == STAY && inTown < 0 )
                     enterTown( gate );
+                const int other = h3::worldMet();
+                if ( other >= 0 && to == STAY && inTown < 0 )
+                    meet( other );
             }
             const uint64_t t = time_us_64();
             show();

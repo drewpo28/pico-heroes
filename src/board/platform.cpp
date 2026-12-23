@@ -123,6 +123,11 @@ namespace h3
         return true;
     }
 
+    bool fileSync( File * f )
+    {
+        return f_sync( &f->f ) == FR_OK;
+    }
+
     void * bigAlloc( const size_t n )
     {
         return frank_psram_malloc( n );
