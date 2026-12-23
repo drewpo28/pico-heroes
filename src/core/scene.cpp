@@ -100,6 +100,22 @@ namespace h3
 
         uint8_t * font[LETTERS];
         uint32_t fontBytes[LETTERS];
+        struct Later /* the texts of the piece being drawn, for after its scaling */
+        {
+            static constexpr int TEXTS = 64, CHARS = 2048, COVERS = 4;
+            struct Text
+            {
+                int16_t x, y, from; /* in the output's coordinates; its first letter in chars[] */
+                uint8_t n, colour, font, covers; /* covers: those before it do not hide it */
+            } text[TEXTS];
+            struct Cover
+            {
+                int16_t x0, y0, x1, y1;
+            } cover[COVERS];
+            char chars[CHARS];
+            int texts, used, covers;
+            bool on;
+        } later H3_COLD;
         void ( *cover )( const Band & );
 
         const char * const TERRAIN[10] = { "DIRTTL.def", "SANDTL.def", "GRASTL.def", "SNOWTL.def", "SWMPTL.def",
@@ -711,6 +727,46 @@ namespace h3
         return tx < theMap.size && ty < theMap.size;
     }
 
+    int pointerFrame( const int x, const int y )
+    {
+        constexpr int SIDE = 4;
+        if ( now != ADVENTURE || cover || world().hero.walking )
+            return 0;
+        const int right = ( x > GAME_W - 1 - SIDE ) - ( x < SIDE ), down = ( y > GAME_H - 1 - SIDE ) - ( y < SIDE );
+        if ( right || down ) {
+            static const uint8_t scroll[3][3] = { { 39, 32, 33 }, { 38, 0, 34 }, { 37, 36, 35 } };
+            return scroll[down + 1][right + 1];
+        }
+        int tx, ty, turn;
+        if ( !tileAt( x, y, tx, ty ) )
+            return 0;
+        const Aim aim = worldLook( tx, ty, camZ, turn );
+        const int later = std::min( turn, 3 ) * 6; /* with a 2, a 3, a 4+ */
+        switch ( aim ) {
+        case AIM_HERO:
+            return 2;
+        case AIM_TOWN:
+            return 3;
+        case AIM_MOVE:
+            return 4 + later;
+        case AIM_ATTACK:
+            return 5 + later;
+        case AIM_VISIT:
+            return 9 + later;
+        default:
+            return 0;
+        }
+    }
+
+    void pointerSpot( const int frame, int & x, int & y )
+    {
+        static const uint8_t kind[10][2] = { { 0, 0 }, { 0, 0 }, { 12, 10 }, { 12, 12 }, { 15, 13 }, { 13, 13 }, { 16, 32 }, { 13, 16 }, { 8, 9 }, { 14, 16 } };
+        static const uint8_t scroll[8][2] = { { 6, 0 }, { 17, 0 }, { 21, 6 }, { 17, 17 }, { 6, 21 }, { 0, 17 }, { 0, 6 }, { 0, 0 } };
+        const uint8_t * const p = frame < 28 ? kind[frame < 10 ? frame : 4 + ( frame - 4 ) % 6] : frame >= 32 && frame < 40 ? scroll[frame - 32] : kind[0];
+        x = p[0];
+        y = p[1];
+    }
+
     void screenHint( const char * s )
     {
         snprintf( hint, sizeof hint, "%s", s );
@@ -845,12 +901,17 @@ namespace h3
             dirty[i] |= bits;
     }
 
+    static void drawLater( const Band & b );
+
     namespace
     {
         /* a piece of the screen, all in fives, drawn and scaled into the picture; no higher than a band */
         void drawScaled( uint8_t * out, uint8_t * band, const int x, const int y, const int w, const int h, void ( *over )( const Band & ) )
         {
+            later.texts = later.covers = later.used = 0;
+            later.on = true;
             drawPiece( { band, w, x, y, w, h } );
+            later.on = false;
             /* in place: 5 rows into 4, 5 pixels into 4 */
             const int to = w * 4 / 5;
             uint8_t * d = band;
@@ -865,6 +926,7 @@ namespace h3
                 d += 4 * to;
             }
             const int ox = x * 4 / 5, oy = y * 4 / 5, rows = h * 4 / 5;
+            drawLater( { band, to, ox, oy, to, rows } );
             if ( over )
                 over( { band, to, ox, oy, to, rows } );
             for ( int i = 0; i < rows; ++i )
@@ -988,15 +1050,18 @@ namespace h3
     }
 
     /* a .fnt: 32 bytes (the height is the sixth), 256 x { left, width, right }, 256 offsets, a byte a pixel: 0, 1 shadow, 255 */
-    bool textLoad( const Lod & pictures, const char * name, const Letters l )
+    bool textLoad( const Lod & pictures )
     {
-        bigFree( font[l] );
-        font[l] = pictures.load( name, fontBytes[l] );
-        if ( font[l] && fontBytes[l] < 32 + 256 * 16 ) {
+        static const char * const names[LETTERS] = { "smalfont.fnt", "medfont.fnt", "bigfont.fnt", "tiny.fnt" };
+        for ( int l = 0; l < LETTERS; ++l ) {
             bigFree( font[l] );
-            font[l] = nullptr;
+            font[l] = pictures.load( names[l], fontBytes[l] );
+            if ( font[l] && fontBytes[l] < 32 + 256 * 16 ) {
+                bigFree( font[l] );
+                font[l] = nullptr;
+            }
         }
-        return font[l] != nullptr;
+        return font[SMALL] && font[MEDIUM] && font[BIG];
     }
 
     int textHeight( const Letters l )
@@ -1010,38 +1075,93 @@ namespace h3
         return le( m ) + le( m + 4 ) + le( m + 8 );
     }
 
-    int textWidth( const char * s, const Letters l )
+    /* the font that stands for this one while a piece of the scaled picture is drawn; nullptr: itself */
+    static const uint8_t * instead( const Letters l )
     {
-        int w = 0;
-        for ( ; font[l] && *s; ++s )
-            w += widthOf( font[l], static_cast<uint8_t>( *s ) );
-        return w;
+        return !later.on || l == TINY ? nullptr : font[l == SMALL ? TINY : l == MEDIUM ? SMALL : MEDIUM];
     }
 
-    static void drawLetters( const Band & b, int x, const int y, const char * s, const int n, const uint8_t colour, const Letters l )
+    int textWidth( const char * s, const Letters l )
     {
-        const uint8_t * const f = font[l];
-        if ( !f )
-            return;
+        const uint8_t * const own = instead( l ), * const f = own ? own : font[l];
+        int w = 0;
+        for ( ; f && *s; ++s )
+            w += widthOf( f, static_cast<uint8_t>( *s ) );
+        return own ? ( w * 5 + 3 ) / 4 : w;
+    }
+
+    /* put( x, y, w, h, pixels ) for each letter */
+    template <class F>
+    static void letters( const uint8_t * f, const uint32_t bytes, int x, const int y, const char * s, const int n, F put )
+    {
         const int h = f[5];
-        if ( y >= b.y + b.h || y + h <= b.y )
-            return;
         for ( int i = 0; i < n; ++i ) {
             const uint8_t c = static_cast<uint8_t>( s[i] );
             const uint8_t * m = f + 32 + c * 12;
             const int w = le( m + 4 );
             const uint32_t at = 32 + 256 * 16 + le( f + 32 + 256 * 12 + c * 4 );
             x += le( m );
-            const Band p = b.cut( x, y, w, h );
-            if ( at + w * h <= fontBytes[l] )
-                for ( int k = 0; k < p.h; ++k ) {
-                    const uint8_t * from = f + at + ( p.y + k - y ) * w + p.x - x;
-                    uint8_t * to = p.px + k * p.stride;
-                    for ( int j = 0; j < p.w; ++j )
-                        if ( from[j] )
-                            to[j] = from[j] == 255 ? colour : PAL_BLACK;
-                }
+            if ( at + w * h <= bytes )
+                put( x, y, w, h, f + at );
             x += w + le( m + 8 );
+        }
+    }
+
+    static void drawLetters( const Band & b, const int x, const int y, const char * s, const int n, const uint8_t colour, const Letters l )
+    {
+        const uint8_t * const f = font[l];
+        if ( !f || y >= b.y + b.h || y + f[5] <= b.y )
+            return;
+        if ( const uint8_t * const own = instead( l ) ) {
+            if ( later.texts < Later::TEXTS && later.used + n <= Later::CHARS && n <= 255 ) {
+                memcpy( later.chars + later.used, s, n );
+                later.text[later.texts++] = { static_cast<int16_t>( x * 4 / 5 ), static_cast<int16_t>( y * 4 / 5 + ( f[5] * 4 / 5 - own[5] + 1 ) / 2 ),
+                                              static_cast<int16_t>( later.used ), static_cast<uint8_t>( n ), colour,
+                                              static_cast<uint8_t>( l == SMALL ? TINY : l == MEDIUM ? SMALL : MEDIUM ), static_cast<uint8_t>( later.covers ) };
+                later.used += n;
+                return;
+            }
+        }
+        letters( f, fontBytes[l], x, y, s, n, [&]( const int cx, const int cy, const int w, const int h, const uint8_t * px ) {
+            const Band p = b.cut( cx, cy, w, h );
+            for ( int k = 0; k < p.h; ++k ) {
+                const uint8_t * from = px + ( p.y + k - cy ) * w + p.x - cx;
+                uint8_t * to = p.px + k * p.stride;
+                for ( int j = 0; j < p.w; ++j )
+                    if ( from[j] )
+                        to[j] = from[j] == 255 ? colour : PAL_BLACK;
+            }
+        } );
+    }
+
+    void textCover( const int x, const int y, const int w, const int h )
+    {
+        if ( later.on && later.texts && later.covers < Later::COVERS )
+            later.cover[later.covers++] = { static_cast<int16_t>( x * 4 / 5 ), static_cast<int16_t>( y * 4 / 5 ), static_cast<int16_t>( ( x + w ) * 4 / 5 ),
+                                            static_cast<int16_t>( ( y + h ) * 4 / 5 ) };
+    }
+
+    static void drawLater( const Band & b )
+    {
+        for ( int i = 0; i < later.texts; ++i ) {
+            const Later::Text & t = later.text[i];
+            const Letters l = static_cast<Letters>( t.font );
+            letters( font[l], fontBytes[l], t.x, t.y, later.chars + t.from, t.n, [&]( const int cx, const int cy, const int w, const int h, const uint8_t * px ) {
+                const Band p = b.cut( cx, cy, w, h );
+                for ( int k = 0; k < p.h; ++k )
+                    for ( int j = 0; j < p.w; ++j ) {
+                        const uint8_t v = px[( p.y + k - cy ) * w + p.x + j - cx];
+                        if ( !v )
+                            continue;
+                        bool hidden = false;
+                        for ( int c = t.covers; c < later.covers; ++c ) {
+                            const Later::Cover & o = later.cover[c];
+                            hidden |= p.x + j >= o.x0 && p.x + j < o.x1 && p.y + k >= o.y0 && p.y + k < o.y1;
+                        }
+                        if ( !hidden )
+                            p.px[k * p.stride + j] = v == 255 ? t.colour : PAL_BLACK;
+                    }
+            } );
         }
     }
 
@@ -1060,6 +1180,8 @@ namespace h3
     {
         if ( !font[l] || y >= b.y + b.h || y + h <= b.y )
             return;
+        const uint8_t * const own = instead( l ), * const f = own ? own : font[l];
+        const int room = own ? w * 4 / 5 : w;
         struct
         {
             const char * s;
@@ -1075,16 +1197,16 @@ namespace h3
                     if ( s[n] != ' ' )
                         break;
                 }
-                wide += widthOf( font[l], static_cast<uint8_t>( s[n] ) );
-                if ( wide > w ) {
+                wide += widthOf( f, static_cast<uint8_t>( s[n] ) );
+                if ( wide > room ) {
                     if ( !end ) { /* a word longer than the line */
                         end = std::max( n, 1 );
-                        endW = w;
+                        endW = room;
                     }
                     break;
                 }
             }
-            line[lines++] = { s, end, endW };
+            line[lines++] = { s, end, own ? endW * 5 / 4 : endW };
             s += end;
             while ( *s == ' ' )
                 ++s;

@@ -14,6 +14,7 @@
 
 #include "../board/receive.h"
 #include "../board/screen.h"
+#include "../core/mainmenu.h"
 #include "../core/paint.h"
 #include "../core/scene.h"
 #include "../core/panel.h"
@@ -47,6 +48,7 @@ namespace
     h3::Archives archives;
     bool card, opened, swapReady;
     h3::Sprite * cursor;
+    int pointing; /* its frame */
     bool figures;
     uint32_t sleptUs;
 
@@ -97,8 +99,11 @@ namespace
     {
         if ( figures )
             h3::stripDraw( b, inTown >= 0 ? h3::townBar() : h3::sceneBar(), strip, sizeof strip / sizeof strip[0] );
-        if ( cursor )
-            h3::draw( b, *cursor, 0, input.x * 4 / 5, input.y * 4 / 5 );
+        if ( cursor ) {
+            int x, y;
+            h3::pointerSpot( pointing, x, y );
+            h3::draw( b, *cursor, pointing, input.x * 4 / 5 - x, input.y * 4 / 5 - y );
+        }
     }
 
     void show()
@@ -107,9 +112,14 @@ namespace
         h3::Over o[2];
         int n = 0;
         if ( cursor ) {
-            const h3::Frame & f = cursor->frame[0];
-            o[n++] = { static_cast<int16_t>( input.x * 4 / 5 + f.x ), static_cast<int16_t>( input.y * 4 / 5 + f.y ), static_cast<int16_t>( f.w ),
-                       static_cast<int16_t>( f.h ), false };
+            static int was;
+            int x, y;
+            pointing = inTown >= 0 ? 0 : h3::pointerFrame( input.x, input.y );
+            h3::pointerSpot( pointing, x, y );
+            const h3::Frame & f = cursor->frame[pointing];
+            o[n++] = { static_cast<int16_t>( input.x * 4 / 5 + f.x - x ), static_cast<int16_t>( input.y * 4 / 5 + f.y - y ), static_cast<int16_t>( f.w ),
+                       static_cast<int16_t>( f.h ), pointing != was };
+            was = pointing;
         }
         if ( figures || had )
             o[n++] = { 0, 0, SCREEN_W, h3::STRIP_H, stripNew || had != figures };
@@ -654,7 +664,7 @@ namespace
         snprintf( trouble, sizeof trouble, "%s", what );
     }
 
-    /* the start screen is on; false: Back */
+    /* the main menu is on; false: Back */
     bool chooseMap()
     {
         h3::DialogLook l;
@@ -676,14 +686,13 @@ namespace
         return a.what == MenuAct::PICK && a.item != l.rows + 1;
     }
 
-    /* the start screen is on and is not when this returns true */
-    bool playHeroes3()
+    /* the main menu is on. false: it still is */
+    bool newGame()
     {
         if ( !mapCount ) {
             menuAsk( "Heroes III", "There are no maps on the card. Copy Maps/*.h3m of the original game to /heroes3/maps" );
             return false;
         }
-        settings.game = 3;
         if ( !chooseMap() )
             return false;
         settingsSave();
@@ -694,20 +703,103 @@ namespace
             frank_watchdog_stop();
             swapReady = h3::swapOpen( swap, archives.sprites );
             frank_watchdog_start( 8000 );
-            h3::startTouch();
-            h3::startDraw( h3screen, h3::START_HEROES3 );
+            h3::menuTouch();
+            h3::menuDraw( h3screen, h3::MENU_NEW, false );
             if ( !swapReady ) {
                 menuAsk( "Heroes III", h3::lastError ? h3::lastError : "The card has no room: 96 MB are needed." );
                 return false;
             }
         }
         notice( "Loading the map...\nThe first time takes longer." );
-        h3::startDrop();
+        h3::menuDrop();
         if ( loadMap() )
             again = game() == ANOTHER_MAP;
         else
             refuse( h3::lastError ? h3::lastError : "The map could not be loaded." );
         return true;
+    }
+
+    /* HoMM3's main menu, till Quit; the start screen is gone after it */
+    void playHeroes3()
+    {
+        static const uint8_t black[256][3] = {};
+        settings.game = 3;
+        settingsSave();
+        h3::startDrop();
+        for ( ;; ) {
+            const uint64_t t = time_us_64();
+            screenPointer( false );
+            if ( !h3::menuLoad( archives.sprites, archives.pictures ) ) {
+                if ( !trouble[0] )
+                    refuse( h3::lastError );
+                return;
+            }
+            int item = h3::MENU_NEW, armed = -1;
+            screenPalette( black );
+            h3::menuDraw( h3screen, item, false );
+            screenPalette( h3::palette );
+            printf( "h3: the main menu: %lu ms\n", static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ) );
+            if ( trouble[0] ) {
+                menuAsk( "Heroes III", trouble );
+                trouble[0] = 0;
+            }
+            for ( bool gone = false; !gone; ) {
+                bool go = again;
+                again = false;
+                if ( !go )
+                    menuPump();
+                const int under = h3::menuAt( input.x * 4 / 5, input.y * 4 / 5 );
+                if ( input.moved && under >= 0 && armed < 0 )
+                    item = under;
+                if ( input.click && !go && under >= 0 )
+                    item = armed = under;
+                else if ( armed >= 0 && !input.held ) { /* let go: on the button it counts */
+                    go = under == armed;
+                    armed = -1;
+                }
+                for ( int i = 0; i < input.keyCount && !go; ++i )
+                    switch ( input.keys[i] ) {
+                    case KEY_UP:
+                        item = ( item + h3::MENU_ITEMS - 1 ) % h3::MENU_ITEMS;
+                        break;
+                    case KEY_DOWN:
+                    case KEY_TAB:
+                        item = ( item + 1 ) % h3::MENU_ITEMS;
+                        break;
+                    case KEY_ENTER:
+                    case KEY_SPACE:
+                    case 0x58:
+                        go = true;
+                        break;
+                    case KEY_ESC:
+                        item = h3::MENU_QUIT;
+                        go = true;
+                        break;
+                    default:
+                        break;
+                    }
+                h3::menuDraw( h3screen, item, armed >= 0 && under == armed );
+                if ( !go )
+                    continue;
+                switch ( item ) {
+                case h3::MENU_NEW:
+                    gone = newGame();
+                    break;
+                case h3::MENU_LOAD:
+                    menuAsk( "Load game", "Games cannot be saved yet, so there are none to load." );
+                    break;
+                case h3::MENU_SCORES:
+                    menuAsk( "High scores", "There are none yet: a game cannot be won in this version." );
+                    break;
+                case h3::MENU_CREDITS:
+                    menuAsk( "Credits", "Heroes of Might and Magic III: New World Computing, 1999.\n\nThis engine: pico-heroes3 " FW_VERSION ", on murr-sdk. Its rules follow VCMI." );
+                    break;
+                default:
+                    h3::menuDrop();
+                    return;
+                }
+            }
+        }
     }
 
     void noFiles()
@@ -732,8 +824,7 @@ namespace
     {
         static const uint8_t black[256][3] = {};
         if ( !opened && there( SPRITES ) && there( PICTURES ) )
-            opened = archives.open( DATA ) && h3::textLoad( archives.pictures, "smalfont.fnt" )
-                     && h3::textLoad( archives.pictures, "medfont.fnt", h3::MEDIUM ) && h3::textLoad( archives.pictures, "bigfont.fnt", h3::BIG );
+            opened = archives.open( DATA ) && h3::textLoad( archives.pictures );
         const bool two = there( AGG );
         listMaps();
         int maps2 = 0;
@@ -765,16 +856,10 @@ namespace
 
         uint64_t received = 0;
         for ( ;; ) {
-            bool go = again && shown && opened;
-            if ( go ) {
-                item = h3::START_HEROES3;
-                input.moved = input.click = false; /* the game's menu had these */
-            }
-            again = false;
+            bool go = false;
             if ( shown && !received )
                 h3::startDraw( h3screen, item );
-            if ( !go )
-                menuPump();
+            menuPump();
             if ( receive() )
                 received = time_us_64();
             if ( received ) {
@@ -837,8 +922,10 @@ namespace
                 notice( "Loading Heroes II..." );
                 heroes2Start();
             }
-            else if ( playHeroes3() )
+            else {
+                playHeroes3();
                 return;
+            }
         }
     }
 }

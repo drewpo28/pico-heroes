@@ -98,6 +98,11 @@ store. hw-confirmed there for the store (DV), in this firmware NOT hw-tested.
 
 The test has 1 and 2 (`V`).
 
+Texts are not scaled (hw-confirmed 2026-12-23, DV): they are put into the scaled picture after, in the
+next smaller of the game's fonts (big -> medium -> small -> tiny), whose pixels stay whole. It takes
+0.72-0.77 of the width, the scaled letters took 0.8, so nothing had to be moved (`Later` in `scene.cpp`).
+What is drawn over a text later has to say so: `textCover()`. Words in the game's own pictures are scaled.
+
 ## The engine
 
 VCMI (GPL-2.0-or-later) has all the rules and the AI. Measured on the PC 2026-12-23, Debian's 1.7.3,
@@ -120,12 +125,20 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
 2. Faster scaled adventure map; the sprites packed into the swap once. **Done.**
 3. A hero walks the adventure map, the panel, towns: building and hiring. **Done, hw-confirmed 2026-12-23
    (DV, 504 MHz)**: `src/app`, `src/core/world`, `panel`, `town`. `build-host/h3town` checks a town on the PC.
-4. Several heroes, tavern, market, mage guild and spells, blacksmith, shipyard; battles, saves, the AI, sound.
+   HoMM3's own main menu (`mainmenu`) and the pointer that shows what a click does, with the days of the
+   way (`pointerFrame`): hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS). The way is counted 200 tiles a
+   frame while the pointer rests; `h3host` checks it against the click. Load game and high scores only say
+   that there are none yet; the list of maps is still a window of our own.
+4. The game's own screen to choose a scenario; several heroes, tavern, market, mage guild and spells, blacksmith, shipyard; battles, saves, the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),
 8123 KB with Back For Revenge (its town opens on DV).
 
-Known to be wrong: random dwellings are green circles; in 5 maps a kept picture differs in h3host's 1000 steps
+In a town a building's first frame is all of it, the others often hold only what moves: they go over the first
+(until 2026-12-23 they were shown in turn, and buildings vanished; seen right on DV with a Stronghold only).
+
+Known to be wrong: the Stronghold's hall has four boxes in its second row where its picture has room for
+three, black shows between them; random dwellings are green circles; in 5 maps a kept picture differs in h3host's 1000 steps
 (Middletown, The Mandate of Heaven, Noahs Ark, Rebellion, one more).
 Left for later: water and lava by palette cycling.

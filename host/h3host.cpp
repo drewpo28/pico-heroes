@@ -67,25 +67,31 @@ namespace
     std::string where;
     int walkSteps = 6000;
     h3::Sprite * cursor;
-    int px, py;
+    int px, py, frame;
     void over( const h3::Band & b )
     {
-        h3::draw( b, *cursor, 0, px, py );
+        int x, y;
+        h3::pointerSpot( frame, x, y );
+        h3::draw( b, *cursor, frame, px - x, py - y );
     }
     bool keeps( const h3::Archives & a )
     {
         static uint8_t fresh[sizeof out];
         cursor = h3::spriteLoad( a.sprites, "cradvntr.def" );
-        const h3::Frame & f = cursor->frame[0];
+        int frameWas = 0;
         const auto draw = [&]( uint8_t * to ) {
-            const h3::Over o = { int16_t( px + f.x ), int16_t( py + f.y ), int16_t( f.w ), int16_t( f.h ), false };
+            int x, y;
+            h3::pointerSpot( frame, x, y );
+            const h3::Frame & f = cursor->frame[frame];
+            const h3::Over o = { int16_t( px + f.x - x ), int16_t( py + f.y - y ), int16_t( f.w ), int16_t( f.h ), frame != frameWas };
+            frameWas = frame;
             h3::present( to, band, h3::SCALED, 0, 0, over, &o, 1 );
         };
         uint32_t r = 1, drawn = 0;
         const auto random = [&]( const int n ) { return int( ( r = r * 1664525 + 1013904223 ) >> 8 ) % n; };
         h3::touchAll();
         const bool plays = h3::screenNow() == h3::ADVENTURE && h3::worldPlays();
-        int tiles = 0, days = 0;
+        int tiles = 0, days = 0, aims[8] = {};
         const int steps = plays ? walkSteps : 600;
         for ( int i = 0; i < steps; ++i ) {
             if ( plays && random( 4 ) == 0 ) {
@@ -93,7 +99,24 @@ namespace
                 if ( !w.hero.walking && random( 3 ) == 0 )
                     h3::worldGo();
                 else if ( !w.hero.walking || random( 100 ) == 0 )
-                    h3::worldClick( w.hero.x + random( 21 ) - 10, w.hero.y + random( 21 ) - 10 );
+{
+                    const int y = w.hero.y + random( 21 ) - 10, x = w.hero.x + random( 21 ) - 10, size = h3::map().size;
+                    const bool stands = !w.hero.walking;
+                    int turn = 0;
+                    h3::Aim aim;
+                    while ( ( aim = h3::worldLook( x, y, w.hero.z, turn ) ) == h3::AIM_LATER )
+                        ;
+                    h3::worldClick( x, y );
+                    /* the pointer promises what the click does */
+                    if ( stands && !w.hero.walking && aim != h3::AIM_TOWN && x >= 0 && y >= 0 && x < size && y < size ) {
+                        const bool way = aim == h3::AIM_MOVE || aim == h3::AIM_ATTACK || aim == h3::AIM_VISIT;
+                        if ( way != ( w.steps > 0 ) || ( way && w.steps < 256 && w.path[w.steps - 1].turn != turn ) ) {
+                            printf( "  WRONG: the pointer says %d in %d days at %d,%d, the path has %d steps\n", aim, turn, x, y, w.steps );
+                            return false;
+                        }
+                    }
+                    ++aims[aim];
+                }
                 if ( !w.hero.walking && w.hero.points < 100 )
                     h3::worldEndTurn(), ++days;
             }
@@ -107,6 +130,7 @@ namespace
             h3::screenStep( random( 60 ) );
             tiles += plays && ( h3::world().hero.x != hx || h3::world().hero.y != hy );
             h3::stats = {};
+            frame = h3::pointerFrame( px * 5 / 4, py * 5 / 4 );
             draw( out );
             drawn += h3::stats.drawnPx / steps;
             memcpy( fresh, out, sizeof out );
@@ -125,6 +149,8 @@ namespace
             for ( const int n : w.have )
                 printf( " %d", n );
             printf( "; %s\n", w.message );
+            printf( "  the pointer agreed: nothing %d, hero %d, town %d, move %d, attack %d, visit %d\n", aims[h3::AIM_NOTHING], aims[h3::AIM_HERO], aims[h3::AIM_TOWN],
+                    aims[h3::AIM_MOVE], aims[h3::AIM_ATTACK], aims[h3::AIM_VISIT] );
             save( where + "/walked.ppm", out, h3::OUT_W, h3::OUT_H );
         }
         return true;
@@ -138,7 +164,7 @@ int main( int argc, char ** argv )
     const std::string to = where = argv[3];
     memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
     h3::Archives a;
-    if ( !a.open( argv[1] ) || !h3::swapOpen( ( to + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures, "smalfont.fnt" ) )
+    if ( !a.open( argv[1] ) || !h3::swapOpen( ( to + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures ) )
         return printf( "%s\n", h3::lastError ), 1;
     printf( "archives open: %zu KB\n", memoryNow / 1024 );
     int bad = 0;

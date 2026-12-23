@@ -406,17 +406,20 @@ namespace h3
         }
 
         /* ---- the street ---- */
+        /* A building's first frame is all of it; the others may hold only what moves (a flag, smoke) and
+         * go over the first. The one over it now; 0: it has no other */
         int frameNow( const int i, const uint32_t ms )
         {
             const Sprite & s = *t.place[i];
-            return static_cast<int>( ( ms + i * 37u ) / FRAME_MS ) % s.frames;
+            return s.frames < 2 ? 0 : 1 + static_cast<int>( ( ms + i * 37u ) / FRAME_MS ) % ( s.frames - 1 );
         }
 
         int buildingAt( const int x, const int y )
         {
             for ( int i = places() - 1; i >= 0; --i ) {
                 const TownPlace & p = placeAt( i );
-                if ( t.seen[i] && p.id != NOTHING && t.place[i] && spriteHit( *t.place[i], frameNow( i, t.ms ), x - p.x, y - p.y ) )
+                if ( t.seen[i] && p.id != NOTHING && t.place[i]
+                     && ( spriteHit( *t.place[i], 0, x - p.x, y - p.y ) || spriteHit( *t.place[i], frameNow( i, t.ms ), x - p.x, y - p.y ) ) )
                     return p.id;
             }
             return -1;
@@ -596,8 +599,12 @@ namespace h3
             if ( top.w && top.h ) {
                 t.back.draw( top, 0, 0 );
                 for ( int i = 0; i < places(); ++i )
-                    if ( t.seen[i] && t.place[i] )
-                        put( top, t.place[i], frameNow( i, t.ms ), placeAt( i ).x, placeAt( i ).y );
+                    if ( t.seen[i] && t.place[i] ) {
+                        const int over = frameNow( i, t.ms );
+                        put( top, t.place[i], 0, placeAt( i ).x, placeAt( i ).y );
+                        if ( over )
+                            put( top, t.place[i], over, placeAt( i ).x, placeAt( i ).y );
+                    }
             }
             if ( b.y + b.h <= PANEL_Y )
                 return;
@@ -758,6 +765,7 @@ namespace h3
         void drawBuild( const Band & b )
         {
             constexpr int X = BUILD_X, Y = BUILD_Y;
+            textCover( X, Y, t.build.w + 8, t.build.h + 8 );
             t.build.draw( b, X, Y );
             shadow( b, X, Y, t.build.w, t.build.h );
             char name[64], about[480], s[400];
@@ -791,6 +799,7 @@ namespace h3
         void drawHire( const Band & b )
         {
             constexpr int X = HIRE_X, Y = HIRE_Y;
+            textCover( X, Y, t.hire.w + 8, t.hire.h + 8 );
             t.hire.draw( b, X, Y );
             shadow( b, X, Y, t.hire.w, t.hire.h );
             const Creature & c = worldCreature( hired() );

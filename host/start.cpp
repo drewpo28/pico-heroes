@@ -6,6 +6,7 @@
 #include <string>
 
 #include "../src/core/dialog.h"
+#include "../src/core/mainmenu.h"
 #include "../src/core/paint.h"
 #include "../src/core/start.h"
 #include "platform.h"
@@ -83,4 +84,26 @@ int main( int argc, char ** argv )
     printf( "with a window %zu KB at most\n", memoryPeak / 1024 );
     c.close( out );
     h3::startDrop();
+
+    h3::Lod sprites;
+    if ( !three || !sprites.open( ( std::string( argv[2] ) + "/H3sprite.lod" ).c_str() ) )
+        return 0;
+    memoryPeak = memoryNow;
+    if ( !h3::menuLoad( sprites, lod ) )
+        return printf( "%s\n", h3::lastError ), 1;
+    printf( "the main menu: %zu KB, %zu at most, palette %.1f dB\n", memoryNow / 1024, memoryPeak / 1024, h3::palettePsnr() );
+    for ( int i = 0; i < h3::MENU_ITEMS; ++i ) { /* drawn on is what is drawn anew */
+        static uint8_t kept[sizeof out];
+        h3::menuDraw( out, i, i & 1 );
+        memcpy( kept, out, sizeof out );
+        h3::menuTouch();
+        h3::menuDraw( out, i, i & 1 );
+        if ( memcmp( kept, out, sizeof out ) )
+            return printf( "WRONG: the kept menu differs, button %d\n", i ), 1;
+        save( dir + "/menu" + std::to_string( i ) );
+    }
+    c.open( maps, out );
+    save( dir + "/menumaps" );
+    c.close( out );
+    h3::menuDrop();
 }

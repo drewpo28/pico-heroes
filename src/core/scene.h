@@ -52,6 +52,9 @@ namespace h3
     /* a screen shown for a while over the map, which stays as it was; nullptr: the map again */
     void sceneCover( void ( *draw )( const Band & ) );
     bool tileAt( int x, int y, int & tx, int & ty ); /* under a point of the 800x600 screen; false: not on the map */
+    /* the frame of cradvntr.def for a point of the 800x600 screen; its spot is the pixel that points */
+    int pointerFrame( int x, int y );
+    void pointerSpot( int frame, int & x, int & y );
     void screenHint( const char * s ); /* the line under the map, when the game says nothing */
 
     enum Fit
@@ -76,9 +79,13 @@ namespace h3
         SMALL,
         MEDIUM,
         BIG,
+        TINY, /* only instead of SMALL in the scaled picture */
         LETTERS
     };
-    bool textLoad( const Lod & pictures, const char * name, Letters l = SMALL );
+    /* In the scaled picture a text is not scaled: it is put in after, in the next smaller of the game's fonts,
+     * whose pixels stay whole. That one is narrower than the scaled letters, so all places stay. */
+    bool textLoad( const Lod & pictures ); /* all of them */
+    void textCover( int x, int y, int w, int h ); /* what is drawn now hides the texts drawn before it there */
     int textHeight( Letters l );
     int textWidth( const char * s, Letters l = SMALL );
     void textDraw( const Band & b, int x, int y, const char * s, uint8_t colour, Letters l = SMALL );

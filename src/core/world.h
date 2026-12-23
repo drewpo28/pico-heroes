@@ -93,6 +93,18 @@ namespace h3
     bool worldPlays();
     void worldStep( uint32_t ms );
     void worldClick( int x, int y ); /* a tile of the hero's level: a path there; the same again: go */
+    /* what a click there would do, for the pointer */
+    enum Aim
+    {
+        AIM_NOTHING,
+        AIM_LATER, /* not known yet: ask again, a frame's share of the search is done each time */
+        AIM_HERO,
+        AIM_TOWN,
+        AIM_MOVE,
+        AIM_ATTACK,
+        AIM_VISIT
+    };
+    Aim worldLook( int x, int y, int z, int & turn ); /* turn: 0 today, 1 tomorrow... */
     void worldGo();
     void worldStop();
     void worldEndTurn();

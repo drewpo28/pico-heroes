@@ -62,6 +62,13 @@ namespace h3
         uint64_t * heap;  /* reach << 32 | tile */
         constexpr int HEAP = 32768;
         int heapCount;
+        struct Field /* what reach is counted for: from the hero, nearest first, as far as was asked yet */
+        {
+            bool good;
+            uint8_t x, y, z;
+            int points, most;
+        } field;
+        uint32_t changes; /* another number: what lies on the map, or the hero, is not as it was */
 
         struct Text
         {
@@ -156,6 +163,7 @@ namespace h3
         void makeGround()
         {
             const int area = m->size * m->size;
+            field.good = false;
             for ( int i = 0; i < area * m->levels; ++i )
                 ground[i] = m->tile[i].terrain >= 8 ? BLOCKED : 0; /* water and rock */
             for ( int i = 0; i < m->things; ++i ) {
@@ -252,23 +260,35 @@ namespace h3
             return !( down && g & NO_TOP ) && !( up && ground[from] & NO_TOP );
         }
 
-        bool findPath( const int tx, const int ty )
+        void fieldBegin()
         {
-            Hero & h = w.hero;
-            const int n = m->size * m->size, level = h.z * n;
-            const int start = h.y * m->size + h.x, target = ty * m->size + tx;
-            w.steps = w.at = 0;
-            if ( start == target || ( ground[level + target] & ( BLOCKED | VISIT ) ) == BLOCKED )
-                return false;
-            memset( reach, 0xFF, n * sizeof( uint32_t ) );
+            const Hero & h = w.hero;
+            if ( field.good && field.x == h.x && field.y == h.y && field.z == h.z && field.points == h.points && field.most == h.most )
+                return;
+            field = { true, h.x, h.y, h.z, h.points, h.most };
+            ++changes;
+            memset( reach, 0xFF, m->size * m->size * sizeof( uint32_t ) );
             heapCount = 0;
+            const int start = h.y * m->size + h.x;
             reach[start] = static_cast<uint32_t>( h.most - h.points );
             push( reach[start], start );
-            while ( heapCount ) {
+        }
+
+        /* the tile's reach and the way to it are final, or it is out of reach (FAR) */
+        bool settled( const int tile )
+        {
+            return !heapCount || ( reach[tile] != FAR && reach[tile] <= heap[0] >> 32 );
+        }
+
+        /* counts on until the tile is settled; false: not yet, after this many steps */
+        bool fieldRun( const int target, int most )
+        {
+            const int level = field.z * m->size * m->size, start = field.y * m->size + field.x;
+            for ( ; !settled( target ); --most ) {
+                if ( most <= 0 )
+                    return false;
                 const uint64_t top = pop();
                 const int at = static_cast<int>( top & 0xFFFFFFFF );
-                if ( at == target )
-                    break;
                 if ( top >> 32 != reach[at] )
                     continue;
                 if ( at != start && ground[level + at] & ( VISIT | GUARDED ) )
@@ -289,6 +309,24 @@ namespace h3
                     }
                 }
             }
+            return true;
+        }
+
+        inline int turnOf( const int tile )
+        {
+            return static_cast<int>( std::min<uint32_t>( ( reach[tile] - 1 ) / w.hero.most, 255 ) );
+        }
+
+        bool findPath( const int tx, const int ty )
+        {
+            Hero & h = w.hero;
+            const int level = h.z * m->size * m->size;
+            const int start = h.y * m->size + h.x, target = ty * m->size + tx;
+            w.steps = w.at = 0;
+            if ( start == target || ( ground[level + target] & ( BLOCKED | VISIT ) ) == BLOCKED )
+                return false;
+            fieldBegin();
+            fieldRun( target, 1 << 30 );
             alive();
             if ( reach[target] == FAR )
                 return false;
@@ -301,7 +339,7 @@ namespace h3
                 const int d = cameBy[at];
                 if ( i < MOST )
                     w.path[i] = { static_cast<uint8_t>( at % m->size ), static_cast<uint8_t>( at / m->size ), static_cast<uint8_t>( d ),
-                                  static_cast<uint8_t>( std::min<uint32_t>( ( reach[at] - 1 ) / h.most, 255 ) ) };
+                                  static_cast<uint8_t>( turnOf( at ) ) };
                 at -= DY[d] * m->size + DX[d];
             }
             return true;
@@ -708,6 +746,7 @@ namespace h3
                 return;
             Thing & t = m->thing[i];
             const Kind & k = m->kind[t.kind];
+            ++changes; /* an owner may */
             if ( monster( k.id ) ) {
                 tell( "%s: there are no battles yet, they go away", nameOf( t ) );
                 remove( i );
@@ -990,6 +1029,54 @@ namespace h3
         clearPath();
         findPath( x, y );
         scenePath();
+    }
+
+    Aim worldLook( const int x, const int y, const int z, int & turn )
+    {
+        static struct
+        {
+            uint32_t changes;
+            int x, y, target;
+            Aim look;
+        } last = { 0, -1, 0, -1, AIM_NOTHING };
+        turn = 0;
+        if ( !plays || w.hero.walking || z != w.hero.z || x < 0 || y < 0 || x >= m->size || y >= m->size )
+            return AIM_NOTHING;
+        fieldBegin();
+        if ( last.changes != changes || last.x != x || last.y != y ) { /* as worldClick() */
+            last = { changes, x, y, -1, AIM_NOTHING }; /* target -1: no way to look for */
+            int i = thingAt( x, y, z ), tx = x, ty = y;
+            const int body = i < 0 ? bodyAt( x, y, z ) : -1;
+            if ( body >= 0 && m->kind[m->thing[body].kind].id == TOWN && townOf( body ) >= 0 ) {
+                const Town & t = town[townOf( body )];
+                if ( t.owner == w.hero.owner )
+                    return last.look = AIM_TOWN;
+                i = body;
+                tx = t.x;
+                ty = t.y;
+            }
+            const uint8_t id = i < 0 ? 0 : m->kind[m->thing[i].kind].id;
+            const int n = i < 0 ? -1 : townOf( i );
+            if ( tx == w.hero.x && ty == w.hero.y )
+                return last.look = n >= 0 ? AIM_TOWN : AIM_HERO;
+            const uint8_t g = ground[tileOf( tx, ty, z )];
+            if ( ( g & ( BLOCKED | VISIT ) ) == BLOCKED )
+                return AIM_NOTHING;
+            bool fight = ( i >= 0 && monster( id ) ) || g & GUARDED;
+            if ( n >= 0 && town[n].owner != w.hero.owner )
+                for ( const Force & f : town[n].guard )
+                    fight |= f.who != NOBODY;
+            last.look = fight ? AIM_ATTACK : g & VISIT ? AIM_VISIT : AIM_MOVE;
+            last.target = ty * m->size + tx;
+        }
+        if ( last.target < 0 )
+            return last.look;
+        if ( !fieldRun( last.target, 200 ) )
+            return AIM_LATER;
+        if ( reach[last.target] == FAR )
+            return AIM_NOTHING;
+        turn = turnOf( last.target );
+        return last.look;
     }
 
     void worldGo()

@@ -63,8 +63,7 @@ int main( int argc, char ** argv )
     where = argv[3];
     memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
     h3::Archives a;
-    if ( !a.open( argv[1] ) || !h3::swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures, "smalfont.fnt" )
-         || !h3::textLoad( a.pictures, "medfont.fnt", h3::MEDIUM ) || !h3::textLoad( a.pictures, "bigfont.fnt", h3::BIG )
+    if ( !a.open( argv[1] ) || !h3::swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures )
          || !h3::screenLoad( a, h3::ADVENTURE, argv[2], true ) || !h3::cacheSize( 2048 * 1024 ) )
         return printf( "%s\n", h3::lastError ), 1;
     int bad = 0;

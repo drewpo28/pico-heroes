@@ -500,7 +500,7 @@ int main()
         }
         char swap[40];
         snprintf( swap, sizeof swap, "%s/swap.bin", OWN );
-        ready = ready && h3::swapOpen( swap, archives.sprites ) && h3::textLoad( archives.pictures, "smalfont.fnt" );
+        ready = ready && h3::swapOpen( swap, archives.sprites ) && h3::textLoad( archives.pictures );
     }
     else
         h3::lastError = "no card";
