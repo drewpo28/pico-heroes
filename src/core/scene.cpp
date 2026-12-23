@@ -946,19 +946,61 @@ namespace h3
 
     namespace
     {
-        __attribute__( ( noinline ) ) void H3_FAST( scaleRow )( const uint8_t * s, uint8_t * d, const int w )
+        /* Five pixels into four, both ways, inside the five, so that a piece drawn alone gives the
+         * same. The new pixels' middles lie at 1/8, 11/8, 21/8 and 31/8 of the old; the weights are a
+         * wide cubic's in eighths: 7 2 -1, 5 4 -1 and their mirrors. Three channels go in one word. */
+        inline uint32_t outer( const uint32_t a, const uint32_t b, const uint32_t c )
         {
-            for ( int x = 0; x < w; x += 5, s += 5, d += 4 ) {
-                d[0] = s[0];
-                d[1] = mix[s[1]][s[2]];
-                d[2] = mix[s[2]][s[3]];
-                d[3] = s[4];
-            }
+            return ( a << 3 ) - a + ( b << 1 ) - c;
         }
-        __attribute__( ( noinline ) ) void H3_FAST( mixRows )( const uint8_t * a, const uint8_t * b, uint8_t * d, const int w )
+        inline uint32_t inner( const uint32_t a, const uint32_t b, const uint32_t c )
         {
-            for ( int x = 0; x < w; ++x )
-                d[x] = mix[a[x]][b[x]];
+            return a + ( ( a + b ) << 2 ) - c;
+        }
+
+        constexpr uint32_t each( const uint32_t v )
+        {
+            return v << 20 | v << 10 | v;
+        }
+
+        /* a field in eighths, 0 to 511: beyond it bit 9 is set, and bit 8 too when below nothing */
+        inline uint8_t blended( uint32_t v )
+        {
+            const uint32_t out = v & each( 0x200 );
+            if ( __builtin_expect( out != 0, 0 ) ) {
+                const uint32_t under = out & v << 1, above = out ^ under;
+                v = ( v | ( above - ( above >> 9 ) ) ) & ~( under - ( under >> 9 ) );
+            }
+            return blendTo[( v >> 14 & 0x7C00 ) | ( v >> 9 & 0x3E0 ) | ( v >> 4 & 0x1F )];
+        }
+
+        uint8_t four[4][OUT_W];
+
+        /* five rows into four[]. BLEND_LOW in each colour keeps the fields above nothing between the two
+         * ways; it is taken off at the end, with a half for what the first way cut off */
+        __attribute__( ( noinline ) ) void H3_FAST( scaleFive )( const uint8_t * s, const int w )
+        {
+            constexpr uint32_t BACK = each( 4 ) - each( BLEND_LOW * 8 );
+            const uint32_t * const rgb = blendRgb;
+            uint8_t * d = four[0];
+            for ( const uint8_t * const end = s + w; s != end; s += 5 ) {
+                uint32_t half[5][4];
+                const uint8_t * r = s;
+                for ( uint32_t * h = half[0]; h != half[0] + 20; h += 4, r += w ) {
+                    const uint32_t a = rgb[r[0]], b = rgb[r[1]], c = rgb[r[2]], e = rgb[r[3]], f = rgb[r[4]];
+                    h[0] = outer( a, b, c ) >> 3 & each( 0x7F );
+                    h[1] = inner( b, c, e ) >> 3 & each( 0x7F );
+                    h[2] = inner( e, c, b ) >> 3 & each( 0x7F );
+                    h[3] = outer( f, e, c ) >> 3 & each( 0x7F );
+                }
+                for ( const uint32_t * h = half[0]; h != half[0] + 4; ++h, ++d ) {
+                    const uint32_t a = h[0], b = h[4], c = h[8], e = h[12], f = h[16];
+                    d[0] = blended( outer( a, b, c ) + BACK );
+                    d[OUT_W] = blended( inner( b, c, e ) + BACK );
+                    d[2 * OUT_W] = blended( inner( e, c, b ) + BACK );
+                    d[3 * OUT_W] = blended( outer( f, e, c ) + BACK );
+                }
+            }
         }
     }
 
@@ -989,18 +1031,12 @@ namespace h3
             later.on = true;
             drawPiece( { band, w, x, y, w, h } );
             later.on = false;
-            /* in place: 5 rows into 4, 5 pixels into 4 */
+            /* back into the band, by way of four rows */
             const int to = w * 4 / 5;
-            uint8_t * d = band;
             for ( int i = 0; i < h; i += 5 ) {
-                uint8_t * r = band + i * w;
-                for ( int k = 0; k < 5; ++k )
-                    scaleRow( r + k * w, r + k * w, w );
-                memmove( d, r, to );
-                mixRows( r + w, r + 2 * w, d + to, to );
-                mixRows( r + 2 * w, r + 3 * w, d + 2 * to, to );
-                memmove( d + 3 * to, r + 4 * w, to );
-                d += 4 * to;
+                scaleFive( band + i * w, w );
+                for ( int k = 0; k < 4; ++k )
+                    memcpy( band + ( i / 5 * 4 + k ) * to, four[k], to );
             }
             const int ox = x * 4 / 5, oy = y * 4 / 5, rows = h * 4 / 5;
             drawLater( { band, to, ox, oy, to, rows } );

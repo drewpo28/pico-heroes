@@ -80,7 +80,10 @@ namespace h3
     constexpr int PAL_NEUTRAL = 9, PAL_FREE = 10;
     extern uint8_t palette[256][3];
     extern uint8_t shade[2][256];    /* a colour under a light and a heavy shadow */
-    extern uint8_t mix[256][256];    /* two colours half and half, for the scaled picture */
+    /* for the scaled picture */
+    extern uint32_t blendRgb[256];   /* 6 bits a channel and BLEND_LOW, in fields of 10: red << 20 | green << 10 | blue */
+    constexpr int BLEND_LOW = 8;
+    extern uint8_t blendTo[32768];   /* back, by 5 bits a channel */
     bool paletteBegin();
     void paletteCount( int r, int g, int b, uint32_t n );
     void paletteEnd( bool withMix );

@@ -16,7 +16,8 @@ namespace h3
 {
     uint8_t palette[256][3];
     uint8_t shade[2][256];
-    uint8_t mix[256][256];
+    uint32_t blendRgb[256];
+    uint8_t blendTo[32768];
 
     namespace
     {
@@ -51,6 +52,12 @@ namespace h3
                 }
             }
             return best;
+        }
+
+        void blendColours()
+        {
+            for ( int i = 0; i < 256; ++i )
+                blendRgb[i] = ( ( palette[i][0] >> 2 ) + BLEND_LOW ) << 20 | ( ( palette[i][1] >> 2 ) + BLEND_LOW ) << 10 | ( ( palette[i][2] >> 2 ) + BLEND_LOW );
         }
 
         struct Box
@@ -126,11 +133,11 @@ namespace h3
 
     void * paletteKeep()
     {
-        uint8_t * p = static_cast<uint8_t *>( bigAlloc( sizeof palette + sizeof shade + sizeof mix ) );
+        uint8_t * p = static_cast<uint8_t *>( bigAlloc( sizeof palette + sizeof shade + sizeof blendTo ) );
         if ( p ) {
             memcpy( p, palette, sizeof palette );
             memcpy( p + sizeof palette, shade, sizeof shade );
-            memcpy( p + sizeof palette + sizeof shade, mix, sizeof mix );
+            memcpy( p + sizeof palette + sizeof shade, blendTo, sizeof blendTo );
         }
         return p;
     }
@@ -142,7 +149,8 @@ namespace h3
             return;
         memcpy( palette, p, sizeof palette );
         memcpy( shade, p + sizeof palette, sizeof shade );
-        memcpy( mix, p + sizeof palette + sizeof shade, sizeof mix );
+        memcpy( blendTo, p + sizeof palette + sizeof shade, sizeof blendTo );
+        blendColours();
         bigFree( kept );
         memset( counts, 0, CELLS );
         counting = false;
@@ -246,13 +254,15 @@ namespace h3
             shade[0][i] = paletteNearest( p[0] * 3 / 4, p[1] * 3 / 4, p[2] * 3 / 4 );
             shade[1][i] = paletteNearest( p[0] / 2, p[1] / 2, p[2] / 2 );
         }
-        if ( withMix )
-            for ( int i = 0; i < 256; ++i ) {
-                alive();
-                mix[i][i] = static_cast<uint8_t>( i );
-                for ( int j = 0; j < i; ++j )
-                    mix[i][j] = mix[j][i] = paletteNearest( ( palette[i][0] + palette[j][0] ) / 2, ( palette[i][1] + palette[j][1] ) / 2,
-                                                            ( palette[i][2] + palette[j][2] ) / 2 );
+        if ( withMix ) {
+            for ( int i = 0; i < CELLS; ++i ) {
+                if ( !( i & 255 ) )
+                    alive();
+                blendTo[i] = paletteNearest( ( i >> 10 ) << 3 | 4, ( i >> 5 & 31 ) << 3 | 4, ( i & 31 ) << 3 | 4 );
             }
+            for ( int i = 1; i < 256; ++i ) /* what is one colour stays it */
+                blendTo[( palette[i][0] >> 3 ) << 10 | ( palette[i][1] >> 3 ) << 5 | palette[i][2] >> 3] = static_cast<uint8_t>( i );
+            blendColours();
+        }
     }
 }

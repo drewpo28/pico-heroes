@@ -6,9 +6,8 @@ seen as dumps of the picture's memory, not judged on a monitor). The builds for 
 
 ## Memory
 
-SRAM, DV build: 475 of 480 KB, the screen being 300, the half-and-half colour table 64, the PIO
-video's tables 27, a band of the picture 16. The table is for the scaled picture only: with
-the window it is free.
+SRAM, DV build: 446 of 480 KB, the screen being 300, the scaled picture's way back from colours to the
+palette 32 (`blendTo`), the PIO video's tables 27, a band of the picture 16.
 
 An 800x600 picture (469 KB) does not fit, so none exists: the screen is drawn in bands of 20 rows.
 
@@ -97,11 +96,27 @@ store. hw-confirmed there for the store (DV), in this firmware NOT hw-tested.
 1. The game's own layout, a 640x480 window that follows the pointer. Nothing is
    moved, nothing is redrawn.
 2. The same scaled by 0.8. **Chosen by drew 2026-12-23.** It stays readable in the PC pictures; it costs drawing all 800x600 and
-   the 64 KB table.
+   a 32 KB table.
 3. A new layout for 640x480: every dialog has to be done by hand. The bugs seen in the other port
    (a button out of place, artefacts on the hero screen) look like this way's.
 
 The test has 1 and 2 (`V`).
+
+How it is scaled (`scaleFive` in `scene.cpp`; hw-confirmed 2026-12-23, DV, 252 MHz): five pixels into four, both
+ways, in colours and not by pairs of palette entries, with a wide cubic's weights in eighths (7 2 -1 and
+5 4 -1). It never looks out of the five, so a block drawn alone and a scrolled picture give the same.
+Until then two pixels of four were copied and two were halves of their neighbours: a pattern of sharp and
+blurred columns, seen as moire. Against an exact (Lanczos) scaling, in PC pictures without the texts put in: the map 23.3 -> 30.2 dB,
+a town 25.9 -> 32.2, a battle 28.2 -> 33.2. Dithering was tried and gave nothing. Its price in the test at 252 MHz:
+
+| Adventure, Myth and Legend | Before | Now |
+|---|---|---|
+| 16 px a frame, cache 2 MB | 34.8, 72 ms | 38.9, 77 ms |
+| 5 px a frame | 35.0, 64 ms | 38.2, 72 ms |
+| standing | 7.5, 17 ms | 9.2, 22 ms |
+| all drawn anew | 69.0, 89 ms | 93.8, 115 ms |
+
+`./build.sh DV` does not build the test: `./build.sh DV test` does.
 
 Texts are not scaled (hw-confirmed 2026-12-23, DV): they are put into the scaled picture after, in the
 next smaller of the game's fonts (big -> medium -> small -> tiny), whose pixels stay whole. It takes
