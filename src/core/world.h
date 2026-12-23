@@ -255,6 +255,8 @@ namespace h3
     void worldGo();
     void worldStop();
     void worldEndTurn();
+    bool worldSeen( int x, int y, int z ); /* the player knows the tile; one outside of the map: false */
+    void worldLookAround(); /* what is seen from all that the player has: at once for the heroes' steps, this is for any other change */
     void worldName( int x, int y, int z, char * to, uint32_t size ); /* what stands there */
 
     /* ---- towns ---- */
@@ -320,4 +322,6 @@ namespace h3
     /* the scene's part: a thing looks different now, or is not there (its z is NOWHERE) */
     void sceneThing( int number );
     void sceneTile( int x, int y ); /* of the hero's level: an arrow comes or goes */
+    void sceneSeen( int y, int x0, int x1, int z ); /* in this row, both ends in: some of them are known now */
+    void sceneShow( int x, int y, int z ); /* the view goes there for a while, after the windows; several one after another */
 }

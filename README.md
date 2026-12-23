@@ -76,7 +76,8 @@ guilds of magic and the book: `build-host/h3magic DATA-DIR FILE.h3m OUT-DIR`;
 battles: `build-host/h3battle DATA-DIR FILE.h3m OUT-DIR [FROM TO]`;
 levels, skills and the hero's screen: `build-host/h3levels DATA-DIR FILE.h3m OUT-DIR`;
 saved games: `build-host/h3save DATA-DIR MAPS-DIR FILE.h3m OUT-DIR`;
-artifacts: `build-host/h3arts DATA-DIR FILE.h3m OUT-DIR`.
+artifacts: `build-host/h3arts DATA-DIR FILE.h3m OUT-DIR`;
+what is not seen yet: `build-host/h3fog DATA-DIR FILE.h3m OUT-DIR`.
 
 ## Licence
 

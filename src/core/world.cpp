@@ -30,16 +30,22 @@ namespace h3
             SCROLL = 93,
             ARENA = 4,
             CAMPFIRE = 12,
+            CARTOGRAPHER = 13,
+            COVER = 15, /* of darkness */
             TOWER_OF_DEFENSE = 23,
             EVENT = 26,
+            EYE = 27, /* of the magi */
             GARDEN = 32,
             HERO = 34,
+            HUT = 37,
             LIBRARY = 41,
             MONOLITH = 45,
             SCHOOL_OF_MAGIC = 47,
             CAMP = 51,
             MINE = 53,
             MONSTER = 54,
+            OBSERVATORY = 58,
+            PILLAR = 60, /* of fire */
             STAR_AXIS = 61,
             PRISON = 62,
             ANY_ARTIFACT = 65,
@@ -69,7 +75,8 @@ namespace h3
             BESIDE = 4,  /* ...and the hero stays on the tile before it */
             NO_TOP = 8,  /* not to be entered from above, nor left upwards */
             GUARDED = 16, /* a monster is near */
-            WILD = 32     /* it is here */
+            WILD = 32,    /* it is here */
+            DARK = 64     /* not seen yet: there is no way into it, and what is there is not known */
         };
 
         World w H3_COLD;
@@ -86,6 +93,7 @@ namespace h3
         bool plays;
         uint32_t seed;
         uint8_t * ground; /* a tile's Ground bits */
+        uint8_t * seen;   /* a bit a tile: the player knows it, for good */
         uint32_t * reach; /* movement to come to a tile, days that end on the way included */
         uint8_t * cameBy; /* the direction of the step into it */
         uint64_t * heap;  /* reach << 32 | tile */
@@ -173,13 +181,14 @@ namespace h3
         struct Been /* a hero learnt here all he can */
         {
             uint16_t thing;
-            uint8_t hero;
+            uint8_t hero; /* 255: the player, by any of them */
         };
         constexpr int BEEN = 1024;
         Been been[BEEN] H3_COLD;
         int beens;
         uint8_t artsOut[18]; /* bits: those that random things became */
         bool hasSea;
+        char unknown[40]; /* what the game calls a tile not seen */
 
         int random( const int n )
         {
@@ -233,12 +242,26 @@ namespace h3
             return -1;
         }
 
+        inline bool dark( const int tile )
+        {
+            return !( seen[tile / 8] >> tile % 8 & 1 );
+        }
+
+        /* who watches from a tile holds those beside it */
+        void watch( const int x, const int y, const int z )
+        {
+            ground[tileOf( x, y, z )] |= WILD;
+            for ( int d = 0; d < 8; ++d )
+                if ( x + DX[d] >= 0 && y + DY[d] >= 0 && x + DX[d] < m->size && y + DY[d] < m->size )
+                    ground[tileOf( x + DX[d], y + DY[d], z )] |= GUARDED;
+        }
+
         void makeGround()
         {
             const int area = m->size * m->size;
             field.good = false;
             for ( int i = 0; i < area * m->levels; ++i )
-                ground[i] = m->tile[i].terrain >= 8 ? BLOCKED : 0; /* water and rock */
+                ground[i] = static_cast<uint8_t>( ( m->tile[i].terrain >= 8 ? BLOCKED : 0 ) | ( dark( i ) ? DARK : 0 ) ); /* water and rock */
             for ( int i = 0; i < m->things; ++i ) {
                 const Thing & t = m->thing[i];
                 const Kind & k = m->kind[t.kind];
@@ -255,18 +278,111 @@ namespace h3
                             g |= static_cast<uint8_t>( VISIT | ( ( k.type >= 2 && k.type <= 5 ) || k.id == PRISON ? BESIDE : NO_TOP ) );
                     }
                 int x, y;
-                if ( monster( k.id ) && entrance( t, x, y ) ) {
-                    if ( x < m->size && y < m->size )
-                        ground[tileOf( x, y, t.z )] |= WILD;
-                    for ( int d = 0; d < 8; ++d )
-                        if ( x + DX[d] >= 0 && y + DY[d] >= 0 && x + DX[d] < m->size && y + DY[d] < m->size )
-                            ground[tileOf( x + DX[d], y + DY[d], t.z )] |= GUARDED;
-                }
+                if ( monster( k.id ) && entrance( t, x, y ) && x < m->size && y < m->size && !dark( tileOf( x, y, t.z ) ) )
+                    watch( x, y, t.z );
             }
             for ( int i = 0; i < w.heroes; ++i ) /* one comes to the others, too */
                 if ( i != w.now && w.list[i].z != NOWHERE )
                     ground[tileOf( w.list[i].x, w.list[i].y, w.list[i].z )] |= VISIT | BESIDE;
             alive();
+        }
+
+        /* ---- what the player has seen ---- */
+        struct Sight /* the new ones since sightBegin() */
+        {
+            int x0, y0, x1, y1, z, count;
+            int row, from, to; /* those not told to the scene yet */
+        } sight;
+        void sightBegin( const int z )
+        {
+            sight = { m->size, m->size, -1, -1, z, 0, -1, 0, 0 };
+        }
+        void sightRow()
+        {
+            if ( sight.row >= 0 )
+                sceneSeen( sight.row, sight.from, sight.to, sight.z );
+        }
+        void see( const int x, const int y )
+        {
+            const int i = tileOf( x, y, sight.z );
+            if ( !dark( i ) )
+                return;
+            seen[i / 8] |= static_cast<uint8_t>( 1 << i % 8 );
+            ground[i] &= static_cast<uint8_t>( ~DARK );
+            if ( y != sight.row ) { /* they come row by row */
+                sightRow();
+                sight.row = y;
+                sight.from = x;
+            }
+            sight.to = x;
+            sight.x0 = std::min( sight.x0, x );
+            sight.y0 = std::min( sight.y0, y );
+            sight.x1 = std::max( sight.x1, x );
+            sight.y1 = std::max( sight.y1, y );
+            ++sight.count;
+        }
+        /* those who watch there are known now, too */
+        void sightEnd()
+        {
+            if ( !sight.count )
+                return;
+            for ( int i = 0; i < m->things; ++i ) {
+                const Thing & t = m->thing[i];
+                int x, y;
+                if ( t.z == sight.z && t.x >= sight.x0 && t.y >= sight.y0 && t.x < sight.x1 + 8 && t.y < sight.y1 + 6 && monster( m->kind[t.kind].id )
+                     && entrance( t, x, y ) && x < m->size && y < m->size && !dark( tileOf( x, y, t.z ) ) )
+                    watch( x, y, t.z );
+            }
+            field.good = false;
+            ++changes;
+            sightRow();
+        }
+        void look( const int cx, const int cy, const int z, const int radius )
+        {
+            sightBegin( z );
+            for ( int y = std::max( 0, cy - radius ); y <= std::min( m->size - 1, cy + radius ); ++y )
+                for ( int x = std::max( 0, cx - radius ); x <= std::min( m->size - 1, cx + radius ); ++x )
+                    if ( ( x - cx ) * ( x - cx ) + ( y - cy ) * ( y - cy ) <= radius * ( radius + 1 ) ) /* the distance, rounded */
+                        see( x, y );
+            sightEnd();
+        }
+        /* all of a level that may( terrain ) */
+        template <class F>
+        void lookAll( const int z, F may )
+        {
+            sightBegin( z );
+            for ( int y = 0; y < m->size; ++y )
+                for ( int x = 0; x < m->size; ++x )
+                    if ( may( m->at( x, y, z ).terrain ) )
+                        see( x, y );
+            alive();
+            sightEnd();
+        }
+        void lookHero( const Hero & h )
+        {
+            if ( h.z != NOWHERE )
+                look( h.x, h.y, h.z, 5 + h.can( SCOUTING ) + h.gives( SIGHT ) );
+        }
+        /* from all that the player has */
+        void lookAround()
+        {
+            for ( int i = 0; i < w.heroes; ++i )
+                lookHero( w.list[i] );
+            for ( int i = 0; i < towns; ++i ) {
+                const Town & t = town[i];
+                if ( t.owner != w.player )
+                    continue;
+                const bool tower = t.type == 2;
+                for ( int z = 0; z < m->levels && tower && t.has >> GRAIL & 1; ++z ) /* the ship in the sky */
+                    lookAll( z, []( int ) { return true; } );
+                look( t.x, t.y, t.z, tower && t.has >> SPECIAL_2 & 1 ? 20 : 5 );
+            }
+            for ( int i = 0; i < m->things; ++i ) {
+                const Thing & t = m->thing[i];
+                int x, y;
+                if ( t.owner == w.player && t.z != NOWHERE && m->kind[t.kind].id != TOWN && m->kind[t.kind].id != HERO && entrance( t, x, y ) )
+                    look( x, y, t.z, 3 );
+            }
         }
 
         /* the thing one comes to at this tile: the last drawn is on top */
@@ -333,7 +449,7 @@ namespace h3
         bool open( const int from, const int to, const int dir )
         {
             const uint8_t g = ground[to];
-            if ( ( g & ( BLOCKED | VISIT ) ) == BLOCKED )
+            if ( ( g & ( BLOCKED | VISIT ) ) == BLOCKED || g & DARK )
                 return false;
             const bool up = dir == 7 || dir <= 1, down = dir >= 3 && dir <= 5;
             return !( down && g & NO_TOP ) && !( up && ground[from] & NO_TOP );
@@ -403,7 +519,7 @@ namespace h3
             const int level = h.z * m->size * m->size;
             const int start = h.y * m->size + h.x, target = ty * m->size + tx;
             me().steps = me().at = 0;
-            if ( start == target || ( ground[level + target] & ( BLOCKED | VISIT ) ) == BLOCKED )
+            if ( start == target || ground[level + target] & DARK || ( ground[level + target] & ( BLOCKED | VISIT ) ) == BLOCKED )
                 return false;
             fieldBegin();
             fieldRun( target, 1 << 30 );
@@ -522,6 +638,7 @@ namespace h3
                 me().x = static_cast<uint8_t>( x );
                 me().y = static_cast<uint8_t>( y );
                 me().z = m->thing[best].z;
+                lookHero( me() );
             }
             else
                 tell( "%s: it leads nowhere", nameOf( t ) );
@@ -1241,6 +1358,7 @@ namespace h3
             m->thing[town[n].thing].owner = town[n].owner = w.player;
             entered = n;
             teach();
+            lookAround();
         }
 
         /* he is not the player's any more */
@@ -1334,7 +1452,7 @@ namespace h3
             h.y = static_cast<uint8_t>( y );
             h.z = t.z;
             h.dir = 4;
-            addHero( h );
+            lookHero( w.list[addHero( h )] );
             tell( "%s is free, and joins you", h.name );
             remove( i );
         }
@@ -1422,10 +1540,10 @@ namespace h3
             remove( i );
         }
 
-        void learnt( const int thing )
+        void learnt( const int thing, const bool all = false )
         {
             if ( beens < BEEN )
-                been[beens++] = { static_cast<uint16_t>( thing ), me().id };
+                been[beens++] = { static_cast<uint16_t>( thing ), all ? uint8_t( 255 ) : me().id };
             ++changes;
         }
 
@@ -1539,6 +1657,21 @@ namespace h3
                 learnt( i );
         }
 
+        /* the cartographers: of the sea, the land, what is below; each once */
+        void mapSeller( const int i )
+        {
+            const int sub = std::min<int>( m->kind[m->thing[i].kind].sub, 2 );
+            bool was = false;
+            for ( int k = 0; k < beens; ++k )
+                was |= been[k].hero == 255 && m->kind[m->thing[been[k].thing].kind].id == CARTOGRAPHER && m->kind[m->thing[been[k].thing].kind].sub == sub;
+            const bool can = !was && w.have[GOLD] >= 1000;
+            says( i, was ? 24 : can ? 25 + sub : 28, can ? CARTOGRAPHER : 0 );
+            if ( can ) {
+                option( ASK_RESOURCE, GOLD, "%d gold", 1000 );
+                refusal();
+            }
+        }
+
         void visit( const int x, const int y )
         {
             met = heroAt( x, y, me().z, w.now );
@@ -1585,6 +1718,31 @@ namespace h3
             case FACTORY:
                 factory( i );
                 break;
+            case CARTOGRAPHER:
+                mapSeller( i );
+                break;
+            case OBSERVATORY:
+            case PILLAR:
+                says( i, k.id == PILLAR ? 99 : 98 );
+                look( x, y, me().z, 20 );
+                break;
+            case COVER: /* it hides the place from the others */
+                says( i, 31 );
+                break;
+            case EYE:
+                says( i, 48 );
+                break;
+            case HUT:
+                says( i, 61 );
+                for ( int n = 0; n < m->things; ++n ) {
+                    const Thing & o = m->thing[n];
+                    int ex, ey;
+                    if ( o.z != NOWHERE && m->kind[o.kind].id == EYE && m->kind[o.kind].sub == k.sub && entrance( o, ex, ey ) ) {
+                        look( ex, ey, o.z, 10 );
+                        sceneShow( ex, ey, o.z );
+                    }
+                }
+                break;
             case ARENA:
             case SCHOOL_OF_MAGIC:
             case SCHOOL_OF_WAR:
@@ -1616,6 +1774,7 @@ namespace h3
                 if ( t.owner != w.player ) {
                     sceneThing( i );
                     t.owner = w.player;
+                    look( x, y, t.z, 3 );
                 }
                 tell( "%s", nameOf( t ) );
                 break;
@@ -1757,10 +1916,11 @@ namespace h3
     void worldDrop()
     {
         bigFree( ground );
+        bigFree( seen );
         bigFree( reach );
         bigFree( cameBy );
         bigFree( heap );
-        ground = cameBy = nullptr;
+        ground = cameBy = seen = nullptr;
         reach = nullptr;
         heap = nullptr;
         names.drop();
@@ -1820,6 +1980,8 @@ namespace h3
         ranks.load( lod, "hctraits.txt" );
         abilities.load( lod, "sstraits.txt" );
         grades.load( lod, "skilllev.txt" );
+        constexpr int DARKNESS = 62;
+        worldLine( lod, &DARKNESS, 1, unknown, sizeof unknown );
 
         artRead( artifacts.p, artifacts.n );
         memset( artsOut, 0, sizeof artsOut );
@@ -1853,14 +2015,19 @@ namespace h3
 
         const int area = map.size * map.size;
         ground = static_cast<uint8_t *>( bigAlloc( area * map.levels ) );
+        const int bits = ( area * map.levels + 7 ) / 8;
+        seen = static_cast<uint8_t *>( bigAlloc( bits ) );
         reach = static_cast<uint32_t *>( bigAlloc( area * sizeof( uint32_t ) ) );
         cameBy = static_cast<uint8_t *>( bigAlloc( area ) );
         heap = static_cast<uint64_t *>( bigAlloc( HEAP * sizeof( uint64_t ) ) );
-        if ( !ground || !reach || !cameBy || !heap || !readCreatures( lod ) || !readSpells( lod ) || !readCosts( lod ) || !makeTowns( lod ) ) {
+        if ( !ground || !seen || !reach || !cameBy || !heap || !readCreatures( lod ) || !readSpells( lod ) || !readCosts( lod ) || !makeTowns( lod ) ) {
             lastError = "no memory for the game";
             worldDrop();
             return false;
         }
+
+        memset( ground, 0, area * map.levels );
+        memset( seen, 0, bits );
 
         /* the first player a person may have: the heroes of the map, or one at the gate of a town */
         static Hero h H3_COLD;
@@ -1913,6 +2080,8 @@ namespace h3
         static const int start[5][RESOURCES] = {
             { 30, 15, 30, 15, 15, 15, 30000 }, { 20, 10, 20, 10, 10, 10, 20000 }, { 15, 7, 15, 7, 7, 7, 15000 }, { 10, 4, 10, 4, 4, 4, 10000 }, {} };
         memcpy( w.have, start[difficulty], sizeof w.have );
+        if ( plays )
+            lookAround();
         makeGround();
         teach();
         return plays;
@@ -1926,6 +2095,8 @@ namespace h3
             worldStop();
             return;
         }
+        if ( !worldSeen( x, y, level ) )
+            return;
         const int i = thingAt( x, y, level ), body = i < 0 ? bodyAt( x, y, level ) : -1;
         if ( body >= 0 && m->kind[m->thing[body].kind].id == TOWN ) { /* its walls: one's own is looked into, to another one goes */
             const int n = townOf( body );
@@ -1960,6 +2131,8 @@ namespace h3
             Aim look;
         } last = { 0, -1, 0, -1, AIM_NOTHING };
         turn = 0;
+        if ( plays && !worldSeen( x, y, z ) )
+            return AIM_NOTHING;
         if ( plays && !someone() ) { /* only towns can be looked into */
             const int i = x < 0 || y < 0 || x >= m->size || y >= m->size ? -1 : bodyAt( x, y, z ), n = i < 0 ? -1 : townOf( i );
             return n >= 0 && town[n].owner == w.player ? AIM_TOWN : AIM_NOTHING;
@@ -2049,6 +2222,7 @@ namespace h3
             if ( w.day % 7 == 0 && t.owner != w.player )
                 t.owner < 8 ? rivalGuard( t ) : neutralGuard( t, 1 + w.day / 7 );
         }
+        lookAround();
         tell( w.day % 7 ? "Day %d" : "Day %d: a new week, creatures wait in the dwellings", w.day + 1 );
         sameWay();
     }
@@ -2137,8 +2311,14 @@ namespace h3
         h.x = s.x;
         h.y = s.y;
         h.done = 0;
-        if ( me().at < me().steps )
-            return; /* the next step takes over */
+        lookHero( h );
+        if ( me().at < me().steps ) {
+            const Step & next = me().path[me().at];
+            const uint8_t there = ground[tileOf( next.x, next.y, h.z )];
+            if ( !( ground[tileOf( h.x, h.y, h.z )] & GUARDED ) || there & WILD )
+                return; /* the next step takes over */
+            /* somebody he did not see when he set out watches this tile */
+        }
         h.walking = false;
         clearPath();
         arrive( h.x, h.y );
@@ -2211,7 +2391,7 @@ namespace h3
                 ++from;
             memmove( about, from, strlen( from ) + 1 );
         }
-        constexpr uint32_t IDLE = 1u << SCOUTING | 1u << DIPLOMACY | 1u << NAVIGATION | 1u << EAGLE_EYE;
+        constexpr uint32_t IDLE = 1u << DIPLOMACY | 1u << NAVIGATION | 1u << EAGLE_EYE;
         return !( IDLE >> what & 1 );
     }
 
@@ -2287,6 +2467,15 @@ namespace h3
         case ARTIFACT:
             if ( !n )
                 attack( i, h.x, h.y, false );
+            return;
+        case CARTOGRAPHER:
+            if ( n || w.have[GOLD] < 1000 )
+                return;
+            w.have[GOLD] -= 1000;
+            for ( int z = 0, sub = m->kind[m->thing[i].kind].sub; z < m->levels; ++z )
+                if ( sub != ( z ? 1 : 2 ) )
+                    lookAll( z, [sub]( const int terrain ) { return sub ? terrain < 8 : terrain == 8; } );
+            learnt( i, true );
             return;
         case FACTORY:
             if ( n < place.ask.options - 1 )
@@ -2457,8 +2646,23 @@ namespace h3
         me().machines = static_cast<uint8_t>( left );
     }
 
+    void worldLookAround()
+    {
+        if ( plays )
+            lookAround();
+    }
+
+    bool worldSeen( const int x, const int y, const int z )
+    {
+        return m && x >= 0 && y >= 0 && x < m->size && y < m->size && z < m->levels && ( !plays || !dark( tileOf( x, y, z ) ) );
+    }
+
     void worldName( const int x, const int y, const int z, char * to, const uint32_t size )
     {
+        if ( plays && !worldSeen( x, y, z ) ) {
+            snprintf( to, size, "%s", x < m->size && y < m->size ? unknown : "" );
+            return;
+        }
         const int hero = heroAt( x, y, z, -1 );
         if ( hero >= 0 ) {
             snprintf( to, size, "%s, %s", w.list[hero].name, w.list[hero].rank );
@@ -2588,6 +2792,7 @@ namespace h3
         h.z = t.z;
         h.dir = 4;
         const int hero = addHero( h );
+        lookHero( w.list[hero] );
         offer( i, false, false );
         worldSelect( hero );
         teach();
@@ -2814,6 +3019,8 @@ namespace h3
         complete( t );
         t.built = true;
         teach();
+        if ( id == SPECIAL_2 || id == GRAIL )
+            lookAround();
         if ( id >= DWELLING && id < DWELLING_UP ) /* the first ones come at once; for the rest one waits a week */
             t.pool[id - DWELLING] = static_cast<uint16_t>( t.pool[id - DWELLING] + worldGrowth( t, id - DWELLING ) - before[id - DWELLING] );
         return true;
@@ -3061,7 +3268,8 @@ namespace h3
             s.offered[i] = w.offered[i];
         bool ok = add( &head, sizeof head ) && piece( tag( "STAT" ), &s, sizeof s, 1 ) && piece( tag( "HERO" ), w.list, sizeof( Hero ), MOST_HEROES + 1 )
                   && piece( tag( "OFFR" ), w.offer, sizeof( Hero ), OFFERS ) && piece( tag( "TOWN" ), town, sizeof( Town ), towns )
-                  && piece( tag( "THNG" ), m->thing, sizeof( Thing ), m->things ) && piece( tag( "BEEN" ), been, sizeof( Been ), beens );
+                  && piece( tag( "THNG" ), m->thing, sizeof( Thing ), m->things ) && piece( tag( "BEEN" ), been, sizeof( Been ), beens )
+                  && piece( tag( "SEEN" ), seen, 1, ( m->size * m->size * m->levels + 7 ) / 8 );
         const Chunk k = { tag( "KIND" ), KIND_BYTES, static_cast<uint32_t>( m->kinds ) };
         ok = ok && add( &k, sizeof k );
         for ( int i = 0; i < m->kinds && ok; ++i )
@@ -3079,7 +3287,7 @@ namespace h3
     bool worldLoad( const uint8_t * const p, const uint32_t n )
     {
         SaveHead head;
-        Chunk stat, heroes, offers, places, things, kinds, learnt, end;
+        Chunk stat, heroes, offers, places, things, kinds, learnt, known, end;
         lastError = "this is no saved game, or the file is spoiled";
         if ( n < sizeof head + sizeof end + 4 )
             return false;
@@ -3090,7 +3298,7 @@ namespace h3
             return false;
         const uint8_t * const s = pieceOf( p, n, tag( "STAT" ), stat ), * const h = pieceOf( p, n, tag( "HERO" ), heroes ), * const o = pieceOf( p, n, tag( "OFFR" ), offers ),
                       * const t = pieceOf( p, n, tag( "TOWN" ), places ), * const g = pieceOf( p, n, tag( "THNG" ), things ), * const k = pieceOf( p, n, tag( "KIND" ), kinds ),
-                      * const b = pieceOf( p, n, tag( "BEEN" ), learnt );
+                      * const b = pieceOf( p, n, tag( "BEEN" ), learnt ), * const e = pieceOf( p, n, tag( "SEEN" ), known );
         if ( !s || !h || !o || !t || !g || !k || !b || !pieceOf( p, n, DONE, end ) )
             return false;
         lastError = "the game was saved by a newer version";
@@ -3098,7 +3306,8 @@ namespace h3
              || kinds.each != KIND_BYTES || learnt.each > sizeof( Been ) || heroes.count > MOST_HEROES + 1 || offers.count > OFFERS || learnt.count > BEEN )
             return false;
         lastError = "the map is not the one the game was saved on";
-        if ( !plays || things.count != static_cast<uint32_t>( m->things ) || places.count != static_cast<uint32_t>( towns ) )
+        if ( !plays || things.count != static_cast<uint32_t>( m->things ) || places.count != static_cast<uint32_t>( towns )
+             || ( e && ( known.each != 1 || known.count != static_cast<uint32_t>( m->size * m->size * m->levels + 7 ) / 8 ) ) )
             return false;
         const auto copy = [&]( void * const to, const uint32_t each, const uint8_t * from, const Chunk & a ) {
             for ( uint32_t i = 0; i < a.count; ++i, from += a.each ) {
@@ -3157,6 +3366,12 @@ namespace h3
         place.tells = false;
         place.kind = 0;
         ++changes;
+        const int bits = ( m->size * m->size * m->levels + 7 ) / 8;
+        memset( seen, 0, bits );
+        if ( e )
+            memcpy( seen, e, bits );
+        else /* the game is older than the darkness: what is seen from all that he has */
+            lookAround();
         makeGround();
         return true;
     }

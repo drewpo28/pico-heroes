@@ -79,12 +79,23 @@ namespace h3
             int have[RESOURCES], day, points;
         } shown = {};
 
+        /* places the view goes to by itself, each for a while, and back */
+        constexpr int MOST_SHOWS = 32;
+        constexpr uint32_t SHOW_MS = 1500;
+        struct
+        {
+            uint8_t x, y, z;
+        } show[MOST_SHOWS] H3_COLD;
+        int shows, showing;
+        uint32_t showMs;
+
         /* the heroes and the flags behind: they move by pixels, so they are not among the map's things */
         constexpr int HERO_TYPES = 18;
         const Archives * archives;
         const uint8_t * saved; /* the game that the next map goes on with */
         uint32_t savedBytes;
         Sprite *heroSprite[HERO_TYPES], *flagSprite, *arrows;
+        Sprite *darkness, *edges; /* where the player has not been: all of a tile, a part of it */
         uint32_t heroTried;
         Actor actor[2 * WANDERING] H3_COLD;
         int actors;
@@ -179,6 +190,8 @@ namespace h3
                 snprintf( name, sizeof name, "af%02d.def", world().player );
                 flagSprite = spriteLoad( a.sprites, name );
                 arrows = spriteLoad( a.sprites, "adag.def" );
+                darkness = spriteLoad( a.sprites, "tshrc.def" );
+                edges = spriteLoad( a.sprites, "tshre.def" );
             }
             bool used[10] = {}, road[4] = {}, river[5] = {};
             for ( int i = 0; i < theMap.size * theMap.size * theMap.levels; ++i ) {
@@ -223,16 +236,20 @@ namespace h3
             return true;
         }
 
-        void makeMini()
+        void makeMini( const int x0 = 0, const int y0 = 0, const int x1 = 255, const int y1 = 255 ) /* tiles */
         {
             static const uint8_t colours[10][3] = { { 82, 56, 8 },     { 222, 207, 140 }, { 0, 65, 0 },    { 181, 199, 198 }, { 74, 134, 107 },
                                                     { 132, 113, 49 }, { 132, 48, 0 },    { 74, 73, 74 }, { 8, 81, 148 },    { 0, 0, 0 } };
             uint8_t lut[10];
             for ( int i = 0; i < 10; ++i )
                 lut[i] = paletteNearest( colours[i][0], colours[i][1], colours[i][2] );
-            for ( int y = 0; mini && y < MINI; ++y )
-                for ( int x = 0; x < MINI; ++x )
-                    mini[y * MINI + x] = lut[theMap.at( x * theMap.size / MINI, y * theMap.size / MINI, camZ ).terrain % 10];
+            const auto from = []( const int tile ) { return std::max( 0, tile ) * MINI / theMap.size; };
+            const auto to = []( const int tile ) { return std::min( MINI, ( tile + 1 ) * MINI / theMap.size + 1 ); };
+            for ( int y = from( y0 ); mini && y < to( y1 ); ++y )
+                for ( int x = from( x0 ); x < to( x1 ); ++x ) {
+                    const int tx = x * theMap.size / MINI, ty = y * theMap.size / MINI;
+                    mini[y * MINI + x] = worldSeen( tx, ty, camZ ) ? lut[theMap.at( tx, ty, camZ ).terrain % 10] : PAL_BLACK;
+                }
         }
 
         bool loadTown( const Archives & a )
@@ -297,6 +314,48 @@ namespace h3
             return g.first + static_cast<int>( ( ms + t.phase * 29u ) / 180 + t.phase ) % g.count;
         }
 
+        /* ---- what the player has not seen ---- */
+        /* a tile's frame of the edges, by which of its neighbours are seen (after VCMI's table): bits from the lower
+         * left one along the rows upwards. 128: mirrored; 255: all is dark there */
+        const uint8_t EDGE[256] = {
+            255, 150,   4,   4,  22,  23,   4,   4, 130, 130, 140, 140, 153, 153, 140, 140,
+              3,  25,  12,  12,   3,  25,  12,  12,   9,   9,   6,   6,   9,   9,   6,   6,
+            143, 144, 158, 158, 145, 147, 158, 158, 130, 130, 140, 140, 153, 153, 140, 140,
+             26, 160,  28,  28,  26, 160,  28,  28,   9,   9,   6,   6,   9,   9,   6,   6,
+              0, 152,  29,  29,  24,  33,  29,  29, 141, 141,   7,   7, 155, 155,   7,   7,
+             13,  27, 135, 135,  13,  27, 135, 135,   8,   8,  10,  10,   8,   8,  10,  10,
+              0, 152,  29,  29,  24,  33,  29,  29, 141, 141,   7,   7, 155, 155,   7,   7,
+             13,  27, 135, 135,  13,  27, 135, 135,   8,   8,  10,  10,   8,   8,  10,  10,
+             15,  17,  30,  30,  16,  19,  30,  30, 154, 154, 156, 156,  32,  32, 156, 156,
+              2,  25,  12,  12,   2,  25,  12,  12,   9,   9,   6,   6,   9,   9,   6,   6,
+             18, 148,  31,  31,  20,  21,  31,  31, 154, 154, 156, 156,  32,  32, 156, 156,
+             26, 160,  28,  28,  26, 160,  28,  28,   9,   9,   6,   6,   9,   9,   6,   6,
+              0, 152,  29,  29,  24,  33,  29,  29, 141, 141,   7,   7, 155, 155,   7,   7,
+             13,  27, 135, 135,  13,  27, 135, 135,   8,   8,  10,  10,   8,   8,  10,  10,
+              0, 152,  29,  29,  24,  33,  29,  29, 141, 141,   7,   7, 155, 155,   7,   7,
+             13,  27, 135, 135,  13,  27, 135, 135,   8,   8,  10,  10,   8,   8,  10,  10
+        };
+        /* 254: it is seen */
+        int edgeOf( const int x, const int y )
+        {
+            const auto seen = [x, y]( const int dx, const int dy ) { return worldSeen( x + dx, y + dy, camZ ); };
+            if ( seen( 0, 0 ) )
+                return 254;
+            const bool down = seen( 0, 1 ), left = seen( -1, 0 ), right = seen( 1, 0 ), up = seen( 0, -1 );
+            return EDGE[( down || left || seen( -1, 1 ) ) | down << 1 | ( down || right || seen( 1, 1 ) ) << 2 | left << 3 | right << 4 | ( left || up || seen( -1, -1 ) ) << 5
+                        | up << 6 | ( right || up || seen( 1, -1 ) ) << 7];
+        }
+
+        /* no tile that the thing's picture is on is seen, nor one beside them */
+        bool hidden( const Thing & t, const Sprite & s )
+        {
+            for ( int y = t.y - ( s.fullH - 1 ) / 32 - 1; y <= t.y + 1; ++y )
+                for ( int x = t.x - ( s.fullW - 1 ) / 32 - 1; x <= t.x + 1; ++x )
+                    if ( worldSeen( x, y, t.z ) )
+                        return false;
+            return true;
+        }
+
         void findVisible()
         {
             visibleCount = 0;
@@ -310,7 +369,7 @@ namespace h3
                 if ( right <= -32 || bottom <= -32 || right > MAP_W + 288 || bottom > MAP_H + 224 )
                     continue;
                 const Sprite * s = theMap.kind[t.kind].sprite;
-                if ( s && s->group[0].count )
+                if ( s && s->group[0].count && !( darkness && hidden( t, *s ) ) )
                     visible[visibleCount++].thing = static_cast<uint16_t>( i );
             }
         }
@@ -536,11 +595,17 @@ namespace h3
             const int ox = camX - MAP_X, oy = camY - MAP_Y;
             const int x0 = ( b.x + ox ) >> 5, x1 = ( b.x + b.w - 1 + ox ) >> 5;
             const int y0 = ( b.y + oy ) >> 5, y1 = ( b.y + b.h - 1 + oy ) >> 5;
-            if ( x1 >= theMap.size || y1 >= theMap.size )
-                for ( int i = 0; i < b.h; ++i )
-                    memset( b.px + i * b.stride, PAL_BLACK, b.w );
+            /* what each tile lacks */
+            static uint8_t edge[MAP_H / 32 + 3][MAP_W / 32 + 3];
+            const bool some = darkness && edges;
+            for ( int y = y0; some && y <= y1; ++y )
+                for ( int x = x0; x <= x1; ++x )
+                    edge[y - y0][x - x0] = static_cast<uint8_t>( edgeOf( x, y ) );
+            const auto black = [&]( const int x, const int y ) { return some && edge[y - y0][x - x0] == 255; };
             for ( int y = std::max( 0, y0 ); y <= std::min( y1, theMap.size - 1 ); ++y )
                 for ( int x = std::max( 0, x0 ); x <= std::min( x1, theMap.size - 1 ); ++x ) {
+                    if ( black( x, y ) )
+                        continue;
                     const Tile & t = theMap.at( x, y, camZ );
                     drawTile( b, terrain[t.terrain % 10], t.view, x * 32 - ox, y * 32 - oy, t.mirror );
                     if ( t.river )
@@ -575,6 +640,24 @@ namespace h3
                 draw( b, *theMap.kind[t.kind].sprite, v->frame, v->x, v->y, look );
             }
             drawActors( b, there, visibleCount );
+            for ( int y = std::max( 0, y0 ); some && y <= std::min( y1, theMap.size - 1 ); ++y )
+                for ( int x = std::max( 0, x0 ); x <= std::min( x1, theMap.size - 1 ); ++x ) {
+                    const int e = edge[y - y0][x - x0];
+                    if ( e == 255 ) /* any of its pictures, but always the same */
+                        drawTile( b, darkness, static_cast<uint8_t>( ( ( x * 997 ) ^ ( y * 1009 ) ) / 101 % darkness->frames ), x * 32 - ox, y * 32 - oy, 0 );
+                    else if ( e != 254 )
+                        drawTile( b, edges, static_cast<uint8_t>( e & 127 ), x * 32 - ox, y * 32 - oy, e >> 7 );
+                }
+            /* beside the map there is nothing, not even of the things at its edge */
+            const int l = std::clamp( -ox - b.x, 0, b.w ), r = std::clamp( theMap.size * 32 - ox - b.x, 0, b.w );
+            const int t = std::clamp( -oy - b.y, 0, b.h ), e = std::clamp( theMap.size * 32 - oy - b.y, 0, b.h );
+            for ( int i = 0; i < b.h; ++i ) {
+                uint8_t * const row = b.px + i * b.stride;
+                const bool in = i >= t && i < e;
+                memset( row, PAL_BLACK, in ? l : b.w );
+                if ( in )
+                    memset( row + r, PAL_BLACK, b.w - r );
+            }
             drawPath( b );
         }
 
@@ -660,7 +743,9 @@ namespace h3
         theMap.drop();
         for ( Sprite *& s : heroSprite )
             s = nullptr;
-        flagSprite = arrows = nullptr;
+        flagSprite = arrows = darkness = edges = nullptr;
+        shows = showing = 0;
+        showMs = 0;
         archives = nullptr;
         heroTried = 0;
         actors = spotCount = 0;
@@ -754,6 +839,21 @@ namespace h3
         const uint8_t x = h.x, y = h.y, z = h.z;
         const bool was = h.walking;
         worldStep( ms );
+        if ( shows && !cover ) { /* after the window that speaks of them */
+            const bool first = !showing && !showMs;
+            showMs += ms;
+            if ( first || showMs >= SHOW_MS ) {
+                showing += !first;
+                showMs = 1;
+                if ( showing == shows || h.walking ) {
+                    shows = showing = 0;
+                    showMs = 0;
+                    viewHero();
+                }
+                else
+                    viewSet( show[showing].x * 32 - 281, show[showing].y * 32 - 257, show[showing].z );
+            }
+        }
         if ( h.walking || was )
             viewHero();
         else if ( x != h.x || y != h.y || z != h.z )
@@ -897,7 +997,7 @@ namespace h3
     {
         const Thing & t = theMap.thing[number];
         const Sprite * s = theMap.kind[t.kind].sprite;
-        if ( s && t.z == camZ )
+        if ( s && t.z == shown.z ) /* the view may be elsewhere now, and back when it is drawn */
             spot( ( t.x + 1 ) * 32 - s->fullW, ( t.y + 1 ) * 32 - s->fullH, s->fullW, s->fullH );
         stale = true;
     }
@@ -905,6 +1005,24 @@ namespace h3
     void sceneTile( const int x, const int y )
     {
         spot( x * 32, y * 32, 32, 32 );
+    }
+
+    void sceneSeen( const int y, const int x0, const int x1, const int z )
+    {
+        stale = true;
+        if ( now != ADVENTURE )
+            return;
+        if ( z == camZ )
+            makeMini( x0, y, x1, y );
+        touch( MINI_X, MINI_Y, MINI, MINI ); /* even so: the view may be back when it is drawn */
+        if ( z == shown.z && ( y + 2 ) * 32 > shown.y && ( y - 1 ) * 32 < shown.y + MAP_H ) /* with the edges, which are beside */
+            spot( ( x0 - 1 ) * 32, ( y - 1 ) * 32, ( x1 - x0 + 3 ) * 32, 96 );
+    }
+
+    void sceneShow( const int x, const int y, const int z )
+    {
+        if ( shows < MOST_SHOWS )
+            show[shows++] = { static_cast<uint8_t>( x ), static_cast<uint8_t>( y ), static_cast<uint8_t>( z ) };
     }
 
     void viewSet( const int x, const int y, const int z )

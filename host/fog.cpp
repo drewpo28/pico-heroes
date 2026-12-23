@@ -1,0 +1,303 @@
+/*
+ * pico-heroes3 - what the player has not seen, on the PC: h3fog DATA-DIR MAP OUT-DIR. What is seen at the start, how far a
+ * hero sees, the places that show more, the dark for the pointer and the way, the saved game.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include <zlib.h>
+
+#include "../src/core/ask.h"
+#include "../src/core/hero.h"
+#include "../src/core/save.h"
+#include "../src/core/towns.h"
+#include "platform.h"
+
+using namespace h3;
+
+namespace
+{
+    uint8_t out[OUT_W * OUT_H], before[sizeof out], band[GAME_W * BAND_H];
+    std::string where;
+    int bad;
+    void check( const bool good, const char * what, const int a = 0, const int b = 0 )
+    {
+        if ( !good && ++bad < 40 )
+            printf( "WRONG: %s (%d, %d)\n", what, a, b );
+    }
+    void show()
+    {
+        present( out, band, SCALED, 0, 0, nullptr, nullptr, 0 );
+    }
+    void save( const std::string & name )
+    {
+        FILE * f = fopen( ( where + "/" + name + ".ppm" ).c_str(), "wb" );
+        fprintf( f, "P6\n%d %d\n255\n", OUT_W, OUT_H );
+        for ( const uint8_t p : out )
+            fwrite( palette[p], 1, 3, f );
+        fclose( f );
+    }
+    void same( const char * what )
+    {
+        show();
+        memcpy( before, out, sizeof out );
+        touchAll();
+        show();
+        check( !memcmp( before, out, sizeof out ), what );
+    }
+    World & all()
+    {
+        return const_cast<World &>( world() );
+    }
+    Hero & me()
+    {
+        return all().list[world().now];
+    }
+
+    using Seen = std::vector<bool>;
+    Seen now()
+    {
+        const Map & m = map();
+        Seen s;
+        for ( int z = 0; z < m.levels; ++z )
+            for ( int y = 0; y < m.size; ++y )
+                for ( int x = 0; x < m.size; ++x )
+                    s.push_back( worldSeen( x, y, z ) );
+        return s;
+    }
+    void circle( Seen & s, const int cx, const int cy, const int cz, const int radius )
+    {
+        const int size = map().size;
+        for ( int y = 0; y < size; ++y )
+            for ( int x = 0; x < size; ++x )
+                if ( ( x - cx ) * ( x - cx ) + ( y - cy ) * ( y - cy ) <= radius * radius + radius )
+                    s[( cz * size + y ) * size + x] = true;
+    }
+    int count( const Seen & s )
+    {
+        int n = 0;
+        for ( const bool b : s )
+            n += b;
+        return n;
+    }
+    bool within( const Seen & a, const Seen & b )
+    {
+        for ( size_t i = 0; i < a.size(); ++i )
+            if ( a[i] && !b[i] )
+                return false;
+        return true;
+    }
+
+    /* the dark is not told of, and there is no way into it */
+    void dark()
+    {
+        const Map & m = map();
+        const Hero & h = me();
+        int looked = 0, named = 0;
+        for ( int y = 0; y < m.size; ++y )
+            for ( int x = 0; x < m.size; ++x ) {
+                if ( worldSeen( x, y, h.z ) )
+                    continue;
+                int turn;
+                Aim aim;
+                while ( ( aim = worldLook( x, y, h.z, turn ) ) == AIM_LATER )
+                    ;
+                check( aim == AIM_NOTHING, "the pointer knows the dark", x, y );
+                me().steps = me().at = 0;
+                worldClick( x, y, h.z );
+                check( !h.steps && !h.walking, "a way into the dark", x, y );
+                char s[96];
+                worldName( x, y, h.z, s, sizeof s );
+                named += !strcmp( s, "Uncharted Territory" );
+                ++looked;
+            }
+        check( named == looked, "the name of the dark", named, looked );
+    }
+
+    /* the start, scouting; then nothing gets dark again */
+    void sight()
+    {
+        const Map & m = map();
+        Seen want( m.size * m.size * m.levels );
+        for ( int i = 0; i < world().heroes; ++i ) {
+            const Hero & h = world().list[i];
+            circle( want, h.x, h.y, h.z, 5 + h.can( SCOUTING ) );
+        }
+        for ( int i = 0; i < worldTowns(); ++i ) {
+            const Town & t = worldTown( i );
+            if ( t.owner == world().player )
+                circle( want, t.x, t.y, t.z, t.type == 2 && t.has >> SPECIAL_2 & 1 ? 20 : 5 );
+        }
+        const Seen start = now();
+        check( within( want, start ), "what is seen at the start", count( want ), count( start ) );
+        printf( "%d of %zu tiles at the start, %d of them by heroes and towns\n", count( start ), start.size(), count( want ) );
+
+        /* somewhere far, with each level of the skill */
+        const Hero kept = me();
+        Seen last = start;
+        for ( int level = 0; level < 4; ++level ) {
+            memset( me().able, 0, sizeof me().able );
+            if ( level )
+                me().able[0] = { SCOUTING, static_cast<uint8_t>( level ) };
+            me().x = static_cast<uint8_t>( m.size - 1 - me().x );
+            me().y = static_cast<uint8_t>( std::min( m.size - 1, level * m.size / 4 + 3 ) );
+            Seen expect = last;
+            circle( expect, me().x, me().y, me().z, 5 + level );
+            worldLookAround();
+            last = now();
+            check( last == expect, "how far he sees", level, count( last ) - count( expect ) );
+            viewHero();
+            screenStep( 0 );
+            same( "the picture after a look" );
+        }
+        me() = kept;
+        worldLookAround();
+        worldEndTurn();
+        check( now() == last, "the next day", count( now() ), count( last ) );
+    }
+
+    /* the hero is put before each place that shows more */
+    void places( const Archives & a )
+    {
+        const Map & m = map();
+        int met[256] = {};
+        for ( int i = 0; i < m.things; ++i ) {
+            const Thing & t = m.thing[i];
+            const Kind & k = m.kind[t.kind];
+            const int id = k.id;
+            if ( t.z == NOWHERE || ( id != 13 && id != 15 && id != 27 && id != 37 && id != 58 && id != 60 ) || met[id] >= 6 )
+                continue;
+            int x = -1, y = -1;
+            for ( int row = 0; row < 6; ++row )
+                for ( int c = 0; c < 8; ++c )
+                    if ( k.visit[row] >> c & 1 )
+                        x = t.x - c, y = t.y - row;
+            for ( int time = 0; time < 2 && x >= 0 && y >= 0 && y + 1 < m.size; ++time ) {
+                const Hero kept = me();
+                me().x = static_cast<uint8_t>( x );
+                me().y = static_cast<uint8_t>( y + 1 );
+                me().z = t.z;
+                me().points = me().most = 3000;
+                me().steps = me().at = 0;
+                all().have[GOLD] = 5000;
+                worldSleep( false );
+                worldLookAround();
+                worldClick( x, y, t.z );
+                static Ask q;
+                const Seen was = now();
+                if ( me().steps == 1 ) {
+                    worldGo();
+                    for ( int s = 0; s < 40 && me().walking; ++s )
+                        worldStep( 50 );
+                }
+                if ( worldBattle() || !worldAsks( a.pictures, q ) ) { /* guarded, or in the water */
+                    me() = kept;
+                    break;
+                }
+                check( q.title[0] && strlen( q.text ) > 20 && !strchr( q.text, '%' ), "what it says", id, time );
+                if ( !met[id]++ )
+                    printf( "  %d: %s: %.100s\n", id, q.title, q.text );
+                if ( q.options )
+                    worldAnswer( 0 );
+                Seen want = was;
+                const int gold = 5000 - world().have[GOLD];
+                circle( want, me().x, me().y, me().z, 5 + me().can( SCOUTING ) );
+                if ( id == 58 || id == 60 )
+                    circle( want, x, y, t.z, 20 );
+                if ( id == 13 ) {
+                    static bool sold[3];
+                    check( gold == ( sold[k.sub] ? 0 : 1000 ), "what a map costs", k.sub, gold );
+                    sold[k.sub] = true;
+                    for ( int n = 0; n < m.size * m.size * m.levels; ++n ) {
+                        const bool below = n >= m.size * m.size, water = m.tile[n].terrain == 8, rock = m.tile[n].terrain == 9;
+                        if ( k.sub == 0 ? water : ( k.sub == 2 ) == below && !water && !rock ) /* the sea on both levels */
+                            want[n] = true;
+                    }
+                }
+                if ( id == 37 )
+                    for ( int n = 0; n < m.things; ++n ) {
+                        const Kind & eye = m.kind[m.thing[n].kind];
+                        if ( eye.id == 27 && eye.sub == k.sub && m.thing[n].z != NOWHERE )
+                            for ( int row = 0; row < 6; ++row )
+                                for ( int c = 0; c < 8; ++c )
+                                    if ( eye.visit[row] >> c & 1 )
+                                        circle( want, m.thing[n].x - c, m.thing[n].y - row, m.thing[n].z, 10 );
+                    }
+                const Seen is = now();
+                check( is == want, "what a place shows", id, count( is ) - count( want ) );
+                for ( int s = 0; s < 40; ++s ) { /* the view goes to the eyes */
+                    screenStep( 400 );
+                    if ( s % 5 == 1 )
+                        same( "the picture after a place" );
+                    if ( s == 1 && met[id] == 1 )
+                        save( "place" + std::to_string( id ) );
+                }
+            }
+        }
+        printf( "places visited:" );
+        for ( int i = 0; i < 256; ++i )
+            if ( met[i] )
+                printf( " %d:%d", i, met[i] );
+        printf( "\n" );
+    }
+
+    void saved()
+    {
+        std::vector<uint8_t> file;
+        static std::vector<uint8_t> * to;
+        to = &file;
+        static MapHead head;
+        check( worldSave( head, 0, []( const void * p, const uint32_t n ) {
+                   to->insert( to->end(), static_cast<const uint8_t *>( p ), static_cast<const uint8_t *>( p ) + n );
+                   return true;
+               } ),
+               "it is saved" );
+        const Seen was = now();
+        me().x = static_cast<uint8_t>( map().size / 2 );
+        worldLookAround();
+        check( worldLoad( file.data(), static_cast<uint32_t>( file.size() ) ) && now() == was, "the saved one", count( was ), count( now() ) );
+        /* a game from before the dark has no such piece */
+        size_t at = 0;
+        for ( size_t i = 0; i + 4 < file.size(); ++i )
+            if ( !memcmp( &file[i], "SEEN", 4 ) || !memcmp( &file[i], "NEES", 4 ) )
+                at = i;
+        check( at, "the piece in the file" );
+        file[at] = 'X';
+        const uint32_t sum = crc32( crc32( 0, nullptr, 0 ), file.data(), static_cast<uInt>( file.size() - 4 ) );
+        memcpy( &file[file.size() - 4], &sum, 4 );
+        const bool ok = worldLoad( file.data(), static_cast<uint32_t>( file.size() ) );
+        const Seen old = now();
+        check( ok && within( old, was ) && worldSeen( me().x, me().y, me().z ), "a game of an older version", ok, count( old ) );
+        printf( "saved: %zu bytes; %d tiles, %d if the game is an older one\n", file.size(), count( was ), count( old ) );
+    }
+}
+
+int main( int argc, char ** argv )
+{
+    if ( argc < 4 )
+        return printf( "h3fog DATA-DIR MAP OUT-DIR\n" ), 1;
+    where = argv[3];
+    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    static Archives a;
+    if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !screenLoad( a, ADVENTURE, argv[2], true )
+         || !cacheSize( 2048 * 1024 ) )
+        return printf( "%s\n", lastError ), 1;
+    if ( !worldPlays() )
+        return printf( "nobody to play for\n0 wrong\n" ), 0;
+    if ( world().now >= MOST_HEROES )
+        return printf( "no hero\n0 wrong\n" ), 0;
+    viewHero();
+    screenStep( 0 );
+    touchAll();
+    show();
+    save( "start" );
+    dark();
+    sight();
+    places( a );
+    saved();
+    printf( "%d wrong\n", bad );
+    return bad != 0;
+}

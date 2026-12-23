@@ -5,7 +5,7 @@ Read `docs/plan.md` first: the state, the numbers, the memory design, the stages
 
 - `src/core` is portable and knows nothing of the board: the platform's part is at the top of
   `src/core/h3.h`, done in `src/board/platform.cpp` and `host/platform.cpp`.
-- After a change in the core: `host/build.sh`, `h3maps` over all the maps, `h3host`, `h3town`, `h3start`, `h3choose`, `h3heroes`, `h3magic`, `h3battle`, `h3levels`, `h3save`, `h3arts` and a look at
+- After a change in the core: `host/build.sh`, `h3maps` over all the maps, `h3host`, `h3town`, `h3start`, `h3choose`, `h3heroes`, `h3magic`, `h3battle`, `h3levels`, `h3save`, `h3arts`, `h3fog` and a look at
   their pictures; then `./build.sh all`. SRAM is nearly full: look at the RAM line.
 - `src/app` is the firmware (start page, HoMM3), `src/two` the jump to HoMM2 (`heroes2/`), `src/test` the speed test.
 - Licence GPL-2.0-or-later. Do not copy code from GPL-3.0 projects (frank-diablo). Game data

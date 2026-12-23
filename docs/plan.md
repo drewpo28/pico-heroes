@@ -226,7 +226,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    Skills that work: Pathfinding, Logistics, Mysticism, Estates, Scholar, Learning, Intelligence, Wisdom, the four schools, Sorcery,
    Offense, Archery, Armorer, Resistance, Leadership, Luck, Necromancy, Ballistics (from it on the player aims the catapult). Those with nothing to
    work on yet are offered as in the original, and the
-   hero's screen says so of them: Scouting, Diplomacy, Navigation, Eagle Eye.
+   hero's screen says so of them: Diplomacy, Navigation, Eagle Eye.
    Places: Arena, Marletto Tower, Garden, Library, Schools of Magic and War, Mercenary Camp, Star Axis, Learning Stone, Tree of
    Knowledge, Witch Hut; a chest asks: gold or experience. What a place says and asks is in the
    game's own window (`ask`): pictures to choose from (left, right), the tick (Enter), the refusal (Esc).
@@ -278,8 +278,17 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    the menu, both together: 350 to 91; the book 514 to 266; a window goes away in 27-63, it was 267. A palette, for each screen with one of its own, 1.1 s to 0.27: the nearest colour is looked for among those that can be it, by parts
    of the colour cube. The lists of maps and games 1.75 s to 1.17, a loaded game 2.7 to 1.9; what is left there is mostly the 24-bit background read and unpacked.
    The first image outgrew its 512 KB of the flash: HoMM2 begins at 1 MB now (`HEROES2_AT`), with 0.2 MB to spare below its store.
-5. **The unseen map** (fog of war): black until a hero, a town or a mine has seen it; its edges (`tshrc.def`, `tshre.def`), the small map, no pointer and no way
-   into it, Scouting, observatory, pillar of fire, cartographer, cover of darkness, hut and eyes of the magi. In the saves: a bit a tile.
+5. **The unseen map** (fog of war). **Done.** A bit a tile in `world.cpp`, once seen it stays so; a tile's edge is chosen by its eight neighbours (`EDGE` in
+   `scene.cpp`, after VCMI's table), drawn over the things and under the path. A hero sees 5 tiles and one more for each level of Scouting and what his artifacts
+   add, a town 5 (the Tower's lookout 20, its grail everything), a mine 3; the observatory and the pillar of fire 20, the eyes of the magi 10 each, and the
+   view goes round them. The cartographers sell the sea (both levels), the land, what is below, each once for 1000 gold. In the dark the pointer
+   and the small map show nothing, its name is "Uncharted Territory", no way leads there; a monster not seen is not told of by the way, and the hero stops
+   when he comes beside one that he has just found. Beside the map all is black now, over what hangs out of it.
+   In the saves the piece SEEN; a game saved before gets what is seen from its heroes, towns and mines.
+   hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS, the worst frame 2.9 ms while walking): the start of a new game, tiles opening at the hero's steps, the small map,
+   the dark's name, saved by the end of a day (38 KB) and loaded. NOT hw-tested: other boards, the places that show more, the lower level, a game of the older format.
+   On the PC `h3fog` checks how far each sees, the places, the dark for the pointer, the saves (80 maps, nothing wrong), `h3host` the picture kept while walking.
+   Not there: what other players see, so the cover of darkness only tells its text (stage 10; the Necropolis' cover: 11).
 6. **Places without a fight**: the artifacts' merchants, black market, altar and freelancers' guild; dwellings and refugee camps, windmill, water wheel, garden, lean-to, wagon, corpse, tomb, wells and springs, scholar, shrines,
    what gives luck, morale or movement until the next battle or day, stables, hill fort, university, trading post, tavern, den of thieves, signs, sanctuary.
 7. **Places with a fight and with a key**: banks, crypt, dragon utopia, pyramid, abandoned mine, garrisons; keymasters, guards and gates of the border, seers, quest
@@ -302,7 +311,7 @@ What a hero can come to and only reads "nothing happens yet", or that does not w
 | Stage | |
 |---|---|
 | 4 | spell scroll 21/100 (done) |
-| 5 | observatory 94/284, cartographer 65/104, cover of darkness 50/105, eye 46/173 and hut 44/106 of the magi, pillar of fire 37/70 |
+| 5 | observatory 94/284, cartographer 65/104, cover of darkness 50/105, eye 46/173 and hut 44/106 of the magi, pillar of fire 37/70 (done) |
 | 6 | black market 105/154, altar of sacrifice 88/177, freelancers' guild 40/86, dwellings 115/1980 (four kinds at once 38/80, random ones 75/1326 and 22/276), well 145/915, windmill 145/780, idol 133/563, scholar 131/694, shrines 126/530 + 113/375 + 109/338, water wheel 118/430, temple 117/409, fountain of fortune 115/385, den of thieves 107/227, mystical garden 103/286, faerie ring 102/255, refugee camp 101/321, fountain of youth 100/271, rally flag 91/331, trading post 87/204 (snow 27/33), corpse 82/321, warrior's tomb 82/261, university 75/143, wagon 74/163, swan pond 73/183, sanctuary 71/127, hill fort 69/146, stables 65/143, sign 65/327, lean-to 57/101, tavern 47/93, watering hole 43/55, magic spring 39/70, oasis 37/55 |
 | 7 | creature bank 143/1215, obelisk 126/1050, crypt 97/277, keymaster 87/280, border guard 73/217, event 67/484, seer 66/265, dragon utopia 55/74, garrison 53/168 + 25/70, pyramid 41/60, border gate 32/72, abandoned mine 32/94, quest guard 31/114, Pandora's box 20/46, grail 20/20 |
 | 9 | flotsam 90/2019, shipyard 81/330, sea chest 80/826, survivor 72/362, shipwreck 69/401, whirlpool 62/224, mermaid 59/133, one-way monoliths 59/193 (on land, with stage 6), derelict ship 58/170, sirens 57/107, buoy 56/209, lighthouse 54/83, boat 41/118, bottle 15/29, cursed ground 53/382, magic plains 41/413 |
@@ -314,12 +323,12 @@ The rules:
 
 | | There is | There is not (stage) |
 |---|---|---|
-| Hero | levels, 24 of 28 skills | artifacts (4), specialties (11), Scouting (5), Diplomacy in full (10), Navigation (9), Eagle Eye (11) |
+| Hero | levels, 25 of 28 skills, artifacts | specialties (11), Diplomacy in full (10), Navigation (9), Eagle Eye (11) |
 | Movement | ground, roads, the slowest creature | the native ground (11), sea (9), flying and walking on water (9) |
 | Magic | all of battle | Summon and Scuttle Boat, Visions, View Earth and Air, Disguise, Fly, Water Walk, Dimension Door, Town Portal (9) |
 | Creatures | 25 qualities, wards against magic | hate, fear, stone gaze, blinding, curses, disease, acid, death stare of numbers, rebirth, fire shield, mana drain, casters (genies, ogre magi, pit lords raising demons, enchanters), crystals of the dragons (11) |
 | Battle | walls, towers, moat, machines, tactics | the enemy hero with his spells, surrender (10), a quick battle by the rules alone (10) |
-| Towns | halls, dwellings, hordes, guild, market, smith, silo, library, tavern | shipyard (9); Brotherhood of the Sword, stables, fountain of fortune, treasury, lookout tower (5), Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11); the grail's building (7) |
+| Towns | halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower | shipyard (9); Brotherhood of the Sword, stables, fountain of fortune, treasury, Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11); the grail's building (7) |
 | Players | one person; other colours' towns only stand there | turns of others, allies, giving resources (10) |
 | Screens | | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13), high scores (8) |
 

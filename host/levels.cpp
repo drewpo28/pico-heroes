@@ -224,6 +224,7 @@ namespace
                 const_cast<World &>( world() ).have[GOLD] = 5000;
                 const_cast<World &>( world() ).have[GEMS] = 50;
                 worldSleep( false );
+                worldLookAround();
                 const Hero was = me();
                 const int gold = world().have[GOLD];
                 worldClick( x, y, t.z );

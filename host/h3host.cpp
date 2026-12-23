@@ -68,12 +68,37 @@ namespace
     std::string where;
     int walkSteps = 6000;
     h3::Sprite * cursor;
-    int px, py, frame;
+    int px, py, frame, seen;
     void over( const h3::Band & b )
     {
         int x, y;
         h3::pointerSpot( frame, x, y );
         h3::draw( b, *cursor, frame, px - x, py - y );
+    }
+    /* what was seen stays so, a hero sees around himself, no way leads through the dark */
+    bool darkness()
+    {
+        static std::vector<bool> was;
+        const h3::Map & m = h3::map();
+        const h3::Hero & h = h3::world().hero();
+        was.resize( m.size * m.size * m.levels );
+        seen = 0;
+        for ( int i = 0; i < int( was.size() ); ++i ) {
+            const int x = i % m.size, y = i / m.size % m.size, z = i / m.size / m.size;
+            const bool now = h3::worldSeen( x, y, z ), near = z == h.z && ( x - h.x ) * ( x - h.x ) + ( y - h.y ) * ( y - h.y ) <= 30;
+            if ( ( was[i] || near ) && !now ) {
+                printf( "  WRONG: %d,%d,%d is dark, the hero is at %d,%d\n", x, y, z, h.x, h.y );
+                return false;
+            }
+            was[i] = now;
+            seen += now;
+        }
+        for ( int i = 0; i < h.steps; ++i )
+            if ( !h3::worldSeen( h.path[i].x, h.path[i].y, h.z ) ) {
+                printf( "  WRONG: the way goes through the dark at %d,%d\n", h.path[i].x, h.path[i].y );
+                return false;
+            }
+        return true;
     }
     bool keeps( const h3::Archives & a )
     {
@@ -109,7 +134,8 @@ namespace
                         ;
                     h3::worldClick( x, y, w.hero().z );
                     /* the pointer promises what the click does */
-                    if ( stands && !w.hero().walking && aim != h3::AIM_TOWN && x >= 0 && y >= 0 && x < size && y < size ) {
+                    if ( stands && !w.hero().walking && aim != h3::AIM_TOWN && x >= 0 && y >= 0 && x < size && y < size
+                         && h3::worldSeen( x, y, w.hero().z ) ) { /* a click into the dark does nothing at all */
                         const bool way = aim == h3::AIM_MOVE || aim == h3::AIM_ATTACK || aim == h3::AIM_VISIT || aim == h3::AIM_MEET;
                         if ( way != ( w.hero().steps > 0 ) || ( way && w.hero().steps < 256 && w.hero().path[w.hero().steps - 1].turn != turn ) ) {
                             printf( "  WRONG: the pointer says %d in %d days at %d,%d, the path has %d steps\n", aim, turn, x, y, w.hero().steps );
@@ -130,7 +156,11 @@ namespace
                 px = random( 640 ), py = random( 480 );
             h3::screenStep( random( 60 ) );
             fights += plays && fightWaiting();
-            tiles += plays && ( h3::world().hero().x != hx || h3::world().hero().y != hy );
+            if ( plays && ( !i || h3::world().hero().x != hx || h3::world().hero().y != hy ) ) {
+                tiles += i > 0;
+                if ( !darkness() )
+                    return false;
+            }
             h3::stats = {};
             frame = h3::pointerFrame( px * 5 / 4, py * 5 / 4 );
             draw( out );
@@ -150,7 +180,7 @@ namespace
             printf( "  the hero walked %d tiles in %d days, %d battles; has", tiles, days, fights );
             for ( const int n : w.have )
                 printf( " %d", n );
-            printf( "; %s\n", w.message );
+            printf( "; %s\n  %d of %d tiles seen\n", w.message, seen, h3::map().size * h3::map().size * h3::map().levels );
             printf( "  the pointer agreed: nothing %d, hero %d, town %d, move %d, attack %d, visit %d\n", aims[h3::AIM_NOTHING], aims[h3::AIM_HERO], aims[h3::AIM_TOWN],
                     aims[h3::AIM_MOVE], aims[h3::AIM_ATTACK], aims[h3::AIM_VISIT] );
             save( where + "/walked.ppm", out, h3::OUT_W, h3::OUT_H );

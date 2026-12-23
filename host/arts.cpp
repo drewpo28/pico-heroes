@@ -343,6 +343,7 @@ namespace
                     continue;
                 h.x = static_cast<uint8_t>( x ), h.y = static_cast<uint8_t>( y ), h.z = t.z;
                 h.points = h.most = 3000;
+                worldLookAround();
                 worldClick( t.x, t.y, t.z );
                 if ( h.steps != 1 )
                     continue;
