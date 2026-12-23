@@ -51,10 +51,12 @@ namespace h3
             COSTS,
             TUITION_IS,
             PURCHASE,
+            LEAVE_GUARDS,
+            MAKE_ROOM,
             LINES
         };
         constexpr int CELLS[LINES] = { 158, 160, 161, 162, 163, 164, 165, 169, 268, 270, 271, 273, 314, 315, 316, 317,
-                                       319, 345, 433, 476, 477, 478, 479, 480, 481, 604, 605, 606, 607, 608, 609, 610 };
+                                       319, 345, 433, 476, 477, 478, 479, 480, 481, 604, 605, 606, 607, 608, 609, 610, 710, 36 };
         enum Act : uint8_t
         {
             NO_ACT,
@@ -67,6 +69,7 @@ namespace h3
             PACK,
             SWITCH, /* the altar's other side */
             GUILD,
+            HALF, /* a garrison's */
             RAISE /* + 0..6: a stack at the fort, 7: all */
         };
         struct Button
@@ -93,7 +96,7 @@ namespace h3
             uint16_t art[ALTAR_ARTS];
             uint8_t course[4];
             uint8_t armed;
-            bool dealt, says;
+            bool dealt, says, half;
             Doll doll;
             char line[LINES][240];
             char status[96], title[40], text[400], rumor[400];
@@ -119,8 +122,8 @@ namespace h3
 
         void touchWindow()
         {
-            if ( t.is.kind == STALL_ALTAR )
-                touch( 606, 385, 194, 190 ); /* the hero, beside it: his skills */
+            if ( t.is.kind == STALL_ALTAR || t.is.kind == STALL_GARRISON )
+                touch( 606, 385, 194, 190 ); /* the hero, beside it: his skills, his army */
             touch( t.x, t.y, t.back.w + 8, t.back.h + 8 );
         }
         void status( const char * s )
@@ -189,6 +192,8 @@ namespace h3
                 return side ? ALTAR_ARTS : 0;
             if ( market() )
                 return 7;
+            if ( t.is.kind == STALL_GARRISON )
+                return side ? 0 : 2 * ARMY;
             if ( t.is.kind == STALL_UNIVERSITY )
                 return side || t.want >= 0 ? 0 : 4;
             if ( t.is.kind == STALL_DWELLING ) {
@@ -205,6 +210,8 @@ namespace h3
             switch ( t.is.kind ) {
             case STALL_UNIVERSITY:
                 return { 54 + 104 * i, 234, 44, 44 };
+            case STALL_GARRISON:
+                return { 92 + 62 * ( i % ARMY ), 127 + 96 * ( i / ARMY ), 58, 64 };
             case STALL_FORT:
                 return { 108 + 76 * i, 60, 58, 64 };
             case STALL_TAVERN:
@@ -232,6 +239,13 @@ namespace h3
                         return i;
                 }
             return -1;
+        }
+
+        const Force & stands( const int i ) /* in a garrison's cell, or in the hero's under it */
+        {
+            static const Force none = { NOBODY, 0 };
+            const Force * const post = i < ARMY ? worldPost( t.is.thing ) : hero().army;
+            return post ? post[i % ARMY] : none;
         }
 
         int dweller( const int slot, int & many )
@@ -465,6 +479,10 @@ namespace h3
                 add( OKAY, t.no, 290, 313 );
                 slider( most() > 0 );
                 return n;
+            case STALL_GARRISON:
+                add( HALF, t.deal, 88, 314, true, t.half );
+                add( OKAY, t.okay, 399, 314 );
+                return n;
             case STALL_TAVERN:
                 add( GUILD, t.guild, 22, 428 );
                 add( DEAL, t.deal, 272, 355, worldInnState( t.give ) == HIRE_CAN );
@@ -484,6 +502,24 @@ namespace h3
                 const bool arrow = k.act == LESS || k.act == MORE;
                 draw( b, *k.s, !k.works && !arrow ? std::min( 2, k.s->frames - 1 ) : k.first + ( t.armed == k.act && t.inside && k.first + 1 < k.s->frames ), k.x, k.y );
             }
+        }
+
+        /* a garrison: a stack, then where it goes */
+        void pick( const int i )
+        {
+            touchWindow();
+            const int from = t.give;
+            t.give = -1;
+            if ( from < 0 ) {
+                if ( stands( i ).who != NOBODY )
+                    t.give = i;
+                return;
+            }
+            if ( from == i )
+                return;
+            if ( !worldPostMove( t.is.thing, from, i, t.half ) )
+                tell( t.is.name, t.half ? "The half goes to an empty cell." : from < ARMY ? "They do not leave this place." : i < ARMY && stands( i ).who != NOBODY ? "They cannot stay there." : "A hero must keep at least one stack." );
+            t.half = false;
         }
 
         void choose( const int side, const int i )
@@ -518,6 +554,10 @@ namespace h3
                 return;
             else if ( t.is.kind == STALL_DWELLING && dweller( i, many ) >= CREATURES )
                 return;
+            else if ( t.is.kind == STALL_GARRISON ) {
+                pick( i );
+                return;
+            }
             else if ( t.is.kind != STALL_FORT )
                 ( side ? t.want : t.give ) = i;
             t.many = t.is.kind == STALL_ALTAR && !t.arts ? t.put[t.give] : 0;
@@ -664,6 +704,10 @@ namespace h3
                         }
                     t.many = t.give < 0 ? 0 : t.put[t.give];
                 }
+                touchWindow();
+                break;
+            case HALF:
+                t.half = !t.half;
                 touchWindow();
                 break;
             case PACK:
@@ -882,6 +926,34 @@ namespace h3
             }
         }
 
+        void drawGarrison( const Band & b )
+        {
+            char s[96];
+            const Thing & at = map().thing[t.is.thing];
+            const Kind & k = map().kind[at.kind];
+            const bool post = at.z != NOWHERE && at.owner == world().player && ( k.id == 33 || k.id == 219 || k.id == 53 || k.id == 220 );
+            const Force * first = nullptr;
+            for ( int i = ARMY; i-- > 0; )
+                if ( stands( i ).who != NOBODY )
+                    first = &stands( i );
+            const char * const who = first ? worldCreature( first->who ).plural : "";
+            fill( s, sizeof s, t.line[post ? LEAVE_GUARDS : MAKE_ROOM], &who, 1 );
+            say( b, 275, 30, s, inkYellow, BIG );
+            put( b, t.house, at.owner < 8 ? at.owner : world().player, 28, 124 );
+            t.face[0].draw( b, t.x + 29, t.y + 222 );
+            for ( int i = 0; i < 2 * ARMY; ++i ) {
+                const Force & f = stands( i );
+                const Cell c = cell( 0, i );
+                if ( f.who != NOBODY ) {
+                    put( b, t.large, f.who + 2, c.x, c.y );
+                    snprintf( s, sizeof s, "%u", f.many );
+                    textDraw( b, t.x + c.x + 57 - textWidth( s ), t.y + c.y + 64 - textHeight( SMALL ), s, PAL_WHITE );
+                }
+                if ( t.give == i )
+                    put( b, t.large, 1, c.x, c.y );
+            }
+        }
+
         void drawFort( const Band & b )
         {
             say( b, 325, 32, t.is.name, inkYellow, BIG );
@@ -1024,6 +1096,9 @@ namespace h3
             case STALL_TAVERN:
                 drawTavern( b );
                 break;
+            case STALL_GARRISON:
+                drawGarrison( b );
+                break;
             default:
                 drawMarket( b );
             }
@@ -1090,6 +1165,10 @@ namespace h3
                 worldAbility( t.course[i], 1, s, sizeof s );
             else if ( i >= 0 && t.is.kind == STALL_DWELLING && dweller( i, many ) < CREATURES )
                 snprintf( s, sizeof s, "%s", worldCreature( dweller( i, many ) ).plural );
+            else if ( i >= 0 && t.is.kind == STALL_GARRISON ) {
+                if ( const Force & f = stands( i ); f.who != NOBODY )
+                    snprintf( s, sizeof s, "%u %s", f.many, f.many == 1 ? worldCreature( f.who ).name : worldCreature( f.who ).plural );
+            }
             else if ( t.is.kind == STALL_FORT ) {
                 Button list[BUTTONS];
                 for ( int k = 0, n = buttons( list ); k < n; ++k )
@@ -1111,7 +1190,7 @@ namespace h3
         bool loadAll()
         {
             const Lod &pic = t.a->pictures, &spr = t.a->sprites;
-            static const char * const backs[] = { "tpmrkres.pcx", "tpmrkabs.pcx", "tpmrkcrs.pcx", "altarmon.pcx", "univers1.pcx", "aphlftbk.pcx", "tprcrt.pcx", "tptavern.pcx" };
+            static const char * const backs[] = { "tpmrkres.pcx", "tpmrkabs.pcx", "tpmrkcrs.pcx", "altarmon.pcx", "univers1.pcx", "aphlftbk.pcx", "tprcrt.pcx", "tptavern.pcx", "garrison.pcx" };
             t.arts = t.is.kind == STALL_ALTAR && worldGood( hero() );
             if ( !t.back.load( pic, t.arts ? "altrart2.pcx" : backs[t.is.kind] ) )
                 return false;
@@ -1127,7 +1206,7 @@ namespace h3
                 sprite( t.most, "ircbtns.def" );
                 sprite( t.slider, "igpcrdiv.def" );
             }
-            if ( t.is.kind == STALL_FREELANCE || t.is.kind == STALL_ALTAR || t.is.kind == STALL_FORT )
+            if ( t.is.kind == STALL_FREELANCE || t.is.kind == STALL_ALTAR || t.is.kind == STALL_FORT || t.is.kind == STALL_GARRISON )
                 sprite( t.large, "twcrport.def" );
             if ( t.is.kind == STALL_BLACK || t.is.kind == STALL_ALTAR )
                 sprite( t.things, "artifact.def" );
@@ -1192,6 +1271,12 @@ namespace h3
                 }
                 break;
             }
+            case STALL_GARRISON:
+                sprite( t.okay, "iok6432.def" );
+                sprite( t.deal, "idv6432.def" );
+                sprite( t.house, "crest58.def" );
+                face( 0, hero() );
+                break;
             case STALL_TAVERN:
                 sprite( t.guild, "tptav02.def" );
                 sprite( t.deal, "tptav01.def" );
@@ -1221,7 +1306,7 @@ namespace h3
         t.mark = spritesMark();
         t.open = true;
         lastError = nullptr;
-        static const int16_t sizes[][2] = { { 601, 593 }, { 601, 593 }, { 601, 593 }, { 601, 595 }, { 465, 388 }, { 652, 348 }, { 485, 395 }, { 395, 504 } };
+        static const int16_t sizes[][2] = { { 601, 593 }, { 601, 593 }, { 601, 593 }, { 601, 595 }, { 465, 388 }, { 652, 348 }, { 485, 395 }, { 395, 504 }, { 549, 396 } };
         t.x = ( GAME_W - sizes[s.kind][0] ) / 2;
         t.y = ( GAME_H - sizes[s.kind][1] ) / 2;
         worldLine( a.pictures, CELLS, LINES, t.line[0], sizeof t.line[0] );
@@ -1252,6 +1337,8 @@ namespace h3
             touchWindow();
             dollStop();
         }
+        else if ( t.is.kind == STALL_GARRISON )
+            worldPostLeave();
         sceneCover( nullptr );
         for ( Image * i : images )
             i->drop();

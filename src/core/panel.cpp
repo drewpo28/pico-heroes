@@ -262,7 +262,8 @@ namespace h3
         }
         else {
             t.add( w.now );
-            t.add( w.hero().skill, sizeof w.hero().skill );
+            for ( int i = 0; i < 4; ++i ) /* with his artifacts, as it is written */
+                t.add( w.hero().value( i ) );
             t.add( w.hero().mana );
             t.add( w.hero().army, sizeof w.hero().army );
         }

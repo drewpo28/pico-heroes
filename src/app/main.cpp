@@ -833,8 +833,8 @@ namespace
         show();
         const uint64_t from = time_us_64();
         overMap( asking, h3::askOpen( archives, q ), "a place asks", from );
-        if ( !asking && q.options )
-            h3::worldAnswer( q.options - 1 );
+        if ( !asking )
+            h3::worldAnswer( std::max( q.options - 1, 0 ) );
     }
 
     void askControl()
@@ -844,10 +844,12 @@ namespace
             const uint8_t k = input.keys[i];
             if ( k == KEY_LEFT || k == KEY_RIGHT )
                 h3::askKey( k == KEY_LEFT ? 'l' : 'r' );
+            else if ( k == KEY_UP || k == KEY_DOWN )
+                h3::askKey( k == KEY_UP ? 'u' : 'd' );
             else if ( k == KEY_ENTER || k == 0x58 || k == KEY_ESC )
                 h3::askKey( k == KEY_ESC ? 27 : '\r' );
         }
-        h3::askMouse( input.x, input.y, input.click, input.held );
+        h3::askMouse( input.x, input.y, input.click, input.held, input.wheel );
         int option;
         if ( !h3::askDone( option ) )
             return;
@@ -1154,6 +1156,9 @@ namespace
             for ( int i = 0; i < h3::worldTowns(); ++i )
                 if ( h3::worldPlays() && !h3::world().hero().walking && h3::world().now < h3::MOST_HEROES && h3::worldVisitor( h3::worldTown( i ) ) == h3::world().now )
                     h3::worldEnter( i );
+            break;
+        case KEY_D:
+            h3::worldDig();
             break;
         case KEY_F:
         case KEY_F12:

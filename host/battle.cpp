@@ -688,6 +688,64 @@ namespace
         printf( "%s (%d), as %d: palette %.1f dB\n", worldSpell( id ).name, id, grade, palettePsnr() );
     }
 
+    /* harpies fly there, strike where they are seen, and go home: nothing else */
+    void harpies( const Archives & a )
+    {
+        int blows = 0;
+        for ( int time = 0; time < 6; ++time ) {
+            Battle w = {};
+            for ( int s = 0; s < 2; ++s )
+                for ( Force & f : w.army[s] )
+                    f = { NOBODY, 0 };
+            w.army[0][3] = { static_cast<uint16_t>( 72 + time % 2 ), 40 };
+            w.army[1][time] = { static_cast<uint16_t>( time < 3 ? 0 : 10 ), static_cast<uint16_t>( time < 3 ? 100 : 20 ) };
+            w.ground = 2;
+            w.seed = static_cast<uint32_t>( time * 7919 + 5 );
+            snprintf( w.name, sizeof w.name, "somebody" );
+            if ( !battleOpen( a, w ) )
+                return check( false, lastError );
+            touchAll();
+            battleKey( 'a' );
+            const Fight & f = battleFight();
+            int seen = battleSeen( 0 ), moves = 0, home = seen, far = seen;
+            bool strikes = false;
+            const auto end = [&] {
+                if ( strikes && home != far ) {
+                    ++blows;
+                    check( moves == 2 && seen == home, "harpies go there and home", moves, seen );
+                }
+                moves = 0;
+                strikes = false;
+                home = far = seen;
+            };
+            uint8_t who = 255;
+            for ( int i = 0; i < 20000 && f.winner < 0; ++i ) {
+                battleStep( 16 );
+                if ( f.now != who ) {
+                    end();
+                    who = static_cast<uint8_t>( f.now );
+                }
+                for ( int n = 0; n < f.tells; ++n )
+                    strikes |= f.tell[n].what == TOLD_STRIKE && f.tell[n].who == 0 && f.f[0].at == home;
+                if ( battleSeen( 0 ) != seen ) {
+                    seen = battleSeen( 0 );
+                    ++moves;
+                    if ( moves == 1 )
+                        far = seen;
+                    if ( blows < 2 && moves == 1 ) {
+                        for ( int k = 0; k < 15; ++k )
+                            battleStep( 16 );
+                        show();
+                        save( "harpies" + std::to_string( blows ) );
+                    }
+                }
+            }
+            battleClose();
+        }
+        check( blows > 3, "harpies strike", blows );
+        printf( "%d blows of harpies\n", blows );
+    }
+
     /* number: also the ground and the way it is played: by clicks at random places, or by the computer */
     void screen( const Archives & a, const int number )
     {
@@ -696,14 +754,16 @@ namespace
         const double value = 2000.0 * ( 1 + roll( 30 ) );
         someArmy( l, value * 1.3 );
         someArmy( r, value );
-        const bool siege = number >= 500;
+        const bool siege = number >= 500 && number < 800;
+        w.around = number >= 800; /* a bank */
+        w.hush = number >= 800 && number % 2;
         if ( siege ) {
             w.siege = { static_cast<uint8_t>( 3 - ( number - 500 ) / 9 % 3 ), static_cast<uint8_t>( number % 9 ), 12 };
             w.siege.type = static_cast<uint8_t>( ( number - 500 ) % 9 );
             l.army[2] = { static_cast<uint16_t>( 94 + number % 2 ), 12 };
             r.army[1] = { 0, 60 };
         }
-        if ( number >= 200 && !siege ) { /* each creature in its turn, against its neighbours */
+        if ( number >= 200 && number < 500 ) { /* each creature in its turn, against its neighbours */
             for ( int i = 0; i < ARMY; ++i )
                 l.army[i] = r.army[i] = { NOBODY, 0 };
             for ( int i = 0; i < 6; ++i )
@@ -941,6 +1001,7 @@ int main( int argc, char ** argv )
         rules( 3000 );
         memset( casts, 0, sizeof casts );
         rules( 3000, true );
+        harpies( a );
     }
     dice = static_cast<uint32_t>( from * 77 + 1000 );
     if ( from < 0 )

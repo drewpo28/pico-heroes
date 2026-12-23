@@ -16,6 +16,7 @@
 #include "../src/core/fight.h"
 #include "../src/core/hero.h"
 #include "../src/core/meet.h"
+#include "hear.h"
 #include "platform.h"
 
 using namespace h3;
@@ -323,6 +324,7 @@ namespace
     /* all that lie there are taken, those that are guarded are fought for */
     void lying( const Archives & a )
     {
+        hearAll( a.pictures );
         Hero & h = all().list[0];
         const Hero kept = h;
         int taken = 0, scrolls = 0, fights = 0, talks = 0, resources = 0;
@@ -359,15 +361,14 @@ namespace
             for ( int n = 0; n < 4; ++n ) {
                 if ( worldAsks( a.pictures, q ) ) {
                     ++talks;
-                    check( q.title[0] && q.text[0] && q.options, "what is said", i, q.options );
+                    check( q.text[0], "what is said", i, q.options );
                     if ( talks < 4 || ( q.refusal && fights < 2 ) ) {
                         check( askOpen( a, q ), "the window" );
                         show();
                         save( ( q.refusal ? "guards" : "found" + std::to_string( talks ) ).c_str() );
                         askClose();
                     }
-                    if ( q.refusal )
-                        worldAnswer( 0 );
+                    worldAnswer( 0 );
                 }
                 if ( const Battle * const b = worldBattle() ) {
                     int many = 0;

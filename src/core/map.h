@@ -85,16 +85,66 @@ namespace h3
         uint16_t worn[WORN], pack[16]; /* pack[0]: what monsters have with them */
         int goods[7];              /* and these */
         uint32_t text;             /* what the map says there, in Map::text; 0: nothing */
+        uint16_t deed;             /* the number of its Deed + 1, 0: none */
+        bool stays;                /* a garrison: its army is not to be taken away */
     };
     constexpr uint16_t NO_EXTRA = 0xFFFF;
+
+    /* what an event, a box or a seer gives or takes; and what a seer wants */
+    struct Grant
+    {
+        int experience, mana;
+        int8_t morale, luck;
+        uint8_t primary[4];
+        Able able[ABLE];
+        uint16_t art[16];  /* 0: none */
+        uint8_t spells[9]; /* bits */
+        int goods[7];
+        Force army[ARMY];
+    };
+    enum Errand : uint8_t /* what a seer or a guard asks for, by the format's numbers */
+    {
+        NO_ERRAND,
+        REACH_LEVEL,
+        HAVE_SKILLS,
+        BEAT_HERO,
+        BEAT_MONSTER,
+        BRING_ARTS,
+        BRING_ARMY,
+        BRING_GOODS,
+        BE_HERO,
+        BE_PLAYER
+    };
+    struct Deed /* of an event, a box, a seer, a guard with a quest */
+    {
+        uint8_t players;     /* bits: whom an event waits for */
+        bool computer, once; /* for them too; it is gone after it */
+        Errand errand;
+        uint32_t what;    /* a level, a hero, a player; the format's number of whom to beat */
+        int last;         /* the last day, -1: any */
+        uint32_t said[3]; /* in Map::text: at first, till it is done, then; 0: the game's own words */
+        uint16_t target;  /* the thing to beat, NO_EXTRA: none; the game's part */
+        Grant wants, gives;
+    };
+    struct Dated /* on a day, for players or for a town */
+    {
+        uint32_t text;
+        int goods[7];
+        uint8_t players; /* bits */
+        bool human, computer;
+        uint16_t first, every; /* from 0; every: 0 once */
+        uint16_t town;         /* its Extra, NO_EXTRA: it is for the players */
+        uint8_t bits[6];       /* what gets built there */
+        uint16_t army[7];      /* and who comes into the dwellings */
+    };
 
     constexpr uint16_t SAME_AMOUNT = 0x8000; /* with a monster's amount: they do not get more by the week */
     struct Thing
     {
         uint8_t x, y, z, owner; /* 255: nobody's */
         uint16_t kind;
-        uint16_t phase;  /* so that not all of them move in step; till the game begins a town's own number, or that of the town a random dwelling is like */
-        uint16_t amount; /* of a resource (gold in hundreds), of monsters; 0: random */
+        uint16_t phase;  /* so that not all of them move in step; till the game begins a town's own number, or that of the town a random dwelling is like, or the one quests know a monster or a hero by */
+        uint16_t amount; /* of a resource (gold in hundreds), of monsters; 0: random; of the grail: how far from there it may be; of an abandoned mine: bits of what it may give */
         uint16_t extra;  /* the number of its Extra, NO_EXTRA */
     };
 
@@ -126,6 +176,9 @@ namespace h3
         Thing * thing = nullptr; /* in the order they are drawn */
         int extras = 0;
         Extra * extra = nullptr;
+        int deeds = 0, dates = 0;
+        Deed * deed = nullptr;
+        Dated * dated = nullptr;
         char * text = nullptr; /* of all the extras, each ends with a 0 */
         uint32_t texts = 0;
         char * about = nullptr; /* what the map's author says of it; nullptr: nothing */
@@ -140,14 +193,17 @@ namespace h3
         }
         uint32_t bytes() const
         {
-            return static_cast<uint32_t>( size * size * levels * sizeof( Tile ) + kinds * sizeof( Kind ) + things * sizeof( Thing ) + extras * sizeof( Extra ) );
+            return static_cast<uint32_t>( size * size * levels * sizeof( Tile ) + kinds * sizeof( Kind ) + things * sizeof( Thing ) + extras * sizeof( Extra ) + deeds * sizeof( Deed )
+                                          + dates * sizeof( Dated ) + texts );
         }
 
     private:
-        int kindRoom = 0, extraRoom = 0;
+        int kindRoom = 0, extraRoom = 0, deedRoom = 0, dateRoom = 0;
         uint32_t textRoom = 0;
     public:
         uint32_t addText( const uint8_t * from, uint32_t n ); /* its place, 0: none */
+        int addDeed( const Deed & d );                        /* its number + 1, 0: no memory */
+        bool addDated( const Dated & d );
     private:
         bool addExtra( const Extra & e );
         bool parse( const uint8_t * data, uint32_t n );

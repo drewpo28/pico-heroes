@@ -23,6 +23,7 @@ namespace h3
             Extra extra = {};    /* the same, for a town and a hero */
             Map * map = nullptr; /* for its texts */
             bool some = false;   /* something is guarded or given there */
+            bool linked = false; /* its phase is a number that quests know */
 
             void skip( const uint32_t n )
             {
@@ -88,29 +89,58 @@ namespace h3
             {
                 return ab ? 2 : 1;
             }
-            void creatures()
+            Force stack()
             {
-                skip( 7 * ( idSize() + 2 ) );
+                const uint32_t most = ab ? 0xFFFF : 0xFF, who = id();
+                const uint16_t many = static_cast<uint16_t>( u16() );
+                if ( !many || who == most )
+                    return { NOBODY, 0 };
+                return { static_cast<uint16_t>( who >= most - 14 ? ANY_CREATURE + ( most - 1 - who ) : who ), many };
             }
             void army()
             {
                 extra.hasArmy = true;
-                for ( Force & f : extra.army ) {
-                    const uint32_t most = ab ? 0xFFFF : 0xFF, who = id();
-                    f.many = static_cast<uint16_t>( u16() );
-                    f.who = static_cast<uint16_t>( who == most ? NOBODY : who >= most - 14 ? ANY_CREATURE + ( most - 1 - who ) : who );
-                    if ( !f.many )
-                        f.who = NOBODY;
-                }
+                for ( Force & f : extra.army )
+                    f = stack();
             }
-            void said()
+            void stacks( Force * to ) /* a list of them */
+            {
+                int k = 0;
+                for ( uint32_t n = u8(); n && !bad; --n )
+                    if ( const Force f = stack(); f.who != NOBODY && k < ARMY )
+                        to[k++] = f;
+            }
+            uint32_t words() /* into the map's texts; 0: none */
             {
                 const uint32_t n = u32();
                 const uint8_t * const t = p;
                 skip( n );
-                if ( !bad && n && map )
-                    extra.text = map->addText( t, n );
+                return !bad && n && map ? map->addText( t, n ) : 0;
+            }
+            void said()
+            {
+                extra.text = words();
                 some |= extra.text != 0;
+            }
+            void goods( int * to )
+            {
+                for ( int i = 0; i < 7; ++i )
+                    to[i] = static_cast<int>( u32() );
+            }
+            static Deed & fresh( Deed & d )
+            {
+                memset( &d, 0, sizeof d );
+                d.target = NO_EXTRA;
+                d.last = -1;
+                for ( Grant * const g : { &d.wants, &d.gives } )
+                    for ( Force & f : g->army )
+                        f.who = NOBODY;
+                return d;
+            }
+            void keep( const Deed & d )
+            {
+                extra.deed = static_cast<uint16_t>( map && !bad ? map->addDeed( d ) : 0 );
+                some = true;
             }
             void guards()
             {
@@ -149,63 +179,119 @@ namespace h3
                     if ( const uint16_t what = artifact(); what > 6 && k < 16 )
                         extra.pack[k++] = what;
             }
-            void event()
+            /* town: its Extra */
+            void event( const uint16_t town )
             {
+                Dated d;
+                memset( &d, 0, sizeof d );
+                d.town = town;
                 text();
-                text();
-                skip( 28 + 1 );
-                if ( sod )
-                    skip( 1 );
-                skip( 1 + 2 + 2 + 16 );
+                d.text = words();
+                goods( d.goods );
+                d.players = static_cast<uint8_t>( u8() );
+                d.human = !sod || u8();
+                d.computer = u8();
+                d.first = static_cast<uint16_t>( u16() );
+                d.every = static_cast<uint16_t>( u16() );
+                skip( 16 );
+                if ( town != NO_EXTRA ) {
+                    for ( uint8_t & b : d.bits )
+                        b = static_cast<uint8_t>( u8() );
+                    for ( uint16_t & n : d.army )
+                        n = static_cast<uint16_t>( u16() );
+                    skip( 4 );
+                }
+                if ( map && !bad )
+                    map->addDated( d );
             }
-            uint32_t quest()
+            uint32_t quest( Deed & d )
             {
                 const uint32_t type = u8();
+                d.errand = static_cast<Errand>( type );
                 switch ( type ) {
                 case 0:
                     return 0;
-                case 1:
-                case 2:
-                case 3:
-                case 4:
-                    skip( 4 );
+                case REACH_LEVEL:
+                case BEAT_HERO:
+                case BEAT_MONSTER:
+                    d.what = u32();
                     break;
-                case 5:
-                    skip( u8() * idSize() );
+                case HAVE_SKILLS:
+                    for ( uint8_t & v : d.wants.primary )
+                        v = static_cast<uint8_t>( u8() );
                     break;
-                case 6:
-                    skip( u8() * ( idSize() + 2 ) );
+                case BRING_ARTS:
+                    listArts( d.wants );
                     break;
-                case 7:
-                    skip( 28 );
+                case BRING_ARMY:
+                    stacks( d.wants.army );
                     break;
-                case 8:
-                case 9:
-                    skip( 1 );
+                case BRING_GOODS:
+                    goods( d.wants.goods );
+                    break;
+                case BE_HERO:
+                case BE_PLAYER:
+                    d.what = u8();
                     break;
                 default:
                     bad = true;
                 }
-                skip( 4 );
-                text();
-                text();
-                text();
+                d.last = static_cast<int>( u32() );
+                for ( uint32_t & t : d.said )
+                    t = words();
                 return type;
             }
-            void box()
+            void listArts( Grant & g )
             {
+                int k = 0;
+                for ( uint32_t n = u8(); n && !bad; --n )
+                    if ( const uint16_t what = artifact(); what && k < 16 )
+                        g.art[k++] = what;
+            }
+            void learns( Grant & g, const uint32_t what, const uint32_t level )
+            {
+                for ( Able & a : g.able )
+                    if ( !a.level && what < ABILITIES && level ) {
+                        a = { static_cast<uint8_t>( what ), static_cast<uint8_t>( std::min<uint32_t>( level, 3 ) ) };
+                        return;
+                    }
+            }
+            void knows( Grant & g, const uint32_t spell )
+            {
+                if ( spell < 70 )
+                    g.spells[spell / 8] |= static_cast<uint8_t>( 1 << spell % 8 );
+            }
+            void box( Deed & d )
+            {
+                Grant & g = d.gives;
                 guards();
-                skip( 4 + 4 + 1 + 1 + 28 + 4 );
-                skip( u8() * 2 );
-                skip( u8() * idSize() );
-                skip( u8() );
-                skip( u8() * ( idSize() + 2 ) );
+                g.experience = static_cast<int>( u32() );
+                g.mana = static_cast<int>( u32() );
+                g.morale = static_cast<int8_t>( u8() );
+                g.luck = static_cast<int8_t>( u8() );
+                goods( g.goods );
+                for ( uint8_t & v : g.primary )
+                    v = static_cast<uint8_t>( u8() );
+                for ( uint32_t n = u8(); n && !bad; --n ) {
+                    const uint32_t what = u8();
+                    learns( g, what, u8() );
+                }
+                listArts( g );
+                for ( uint32_t n = u8(); n && !bad; --n )
+                    knows( g, u8() );
+                stacks( g.army );
                 skip( 8 );
+            }
+            void known() /* by this number quests find him */
+            {
+                if ( !ab )
+                    return;
+                link = static_cast<uint16_t>( u32() );
+                linked = true;
             }
             uint32_t hero()
             {
-                if ( ab )
-                    skip( 4 );
+                known();
                 const uint32_t owner = u8();
                 extra.hero = static_cast<uint8_t>( u8() );
                 if ( flag() )
@@ -275,10 +361,8 @@ namespace h3
                 if ( ab )
                     bits( extra.spells );
                 bits( extra.never );
-                for ( uint32_t n = u32(); n && !bad; --n ) {
-                    event();
-                    skip( 6 + 14 + 4 );
-                }
+                for ( uint32_t n = u32(); n && !bad; --n )
+                    event( static_cast<uint16_t>( map ? map->extras : 0 ) ); /* the town's own is added after this */
                 if ( sod )
                     skip( 1 );
                 skip( 3 );
@@ -286,18 +370,63 @@ namespace h3
             }
             void seer()
             {
-                const bool mission = ab ? quest() != 0 : u8() != 0xFF;
-                if ( mission ) {
-                    static const uint8_t reward[11] = { 0, 4, 4, 1, 1, 5, 2, 2, 0, 1, 2 };
-                    const uint32_t type = u8();
-                    if ( type > 10 )
+                Deed d;
+                fresh( d );
+                if ( ab )
+                    quest( d );
+                else if ( const uint32_t art = u8(); art != 0xFF ) {
+                    d.errand = BRING_ARTS;
+                    d.wants.art[0] = static_cast<uint16_t>( art );
+                }
+                if ( d.errand != NO_ERRAND ) {
+                    Grant & g = d.gives;
+                    switch ( u8() ) {
+                    case 0:
+                        break;
+                    case 1:
+                        g.experience = static_cast<int>( u32() );
+                        break;
+                    case 2:
+                        g.mana = static_cast<int>( u32() );
+                        break;
+                    case 3:
+                        g.morale = static_cast<int8_t>( u8() );
+                        break;
+                    case 4:
+                        g.luck = static_cast<int8_t>( u8() );
+                        break;
+                    case 5: {
+                        const uint32_t what = u8();
+                        g.goods[what % 7] = static_cast<int>( u32() );
+                        break;
+                    }
+                    case 6: {
+                        const uint32_t what = u8();
+                        g.primary[what & 3] = static_cast<uint8_t>( u8() );
+                        break;
+                    }
+                    case 7: {
+                        const uint32_t what = u8();
+                        learns( g, what, u8() );
+                        break;
+                    }
+                    case 8:
+                        g.art[0] = artifact();
+                        break;
+                    case 9:
+                        knows( g, u8() );
+                        break;
+                    case 10:
+                        g.army[0] = stack();
+                        break;
+                    default:
                         bad = true;
-                    else
-                        skip( reward[type] + ( type == 8 || type == 10 ? idSize() : 0 ) );
+                    }
                 }
                 else
                     skip( 1 );
                 skip( 2 );
+                keep( d );
             }
 
             void header( Map & map );
@@ -417,12 +546,19 @@ namespace h3
         {
             switch ( id ) {
             case 26: /* event */
-                box();
-                skip( 1 + 1 + 1 + 4 );
+            case 6: { /* Pandora's box */
+                Deed d;
+                fresh( d );
+                box( d );
+                if ( id == 26 ) {
+                    d.players = static_cast<uint8_t>( u8() );
+                    d.computer = u8();
+                    d.once = u8();
+                    skip( 4 );
+                }
+                keep( d );
                 break;
-            case 6: /* Pandora's box */
-                box();
-                break;
+            }
             case 34:
             case 70:
             case 62: /* heroes, prison */
@@ -436,15 +572,13 @@ namespace h3
             case 162:
             case 163:
             case 164: /* monsters */
-                if ( ab )
-                    skip( 4 );
+                known();
                 amount = u16();
                 skip( 1 );
                 if ( flag() ) {
                     some = true;
                     said();
-                    for ( int & g : extra.goods )
-                        g = static_cast<int>( u32() );
+                    goods( extra.goods );
                     extra.pack[0] = artifact();
                 }
                 skip( 1 ); /* never flees */
@@ -473,8 +607,10 @@ namespace h3
             case 33:
             case 219: { /* garrison */
                 const uint32_t owner = u32();
-                creatures();
-                skip( ab ? 9 : 8 );
+                army();
+                extra.stays = ab && !flag();
+                skip( 8 );
+                some = true;
                 return owner;
             }
             case 5:
@@ -500,7 +636,7 @@ namespace h3
                 return town();
             case 53: /* mine; the abandoned one has a mask instead of an owner */
                 if ( sub >= 7 ) {
-                    skip( 4 );
+                    amount = u32() & 127;
                     break;
                 }
                 return u32();
@@ -521,7 +657,7 @@ namespace h3
             }
             case 220:
             case 36: /* abandoned mine, grail */
-                skip( 4 );
+                amount = id == 36 ? u32() : u32() & 127;
                 break;
             case 216:
             case 217:
@@ -552,9 +688,13 @@ namespace h3
                     skip( 1 );
                 return owner;
             }
-            case 215:
-                quest();
+            case 215: {
+                Deed d;
+                fresh( d );
+                quest( d );
+                keep( d );
                 break;
+            }
             default:
                 break;
             }
@@ -589,21 +729,33 @@ namespace h3
         return kinds++;
     }
 
-    bool Map::addExtra( const Extra & e )
+    template <typename T> static bool addTo( T *& list, int & count, int & room, const T & e )
     {
         constexpr int MORE = 32;
-        if ( extras >= extraRoom ) {
-            Extra * all = static_cast<Extra *>( bigAlloc( ( extras + MORE ) * sizeof( Extra ) ) );
+        if ( count >= room ) {
+            T * const all = static_cast<T *>( bigAlloc( ( count + MORE ) * sizeof( T ) ) );
             if ( !all )
                 return false;
-            if ( extras )
-                memcpy( all, extra, extras * sizeof( Extra ) );
-            bigFree( extra );
-            extra = all;
-            extraRoom = extras + MORE;
+            if ( count )
+                memcpy( all, list, count * sizeof( T ) );
+            bigFree( list );
+            list = all;
+            room = count + MORE;
         }
-        extra[extras++] = e;
+        list[count++] = e;
         return true;
+    }
+    bool Map::addExtra( const Extra & e )
+    {
+        return addTo( extra, extras, extraRoom, e );
+    }
+    int Map::addDeed( const Deed & d )
+    {
+        return addTo( deed, deeds, deedRoom, d ) ? deeds : 0;
+    }
+    bool Map::addDated( const Dated & d )
+    {
+        return addTo( dated, dates, dateRoom, d );
     }
 
     uint32_t Map::addText( const uint8_t * from, uint32_t n )
@@ -768,9 +920,9 @@ namespace h3
             r.amount = 0;
             r.link = 0;
             r.extra = {};
-            r.some = false;
+            r.some = r.linked = false;
             const uint32_t owner = r.body( kind[k].id, kind[k].sub ) & 255;
-            if ( r.link )
+            if ( r.link || r.linked )
                 t.phase = r.link;
             t.amount = static_cast<uint16_t>( std::min<uint32_t>( r.amount, 65535 ) );
             t.owner = static_cast<uint8_t>( owner < 8 ? owner : 255 );
@@ -780,7 +932,7 @@ namespace h3
             things = static_cast<int>( i + 1 );
         }
         for ( uint32_t k = r.u32(); k && !r.bad; --k )
-            r.event();
+            r.event( NO_EXTRA );
         if ( r.bad ) {
             lastError = "bad map objects";
             return false;
@@ -842,6 +994,8 @@ namespace h3
         bigFree( kind );
         bigFree( thing );
         bigFree( extra );
+        bigFree( deed );
+        bigFree( dated );
         bigFree( text );
         bigFree( about );
         *this = Map();

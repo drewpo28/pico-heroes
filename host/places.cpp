@@ -13,6 +13,7 @@
 #include "../src/core/ask.h"
 #include "../src/core/doll.h"
 #include "../src/core/stall.h"
+#include "hear.h"
 #include "platform.h"
 
 using namespace h3;
@@ -266,6 +267,7 @@ namespace
                     do
                         worldEndTurn();
                     while ( world().day % 7 );
+                hearAll( a.pictures );
                 h.x = static_cast<uint8_t>( x );
                 h.y = static_cast<uint8_t>( y + 1 );
                 h.z = t.z;
@@ -312,8 +314,7 @@ namespace
                     if ( asked[id] < 4 )
                         window( a, id );
                     ++asked[id];
-                    if ( q.options )
-                        worldAnswer( 0 );
+                    worldAnswer( 0 );
                     while ( const Battle * const b = worldBattle() ) { /* the guards of a dwelling */
                         Force none[ARMY], left[ARMY];
                         for ( Force & f : none )

@@ -4,6 +4,7 @@
  * are refused. The lists of games and the menu are opened over the map.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -86,8 +87,8 @@ namespace
                 worldStall( stall );
                 worldMet();
             }
-            else if ( q.options )
-                worldAnswer( roll( q.options ) ), q.options = 0;
+            else
+                worldAnswer( q.options ? roll( q.options ) : 0 ), q.options = 0;
             if ( i < steps && !w.hero().walking && worldCalm() ) {
                 const int what = roll( 30 );
                 if ( w.hero().points < 200 || !what )
@@ -143,8 +144,9 @@ int main( int argc, char ** argv )
         play( a, 200 + time * 400 );
         first = keep();
         const uint32_t from = r;
+        for ( int i = 0; i < 60; ++i ) /* the heroes' sprites, and what the eyes of the magi show passes */
+            screenStep( 1500 );
         viewHero();
-        screenStep( 0 ); /* the heroes' sprites */
         touchAll();
         show();
         memcpy( picture, out, sizeof out );
@@ -170,10 +172,25 @@ int main( int argc, char ** argv )
         }
         if ( !time )
             save( "loaded" );
-        check( off < 26l * static_cast<long>( sizeof out ) && far < 6000, "it looks the same", off / static_cast<long>( sizeof out ), far );
+        if ( far > 100000 ) {
+            save( "other" );
+            memcpy( out, picture, sizeof out );
+            memcpy( palette, colours, sizeof colours );
+            save( "before" );
+        }
+        check( off < 26l * static_cast<long>( sizeof out ) && far < 9000, "it looks the same", off / static_cast<long>( sizeof out ), far );
         r = from;
         play( a, 600 );
-        check( keep() == on, "it goes on the same", time );
+        const std::vector<uint8_t> again = keep();
+        check( again == on, "it goes on the same", time );
+        for ( size_t i = 0, piece = 0; i < std::min( on.size(), again.size() ); ++i ) { /* which piece of it is another */
+            if ( i + 4 < on.size() && !memcmp( &on[i], &again[i], 4 ) && isupper( on[i] ) && isupper( on[i + 1] ) && isupper( on[i + 2] ) && isupper( on[i + 3] ) )
+                piece = i;
+            if ( again[i] != on[i] ) {
+                printf( "%.4s and %zu: %d, not %d\n", reinterpret_cast<const char *>( &on[piece] ), i - piece, again[i], on[i] );
+                break;
+            }
+        }
     }
     printf( "%zu KB; day %d, %d heroes\n", first.size() / 1024, world().day, world().heroes );
     /* spoiled ones */

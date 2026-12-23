@@ -291,7 +291,7 @@ namespace h3
         Tell tell[160]; /* what happened since tells was put to 0 */
         int tells;
 
-        void begin( const FightSide & left, const FightSide & right, uint8_t ground, bool shore, uint32_t seed, const Siege & siege = {} );
+        void begin( const FightSide & left, const FightSide & right, uint8_t ground, bool shore, uint32_t seed, const Siege & siege = {}, bool around = false ); /* around: the right one stands around the left one */
         bool act( const Order & o ); /* false: it cannot be done, nothing happened */
         Order think() const;         /* what the computer would do */
         bool canFlee() const { return !side[0].noRetreat && !side[1].noRetreat; }

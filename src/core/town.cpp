@@ -84,7 +84,7 @@ namespace h3
 
             int number;
             const TownFacts * facts;
-            Image back, panel, bar, barHigh, hall, yard, build, hire, card, stats, inn, shop, smith, forge;
+            Image back, panel, bar, barHigh, hall, yard, build, hire, card, stats, inn, shop, smith, forge, edge;
             /* portraits: in the garrison, at the gate, the two in the tavern; whose they are, + 1 */
             Image face[2 + OFFERS];
             int faceOf[2 + OFFERS];
@@ -94,6 +94,10 @@ namespace h3
             Sprite * engine; /* the war machine in the smith's window */
             Sprite *okay, *buy30, *no30, *buy32, *no32, *most, *slider, *goods, *hireHero, *guild, *deal, *okay32;
             bool seen[MOST_PLACES];
+            int grows;        /* the place of the building that was built just now, -1 */
+            uint32_t growMs;
+            int growStep;     /* what of it is seen: 0..SOLID it appears, then how the line around it glows */
+            uint8_t line[256]; /* the line's colours now */
 
             View view;
             Window window;
@@ -372,15 +376,15 @@ namespace h3
         }
 
         /* a window's picture, loaded for the first look: most towns are left without it */
-        bool loadWindow( Image & to, const char * name )
+        bool loadWindow( Image & to, const char * name, const bool holes = false )
         {
             if ( to.px )
                 return true;
             for ( Image * other : { &t.inn, &t.shop, &t.smith } ) /* one at a time */
                 other->drop();
             const uint32_t cache = cacheSize();
-            if ( !to.load( t.a->pictures, name ) && cacheSize( 0 ) )
-                to.load( t.a->pictures, name );
+            if ( !to.load( t.a->pictures, name, holes ) && cacheSize( 0 ) )
+                to.load( t.a->pictures, name, holes );
             to.remap();
             if ( !cacheSize() )
                 cacheGive( cache );
@@ -561,6 +565,74 @@ namespace h3
             t.many = now;
         }
 
+        /* ---- a new building, as VCMI has it from the original: it appears in half a second (480 ms: whole steps), then the line around it goes from
+         * white to dark, back to its own colour, and stays for a second ---- */
+        constexpr uint32_t APPEARS = 480, WHITE = 880, YELLOW = 1080, STANDS = 2080, GROW_MS = 40;
+        constexpr int SOLID = 16;
+
+        void touchGrowing()
+        {
+            const TownPlace & p = placeAt( t.grows );
+            const Sprite & s = *t.place[t.grows];
+            touch( p.x, p.y, std::max<int>( s.fullW, t.edge.w ), std::min( std::max<int>( s.fullH, t.edge.h ), PANEL_Y - p.y ) );
+        }
+        void growLook()
+        {
+            const uint32_t ms = t.growMs / GROW_MS * GROW_MS; /* the colours change with the step only: then it is drawn */
+            t.growStep = static_cast<int>( ms < APPEARS ? ms * SOLID / APPEARS : SOLID + 1 + ( std::min( ms, YELLOW ) - APPEARS ) / GROW_MS );
+            if ( ms < APPEARS )
+                return;
+            /* %: from twice as bright to half, then to what it is */
+            const int light = static_cast<int>( ms < WHITE ? 200 - 150 * ( ms - APPEARS ) / ( WHITE - APPEARS ) : ms < YELLOW ? 50 + 50 * ( ms - WHITE ) / ( YELLOW - WHITE ) : 100 );
+            for ( int i = 0; i < 256; ++i )
+                if ( t.line[i] ) {
+                    const auto c = [&]( const int k ) { return std::min( 255, palette[i][k] * light / 100 ); };
+                    t.line[i] = std::max<uint8_t>( paletteNearest( c( 0 ), c( 1 ), c( 2 ) ), 1 );
+                }
+        }
+        void growEnd()
+        {
+            if ( t.grows < 0 )
+                return;
+            touchGrowing();
+            t.grows = -1;
+            t.edge.drop();
+        }
+        void grow( const int id )
+        {
+            growEnd();
+            for ( int i = 0; i < places(); ++i )
+                if ( t.seen[i] && t.place[i] && placeAt( i ).id == id )
+                    t.grows = i;
+            if ( t.grows < 0 )
+                return; /* it is not seen in the street */
+            char name[24];
+            snprintf( name, sizeof name, "%s.pcx", placeAt( t.grows ).edge );
+            if ( placeAt( t.grows ).edge[0] )
+                loadWindow( t.edge, name, true );
+            lastError = nullptr; /* it does without the line */
+            memset( t.line, 0, sizeof t.line );
+            for ( int i = 0; t.edge.px && i < t.edge.w * t.edge.h; ++i )
+                t.line[t.edge.px[i]] = 1;
+            const int was = t.facts->after[id];
+            t.growMs = was != NOTHING && has( was ) ? APPEARS : 0; /* what stood there is another only: the line at once */
+            growLook();
+        }
+        void growStep( const uint32_t ms )
+        {
+            if ( t.grows < 0 )
+                return;
+            t.growMs += ms;
+            if ( t.growMs >= STANDS ) {
+                growEnd();
+                return;
+            }
+            const int was = t.growStep;
+            growLook();
+            if ( t.growStep != was && t.view == STREET )
+                touchGrowing();
+        }
+
         void buy()
         {
             char name[64], s[96];
@@ -571,6 +643,7 @@ namespace h3
                 snprintf( s, sizeof s, "%s is built", name );
                 findSeen();
                 go( STREET );
+                grow( t.building );
                 status( s );
             }
             else if ( t.window == INN ) {
@@ -927,10 +1000,29 @@ namespace h3
             for ( int i = 0; i < places(); ++i )
                 if ( t.seen[i] && t.place[i] ) {
                     const int over = moves ? frameNow( i, t.ms ) : 0;
+                    const bool grows = moves && i == t.grows;
+                    /* it appears by more and more of its pixels, evenly spread: the colours are a palette's */
+                    static uint8_t under[GAME_W * BAND_H] H3_COLD;
+                    const Band c = grows && t.growStep < SOLID ? top.cut( x + placeAt( i ).x, y + placeAt( i ).y, t.place[i]->fullW, t.place[i]->fullH ) : Band{};
+                    for ( int k = 0; c.w && k < c.h; ++k )
+                        memcpy( under + k * c.w, c.px + k * c.stride, c.w );
                     put( top, t.place[i], 0, x + placeAt( i ).x, y + placeAt( i ).y );
                     if ( over )
                         put( top, t.place[i], over, x + placeAt( i ).x, y + placeAt( i ).y );
+                    static const uint8_t when[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+                    for ( int k = 0; c.w && k < c.h; ++k )
+                        for ( int n = 0; n < c.w; ++n )
+                            if ( when[( c.y + k ) & 3][( c.x + n ) & 3] >= t.growStep )
+                                c.px[k * c.stride + n] = under[k * c.w + n];
                 }
+            if ( moves && t.grows >= 0 && t.growStep > SOLID && t.edge.px ) { /* over all of them */
+                const int ex = x + placeAt( t.grows ).x, ey = y + placeAt( t.grows ).y;
+                const Band c = top.cut( ex, ey, t.edge.w, t.edge.h );
+                for ( int k = 0; c.w && k < c.h; ++k )
+                    for ( int n = 0; n < c.w; ++n )
+                        if ( const uint8_t v = t.edge.px[( c.y + k - ey ) * t.edge.w + c.x + n - ex]; v != PAL_BLACK )
+                            c.px[k * c.stride + n] = t.line[v];
+            }
         }
 
         void drawStreet( const Band & b )
@@ -1384,7 +1476,7 @@ namespace h3
             return t.icons != nullptr && spriteLoad( spr, "cradvntr.def" ) != nullptr;
         }
 
-        Image * const images[] = { &t.back, &t.panel, &t.bar, &t.barHigh, &t.hall, &t.yard, &t.build, &t.hire, &t.card, &t.stats, &t.inn, &t.shop, &t.smith, &t.forge,
+        Image * const images[] = { &t.back, &t.panel, &t.bar, &t.barHigh, &t.hall, &t.yard, &t.build, &t.hire, &t.card, &t.stats, &t.inn, &t.shop, &t.smith, &t.forge, &t.edge,
                                    &t.face[0], &t.face[1], &t.face[2], &t.face[3] };
     }
 
@@ -1405,6 +1497,7 @@ namespace h3
         t.a = &a;
         t.from = t.row = -1;
         t.next = -1;
+        t.grows = -1;
         t.x = t.y = -1;
         lastError = nullptr;
         if ( !paletteBegin() || !loadAll( a, number ) || !swapSync() ) {
@@ -1452,6 +1545,7 @@ namespace h3
     {
         const uint32_t was = t.ms;
         t.ms += ms;
+        growStep( ms );
         if ( t.view == STREET ) {
             for ( int i = 0; i < places(); ++i ) {
                 if ( !t.seen[i] || !t.place[i] )

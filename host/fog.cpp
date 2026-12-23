@@ -14,6 +14,7 @@
 #include "../src/core/hero.h"
 #include "../src/core/save.h"
 #include "../src/core/towns.h"
+#include "hear.h"
 #include "platform.h"
 
 using namespace h3;
@@ -162,6 +163,7 @@ namespace
     /* the hero is put before each place that shows more */
     void places( const Archives & a )
     {
+        hearAll( a.pictures );
         const Map & m = map();
         int met[256] = {};
         for ( int i = 0; i < m.things; ++i ) {
@@ -200,8 +202,8 @@ namespace
                 check( q.title[0] && strlen( q.text ) > 20 && !strchr( q.text, '%' ), "what it says", id, time );
                 if ( !met[id]++ )
                     printf( "  %d: %s: %.100s\n", id, q.title, q.text );
-                if ( q.options )
-                    worldAnswer( 0 );
+                worldAnswer( 0 );
+                hearAll( a.pictures );
                 Seen want = was;
                 const int gold = 5000 - world().have[GOLD];
                 circle( want, me().x, me().y, me().z, 5 + me().can( SCOUTING ) );

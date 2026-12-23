@@ -302,8 +302,23 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    in 46 to 138 ms, 125 FPS). NOT hw-tested: the markets', the altar's, the university's and the fort's windows, the other places, other boards.
    On the PC `h3places` puts the hero before each place three times and clicks about in the windows (79 maps, nothing wrong).
    Not there: the den of thieves (13), the artifact merchants in the towns and selling artifacts (11).
-7. **Places with a fight and with a key**: banks, crypt, dragon utopia, pyramid, abandoned mine, garrisons; keymasters, guards and gates of the border, seers, quest
-   guards, events, Pandora's box, obelisks and the grail. The map's dated events, for the player and for towns.
+7. **Places with a fight and with a key**. **Done**, but for what is named at the end. The seven banks, crypt, dragon utopia and pyramid have their guards and their
+   treasure by the game's own `crbanks.txt` (the nagas' bank gives sulfur there; gems are the HD mod's), in a battle of theirs: the hero's army in the middle, the
+   guards around, no obstacles, no tactics. Who is left after a lost battle waits for the next hero (`Post` in `world.cpp`), so do the troglodytes of an
+   abandoned mine; an empty crypt costs morale, an empty pyramid luck. Garrisons are fought for, held and gone through, their window is the original's,
+   the same one leaves guards in a mine; the anti-magic ones let no spell be cast. Tents, guards and gates of the border; seers and quest guards with all nine
+   errands of the maps, their words, their pay, what they give and until when; events of the map (for whom, once or each time, guarded), Pandora's box; the map's
+   dated events for the player and for his towns. Obelisks are counted; the hero digs with `D` for a whole day; the grail is brought to a town and its building
+   gives 5000 gold a day and half as many creatures more. Several things said at once wait their turn, a long text has the original's slider.
+   In the saves: the keys, the grail, POST and HOLE at stage 7, and which artifacts came out already: these were missing before, so a loaded game had other treasures.
+   On the PC `h3deeds` goes to each of them, loses and wins, counts what they give, digs, plays 60 days (all 159 maps, nothing wrong); `h3battle` from 800 on fights in
+   the banks' order.
+   hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS): the first day's event, a guard of the border, an imp cache lost and won, with its treasure (a window in 48-51 ms,
+   the battle in 735), digging where one cannot. NOT hw-tested: the other places of this stage, other boards.
+   Not there: the puzzle and the list of quests (13), a quest for a hero of another player cannot be done yet (10), what else a grail does in some towns (11).
+   With it: a new building appears in the town as in the original (after VCMI: it fades in for half a second, its line glows from white to dark and back, a second more;
+   one that takes another's place has the line only), hw-confirmed 2026-12-23 (DV); harpies strike where they flew to and then go home (they were drawn at home for the
+   blow; hw-confirmed 2026-12-23, DV); the panel's skills follow the artifacts; the field's lines were written two rows past its picture's memory.
 8. **The end of a game**: a victory and a defeat by the usual rule and by the map's own, seven days without a town, the high scores.
 9. **The sea**: boats, shipyards, whirlpools, what floats, battles on ships, Navigation. **Spells on the map**, magic plains and cursed ground.
 10. **The computer players**: their heroes and towns, the turn of each, allies, their moves on the map (after VCMI's Nullkiller in small), casting and moving in
@@ -324,7 +339,7 @@ What a hero can come to and only reads "nothing happens yet", or that does not w
 | 4 | spell scroll 21/100 (done) |
 | 5 | observatory 94/284, cartographer 65/104, cover of darkness 50/105, eye 46/173 and hut 44/106 of the magi, pillar of fire 37/70 (done) |
 | 6 (done but the den of thieves) | black market 105/154, altar of sacrifice 88/177, freelancers' guild 40/86, dwellings 115/1980 (four kinds at once 38/80, random ones 75/1326 and 22/276), well 145/915, windmill 145/780, idol 133/563, scholar 131/694, shrines 126/530 + 113/375 + 109/338, water wheel 118/430, temple 117/409, fountain of fortune 115/385, den of thieves 107/227, mystical garden 103/286, faerie ring 102/255, refugee camp 101/321, fountain of youth 100/271, rally flag 91/331, trading post 87/204 (snow 27/33), corpse 82/321, warrior's tomb 82/261, university 75/143, wagon 74/163, swan pond 73/183, sanctuary 71/127, hill fort 69/146, stables 65/143, sign 65/327, lean-to 57/101, tavern 47/93, watering hole 43/55, magic spring 39/70, oasis 37/55 |
-| 7 | creature bank 143/1215, obelisk 126/1050, crypt 97/277, keymaster 87/280, border guard 73/217, event 67/484, seer 66/265, dragon utopia 55/74, garrison 53/168 + 25/70, pyramid 41/60, border gate 32/72, abandoned mine 32/94, quest guard 31/114, Pandora's box 20/46, grail 20/20 |
+| 7 (done) | creature bank 143/1215, obelisk 126/1050, crypt 97/277, keymaster 87/280, border guard 73/217, event 67/484, seer 66/265, dragon utopia 55/74, garrison 53/168 + 25/70, pyramid 41/60, border gate 32/72, abandoned mine 32/94, quest guard 31/114, Pandora's box 20/46, grail 20/20 |
 | 9 | flotsam 90/2019, shipyard 81/330, sea chest 80/826, survivor 72/362, shipwreck 69/401, whirlpool 62/224, mermaid 59/133, one-way monoliths 59/193 (on land, with stage 6), derelict ship 58/170, sirens 57/107, buoy 56/209, lighthouse 54/83, boat 41/118, bottle 15/29, cursed ground 53/382, magic plains 41/413 |
 
 A tenth or more of the first level is water on 99 maps. 51 maps have a victory of their own (a hero defeated 14, a town taken 5, creatures killed 7, an artifact 5,
@@ -339,7 +354,7 @@ The rules:
 | Magic | all of battle | Summon and Scuttle Boat, Visions, View Earth and Air, Disguise, Fly, Water Walk, Dimension Door, Town Portal (9) |
 | Creatures | 25 qualities, wards against magic | hate, fear, stone gaze, blinding, curses, disease, acid, death stare of numbers, rebirth, fire shield, mana drain, casters (genies, ogre magi, pit lords raising demons, enchanters), crystals of the dragons (11) |
 | Battle | walls, towers, moat, machines, tactics | the enemy hero with his spells, surrender (10), a quick battle by the rules alone (10) |
-| Towns | halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower | shipyard (9); Brotherhood of the Sword, stables, fountain of fortune, treasury, Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11); the grail's building (7) |
+| Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower | shipyard (9); Brotherhood of the Sword, stables, fountain of fortune, treasury, Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11) |
 | Players | one person; other colours' towns only stand there | turns of others, allies, giving resources (10) |
 | Screens | | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13), high scores (8) |
 
@@ -352,5 +367,6 @@ In a town a building's first frame is all of it, the others often hold only what
 
 Known to be wrong: the Stronghold's hall has four boxes in its second row where its picture has room for
 three, black shows between them; in 5 maps a kept picture differs in h3host's 1000 steps
-(Middletown, The Mandate of Heaven, Noahs Ark, Rebellion, one more).
+(Middletown, The Mandate of Heaven, Noahs Ark, Rebellion, one more), and in some more at the hero himself after
+thousands of steps (Fort Noxis, Island of Fire, The Newcomers).
 Left for later: water and lava by palette cycling.

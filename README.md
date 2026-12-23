@@ -51,7 +51,7 @@ Copy from the game's folder to the card:
 | `Maps/*.h3m` | `/heroes3/maps/` |
 
 Saved games are in `/pico-heroes3/saves/`: Esc on the map opens the menu to save and load, `Autosave` is written
-every day. In the list Del deletes a game.
+every day. In the list Del deletes a game. `D` on the map digs for the grail: a whole day of the hero.
 
 Or through the debug probe, with the test running (350 KB/s; what is there already is skipped):
 `tools/put.py build-dv/dv_heroes3-test.elf /heroes3/data H3sprite.lod H3bitmap.lod`.
@@ -78,7 +78,8 @@ levels, skills and the hero's screen: `build-host/h3levels DATA-DIR FILE.h3m OUT
 saved games: `build-host/h3save DATA-DIR MAPS-DIR FILE.h3m OUT-DIR`;
 artifacts: `build-host/h3arts DATA-DIR FILE.h3m OUT-DIR`;
 what is not seen yet: `build-host/h3fog DATA-DIR FILE.h3m OUT-DIR`;
-places without a fight and their windows: `build-host/h3places DATA-DIR FILE.h3m OUT-DIR`.
+places without a fight and their windows: `build-host/h3places DATA-DIR FILE.h3m OUT-DIR`;
+places with a fight and with a key, events, the grail: `build-host/h3deeds DATA-DIR FILE.h3m OUT-DIR`.
 
 ## Licence
 

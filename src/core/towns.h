@@ -49,6 +49,7 @@ namespace h3
         char def[9];
         int16_t x, y;
         uint8_t id;
+        char edge[9]; /* .pcx: the line around it */
     };
     struct TownFacts
     {

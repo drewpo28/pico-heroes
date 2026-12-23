@@ -10,6 +10,7 @@
 #include "../src/core/ask.h"
 #include "../src/core/hero.h"
 #include "../src/core/towns.h"
+#include "hear.h"
 #include "platform.h"
 
 using namespace h3;
@@ -201,6 +202,7 @@ namespace
     /* the hero is put before each place where one learns, twice */
     void places( const Archives & a )
     {
+        hearAll( a.pictures );
         int seen[256] = {}, asked = 0;
         const Map & m = map();
         for ( int i = 0; i < m.things; ++i ) {
@@ -246,10 +248,9 @@ namespace
                 if ( seen[id] < 2 )
                     window( a, q, id * 10 + seen[id] );
                 ++seen[id];
-                if ( q.options ) {
-                    ++asked;
-                    worldAnswer( id == 101 ? time | roll( 2 ) : 0 );
-                }
+                asked += q.options != 0;
+                worldAnswer( q.options && id == 101 ? time | roll( 2 ) : 0 );
+                hearAll( a.pictures );
                 const Hero & h = me();
                 int primary = 0;
                 for ( int s = 0; s < 4; ++s )

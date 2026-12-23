@@ -4,6 +4,7 @@
  * and that the adventure screen is as before afterwards.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -49,7 +50,11 @@ namespace
         show();
         for ( size_t k = 0; k < sizeof out; ++k )
             if ( out[k] != before[k] ) {
-                printf( "  WRONG %s: step %d differs at %zu,%zu\n", what, step, k % h3::OUT_W, k / h3::OUT_W );
+                size_t n = 0, x1 = 0, y1 = 0;
+                for ( size_t m = k; m < sizeof out; ++m )
+                    if ( out[m] != before[m] )
+                        ++n, x1 = std::max( x1, m % h3::OUT_W ), y1 = m / h3::OUT_W;
+                printf( "  WRONG %s: step %d differs at %zu,%zu, %zu pixels up to %zu,%zu\n", what, step, k % h3::OUT_W, k / h3::OUT_W, n, x1, y1 );
                 return false;
             }
         return true;
@@ -241,10 +246,13 @@ int main( int argc, char ** argv )
         }
         printf( "; 10 s: %u sprites %u KB, %u px a frame\n", h3::stats.pages, h3::stats.pageBytes / 1024, h3::stats.drawnPx / 250 );
         save( n + "-street" );
+        for ( int & r : const_cast<h3::World &>( h3::world() ).have )
+            r = 50000;
         click( 99, 430 );
         show();
         save( n + "-hall" );
-        for ( int k = 0; k < 20; ++k ) { /* the first box with something to build */
+        for ( int j = 0; j < 20; ++j ) { /* a box with something to build: the smith first, he is new */
+            const int k = ( j + 3 ) % 20;
             click( 80 + 194 * ( k % 4 ), 60 + 104 * ( k / 4 ) );
             const char *title, *text;
             if ( !h3::townSays( title, text ) )
@@ -255,6 +263,12 @@ int main( int argc, char ** argv )
         h3::townEnter();
         show();
         save( n + "-built" );
+        for ( int ms = 40; ms <= 2200; ms += 40 ) { /* it appears, and a line glows around it */
+            h3::townStep( 40 );
+            bad += !same( "a new building", ms );
+            if ( ms == 240 || ms == 520 || ms == 1000 || ms == 2200 )
+                save( n + "-new" + std::to_string( ms ) );
+        }
         h3::townBack();
         h3::townBack();
         h3::townNext();

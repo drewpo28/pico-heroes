@@ -193,12 +193,12 @@ namespace h3
     };
     struct Ask
     {
-        char title[40], text[480];
-        char option[5][28];
+        char title[40], text[2048]; /* title: may be empty */
+        char option[8][28];
         struct
         {
             uint8_t set, frame;
-        } picture[5]; /* of each option but the refusal */
+        } picture[8]; /* of each option but the refusal */
         int options;  /* 0: only to be read */
         bool refusal; /* the last option is one */
         bool all;     /* nothing to choose from: these he gets */
@@ -224,7 +224,8 @@ namespace h3
         STALL_UNIVERSITY,
         STALL_FORT, /* on a hill: creatures made better */
         STALL_DWELLING,
-        STALL_TAVERN
+        STALL_TAVERN,
+        STALL_GARRISON /* an army there, or those who found no place in the hero's */
     };
     struct Stall
     {
@@ -235,6 +236,9 @@ namespace h3
     constexpr int WARES = 7, STALL_MARKETS = 5; /* its rates are those of so many markets */
     constexpr int TUITION = 2000;
     bool worldStall( Stall & to ); /* once */
+    const Force * worldPost( int thing );                  /* who stands there, or waits: 7 cells */
+    bool worldPostMove( int thing, int from, int to, bool half ); /* cells 0..6 there, 7..13 the hero's */
+    void worldPostLeave();                                 /* those who wait go away */
     int worldWare( int thing, int n );                 /* the black market's: an artifact, 0: sold */
     int worldWarePrice( int art, int resource );
     bool worldWareBuy( int thing, int n, int resource );
@@ -303,6 +307,8 @@ namespace h3
         uint32_t seed;
         Siege siege;
         char name[64]; /* of the other side */
+        bool around;   /* they stand around the hero's army */
+        bool hush;     /* no magic there */
     };
     enum Outcome
     {
@@ -375,6 +381,8 @@ namespace h3
     void worldIncome( int sum[RESOURCES] ); /* a day, all of it */
     int worldTownIncome( const Town & t );  /* gold */
     void worldSleep( bool yes );
+    void worldDig(); /* the chosen hero, for the grail: a whole day */
+    int worldHoles( const uint8_t ( *&at )[3] ); /* x, y, z of those dug */
     const char * worldAbout(); /* the map's description */
     const char * worldMapName();
 

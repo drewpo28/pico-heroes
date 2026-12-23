@@ -65,10 +65,10 @@ for t, name in enumerate(TOWNS):
     mine = []
     for k, s in town['structures'].items():
         if s:
-            mine.append((s.get('z', 0), len(mine), base(s['animation']), s['x'], s['y'], IDS.get(k, 255)))
+            mine.append((s.get('z', 0), len(mine), base(s['animation']), s['x'], s['y'], IDS.get(k, 255), base(s.get('border') or '.')))
     mine.sort()
     first = len(places)
-    places += ['{ "%s", %d, %d, %d }' % (f, x, y, i) for _, _, f, x, y, i in mine]
+    places += ['{ "%s", %d, %d, %d, "%s" }' % (f, x, y, i, e) for _, _, f, x, y, i, e in mine]
     after, needs, there = [255] * 44, [0] * 44, 0
     for k, b in town['buildings'].items():
         if b is None and k in ('horde2', 'horde2Upgr', 'mageGuild4', 'mageGuild5', 'ship', 'shipyard', 'special1', 'special2', 'special3', 'special4') \

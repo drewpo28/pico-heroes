@@ -30,6 +30,8 @@ namespace h3
         uint8_t * mini;
 
         Sprite * terrain[10];
+        Sprite * pit[8]; /* a hole somebody dug, by the terrain */
+        bool pits;
         Sprite * roads[4];
         Sprite * rivers[5];
 
@@ -208,6 +210,13 @@ namespace h3
             for ( int i = 1; i < 5; ++i )
                 if ( river[i] )
                     rivers[i] = spriteLoad( a.sprites, RIVERS[i] );
+            pits = false;
+            for ( int i = 0; i < theMap.things && !pits; ++i )
+                pits = theMap.kind[theMap.thing[i].kind].id == 57 || theMap.kind[theMap.thing[i].kind].id == 36;
+            for ( int i = 0; i < 8; ++i ) {
+                static const char * const PITS[8] = { "avlhold0.def", "avlhlds0.def", "avlholg0.def", "avlhlsn0.def", "avlhols0.def", "avlholr0.def", "avlholx0.def", "avlholl0.def" };
+                pit[i] = pits && used[i] ? spriteLoad( a.sprites, PITS[i] ) : nullptr;
+            }
             /* only what stands on the map: a template may be listed and not used */
             for ( int i = 0; i < theMap.things; ++i ) {
                 Kind & k = theMap.kind[theMap.thing[i].kind];
@@ -618,6 +627,12 @@ namespace h3
                     if ( t.road )
                         drawTile( b, roads[t.road & 3], t.roadDir, x * 32 - ox, y * 32 - oy + 16, t.mirror >> 4 );
                 }
+            if ( pits ) { /* those who looked for the grail left them */
+                const uint8_t ( *at )[3];
+                for ( int i = 0, n = worldHoles( at ); i < n; ++i )
+                    if ( Sprite * const s = at[i][2] == camZ ? pit[theMap.at( at[i][0], at[i][1], camZ ).terrain & 7] : nullptr )
+                        draw( b, *s, 0, ( at[i][0] + 1 ) * 32 - ox - s->fullW, ( at[i][1] + 1 ) * 32 - oy - s->fullH );
+            }
             const int right = b.x + b.w, bottom = b.y + b.h;
             const int from = b.y / BLOCK, to = ( bottom - 1 ) / BLOCK;
             if ( from != closeFrom || to != closeTo ) {

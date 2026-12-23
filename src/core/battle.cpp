@@ -728,11 +728,12 @@ namespace h3
         }
 
         /* ---- what happened is shown, one after another ---- */
+        /* where it is seen now, not where it is at the end: harpies go home after the blow */
         int middle( const int i )
         {
             const Fighter & o = t.fight.f[i];
             int x, y;
-            corner( o.at, x, y );
+            corner( t.stood[i], x, y );
             return x + ( wide( i ) ? ( o.side ? 22 : -22 ) : 0 );
         }
 
@@ -812,7 +813,7 @@ namespace h3
             int x, y;
             t.shot.x0 = a.is.x + ( a.left ? 228 : 222 ) + sign * ( ( kind == 1 ? 0 : -25 ) + a.offset[kind][0] );
             t.shot.y0 = a.is.y + 265 + a.offset[kind][1];
-            place( l.whom, t.fight.f[l.whom].at, t.actor[l.whom].left, x, y );
+            place( l.whom, t.stood[l.whom], t.actor[l.whom].left, x, y );
             t.shot.x1 = x + 225;
             t.shot.y1 = y + 225;
             const double dx = t.shot.x1 - t.shot.x0, dy = t.shot.y1 - t.shot.y0;
@@ -905,7 +906,7 @@ namespace h3
                     if ( h.what == TOLD_RESIST )
                         continue;
                     int x, y;
-                    const int hex = t.fight.f[h.whom].at;
+                    const int hex = t.stood[h.whom];
                     corner( hex, x, y );
                     const uint32_t when = from + ( l.sum == CHAIN ? 200 * n++ : 0 );
                     flashAt( p[0], hex, middle( h.whom ) - x, s.low, when );
@@ -981,11 +982,10 @@ namespace h3
                 if ( begins ) {
                     const int dx = middle( l.whom ) - ( tower ? a->is.x + 225 : middle( l.who ) ),
                               up = tower ? ( 86 + 42 * row( l.to ) - ( a->is.y + 225 ) ) / 42 : row( l.to ) - row( l.from );
-                    const Fighter & f = t.fight.f[tower ? l.whom : l.who];
                     if ( dx && !tower )
-                        face( l.who, f.at, dx < 0 );
+                        face( l.who, t.stood[l.who], dx < 0 );
                     if ( !shot && dx )
-                        face( l.whom, t.fight.f[l.whom].at, dx > 0 );
+                        face( l.whom, t.stood[l.whom], dx > 0 );
                     const int steep = shot ? ( std::abs( up ) * 42 * 3 > std::abs( dx ) * 2 ? up : 0 ) : up;
                     const int kind = steep < 0 ? 0 : steep > 0 ? 2 : 1;
                     int id = ( shot ? SHOT : ATTACK ) + kind;
@@ -1030,7 +1030,7 @@ namespace h3
                         if ( n && ( n->what == TOLD_STRIKE || n->what == TOLD_SHOOT ) && ( n->who == i || n->whom == i ) )
                             continue;
                         t.actor[i].left = t.fight.f[i].side == 1;
-                        put( i, n && n->what == TOLD_FLY && n->who == i ? n->from : t.fight.f[i].at );
+                        put( i, t.stood[i] );
                     }
                 return true;
             }
@@ -1644,7 +1644,7 @@ namespace h3
                 if ( !hexField( h ) )
                     continue;
                 corner( h, x, y );
-                for ( int i = 0; i < HEX_H; ++i ) {
+                for ( int i = 0; i < HEX_H && y + i < k.h; ++i ) { /* the last row is longer than the picture */
                     span( i, from, to );
                     uint8_t * p = k.px + ( y + i ) * k.w + x;
                     /* each line once: the right ones are the next hexes' left ones */
@@ -1687,6 +1687,10 @@ namespace h3
         }
     }
 
+    int battleSeen( const int who )
+    {
+        return t.stood[who];
+    }
     const Fight & battleFight()
     {
         return t.fight;
@@ -1720,7 +1724,8 @@ namespace h3
         FightSide side[2] = { fightSide( h ), {} };
         for ( int s = 0; s < 2; ++s )
             memcpy( side[s].army, what.army[s], sizeof side[s].army );
-        t.fight.begin( side[0], side[1], what.ground, what.shore, what.seed, what.siege );
+        side[1].noMagic = what.hush;
+        t.fight.begin( side[0], side[1], what.ground, what.shore, what.seed, what.siege, what.around );
         const Siege & siege = t.fight.siege;
         const SiegeFacts & walls = SIEGES[siege.type];
         memset( t.stood, NO_HEX, sizeof t.stood );

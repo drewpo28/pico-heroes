@@ -32,23 +32,30 @@ namespace h3
             SCROLL = 93,
             ALTAR = 2,
             ARENA = 4,
+            PANDORA = 6,
             BLACK_MARKET = 7,
+            BORDER_GUARD = 9,
+            KEYMASTER = 10,
             CAMPFIRE = 12,
             CARTOGRAPHER = 13,
             SWANS = 14,
             COVER = 15, /* of darkness */
+            CREATURE_BANK = 16,  /* seven kinds of them, of creatures */
             DWELLING_1 = 17,
             DWELLING_4 = 20, /* of four kinds */
             CORPSE = 22,
             TOWER_OF_DEFENSE = 23,
+            UTOPIA = 25, /* the dragons' */
             EVENT = 26,
             EYE = 27, /* of the magi */
             FAERIES = 28,
             FOUNTAIN_OF_FORTUNE = 30,
             FOUNTAIN_OF_YOUTH = 31,
             GARDEN = 32,
+            GARRISON = 33,
             HERO = 34,
             HILL_FORT = 35,
+            BURIED = 36, /* the grail, where the map's author put it */
             HUT = 37,
             IDOL = 38,
             LEAN_TO = 39,
@@ -64,10 +71,12 @@ namespace h3
             MONSTER = 54,
             MYSTICAL_GARDEN = 55,
             OASIS = 56,
+            OBELISK = 57,
             OBSERVATORY = 58,
             PILLAR = 60, /* of fire */
             STAR_AXIS = 61,
             PRISON = 62,
+            PYRAMID = 63,
             RALLY_FLAG = 64,
             ANY_ARTIFACT = 65,
             RELIC = 69,
@@ -80,6 +89,8 @@ namespace h3
             RESOURCE = 79,
             SANCTUARY = 80,
             WISE_MAN = 81,
+            SEER = 83,
+            CRYPT = 84,
             SHRINE_1 = 88,
             SHRINE_3 = 90,
             SIGN = 91,
@@ -103,10 +114,14 @@ namespace h3
             WITCH = 113,
             MONSTER_5 = 162,
             MONSTER_7 = 164,
+            BORDER_GATE = 212,
             FREELANCERS = 213,
+            QUEST_GUARD = 215,
             ANY_DWELLING = 216,
             DWELLING_OF_LEVEL = 217,
             DWELLING_OF_TOWN = 218,
+            GARRISON_2 = 219,
+            ABANDONED = 220, /* a mine */
             TRADING_POST_2 = 221
         };
 
@@ -118,6 +133,7 @@ namespace h3
             NO_TOP = 8,  /* not to be entered from above, nor left upwards */
             GUARDED = 16, /* a monster is near */
             WILD = 32,    /* it is here */
+            OWN = 128,    /* to come to, and to go through */
             DARK = 64     /* not seen yet: there is no way into it, and what is there is not known */
         };
 
@@ -195,7 +211,7 @@ namespace h3
                 to[k] = 0;
             }
         };
-        Text names, artifacts, resources, mines, common, special, dwellings, people, ranks, abilities, grades, homes, rareHomes;
+        Text names, artifacts, resources, mines, common, special, dwellings, people, ranks, abilities, grades, homes, rareHomes, tents, banks, seers;
         Creature * creature; /* FIGHTING */
         Spell * spell;       /* SPELLS */
         uint16_t ( *cost )[BUILDINGS][RESOURCES]; /* by the town's type */
@@ -210,20 +226,26 @@ namespace h3
 
         Rise rise;
         bool rising;
-        struct /* what a place on the map wants to be answered, or only says */
+        struct Said /* what a place on the map wants to be answered, or only says */
         {
-            bool tells;
+            bool tells, bare; /* bare: without a title */
             uint32_t text; /* the map's own, in Map::text; 0 */
             int art;       /* it was found: the game's artevent.txt says how; 0 */
             uint8_t kind;
-            int thing, line, sum;
+            int thing, line, column, sum; /* thing: -1 none */
             const char * file; /* the text is there; nullptr: advevent.txt */
-            char about[5][40]; /* for the %s and %d of the text, by turns */
-            char after[40];    /* said after it, */
+            char about[5][128]; /* for the %s and %d of the text, by turns */
+            char after[128];   /* said after it, */
             int then;          /* and then this line of advevent.txt; 0 */
             const char * more; /* or this, on a line of its own; nullptr */
+            int days;          /* so many are left for it; 0: it is not said */
             Ask ask;
-        } place H3_COLD;
+        };
+        Said place H3_COLD; /* the last one; */
+        constexpr int QUEUE = 8;
+        Said queue[QUEUE] H3_COLD; /* what is said before it, and wants no answer */
+        int queued;
+        bool deaf; /* what was shown last is of the queue */
         struct Been /* a hero learnt here all he can */
         {
             uint16_t thing;
@@ -234,6 +256,20 @@ namespace h3
         int beens;
         uint8_t artsOut[18]; /* bits: those that random things became */
         bool hasSea;
+        uint8_t keys;     /* bits: the keymasters' tents he was in */
+        uint8_t grail[4]; /* where it is; 0: nowhere, 1 in the ground, 2 found */
+        constexpr int HOLES = 64;
+        uint8_t hole[HOLES][3];
+        int holes;
+        struct Post /* an army that is not as the map has it any more, or stands in what is the player's */
+        {
+            uint16_t thing;
+            Force army[ARMY];
+        };
+        constexpr int POSTS = 320;
+        Post post[POSTS] H3_COLD;
+        int posts;
+        Post spare; /* those who found no place in the hero's army, as long as their window is open; thing NO_EXTRA */
         char unknown[40]; /* what the game calls a tile not seen */
 
         int random( const int n )
@@ -302,6 +338,20 @@ namespace h3
                     ground[tileOf( x + DX[d], y + DY[d], z )] |= GUARDED;
         }
 
+        inline bool key( const Kind & k ) /* he may pass there */
+        {
+            return keys >> ( k.sub & 7 ) & 1;
+        }
+        inline bool barracks( const uint8_t id )
+        {
+            return id == GARRISON || id == GARRISON_2;
+        }
+        /* it is entered from above too; after VCMI */
+        bool fromTop( const uint8_t id )
+        {
+            return barracks( id ) || id == WISE_MAN || id == CAMPFIRE || id == BORDER_GUARD || id == BORDER_GATE || id == QUEST_GUARD || id == CORPSE;
+        }
+
         void makeGround()
         {
             const int area = m->size * m->size;
@@ -313,15 +363,21 @@ namespace h3
                 const Kind & k = m->kind[t.kind];
                 if ( t.z == NOWHERE || k.id == EVENT )
                     continue;
+                const bool open = k.id == BORDER_GATE && key( k );
+                const bool beside = ( k.type >= 2 && k.type <= 5 ) || k.id == PRISON || k.id == PANDORA || k.id == BORDER_GUARD || k.id == BORDER_GATE || k.id == QUEST_GUARD;
+                const int own = barracks( k.id ) && t.owner == w.player ? OWN : 0;
                 for ( int r = 0; r < 6 && r <= t.y; ++r )
                     for ( int c = 0; c < 8 && c <= t.x; ++c ) {
                         if ( t.x - c >= m->size || t.y - r >= m->size )
                             continue;
                         uint8_t & g = ground[tileOf( t.x - c, t.y - r, t.z )];
+                        const bool enter = k.visit[r] >> c & 1;
+                        if ( enter && open )
+                            continue;
                         if ( k.block[r] >> c & 1 )
                             g |= BLOCKED;
-                        if ( k.visit[r] >> c & 1 )
-                            g |= static_cast<uint8_t>( VISIT | ( ( k.type >= 2 && k.type <= 5 ) || k.id == PRISON ? BESIDE : NO_TOP ) );
+                        if ( enter )
+                            g |= static_cast<uint8_t>( VISIT | own | ( beside ? BESIDE : fromTop( k.id ) ? 0 : NO_TOP ) );
                     }
                 int x, y;
                 if ( monster( k.id ) && entrance( t, x, y ) && x < m->size && y < m->size && !dark( tileOf( x, y, t.z ) ) )
@@ -532,7 +588,7 @@ namespace h3
                 const int at = static_cast<int>( top & 0xFFFFFFFF );
                 if ( top >> 32 != reach[at] )
                     continue;
-                if ( at != start && ground[level + at] & VISIT )
+                if ( at != start && ground[level + at] & VISIT && !( ground[level + at] & OWN ) )
                     continue; /* one stops there */
                 const bool held = at != start && ground[level + at] & GUARDED; /* and there, but for a step to those who watch */
                 const int x = at % m->size, y = at / m->size;
@@ -631,8 +687,15 @@ namespace h3
                 homes.cell( k.sub, 0, s, sizeof s );
             else if ( k.id == DWELLING_4 )
                 rareHomes.cell( k.sub, 0, s, sizeof s );
-            else if ( k.id == MINE )
-                mines.cell( k.sub, 0, s, sizeof s );
+            else if ( k.id == MINE || k.id == ABANDONED )
+                mines.cell( std::min<int>( k.sub, 7 ), 0, s, sizeof s );
+            else if ( k.id == CREATURE_BANK )
+                banks.cell( 2 + 4 * k.sub, 0, s, sizeof s );
+            else if ( k.id == KEYMASTER || k.id == BORDER_GUARD || k.id == BORDER_GATE ) {
+                tents.cell( k.sub & 7, 0, s, sizeof s - 32 );
+                strcat( s, " " );
+                names.cell( k.id, 0, s + strlen( s ), 31 );
+            }
             else if ( k.id == MONSTER && k.sub < CREATURES ) {
                 /* as many as one can tell from afar */
                 static const struct
@@ -1450,6 +1513,110 @@ namespace h3
             return true;
         }
 
+        /* ---- places with a fight ---- */
+        /* What guards them and what they give, by how rich they are: three of ten are of the first kind, of the second and of
+         * the third, one of the fourth. The game has the same numbers in
+         * crbanks.txt; the nagas have sulfur there, gems are of the HD mod */
+        constexpr struct
+        {
+            uint8_t who, many[4]; /* in each of five stacks */
+            uint8_t join, joins[4];
+            uint8_t what, gives[4], gold[4]; /* what: a Resource; gold: in hundreds */
+        } BANKS[7] = { { 94, { 4, 6, 8, 10 }, 0, {}, RESOURCES, { 4, 6, 8, 10 }, {} }, /* of everything but gold */
+                       { 16, { 10, 15, 20, 30 }, 0, {}, CRYSTAL, { 2, 3, 5, 10 }, { 25, 40, 50, 75 } },
+                       { 4, { 10, 20, 30, 40 }, 12, { 1, 2, 3, 4 }, WOOD, {}, {} },
+                       { 42, { 20, 30, 40, 60 }, 0, {}, MERCURY, { 2, 3, 4, 6 }, { 10, 15, 20, 30 } },
+                       { 76, { 4, 6, 8, 10 }, 0, {}, SULFUR, { 5, 6, 8, 10 }, { 20, 30, 40, 50 } },
+                       { 38, { 2, 3, 4, 6 }, 0, {}, SULFUR, { 8, 12, 16, 24 }, { 40, 60, 80, 120 } },
+                       { 105, { 6, 9, 12, 18 }, 108, { 4, 6, 8, 12 }, WOOD, {}, {} } };
+        constexpr uint8_t DEAD[4][5][2] = { { { 56, 10 }, { 58, 10 }, { 58, 10 }, { 56, 10 }, { 56, 10 } },
+                                            { { 56, 13 }, { 58, 10 }, { 60, 5 }, { 58, 10 }, { 56, 12 } },
+                                            { { 56, 20 }, { 58, 20 }, { 60, 10 }, { 62, 5 }, {} },
+                                            { { 56, 20 }, { 58, 20 }, { 60, 10 }, { 62, 10 }, {} } };
+        constexpr uint8_t DRAGONS_[4][4][2] = { { { 26, 8 }, { 82, 5 }, { 27, 2 }, { 83, 1 } },
+                                                { { 26, 8 }, { 82, 6 }, { 27, 3 }, { 83, 2 } },
+                                                { { 26, 8 }, { 82, 6 }, { 27, 4 }, { 83, 3 } },
+                                                { { 26, 8 }, { 82, 7 }, { 27, 6 }, { 83, 5 } } };
+        constexpr uint8_t GUARDIANS[3][2] = { { 116, 40 }, { 117, 10 }, { 117, 10 } }; /* the pyramid's */
+
+        inline bool bank( const uint8_t id )
+        {
+            return id == CREATURE_BANK || id == UTOPIA || id == CRYPT || id == PYRAMID;
+        }
+        inline bool abandoned( const Kind & k )
+        {
+            return k.id == ABANDONED || ( k.id == MINE && k.sub >= RESOURCES );
+        }
+        int richness( const int i )
+        {
+            const uint32_t n = mix( i, 7 ) % 100;
+            return n < 30 ? 0 : n < 60 ? 1 : n < 90 ? 2 : 3;
+        }
+        void bankGuard( const int i, Force * to )
+        {
+            const Kind & k = m->kind[m->thing[i].kind];
+            const int rich = richness( i );
+            const auto stand = [&]( const uint8_t ( *from )[2], const int n ) {
+                for ( int s = 0; s < n; ++s )
+                    if ( from[s][1] )
+                        to[s] = { from[s][0], from[s][1] };
+            };
+            if ( k.id == CRYPT )
+                stand( DEAD[rich], 5 );
+            else if ( k.id == UTOPIA )
+                stand( DRAGONS_[rich], 4 );
+            else if ( k.id == PYRAMID )
+                stand( GUARDIANS, 3 );
+            else {
+                const auto & b = BANKS[k.sub % 7];
+                for ( int s = 0; s < 5; ++s )
+                    to[s] = { b.who, b.many[rich] };
+                if ( const int better = worldBetter( b.who ); better != NOBODY && mix( i, 8 ) & 1 )
+                    to[2].who = static_cast<uint16_t>( better );
+            }
+        }
+
+        Post * postOf( const int thing )
+        {
+            for ( int i = 0; i < posts; ++i )
+                if ( post[i].thing == thing )
+                    return &post[i];
+            return nullptr;
+        }
+        Post * postMake( const int thing )
+        {
+            Post * p = postOf( thing );
+            if ( !p && posts < POSTS ) {
+                p = &post[posts++];
+                p->thing = static_cast<uint16_t>( thing );
+                noArmy( p->army );
+            }
+            return p;
+        }
+
+        /* who stands there and does not let the hero in; not wild creatures, not a town. false: nobody */
+        bool guardsOf( const int i, Force * to )
+        {
+            const Thing & t = m->thing[i];
+            const Kind & k = m->kind[t.kind];
+            noArmy( to );
+            if ( const Post * const p = postOf( i ) )
+                memcpy( to, p->army, sizeof p->army );
+            else if ( home( k.id ) )
+                homeGuard( i, to );
+            else if ( bank( k.id ) ) {
+                if ( !t.amount )
+                    bankGuard( i, to );
+            }
+            else if ( abandoned( k ) ) {
+                if ( t.owner == 255 )
+                    to[0] = { 70, static_cast<uint16_t>( 100 + mix( i, 7 ) % 100 ) };
+            }
+            else if ( t.extra != NO_EXTRA && m->extra[t.extra].hasArmy )
+                takeArmy( to, m->extra[t.extra].army, t.kind % 8 );
+            return guarded( to );
+        }
+
         /* the player's own dwellings outside make more creatures come to his towns */
         uint8_t homesOf[CREATURES];
         void countHomes()
@@ -1470,7 +1637,6 @@ namespace h3
             const Thing & t = m->thing[i];
             const Kind & k = m->kind[t.kind];
             const int n = townOf( i );
-            const Extra * const guards = t.extra == NO_EXTRA ? nullptr : &m->extra[t.extra];
             memset( &battle, 0, sizeof battle );
             battle.thing = i;
             memcpy( battle.army[0], me().army, sizeof battle.army[0] );
@@ -1481,13 +1647,12 @@ namespace h3
             }
             else {
                 noArmy( battle.army[1] );
-                if ( home( k.id ) ) {
-                    homeGuard( i, battle.army[1] );
-                    snprintf( battle.name, sizeof battle.name, "%s", nameOf( t ) );
-                }
-                else if ( !monster( k.id ) && guards ) {
-                    takeArmy( battle.army[1], guards->army, t.kind % 8 );
-                    snprintf( battle.name, sizeof battle.name, "The guards" );
+                if ( !monster( k.id ) ) {
+                    guardsOf( i, battle.army[1] );
+                    const bool named = home( k.id ) || bank( k.id ) || abandoned( k ) || barracks( k.id );
+                    snprintf( battle.name, sizeof battle.name, "%s", named ? nameOf( t ) : "The guards" );
+                    battle.around = bank( k.id ) && k.id != PYRAMID;
+                    battle.hush = barracks( k.id ) && k.sub == 1;
                 }
                 else if ( k.sub < CREATURES ) {
                     const double wild = double( creature[k.sub].value ) * herd( t );
@@ -1495,7 +1660,7 @@ namespace h3
                     snprintf( battle.name, sizeof battle.name, "%s", creature[k.sub].plural );
                 }
             }
-            battle.ground = m->at( x, y, me().z ).terrain;
+            battle.ground = abandoned( k ) ? 6 : m->at( x, y, me().z ).terrain;
             for ( int d = 0; d < 8 && battle.ground < 8; ++d ) {
                 const int nx = x + DX[d], ny = y + DY[d];
                 battle.shore |= nx >= 0 && ny >= 0 && nx < m->size && ny < m->size && m->at( nx, ny, me().z ).terrain == 8;
@@ -1505,6 +1670,8 @@ namespace h3
             arrived = here;
         }
 
+        void offerGrail( int n );
+
         void capture( const int n )
         {
             sceneThing( town[n].thing );
@@ -1512,6 +1679,7 @@ namespace h3
             entered = n;
             teach();
             lookAround();
+            offerGrail( n );
         }
 
         /* he is not the player's any more */
@@ -1632,14 +1800,25 @@ namespace h3
         /* a place on the map speaks: a line of the game's advevent.txt */
         void says( const int thing, const int line, const uint8_t kind = 0 )
         {
+            if ( place.tells && !place.kind && queued < QUEUE ) /* not heard yet */
+                queue[queued++] = place;
             memset( &place, 0, sizeof place );
             place.tells = true;
             place.thing = thing;
             place.line = line;
             place.kind = kind;
         }
+        bool crowded;
+        char * label() /* of the option added last */
+        {
+            static char none[sizeof place.ask.option[0]];
+            return crowded || !place.ask.options ? none : place.ask.option[place.ask.options - 1];
+        }
         void option( const AskSet set, const int frame, const char * fmt, const int n = 0 )
         {
+            crowded = place.ask.options >= 7; /* the last is for the refusal */
+            if ( crowded )
+                return;
             place.ask.picture[place.ask.options] = { set, static_cast<uint8_t>( frame ) };
             snprintf( place.ask.option[place.ask.options++], sizeof place.ask.option[0], fmt, n );
         }
@@ -1657,9 +1836,10 @@ namespace h3
             refusal();
         }
 
-        bool watched( const Thing & t ) /* creatures stand by it */
+        bool watched( const int i ) /* creatures stand by it */
         {
-            return t.extra != NO_EXTRA && m->extra[t.extra].hasArmy && guarded( m->extra[t.extra].army );
+            Force all[ARMY];
+            return guardsOf( i, all );
         }
 
         bool find( const uint16_t art, const int thing )
@@ -1903,6 +2083,20 @@ namespace h3
             for ( int i = 0; i < m->things; ++i ) {
                 Thing & t = m->thing[i];
                 const uint8_t id = m->kind[t.kind].id;
+                if ( abandoned( m->kind[t.kind] ) ) { /* what it brings + 1: one of those the map allows */
+                    int may = t.amount & 127, n;
+                    if ( !may )
+                        may = 1 << GOLD;
+                    for ( n = static_cast<int>( mix( i, 9 ) % static_cast<uint32_t>( __builtin_popcount( may ) ) ); n; --n )
+                        may &= may - 1;
+                    t.amount = static_cast<uint16_t>( 1 + __builtin_ctz( may ) );
+                }
+                else if ( barracks( id ) ) {
+                    Force army[ARMY];
+                    guardsOf( i, army );
+                    if ( Post * const p = postMake( i ) )
+                        memcpy( p->army, army, sizeof army );
+                }
                 if ( id >= SHRINE_1 && id <= SHRINE_3 && !t.amount )
                     t.amount = static_cast<uint16_t>( 1 + spellOfLevel( id - SHRINE_1 + 1, mix( i, 0 ) ) );
                 else if ( id == WISE_MAN && !t.amount ) {
@@ -1957,7 +2151,7 @@ namespace h3
         void artPicture( const int art )
         {
             option( ASK_ART, art, "" );
-            worldArt( static_cast<uint16_t>( art ), place.ask.option[place.ask.options - 1], sizeof place.ask.option[0] );
+            worldArt( static_cast<uint16_t>( art ), label(), sizeof place.ask.option[0] );
             place.ask.all = true;
         }
 
@@ -2192,6 +2386,812 @@ namespace h3
             snprintf( place.about[to ? 1 : 0], sizeof place.about[0], "%s", creature[who].plural );
         }
 
+        /* ---- places with a fight and with a key ---- */
+        constexpr uint16_t THE_GRAIL = 2;
+        constexpr uint16_t MET = 1, DONE_WITH = 2; /* a seer's amount: he told what he wants; there is nothing more */
+
+        __attribute__( ( format( printf, 3, 4 ) ) ) void enlist( char * to, const uint32_t size, const char * fmt, ... ) /* one more in a list */
+        {
+            uint32_t n = static_cast<uint32_t>( strlen( to ) );
+            if ( n && n + 3 < size ) {
+                strcpy( to + n, ", " );
+                n += 2;
+            }
+            va_list ap;
+            va_start( ap, fmt );
+            vsnprintf( to + n, size - n, fmt, ap );
+            va_end( ap );
+        }
+        void enlistStack( char * to, const uint32_t size, const Force & f )
+        {
+            enlist( to, size, "%u %s", f.many, f.many == 1 ? creature[f.who].name : creature[f.who].plural );
+        }
+
+        /* into the hero's army; those who find no place wait in a window */
+        void enroll( const int thing, const Force * who )
+        {
+            Hero & h = me();
+            noArmy( spare.army );
+            int left = 0;
+            for ( int i = 0; i < ARMY; ++i ) {
+                if ( who[i].who >= CREATURES || !who[i].many )
+                    continue;
+                if ( Force * const to = roomFor( h.army, who[i].who ) )
+                    *to = { who[i].who, static_cast<uint16_t>( std::min( ( to->who == NOBODY ? 0 : to->many ) + who[i].many, 65535 ) ) };
+                else
+                    spare.army[left++] = who[i];
+            }
+            if ( left ) {
+                spare.thing = static_cast<uint16_t>( thing );
+                openStall( STALL_GARRISON, thing );
+            }
+            field.good = false;
+        }
+
+        void takeResource( const int r, const int64_t n ) /* or gives: never below nothing */
+        {
+            w.have[r] = static_cast<int>( std::max<int64_t>( 0, std::min<int64_t>( w.have[r] + n, 2000000000 ) ) );
+        }
+
+        /* What an event, a box or a seer gives is the hero's. text: the map's own words for all of it; without them each
+         * part is said by itself, or nothing is with quiet */
+        void bestow( const int thing, const Grant & g, const uint32_t text, const bool quiet )
+        {
+            Hero & h = me();
+            bool any = false;
+            const auto part = [&]( const int line ) {
+                if ( quiet || ( text && any ) )
+                    return;
+                any = true;
+                says( thing, text ? 0 : line );
+                place.text = text;
+                place.bare = true;
+                snprintf( place.about[0], sizeof place.about[0], "%s", h.name );
+            };
+            const auto show = [&]( const AskSet set, const int frame, const char * fmt, const int n ) {
+                if ( !quiet )
+                    picture( set, frame, fmt, n );
+            };
+            const auto named = [&]( const char * name ) { snprintf( label(), sizeof place.ask.option[0], "%.27s", name ); };
+
+            bool learns = g.experience != 0, some = false;
+            for ( int i = 0; i < 4; ++i )
+                learns |= g.primary[i] != 0;
+            for ( const Able & a : g.able )
+                learns |= a.level > h.can( a.what ) && ( h.can( a.what ) || ables( h ) < ABLE );
+            if ( learns ) {
+                part( 175 );
+                if ( const int n = worldLearnt( h, g.experience ) ) {
+                    h.experience = static_cast<int>( std::min<int64_t>( int64_t( h.experience ) + n, 2000000000 ) );
+                    show( ASK_SKILL, 4, "%+d", n );
+                }
+                for ( int i = 0; i < 4; ++i )
+                    if ( g.primary[i] ) {
+                        h.skill[i] = static_cast<uint8_t>( std::min( h.skill[i] + g.primary[i], 99 ) );
+                        show( ASK_SKILL, i, "%+d", g.primary[i] );
+                    }
+                for ( const Able & a : g.able )
+                    if ( a.level > h.can( a.what ) && ( h.can( a.what ) || ables( h ) < ABLE ) ) {
+                        learn( h, a );
+                        show( ASK_ABLE, a.what * 3 + 2 + a.level, "", 0 );
+                        if ( !quiet )
+                            worldAbility( a.what, a.level, label(), sizeof place.ask.option[0] );
+                    }
+            }
+            int count = 0;
+            const auto may = [&]( const int id ) { return in( g.spells, id ) && h.book && !in( h.spells, id ) && spell[id].level <= 2 + h.can( WISDOM ); };
+            for ( int id = 0; id < SPELLS; ++id )
+                count += may( id );
+            if ( count )
+                part( count == 1 ? 184 : 188 );
+            for ( int id = 0; id < SPELLS; ++id )
+                if ( may( id ) ) {
+                    h.spells[id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
+                    show( ASK_SPELL, id, "", 0 );
+                    if ( !quiet )
+                        named( spell[id].name );
+                }
+            if ( g.mana ) {
+                part( g.mana > 0 ? 177 : 176 );
+                h.mana = std::max( 0, std::min( h.mana + g.mana, 9999 ) );
+                show( ASK_SKILL, 5, "%+d", g.mana );
+            }
+            if ( const int n = std::max<int>( -3, std::min<int>( g.morale, 3 ) ) ) {
+                part( n > 0 ? 179 : 178 );
+                h.cheer = static_cast<int8_t>( h.cheer + n );
+                show( ASK_MORALE, 3 + n, "%+d morale", n );
+            }
+            if ( const int n = std::max<int>( -3, std::min<int>( g.luck, 3 ) ) ) {
+                part( n > 0 ? 181 : 180 );
+                h.fortune = static_cast<int8_t>( h.fortune + n );
+                show( ASK_LUCK, 3 + n, "%+d luck", n );
+            }
+            for ( const int sign : { 1, -1 } ) {
+                some = false;
+                for ( int r = 0; r < RESOURCES; ++r )
+                    if ( g.goods[r] && ( g.goods[r] > 0 ) == ( sign > 0 ) ) {
+                        if ( !some )
+                            part( sign > 0 ? 183 : 182 );
+                        some = true;
+                        takeResource( r, g.goods[r] );
+                        show( ASK_RESOURCE, r, "%+d", g.goods[r] );
+                    }
+            }
+            some = false;
+            for ( const uint16_t a : g.art )
+                if ( a && artGive( h, a ) ) {
+                    if ( !some )
+                        part( 183 );
+                    some = true;
+                    if ( !quiet )
+                        artPicture( a );
+                }
+            if ( guarded( g.army ) ) {
+                int stacks = 0;
+                const Force * one = nullptr;
+                for ( const Force & f : g.army )
+                    if ( f.who < CREATURES && f.many ) {
+                        ++stacks;
+                        one = &f;
+                    }
+                part( stacks == 1 && one->many == 1 ? 185 : 186 );
+                if ( !quiet && !text )
+                    place.about[0][0] = 0;
+                for ( const Force & f : g.army )
+                    if ( f.who < CREATURES && f.many ) {
+                        show( ASK_ARMY, f.who + 2, "%d", f.many );
+                        if ( !quiet && !text && stacks == 1 && f.many == 1 )
+                            snprintf( place.about[0], sizeof place.about[0], "%s", creature[f.who].name );
+                        else if ( !quiet && !text )
+                            enlistStack( place.about[0], sizeof place.about[0], f );
+                    }
+                if ( !quiet && !text )
+                    snprintf( place.about[1], sizeof place.about[1], "%s", h.name );
+                enroll( thing, g.army );
+            }
+            if ( text && !any )
+                part( 0 );
+            ++changes;
+            field.good = false;
+        }
+
+        const Deed * deedOf( const int i )
+        {
+            const Thing & t = m->thing[i];
+            const int n = t.extra == NO_EXTRA ? 0 : m->extra[t.extra].deed;
+            return n && n <= m->deeds ? &m->deed[n - 1] : nullptr;
+        }
+
+        /* an event that waits for him on this tile, -1 */
+        int eventAt( const int x, const int y, const int z )
+        {
+            for ( int i = 0; i < m->things; ++i ) {
+                const Thing & t = m->thing[i];
+                if ( t.x == x && t.y == y && t.z == z && m->kind[t.kind].id == EVENT )
+                    if ( const Deed * const d = deedOf( i ); d && d->players >> w.player & 1 )
+                        return i;
+            }
+            return -1;
+        }
+        void happen( const int i )
+        {
+            const Deed & d = *deedOf( i );
+            const uint32_t text = m->extra[m->thing[i].extra].text;
+            if ( watched( i ) ) {
+                says( i, 16, EVENT );
+                place.text = text;
+                place.bare = true;
+                return;
+            }
+            const bool once = d.once;
+            bestow( i, d.gives, postOf( i ) ? 0 : text, false );
+            if ( once )
+                remove( i );
+        }
+        void openBox( const int i, const bool fought )
+        {
+            const Deed * const d = deedOf( i );
+            const int before = queued;
+            const uint32_t text = fought || m->thing[i].extra == NO_EXTRA ? 0 : m->extra[m->thing[i].extra].text;
+            if ( d )
+                bestow( i, d->gives, text, false );
+            if ( !place.tells && queued == before )
+                says( i, 15 );
+            remove( i );
+        }
+
+        /* ---- banks ---- */
+        void visitBank( const int i )
+        {
+            Hero & h = me();
+            const Thing & t = m->thing[i];
+            const uint8_t id = m->kind[t.kind].id;
+            constexpr uint32_t GRAVES = 1u << 30, CURSE = 1u << 29;
+            if ( !( t.amount & EMPTY ) ) {
+                says( i, id == CREATURE_BANK ? 32 : id == UTOPIA ? 47 : id == CRYPT ? 119 : 105, CREATURE_BANK );
+                snprintf( place.about[0], sizeof place.about[0], "%s", nameOf( t ) );
+                yesNo();
+                return;
+            }
+            says( i, id == CRYPT ? 120 : id == PYRAMID ? 107 : 33 );
+            snprintf( place.about[0], sizeof place.about[0], "%s", nameOf( t ) );
+            const uint32_t bit = id == CRYPT ? GRAVES : id == PYRAMID ? CURSE : 0;
+            if ( !bit || h.blessed & bit )
+                return;
+            h.blessed |= bit;
+            if ( id == CRYPT ) {
+                h.cheer = static_cast<int8_t>( h.cheer - 1 );
+                picture( ASK_MORALE, 2, "%+d morale", -1 );
+            }
+            else {
+                h.fortune = static_cast<int8_t>( h.fortune - 2 );
+                picture( ASK_LUCK, 1, "%+d luck", -2 );
+            }
+        }
+        void robBank( const int i )
+        {
+            Hero & h = me();
+            Thing & t = m->thing[i];
+            const Kind & k = m->kind[t.kind];
+            const int rich = richness( i );
+            t.amount |= EMPTY;
+            if ( k.id == PYRAMID ) {
+                const int id = spellOfLevel( 5, mix( i, 1 ) );
+                says( i, 106 );
+                if ( id < 0 )
+                    return;
+                snprintf( place.after, sizeof place.after, "%s.", spell[id].name );
+                place.then = !h.book ? 109 : 5 > 2 + h.can( WISDOM ) ? 108 : 0;
+                if ( !place.then )
+                    h.spells[id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
+                picture( ASK_SPELL, id, "", 0 );
+                snprintf( place.ask.option[0], sizeof place.ask.option[0], "%s", spell[id].name );
+                return;
+            }
+            says( i, k.id == CRYPT ? 121 : 34 );
+            char * const list = place.about[1];
+            constexpr uint32_t SIZE = sizeof place.about[1];
+            const auto brings = [&]( const int r, const int n ) {
+                if ( !n )
+                    return;
+                char s[24];
+                resources.cell( r, 0, s, sizeof s );
+                takeResource( r, n );
+                enlist( list, SIZE, "%d %s", n, s );
+                picture( ASK_RESOURCE, r, "%d", n );
+            };
+            const auto finds = [&]( const int kind, const int n ) {
+                for ( int a = 0; a < n; ++a )
+                    if ( const int art = treasure( ANY_ARTIFACT + kind ) ) {
+                        char s[40];
+                        worldArt( static_cast<uint16_t>( art ), s, sizeof s );
+                        enlist( list, SIZE, "%s", s );
+                        artPicture( art );
+                    }
+            };
+            if ( k.id == CRYPT ) {
+                static const uint8_t gold[4] = { 15, 20, 25, 50 };
+                brings( GOLD, 100 * gold[rich] );
+                finds( 1, rich / 2 );
+            }
+            else if ( k.id == UTOPIA ) {
+                static const uint8_t arts[4][4] = { { 1, 1, 1, 1 }, { 0, 1, 1, 2 }, { 0, 0, 1, 3 }, { 0, 0, 0, 4 } };
+                snprintf( place.about[0], sizeof place.about[0], "Dragons" );
+                brings( GOLD, 10000 * ( 2 + rich ) );
+                for ( int n = 0; n < 4; ++n )
+                    finds( 1 + n, arts[rich][n] );
+            }
+            else {
+                const auto & b = BANKS[k.sub % 7];
+                snprintf( place.about[0], sizeof place.about[0], "%s", creature[b.who].plural );
+                for ( int r = WOOD; r < GOLD; ++r )
+                    if ( r == b.what || b.what == RESOURCES )
+                        brings( r, b.gives[rich] );
+                brings( GOLD, 100 * b.gold[rich] );
+                if ( b.joins[rich] ) {
+                    Force who[ARMY];
+                    noArmy( who );
+                    who[0] = { b.join, b.joins[rich] };
+                    enlistStack( list, SIZE, who[0] );
+                    picture( ASK_ARMY, b.join + 2, "%d", b.joins[rich] );
+                    enroll( i, who );
+                }
+            }
+        }
+
+        /* ---- mines and garrisons ---- */
+        void takeMine( const int i )
+        {
+            Thing & t = m->thing[i];
+            int x, y;
+            sceneThing( i );
+            t.owner = w.player;
+            if ( entrance( t, x, y ) )
+                look( x, y, t.z, 3 );
+            tell( "%s", nameOf( t ) );
+        }
+        void visitMine( const int i )
+        {
+            if ( m->thing[i].owner == w.player )
+                openStall( STALL_GARRISON, i );
+            else if ( watched( i ) ) {
+                says( i, abandoned( m->kind[m->thing[i].kind] ) ? 84 : 187, CREATURE_BANK );
+                yesNo();
+            }
+            else
+                takeMine( i );
+        }
+        void visitGarrison( const int i, const int x, const int y )
+        {
+            Thing & t = m->thing[i];
+            if ( t.owner != w.player ) {
+                if ( watched( i ) ) {
+                    attack( i, x, y, false );
+                    return;
+                }
+                sceneThing( i );
+                t.owner = w.player;
+                look( x, y, t.z, 3 );
+                makeGround();
+            }
+            openStall( STALL_GARRISON, i );
+        }
+
+        /* the hero is over those who stood there; false: it is no such place */
+        bool beatGuards( const int i )
+        {
+            const Kind k = m->kind[m->thing[i].kind];
+            if ( bank( k.id ) ) {
+                if ( Post * const p = postOf( i ) )
+                    noArmy( p->army );
+                robBank( i );
+                return true;
+            }
+            if ( home( k.id ) )
+                return false;
+            if ( Post * const p = postMake( i ) )
+                noArmy( p->army );
+            if ( barracks( k.id ) )
+                visitGarrison( i, me().x, me().y );
+            else if ( k.id == MINE || k.id == ABANDONED ) {
+                if ( abandoned( k ) )
+                    says( i, 85 );
+                takeMine( i );
+            }
+            else if ( k.id == EVENT )
+                happen( i );
+            else if ( k.id == PANDORA )
+                openBox( i, true );
+            else
+                return false;
+            return true;
+        }
+
+        /* ---- seers, and guards with a quest ---- */
+        /* where it is on him: a place, -1; in a combined one: its place, and part is true */
+        int artOn( const Hero & h, const int number, bool & part )
+        {
+            part = false;
+            for ( int p = 0; p < PACK_PLACE + h.packed; ++p )
+                if ( ( p < WORN || p >= PACK_PLACE ) && artNumber( artAt( h, p ) ) == number )
+                    return p;
+            for ( int p = 0; p < PACK_PLACE + h.packed; ++p )
+                if ( const ArtSet * const s = p < WORN || p >= PACK_PLACE ? artSet( artNumber( artAt( h, p ) ) ) : nullptr )
+                    for ( int k = 0; k < s->parts; ++k )
+                        if ( s->part[k] == number ) {
+                            part = true;
+                            return p;
+                        }
+            return -1;
+        }
+        bool errandDone( const Deed & d )
+        {
+            const Hero & h = me();
+            const Grant & g = d.wants;
+            switch ( d.errand ) {
+            case REACH_LEVEL:
+                return h.level >= static_cast<int>( d.what );
+            case HAVE_SKILLS:
+                for ( int i = 0; i < 4; ++i )
+                    if ( h.value( i ) < g.primary[i] )
+                        return false;
+                return true;
+            case BEAT_HERO:
+            case BEAT_MONSTER: {
+                if ( d.target == NO_EXTRA )
+                    return false;
+                const Thing & t = m->thing[d.target];
+                return t.z == NOWHERE && ( d.errand == BEAT_MONSTER || t.owner != w.player ); /* his own hero has left the map's list too */
+            }
+            case BRING_ARTS:
+                for ( const uint16_t a : g.art )
+                    if ( bool part; a && artOn( h, a, part ) < 0 )
+                        return false;
+                return true;
+            case BRING_ARMY: {
+                int all = 0, want = 0;
+                for ( const Force & f : h.army )
+                    all += f.who == NOBODY ? 0 : f.many;
+                for ( const Force & f : g.army ) {
+                    if ( f.who == NOBODY )
+                        continue;
+                    int n = 0;
+                    for ( const Force & o : h.army )
+                        n += o.who == f.who ? o.many : 0;
+                    if ( n < f.many )
+                        return false;
+                    want += f.many;
+                }
+                return all > want || guarded( d.gives.army ); /* somebody stays with him */
+            }
+            case BRING_GOODS:
+                for ( int r = 0; r < RESOURCES; ++r )
+                    if ( w.have[r] < g.goods[r] )
+                        return false;
+                return true;
+            case BE_HERO:
+                return h.id == d.what;
+            case BE_PLAYER:
+                return w.player == d.what;
+            default:
+                return false;
+            }
+        }
+        void errandPaid( const Deed & d )
+        {
+            Hero & h = me();
+            for ( const uint16_t a : d.wants.art )
+                if ( a ) {
+                    bool part;
+                    int p = artOn( h, a, part );
+                    if ( p >= 0 && part ) {
+                        artSplit( h, p );
+                        p = artOn( h, a, part );
+                    }
+                    if ( p >= 0 && !part )
+                        artTake( h, p );
+                }
+            for ( const Force & f : d.wants.army ) {
+                int n = f.who == NOBODY ? 0 : f.many;
+                for ( Force & o : h.army )
+                    if ( n && o.who == f.who ) {
+                        const int now = std::min<int>( n, o.many );
+                        n -= now;
+                        o.many = static_cast<uint16_t>( o.many - now );
+                        if ( !o.many )
+                            o = { NOBODY, 0 };
+                    }
+            }
+            for ( int r = 0; r < RESOURCES; ++r )
+                takeResource( r, -int64_t( d.wants.goods[r] ) );
+        }
+        /* for the holes of a seer's words, and the pictures of it */
+        void errandSaid( const Deed & d )
+        {
+            char * const list = place.about[0];
+            constexpr uint32_t SIZE = sizeof place.about[0];
+            char s[40];
+            switch ( d.errand ) {
+            case REACH_LEVEL:
+                snprintf( list, SIZE, "%d", static_cast<int>( d.what ) );
+                break;
+            case HAVE_SKILLS: {
+                static const char * const SKILLS[4] = { "Attack", "Defense", "Spell Power", "Knowledge" };
+                for ( int i = 0; i < 4; ++i )
+                    if ( d.wants.primary[i] ) {
+                        enlist( list, SIZE, "%d %s", d.wants.primary[i], SKILLS[i] );
+                        picture( ASK_SKILL, i, "%d", d.wants.primary[i] );
+                    }
+                break;
+            }
+            case BEAT_HERO: {
+                const Extra * const e = d.target == NO_EXTRA || m->thing[d.target].extra == NO_EXTRA ? nullptr : &m->extra[m->thing[d.target].extra];
+                if ( e && e->name[0] )
+                    snprintf( list, SIZE, "%s", e->name );
+                else if ( e && e->hero < 156 )
+                    people.cell( 2 + e->hero, 0, list, SIZE );
+                else
+                    snprintf( list, SIZE, "the hero" );
+                break;
+            }
+            case BEAT_MONSTER: {
+                if ( d.target == NO_EXTRA )
+                    break;
+                const Thing & t = m->thing[d.target];
+                const int who = m->kind[t.kind].sub;
+                static const char * const REGIONS[9] = { "northwestern", "northern", "northeastern", "western", "central", "eastern", "southwestern", "southern", "southeastern" };
+                if ( who < CREATURES ) {
+                    snprintf( list, SIZE, "%s", creature[who].plural );
+                    picture( ASK_ARMY, who + 2, "", 0 );
+                }
+                snprintf( place.about[1], sizeof place.about[1], "%s", REGIONS[std::min( t.y * 3 / m->size, 2 ) * 3 + std::min( t.x * 3 / m->size, 2 )] );
+                break;
+            }
+            case BRING_ARTS:
+                for ( const uint16_t a : d.wants.art )
+                    if ( a ) {
+                        worldArt( a, s, sizeof s );
+                        enlist( list, SIZE, "%s", s );
+                        artPicture( a );
+                    }
+                break;
+            case BRING_ARMY:
+                for ( const Force & f : d.wants.army )
+                    if ( f.who < CREATURES ) {
+                        enlistStack( list, SIZE, f );
+                        picture( ASK_ARMY, f.who + 2, "%d", f.many );
+                    }
+                break;
+            case BRING_GOODS:
+                for ( int r = 0; r < RESOURCES; ++r )
+                    if ( d.wants.goods[r] ) {
+                        resources.cell( r, 0, s, sizeof s );
+                        enlist( list, SIZE, "%d %s", d.wants.goods[r], s );
+                        picture( ASK_RESOURCE, r, "%d", d.wants.goods[r] );
+                    }
+                break;
+            case BE_HERO:
+                people.cell( 2 + static_cast<int>( d.what ), 0, list, SIZE );
+                break;
+            case BE_PLAYER: {
+                static const char * const COLOURS[8] = { "Red", "Blue", "Tan", "Green", "Orange", "Purple", "Teal", "Pink" };
+                snprintf( list, SIZE, "%s", COLOURS[d.what & 7] );
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        /* what he gives, before it is given: the hero may refuse */
+        void rewardShown( const Grant & g )
+        {
+            if ( g.experience )
+                picture( ASK_SKILL, 4, "%d", worldLearnt( me(), g.experience ) );
+            if ( g.mana )
+                picture( ASK_SKILL, 5, "%+d", g.mana );
+            if ( g.morale )
+                picture( ASK_MORALE, 3 + std::max<int>( -3, std::min<int>( g.morale, 3 ) ), "%+d morale", g.morale );
+            if ( g.luck )
+                picture( ASK_LUCK, 3 + std::max<int>( -3, std::min<int>( g.luck, 3 ) ), "%+d luck", g.luck );
+            for ( int r = 0; r < RESOURCES; ++r )
+                if ( g.goods[r] )
+                    picture( ASK_RESOURCE, r, "%d", g.goods[r] );
+            for ( int i = 0; i < 4; ++i )
+                if ( g.primary[i] )
+                    picture( ASK_SKILL, i, "%+d", g.primary[i] );
+            for ( const Able & a : g.able )
+                if ( a.level ) {
+                    picture( ASK_ABLE, a.what * 3 + 2 + a.level, "", 0 );
+                    worldAbility( a.what, a.level, label(), sizeof place.ask.option[0] );
+                }
+            for ( const uint16_t a : g.art )
+                if ( a )
+                    artPicture( a );
+            for ( int id = 0; id < SPELLS; ++id )
+                if ( in( g.spells, id ) ) {
+                    picture( ASK_SPELL, id, "", 0 );
+                    snprintf( label(), sizeof place.ask.option[0], "%s", spell[id].name );
+                }
+            for ( const Force & f : g.army )
+                if ( f.who < CREATURES )
+                    picture( ASK_ARMY, f.who + 2, "%d", f.many );
+        }
+
+        void visitSeer( const int i )
+        {
+            Thing & t = m->thing[i];
+            const Deed * const d = deedOf( i );
+            const bool guard = m->kind[t.kind].id == QUEST_GUARD;
+            const int column = 1 + static_cast<int>( mix( i, 3 ) % 3 ) + 3 * guard;
+            const auto speaks = [&]( const int line, const uint32_t text, const uint8_t kind = 0 ) {
+                says( i, line, kind );
+                place.file = "seerhut.txt";
+                place.column = column;
+                place.text = text;
+            };
+            const auto named = [&]( char * to, const uint32_t size ) { seers.cell( 50 + static_cast<int>( mix( i, 4 ) % 48 ), 0, to, size ); };
+            if ( guard && ( !d || d->errand == NO_ERRAND ) ) {
+                remove( i );
+                return;
+            }
+            if ( !d || d->errand == NO_ERRAND || t.amount & DONE_WITH || ( d->last >= 0 && d->last <= w.day ) ) {
+                speaks( 1, 0 );
+                named( place.about[0], sizeof place.about[0] );
+                return;
+            }
+            const int line = 2 + 5 * ( d->errand - 1 );
+            const bool first = !( t.amount & MET ), done = errandDone( *d );
+            t.amount |= MET;
+            if ( first || !done ) {
+                speaks( line + !first, d->said[!first] );
+                errandSaid( *d );
+                place.days = d->last >= 0 ? d->last - w.day : 0;
+            }
+            if ( done ) {
+                speaks( line + 2, d->said[2], SEER );
+                errandSaid( *d );
+                place.ask.options = 0;
+                rewardShown( d->gives );
+                if ( place.ask.options )
+                    refusal();
+                else
+                    yesNo();
+            }
+        }
+        void reward( const int i )
+        {
+            const Deed * const d = deedOf( i );
+            if ( !d || !errandDone( *d ) )
+                return;
+            errandPaid( *d );
+            m->thing[i].amount |= DONE_WITH;
+            bestow( i, d->gives, 0, true );
+            if ( m->kind[m->thing[i].kind].id == QUEST_GUARD )
+                remove( i );
+        }
+        /* before the things get their phases: whom the quests are about */
+        void findTargets()
+        {
+            for ( int n = 0; n < m->deeds; ++n ) {
+                Deed & d = m->deed[n];
+                d.target = NO_EXTRA;
+                if ( d.errand != BEAT_HERO && d.errand != BEAT_MONSTER )
+                    continue;
+                for ( int i = 0; i < m->things && d.target == NO_EXTRA; ++i ) {
+                    const uint8_t id = m->kind[m->thing[i].kind].id;
+                    if ( m->thing[i].phase == ( d.what & 0xFFFF ) && ( d.errand == BEAT_MONSTER ? monster( id ) : id == HERO || id == ANY_HERO || id == PRISON ) )
+                        d.target = static_cast<uint16_t>( i );
+                }
+            }
+        }
+
+        /* ---- obelisks and the grail ---- */
+        void visitObelisk( const int i )
+        {
+            static char found[40];
+            int all = 0, was = 0;
+            bool here = false;
+            for ( int k = 0; k < m->things; ++k )
+                all += m->kind[m->thing[k].kind].id == OBELISK;
+            for ( int k = 0; k < beens; ++k )
+                if ( been[k].hero == 255 && m->kind[m->thing[been[k].thing].kind].id == OBELISK ) {
+                    ++was;
+                    here |= been[k].thing == i;
+                }
+            says( i, here ? 97 : 96 );
+            if ( !here )
+                learnt( i, true );
+            snprintf( found, sizeof found, "(%d of %d)", was + !here, all );
+            place.more = found;
+        }
+        /* where the author put it, somewhere near that, or anywhere */
+        void bury()
+        {
+            int x = 0, y = 0, z = 0, radius = 2 * m->size;
+            bool given = false;
+            for ( int i = 0; i < m->things; ++i )
+                if ( Thing & t = m->thing[i]; m->kind[t.kind].id == BURIED ) {
+                    if ( t.z != NOWHERE && !given ) {
+                        x = t.x;
+                        y = t.y;
+                        z = t.z;
+                        radius = t.amount;
+                        given = true;
+                    }
+                    t.z = NOWHERE;
+                }
+            makeGround();
+            memset( grail, 0, sizeof grail );
+            const auto put = [&]( const int gx, const int gy, const int gz ) {
+                grail[0] = static_cast<uint8_t>( gx );
+                grail[1] = static_cast<uint8_t>( gy );
+                grail[2] = static_cast<uint8_t>( gz );
+                grail[3] = 1;
+            };
+            if ( given && !radius )
+                return put( x, y, z );
+            constexpr int EDGE = 9;
+            const auto may = [&]( const int gx, const int gy, const int gz ) {
+                return !( ground[tileOf( gx, gy, gz )] & ( BLOCKED | VISIT ) ) && ( !given || ( gx - x ) * ( gx - x ) + ( gy - y ) * ( gy - y ) <= radius * radius );
+            };
+            for ( int n = 0, at = -1; at < 0 || n; ) {
+                const bool count = at < 0;
+                for ( int gz = 0; gz < m->levels; ++gz )
+                    for ( int gy = EDGE; gy < m->size - EDGE; ++gy )
+                        for ( int gx = EDGE; gx < m->size - EDGE; ++gx )
+                            if ( may( gx, gy, gz ) ) {
+                                if ( count )
+                                    ++n;
+                                else if ( !at-- )
+                                    return put( gx, gy, gz );
+                            }
+                if ( !count || !n )
+                    return;
+                at = static_cast<int>( mix( 0x6A11, 0 ) % static_cast<uint32_t>( n ) );
+            }
+        }
+        void offerGrail( const int n )
+        {
+            bool part;
+            const Town & t = town[n];
+            if ( t.has & bit( GRAIL ) || !( TOWNS[t.type].there & bit( GRAIL ) ) || artOn( me(), THE_GRAIL, part ) < 0 )
+                return;
+            says( t.thing, 598, BURIED );
+            place.file = "genrltxt.txt";
+            place.bare = true;
+            yesNo();
+        }
+        void enshrine( const int thing )
+        {
+            const int n = townOf( thing );
+            bool part;
+            const int p = artOn( me(), THE_GRAIL, part );
+            if ( n < 0 || p < 0 || town[n].owner != w.player )
+                return;
+            artTake( me(), p );
+            town[n].has |= bit( GRAIL );
+            lookAround();
+        }
+
+        /* ---- what the map has for this day ---- */
+        void dayBrings()
+        {
+            for ( int e = 0; e < m->dates; ++e ) {
+                const Dated & d = m->dated[e];
+                if ( w.day < d.first || ( w.day != d.first && ( !d.every || ( w.day - d.first ) % d.every ) ) )
+                    continue;
+                int n = -1;
+                for ( int i = 0; i < towns && d.town != NO_EXTRA && n < 0; ++i )
+                    if ( m->thing[town[i].thing].extra == d.town )
+                        n = i;
+                if ( d.town != NO_EXTRA && n < 0 )
+                    continue;
+                const uint8_t whose = n < 0 ? w.player : town[n].owner;
+                const bool mine = whose == w.player;
+                if ( whose > 7 || !( d.players >> whose & 1 ) || !( mine ? d.human : d.computer ) )
+                    continue;
+                if ( mine ) {
+                    says( n < 0 ? -1 : int( town[n].thing ), 0 );
+                    place.text = d.text;
+                    place.bare = true;
+                    for ( int r = 0; r < RESOURCES; ++r )
+                        if ( d.goods[r] ) {
+                            takeResource( r, d.goods[r] );
+                            picture( ASK_RESOURCE, r, "%+d", d.goods[r] );
+                        }
+                }
+                bool some = false;
+                if ( n >= 0 ) {
+                    Town & t = town[n];
+                    const uint64_t more = readBuilt( d.bits, TOWNS[t.type] ) & ~t.has;
+                    t.has |= more;
+                    complete( t );
+                    for ( int id = 0; id < BUILDINGS && mine && more; ++id )
+                        if ( more & bit( id ) ) {
+                            char s[48];
+                            worldBuilding( t, id, s, sizeof s );
+                            enlist( place.after, sizeof place.after, "%s", s );
+                        }
+                    some = more != 0;
+                    for ( int l = 0; l < LEVELS; ++l )
+                        if ( d.army[l] && t.has & bit( DWELLING + l ) ) {
+                            t.pool[l] = static_cast<uint16_t>( std::min( t.pool[l] + d.army[l], 9999 ) );
+                            if ( mine )
+                                picture( ASK_ARMY, TOWNS[t.type].creature[l][t.has >> ( DWELLING_UP + l ) & 1] + 2, "%+d", d.army[l] );
+                        }
+                }
+                if ( mine && !d.text && !place.ask.options && !some )
+                    place.tells = false;
+                else if ( mine && !d.text ) { /* the author did not say anything */
+                    place.line = 0;
+                    place.file = "";
+                }
+            }
+            if ( plays )
+                teach();
+        }
+
+
         void stableBoy( const int i )
         {
             Hero & h = me();
@@ -2275,7 +3275,7 @@ namespace h3
             case DWELLING_1:
             case DWELLING_4: {
                 Force guards[ARMY];
-                if ( homeGuard( i, guards ) ) {
+                if ( t.owner != w.player && guardsOf( i, guards ) ) {
                     place.thing = i;
                     fromGeneral( 422, DWELLING_4 );
                     snprintf( place.about[0], sizeof place.about[0], "%s", nameOf( t ) );
@@ -2287,6 +3287,43 @@ namespace h3
                     enterHome( i );
                 break;
             }
+            case CREATURE_BANK:
+            case UTOPIA:
+            case CRYPT:
+            case PYRAMID:
+                visitBank( i );
+                break;
+            case GARRISON:
+            case GARRISON_2:
+                visitGarrison( i, me().x, me().y );
+                break;
+            case ABANDONED:
+                visitMine( i );
+                break;
+            case KEYMASTER:
+                says( i, key( k ) ? 20 : 19 );
+                keys |= static_cast<uint8_t>( 1 << ( k.sub & 7 ) );
+                makeGround();
+                break;
+            case BORDER_GUARD:
+                says( i, key( k ) ? 17 : 18, key( k ) ? BORDER_GUARD : 0 );
+                if ( key( k ) )
+                    yesNo();
+                break;
+            case BORDER_GATE:
+                says( i, 18 );
+                break;
+            case SEER:
+            case QUEST_GUARD:
+                visitSeer( i );
+                break;
+            case PANDORA:
+                says( i, 14, PANDORA );
+                yesNo();
+                break;
+            case OBELISK:
+                visitObelisk( i );
+                break;
             case REFUGEES:
                 if ( t.amount )
                     enterHome( i );
@@ -2342,7 +3379,7 @@ namespace h3
             case RESOURCE:
             case ARTIFACT:
             case SCROLL:
-                if ( watched( t ) ) { /* does he want to fight for it */
+                if ( watched( i ) ) { /* does he want to fight for it */
                     says( i, -1, ARTIFACT );
                     place.text = m->extra[t.extra].text;
                     option( k.id == RESOURCE ? ASK_RESOURCE : ASK_ART, k.id == SCROLL ? 1 : k.sub, "Fight for it" );
@@ -2414,6 +3451,7 @@ namespace h3
                 if ( town[n].owner == w.player ) {
                     entered = n;
                     teach();
+                    offerGrail( n );
                 }
                 else if ( guarded( town[n].guard ) )
                     attack( i, x, y, false );
@@ -2422,12 +3460,7 @@ namespace h3
                 break;
             }
             case MINE:
-                if ( t.owner != w.player ) {
-                    sceneThing( i );
-                    t.owner = w.player;
-                    look( x, y, t.z, 3 );
-                }
-                tell( "%s", nameOf( t ) );
+                visitMine( i );
                 break;
             case PRISON:
                 freePrisoner( i, x, y );
@@ -2457,7 +3490,9 @@ namespace h3
                         return;
                     }
                 }
-            if ( ground[tileOf( x, y, me().z )] & VISIT )
+            if ( const int i = eventAt( x, y, me().z ); i >= 0 )
+                happen( i );
+            else if ( ground[tileOf( x, y, me().z )] & VISIT )
                 visit( x, y );
         }
 
@@ -2589,6 +3624,9 @@ namespace h3
         grades.drop();
         homes.drop();
         rareHomes.drop();
+        tents.drop();
+        banks.drop();
+        seers.drop();
         bigFree( creature );
         bigFree( spell );
         bigFree( cost );
@@ -2600,7 +3638,11 @@ namespace h3
         towns = 0;
         entered = met = -1;
         fights = arrived = rising = stalls = place.tells = false;
-        beaten = beens = 0;
+        beaten = beens = queued = posts = holes = 0;
+        deaf = false;
+        place.kind = keys = 0;
+        memset( grail, 0, sizeof grail );
+        spare.thing = NO_EXTRA;
         plays = false;
         m = nullptr;
         memset( &w, 0, sizeof w );
@@ -2638,6 +3680,9 @@ namespace h3
         grades.load( lod, "skilllev.txt" );
         homes.load( lod, "crgen1.txt" );
         rareHomes.load( lod, "crgen4.txt" );
+        tents.load( lod, "tentcolr.txt" );
+        banks.load( lod, "crbanks.txt" );
+        seers.load( lod, "seerhut.txt" );
         constexpr int DARKNESS = 62;
         worldLine( lod, &DARKNESS, 1, unknown, sizeof unknown );
 
@@ -2675,6 +3720,7 @@ namespace h3
                 alive();
         }
         all.list.drop();
+        findTargets();
         for ( int i = 0; i < map.things; ++i )
             map.thing[i].phase = static_cast<uint16_t>( i * 7 );
 
@@ -2749,7 +3795,10 @@ namespace h3
         if ( plays )
             lookAround();
         makeGround();
+        bury();
         teach();
+        if ( plays )
+            dayBrings();
         return plays;
     }
 
@@ -2829,6 +3878,8 @@ namespace h3
             bool fight = ( i >= 0 && monster( id ) ) || g & GUARDED;
             if ( n >= 0 && town[n].owner != w.player )
                 fight |= guarded( town[n].guard );
+            else if ( i >= 0 && barracks( id ) && m->thing[i].owner != w.player )
+                fight |= watched( i );
             last.look = meets ? AIM_MEET : fight ? AIM_ATTACK : g & VISIT ? AIM_VISIT : AIM_MOVE;
             last.target = ty * m->size + tx;
         }
@@ -2892,6 +3943,7 @@ namespace h3
                 t.owner < 8 ? rivalGuard( t ) : neutralGuard( t, 1 + w.day / 7 );
         }
         lookAround();
+        dayBrings();
         tell( w.day % 7 ? "Day %d" : "Day %d: a new week, creatures wait in the dwellings", w.day + 1 );
         sameWay();
     }
@@ -2984,7 +4036,7 @@ namespace h3
         if ( me().at < me().steps ) {
             const Step & next = me().path[me().at];
             const uint8_t there = ground[tileOf( next.x, next.y, h.z )];
-            if ( !( ground[tileOf( h.x, h.y, h.z )] & GUARDED ) || there & WILD )
+            if ( ( !( ground[tileOf( h.x, h.y, h.z )] & GUARDED ) || there & WILD ) && eventAt( h.x, h.y, h.z ) < 0 )
                 return; /* the next step takes over */
             /* somebody he did not see when he set out watches this tile */
         }
@@ -3080,19 +4132,29 @@ namespace h3
 
     bool worldAsks( const Lod & lod, Ask & to )
     {
-        if ( !place.tells )
+        if ( !queued && !place.tells )
             return false;
-        place.tells = false;
+        static Said first H3_COLD;
+        deaf = queued > 0;
+        if ( deaf ) {
+            first = queue[0];
+            memmove( queue, queue + 1, --queued * sizeof queue[0] );
+        }
+        else
+            place.tells = false;
+        const Said & place = deaf ? first : h3::place;
         to = place.ask;
-        char s[sizeof to.text], full[sizeof to.text];
+        static char s[sizeof to.text] H3_COLD, full[sizeof to.text] H3_COLD;
         if ( place.text )
             snprintf( s, sizeof s, "%s", m->text + place.text );
+        else if ( place.file && !place.file[0] )
+            s[0] = 0;
         else if ( place.line < 0 )
             snprintf( s, sizeof s, "Creatures guard it. Do you want to fight them?" );
         else {
             Text list = {};
             list.load( lod, place.art ? "artevent.txt" : place.file ? place.file : "advevent.txt" );
-            list.cell( place.art ? place.art : place.line, 0, s, sizeof s );
+            list.cell( place.art ? place.art : place.line, place.column, s, sizeof s );
             list.drop();
         }
         size_t k = 0;
@@ -3118,7 +4180,7 @@ namespace h3
                 ++from;
         }
         else
-            snprintf( to.title, sizeof to.title, "%.39s", nameOf( m->thing[place.thing] ) );
+            snprintf( to.title, sizeof to.title, "%.39s", place.bare || place.thing < 0 ? "" : nameOf( m->thing[place.thing] ) );
         snprintf( to.text, sizeof to.text, "%s", from );
         if ( place.after[0] )
             snprintf( to.text + strlen( to.text ), sizeof to.text - strlen( to.text ), "%s", place.after );
@@ -3129,6 +4191,14 @@ namespace h3
             list.cell( place.then, 0, to.text + n, sizeof to.text - static_cast<uint32_t>( n ) );
             list.drop();
         }
+        if ( place.days ) {
+            char left[80];
+            seers.cell( 47, 1, left, sizeof left );
+            if ( char * const at = strstr( left, "%d" ) ) {
+                const size_t n = strlen( to.text );
+                snprintf( to.text + n, sizeof to.text - n, "\n%.*s%d%s", static_cast<int>( at - left ), left, place.days, at + 2 );
+            }
+        }
         if ( place.more )
             snprintf( to.text + strlen( to.text ), sizeof to.text - strlen( to.text ), "\n%s", place.more );
         return true;
@@ -3136,6 +4206,10 @@ namespace h3
 
     void worldAnswer( const int n )
     {
+        if ( deaf ) { /* it was only to be read */
+            deaf = false;
+            return;
+        }
         if ( !plays || !someone() )
             return;
         Hero & h = me();
@@ -3169,6 +4243,30 @@ namespace h3
             if ( !n )
                 joinHome( i );
             return;
+        case EVENT: /* they were not to be asked */
+            attack( i, h.x, h.y, false );
+            return;
+        case PANDORA:
+            if ( n )
+                return;
+            if ( watched( i ) )
+                says( i, 16, EVENT );
+            else
+                openBox( i, false );
+            return;
+        case BORDER_GUARD:
+            if ( !n )
+                remove( i );
+            return;
+        case SEER:
+            if ( n < std::max( place.ask.options - 1, 1 ) )
+                reward( i );
+            return;
+        case BURIED:
+            if ( !n )
+                enshrine( i );
+            return;
+        case CREATURE_BANK:
         case DWELLING_4: /* its guards */
             if ( !n )
                 attack( i, h.x, h.y, false );
@@ -3228,6 +4326,8 @@ namespace h3
                 noArmy( town[n].guard );
                 capture( n );
             }
+            else if ( !monster( m->kind[m->thing[i].kind].id ) && beatGuards( i ) )
+                ;
             else if ( home( m->kind[m->thing[i].kind].id ) )
                 enterHome( i );
             else if ( !monster( m->kind[m->thing[i].kind].id ) )
@@ -3258,6 +4358,8 @@ namespace h3
                 remove( i );
             m->thing[i].amount = static_cast<uint16_t>( std::max( 1, std::min( left, 4000 ) ) | ( m->thing[i].amount & SAME_AMOUNT ) );
         }
+        else if ( Post * const p = postMake( i ) )
+            memcpy( p->army, theirs, sizeof p->army );
         if ( how == BATTLE_FLED ) { /* he waits in the taverns, alone but for one creature */
             const int slot = beaten++ % OFFERS;
             Hero & to = w.offer[slot];
@@ -3756,6 +4858,7 @@ namespace h3
             if ( w.list[i].town == &t - town || i == worldVisitor( t ) )
                 n += w.list[i].gives( GROWTH, level );
         }
+        part += t.has & bit( GRAIL ) ? 50 : 0;
         return n + c.growth * part / 100 + homesOf[f.creature[level][0]];
     }
 
@@ -3849,8 +4952,10 @@ namespace h3
         for ( int i = 0; i < m->things; ++i ) {
             const Thing & t = m->thing[i];
             const Kind & k = m->kind[t.kind];
-            if ( t.owner == w.player && t.z != NOWHERE && k.id == MINE && k.sub < RESOURCES )
-                sum[k.sub] += k.sub == GOLD ? 1000 : bring[k.sub];
+            if ( t.owner != w.player || t.z == NOWHERE || ( k.id != MINE && k.id != ABANDONED ) )
+                continue;
+            const int what = abandoned( k ) ? std::max( t.amount - 1, 0 ) % RESOURCES : k.sub;
+            sum[what] += what == GOLD ? 1000 : bring[what];
         }
         for ( int i = 0; i < towns; ++i ) {
             const Town & t = town[i];
@@ -3869,6 +4974,66 @@ namespace h3
         for ( int i = 0; i < w.heroes; ++i )
             for ( int r = 0; r < RESOURCES; ++r )
                 sum[r] += w.list[i].gives( INCOME, r );
+    }
+
+    const Force * worldPost( const int thing )
+    {
+        const Post * const p = spare.thing != NO_EXTRA ? &spare : postMake( thing );
+        return p ? p->army : nullptr;
+    }
+
+    bool worldPostMove( const int thing, const int from, const int to, const bool half )
+    {
+        const Thing & t = m->thing[thing];
+        const bool waits = spare.thing != NO_EXTRA;
+        Post * const p = waits ? &spare : postMake( thing );
+        if ( !p || ( !waits && from < ARMY && t.extra != NO_EXTRA && m->extra[t.extra].stays ) || ( waits && to < ARMY ) )
+            return false;
+        return move( p->army, false, me().army, from, to, half );
+    }
+
+    void worldPostLeave()
+    {
+        spare.thing = NO_EXTRA;
+        field.good = false;
+    }
+
+    int worldHoles( const uint8_t ( *&at )[3] )
+    {
+        at = hole;
+        return holes;
+    }
+
+    void worldDig()
+    {
+        if ( !plays || !someone() || me().walking || fights || place.tells )
+            return;
+        Hero & h = me();
+        bool free = !( ground[tileOf( h.x, h.y, h.z )] & ( BLOCKED | VISIT ) ) && holes < HOLES;
+        for ( int i = 0; i < holes; ++i )
+            free &= hole[i][0] != h.x || hole[i][1] != h.y || hole[i][2] != h.z;
+        const bool room = h.packed < PACK;
+        const bool here = grail[3] == 1 && grail[0] == h.x && grail[1] == h.y && grail[2] == h.z;
+        const int line = h.points < h.most ? 57 : !room ? 248 : !free ? 98 : here ? 59 : 60;
+        says( -1, line );
+        place.file = "genrltxt.txt";
+        if ( line != 59 && line != 60 )
+            return;
+        h.points = 0;
+        field.good = false;
+        hole[holes][0] = h.x;
+        hole[holes][1] = h.y;
+        hole[holes++][2] = h.z;
+        for ( int y = -1; y < 2; ++y )
+            for ( int x = -1; x < 2; ++x )
+                sceneTile( h.x + x, h.y + y );
+        clearPath();
+        if ( here ) {
+            grail[3] = 2;
+            artGive( h, THE_GRAIL );
+            worldArt( THE_GRAIL, place.after, sizeof place.after );
+            artPicture( THE_GRAIL );
+        }
     }
 
     void worldSleep( const bool yes )
@@ -4168,6 +5333,9 @@ namespace h3
             uint32_t seeds[5];
             uint8_t player, offered[OFFERS];
             uint32_t placeSeed; /* 0: the places of stage 6 were not there yet */
+            uint8_t stage;      /* 7: the keys, the grail, the guarded places; 0: before them */
+            uint8_t keys, grail[4];
+            uint8_t arts[sizeof artsOut];
         };
         constexpr uint32_t tag( const char ( &s )[5] )
         {
@@ -4199,7 +5367,7 @@ namespace h3
 
     bool worldCalm()
     {
-        if ( !plays || fights || rising || stalls || place.tells || place.kind || entered >= 0 || met >= 0 )
+        if ( !plays || fights || rising || stalls || queued || place.tells || place.kind || entered >= 0 || met >= 0 )
             return false;
         for ( int i = 0; i < w.heroes; ++i )
             if ( w.list[i].walking )
@@ -4244,11 +5412,16 @@ namespace h3
         memcpy( s.seeds, seeds, sizeof seeds );
         s.player = w.player;
         s.placeSeed = placeSeed;
+        s.stage = 7;
+        s.keys = keys;
+        memcpy( s.grail, grail, sizeof grail );
+        memcpy( s.arts, artsOut, sizeof artsOut );
         for ( int i = 0; i < OFFERS; ++i )
             s.offered[i] = w.offered[i];
         bool ok = add( &head, sizeof head ) && piece( tag( "STAT" ), &s, sizeof s, 1 ) && piece( tag( "HERO" ), w.list, sizeof( Hero ), MOST_HEROES + 1 )
                   && piece( tag( "OFFR" ), w.offer, sizeof( Hero ), OFFERS ) && piece( tag( "TOWN" ), town, sizeof( Town ), towns )
                   && piece( tag( "THNG" ), m->thing, sizeof( Thing ), m->things ) && piece( tag( "BEEN" ), been, sizeof( Been ), beens )
+                  && piece( tag( "POST" ), post, sizeof( Post ), posts ) && piece( tag( "HOLE" ), hole, 3, holes )
                   && piece( tag( "SEEN" ), seen, 1, ( m->size * m->size * m->levels + 7 ) / 8 );
         const Chunk k = { tag( "KIND" ), KIND_BYTES, static_cast<uint32_t>( m->kinds ) };
         ok = ok && add( &k, sizeof k );
@@ -4267,7 +5440,7 @@ namespace h3
     bool worldLoad( const uint8_t * const p, const uint32_t n )
     {
         SaveHead head;
-        Chunk stat, heroes, offers, places, things, kinds, learnt, known, end;
+        Chunk stat, heroes, offers, places, things, kinds, learnt, known, armies, dug, end;
         lastError = "this is no saved game, or the file is spoiled";
         if ( n < sizeof head + sizeof end + 4 )
             return false;
@@ -4278,12 +5451,14 @@ namespace h3
             return false;
         const uint8_t * const s = pieceOf( p, n, tag( "STAT" ), stat ), * const h = pieceOf( p, n, tag( "HERO" ), heroes ), * const o = pieceOf( p, n, tag( "OFFR" ), offers ),
                       * const t = pieceOf( p, n, tag( "TOWN" ), places ), * const g = pieceOf( p, n, tag( "THNG" ), things ), * const k = pieceOf( p, n, tag( "KIND" ), kinds ),
-                      * const b = pieceOf( p, n, tag( "BEEN" ), learnt ), * const e = pieceOf( p, n, tag( "SEEN" ), known );
+                      * const b = pieceOf( p, n, tag( "BEEN" ), learnt ), * const e = pieceOf( p, n, tag( "SEEN" ), known ),
+                      * const a = pieceOf( p, n, tag( "POST" ), armies ), * const d = pieceOf( p, n, tag( "HOLE" ), dug );
         if ( !s || !h || !o || !t || !g || !k || !b || !pieceOf( p, n, DONE, end ) )
             return false;
         lastError = "the game was saved by a newer version";
         if ( stat.each > sizeof( State ) || heroes.each > sizeof( Hero ) || offers.each > sizeof( Hero ) || places.each > sizeof( Town ) || things.each > sizeof( Thing )
-             || kinds.each != KIND_BYTES || learnt.each > sizeof( Been ) || heroes.count > MOST_HEROES + 1 || offers.count > OFFERS || learnt.count > BEEN )
+             || kinds.each != KIND_BYTES || learnt.each > sizeof( Been ) || heroes.count > MOST_HEROES + 1 || offers.count > OFFERS || learnt.count > BEEN
+             || ( a && ( armies.each != sizeof( Post ) || armies.count > POSTS ) ) || ( d && ( dug.each != 3 || dug.count > HOLES ) ) )
             return false;
         lastError = "the map is not the one the game was saved on";
         if ( !plays || things.count != static_cast<uint32_t>( m->things ) || places.count != static_cast<uint32_t>( towns )
@@ -4321,12 +5496,31 @@ namespace h3
             m->thing[i].extra = extra;
             if ( !now.placeSeed && placed( m->kind[m->thing[i].kind].id ) )
                 m->thing[i].amount = amount; /* as at the beginning */
+            if ( now.stage < 7 && abandoned( m->kind[m->thing[i].kind] ) )
+                m->thing[i].amount = amount;
+            if ( m->kind[m->thing[i].kind].id == BURIED )
+                m->thing[i].z = NOWHERE;
         }
         copy( town, sizeof( Town ), t, places );
         copy( w.list, sizeof( Hero ), h, heroes );
         copy( w.offer, sizeof( Hero ), o, offers );
         copy( been, sizeof( Been ), b, learnt );
         beens = static_cast<int>( learnt.count );
+        if ( a ) { /* else those of the map stay */
+            copy( post, sizeof( Post ), a, armies );
+            posts = static_cast<int>( armies.count );
+        }
+        holes = 0;
+        if ( d ) {
+            memcpy( hole, d, dug.count * 3 );
+            holes = static_cast<int>( dug.count );
+        }
+        keys = now.keys;
+        if ( now.stage >= 7 ) {
+            memcpy( grail, now.grail, sizeof grail );
+            memcpy( artsOut, now.arts, sizeof artsOut );
+        }
+        spare.thing = NO_EXTRA;
         w.day = now.day;
         memcpy( w.have, now.have, sizeof w.have );
         w.heroes = now.heroes;
@@ -4348,8 +5542,9 @@ namespace h3
         countHomes();
         entered = met = -1;
         fights = arrived = rising = stalls = false;
-        place.tells = false;
+        place.tells = deaf = false;
         place.kind = 0;
+        queued = 0;
         ++changes;
         const int bits = ( m->size * m->size * m->levels + 7 ) / 8;
         memset( seen, 0, bits );

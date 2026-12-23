@@ -489,7 +489,7 @@ namespace h3
         return s;
     }
 
-    void Fight::begin( const FightSide & l, const FightSide & r, const uint8_t what, const bool beach, const uint32_t from, const Siege & town )
+    void Fight::begin( const FightSide & l, const FightSide & r, const uint8_t what, const bool beach, const uint32_t from, const Siege & town, const bool around )
     {
         memset( this, 0, sizeof *this );
         side[0] = l;
@@ -518,7 +518,13 @@ namespace h3
                 t.slot = static_cast<uint8_t>( i );
                 t.shots = static_cast<uint8_t>( std::min<int>( c.shots, 255 ) );
                 const int wide = ( NATURES[a.who].does & WIDE ) != 0;
-                t.at = static_cast<uint8_t>( rows[n - 1][k++] * HEX_COLS + ( s ? 15 - wide : 1 + wide ) );
+                if ( around ) { /* the game's places for the banks of creatures; after VCMI */
+                    static const uint8_t cells[2][ARMY] = { { 57, 61, 90, 93, 96, 125, 129 }, { 15, 185, 171, 1, 100, 87, 8 } };
+                    const int h = cells[s][k++];
+                    t.at = static_cast<uint8_t>( s && h % HEX_COLS == 15 ? h - wide : h );
+                }
+                else
+                    t.at = static_cast<uint8_t>( rows[n - 1][k++] * HEX_COLS + ( s ? 15 - wide : 1 + wide ) );
             }
             const int machines = side[s].machines << 1 | ( town.fort && !s ? 1 : 0 );
             for ( int k = 0; k < MACHINES; ++k ) {
@@ -540,7 +546,7 @@ namespace h3
         siege = town;
         /* who knows more of tactics places his stacks first */
         const auto start = [&] {
-            const int a = side[0].can[TACTICS], b = side[1].can[TACTICS];
+            const int a = around ? 0 : side[0].can[TACTICS], b = around ? 0 : side[1].can[TACTICS];
             if ( over() )
                 return;
             if ( a == b )
@@ -558,6 +564,10 @@ namespace h3
             if ( siege.fort > 1 && SIEGES[siege.type].mines )
                 for ( const uint8_t h : { 11, 28, 44, 61, 77, 111, 129, 146, 164, 181 } )
                     spot[spots++] = { LAND_MINE, h, 1, { h }, 255, TOWN_MINE, 1 };
+            start();
+            return;
+        }
+        if ( around ) {
             start();
             return;
         }
