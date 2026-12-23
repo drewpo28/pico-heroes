@@ -156,6 +156,27 @@ namespace h3
         Sprite * sprite;
     };
 
+    enum Win : uint8_t /* the format's numbers */
+    {
+        WIN_ART,
+        WIN_ARMY,
+        WIN_GOODS,
+        WIN_CITY,
+        WIN_GRAIL,
+        WIN_HERO,
+        WIN_TOWN,
+        WIN_BEAST,
+        WIN_DWELLINGS,
+        WIN_MINES,
+        WIN_BRING /* an artifact to a town */
+    };
+    enum Loss : uint8_t
+    {
+        LOSS_TOWN,
+        LOSS_HERO,
+        LOSS_TIME
+    };
+
     struct Map
     {
         uint32_t version = 0;
@@ -165,6 +186,10 @@ namespace h3
         uint8_t difficulty = 0; /* 0..4 */
         uint8_t win = 255, loss = 255; /* the format's special conditions; 255: none */
         bool alsoUsual = true;  /* all enemies defeated is a victory too */
+        uint16_t winWhat = 0;   /* the artifact, creature or resource; a town's hall, 0..2 */
+        uint32_t winMany = 0;   /* and how many; its fort, 0..2 */
+        uint8_t winAt[3] = {}, lossAt[3] = {}; /* x, y, z of the town, the hero, the monster */
+        uint16_t lossDays = 0;
         uint8_t team[8] = {};   /* 255: nobody's friend */
         uint8_t heroes[20] = {}; /* a bit for each that may be hired */
         uint8_t noSpells[9] = {}; /* a bit for each that is not in this game */

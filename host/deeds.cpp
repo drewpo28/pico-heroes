@@ -720,8 +720,8 @@ namespace
                 uint32_t each;
                 memcpy( &each, file.data() + i + 4, 4 );
                 const uint8_t * const end = file.data() + i + 12 + each;
-                for ( const uint8_t * p = end - 6 - 3 - 18; p <= end - 6 - 18; ++p ) /* 18: the artifacts that came out already */
-                    if ( p[0] == 7 && p[5] == 1 ) {
+                for ( const uint8_t * p = end - 6 - 3 - 28; p <= end - 6 - 28; ++p ) /* 28: the artifacts that came out already, the end of the game */
+                    if ( p[0] == 8 && p[5] == 1 ) {
                         gx = p[2];
                         gy = p[3];
                         gz = p[4];
@@ -784,6 +784,7 @@ namespace
     void days()
     {
         const Map & m = map();
+        int homeless = 0;
         for ( int day = 0; day < 60; ++day ) {
             Stall s;
             worldBattle();
@@ -819,6 +820,11 @@ namespace
             }
             for ( int n = 0; n < RESOURCES && !towns; ++n )
                 check( world().have[n] == std::max( 0, 50000 + sum[n] ), "the day's resources", world().day, world().have[n] - 50000 - sum[n] );
+            bool home = false;
+            for ( int i = 0; i < worldTowns(); ++i )
+                home |= worldTown( i ).owner == world().player;
+            if ( !home && ++homeless < 7 ) /* how many days he has */
+                ++want;
             const int heard = hear( 0 );
             check( towns ? heard >= std::min( want, 8 ) : heard == std::min( want, 9 ), "the day's events", heard, want );
         }

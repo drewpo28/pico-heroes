@@ -33,6 +33,7 @@
 #include "../core/save.h"
 #include "../core/scenario.h"
 #include "../core/scene.h"
+#include "../core/scores.h"
 #include "../core/world.h"
 #include "../core/panel.h"
 #include "../core/stall.h"
@@ -59,6 +60,8 @@ namespace
     constexpr const char * DATA = "/heroes3/data";
     constexpr const char * SPRITES = "/heroes3/data/H3sprite.lod";
     constexpr const char * PICTURES = "/heroes3/data/H3bitmap.lod";
+    constexpr const char * FILMS = "/heroes3/data";
+    constexpr const char * SCORES = "/pico-heroes3/scores.bin";
     constexpr const char * MAPS = "/heroes3/maps";
     constexpr const char * OWN = "/pico-heroes3";
     constexpr const char * SAVES = "/pico-heroes3/saves";
@@ -348,6 +351,7 @@ namespace
         MAIN_MENU,
         RESTART,
         LOAD, /* the game named in wanted */
+        OVER, /* won or lost: outcome */
         QUIT  /* to the choice of the two games */
     };
 
@@ -1012,7 +1016,6 @@ namespace
         h3::worldFought( h3::BATTLE_FLED, b.army[0], b.army[1], 0 );
     }
 
-    /* MAIN_MENU: the player has nothing left */
     Leave battleControl( const uint32_t ms )
     {
         inputPoll( false );
@@ -1062,10 +1065,147 @@ namespace
         h3::viewHero();
         h3::touchAll();
         showNew();
-        if ( h3::world().heroes || listTown( 0 ) >= 0 )
-            return STAY;
-        say( "Defeat", "All your forces have been defeated, and you are banished from this land!" );
-        return MAIN_MENU;
+        return STAY;
+    }
+
+    /* ---- the end of a game ---- */
+    struct
+    {
+        bool won;
+        h3::Result result;
+        char land[48];
+    } outcome;
+    h3::Scores scores FRANK_PSRAM_BSS;
+
+    void readScores()
+    {
+        static FIL f FRANK_PSRAM_BSS;
+        UINT n = 0;
+        memset( &scores, 0, sizeof scores );
+        if ( card && f_open( &f, SCORES, FA_READ ) == FR_OK ) {
+            if ( f_read( &f, &scores, sizeof scores, &n ) != FR_OK || n != sizeof scores )
+                scores.magic = 0;
+            f_close( &f );
+        }
+        if ( !scores.right() )
+            scores.clear();
+        for ( h3::Score & s : scores.row ) /* whatever is in the file, the texts end */
+            s.player[sizeof s.player - 1] = s.land[sizeof s.land - 1] = 0;
+        scores.last[sizeof scores.last - 1] = 0;
+    }
+    void writeScores()
+    {
+        static FIL f FRANK_PSRAM_BSS;
+        UINT n = 0;
+        screenCard( true );
+        bool ok = f_open( &f, SCORES, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
+        if ( ok ) {
+            ok = f_write( &f, &scores, sizeof scores, &n ) == FR_OK && n == sizeof scores;
+            ok = f_close( &f ) == FR_OK && ok;
+        }
+        printf( "h3: %d high scores %s\n", static_cast<int>( scores.count ), ok ? "saved" : "NOT saved" );
+    }
+
+    /* the ending or the table is on the screen, till something is chosen there */
+    h3::ScoresDo scoresRun()
+    {
+        h3::ScoresDo to = h3::SCORES_STAY;
+        uint64_t last = time_us_64(), second = last;
+        uint32_t frames = 0, worst = 0;
+        while ( to == h3::SCORES_STAY ) {
+            frank_crumb( 102, 0 );
+            h3::alive();
+            screenAlive();
+            frank_console_poll( nullptr, nullptr );
+            const uint64_t now = time_us_64();
+            inputPoll( true );
+            for ( int i = 0; i < input.keyCount; ++i ) {
+                const uint8_t k = input.keys[i];
+                const bool letter = k >= KEY_A && k <= KEY_Z, digit = k >= KEY_1 && k <= KEY_0;
+                const char * const s = h3::scoresName();
+                const bool first = !s[0] || s[strlen( s ) - 1] == ' '; /* of a word */
+                if ( letter || digit || k == KEY_SPACE || k == KEY_MINUS || k == KEY_BACKSPACE )
+                    h3::scoresKey( static_cast<char>( letter ? ( first ? 'A' : 'a' ) + k - KEY_A : k == KEY_0 ? '0' : digit ? '1' + k - KEY_1 : k == KEY_SPACE ? ' ' : k == KEY_MINUS ? '-' : 8 ) );
+                else if ( k == KEY_ENTER || k == 0x58 || k == KEY_ESC )
+                    h3::scoresKey( k == KEY_ESC ? 27 : 13 );
+            }
+            h3::scoresMouse( input.x, input.y, input.click, input.held );
+            h3::scoresStep( static_cast<uint32_t>( ( now - last ) / 1000 ) );
+            last += ( now - last ) / 1000 * 1000;
+            to = h3::scoresNext();
+            show();
+            const uint32_t took = static_cast<uint32_t>( time_us_64() - now );
+            worst = std::max( worst, took );
+            ++frames;
+            if ( now - second > 5000000 ) {
+                printf( "h3: the end of a game: %lu turns in 5 s, the longest %lu ms\n", frames, worst / 1000 );
+                frames = worst = 0;
+                second = now;
+            }
+            if ( took < 8000 )
+                sleep_us( 8000 - took );
+        }
+        return to;
+    }
+
+    /* no other screen is there. highlighted: a row, -1 none */
+    void showScores( const int highlighted )
+    {
+        figures = false;
+        inTown = -1;
+        cursor = nullptr;
+        const uint64_t from = time_us_64();
+        if ( !h3::scoresOpen( archives, scores, highlighted ) ) {
+            refuse( h3::lastError );
+            return;
+        }
+        showNew();
+        printf( "h3: the high scores: %lu ms\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ) );
+        while ( scoresRun() == h3::SCORES_RESET ) {
+            static const int line = 667;
+            char text[240];
+            h3::worldLine( archives.pictures, &line, 1, text, sizeof text );
+            if ( !sure( "High scores", text ) )
+                continue;
+            scores.clear();
+            writeScores();
+            h3::scoresTouch();
+        }
+        cursor = nullptr;
+        show();
+        h3::scoresClose();
+    }
+
+    /* the film, the name, the table */
+    void theEnd()
+    {
+        readScores();
+        figures = false;
+        cursor = nullptr;
+        const uint64_t from = time_us_64();
+        if ( !h3::endingOpen( archives, FILMS, outcome.won, outcome.result, scores.last[0] ? scores.last : "Player" ) ) {
+            printf( "h3: no film of the end: %s\n", h3::lastError ? h3::lastError : "?" );
+            return;
+        }
+        showNew();
+        printf( "h3: %s, %d days, %d points: %lu ms\n", outcome.won ? "won" : "lost", outcome.result.days, outcome.result.points,
+                static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ) );
+        const bool named = scoresRun() == h3::SCORES_NAMED;
+        h3::Score s = {};
+        snprintf( s.player, sizeof s.player, "%s", h3::scoresName() );
+        cursor = nullptr;
+        show();
+        h3::scoresClose();
+        if ( !named )
+            return;
+        snprintf( s.land, sizeof s.land, "%s", outcome.land );
+        s.days = static_cast<uint16_t>( std::min( outcome.result.days, 9999 ) );
+        s.points = static_cast<uint16_t>( outcome.result.points );
+        s.when = timeNow();
+        snprintf( scores.last, sizeof scores.last, "%s", s.player );
+        const int at = scores.add( s );
+        writeScores();
+        showScores( at );
     }
 
     void meetControl()
@@ -1449,6 +1589,14 @@ namespace
                     placeOpens( s );
                 else if ( const h3::Rise * const n = h3::worldRise() )
                     newLevel( *n );
+                else if ( h3::worldJudge() )
+                    ; /* it is told the next time */
+                else if ( const h3::Ending e = h3::worldEnding(); e != h3::GOES_ON ) {
+                    outcome.won = e == h3::WON;
+                    outcome.result = h3::worldResult();
+                    snprintf( outcome.land, sizeof outcome.land, "%s", h3::worldMapName() );
+                    to = OVER;
+                }
                 else {
                     const int gate = h3::worldEntered(), other = h3::worldMet();
                     if ( gate >= 0 )
@@ -1584,6 +1732,20 @@ namespace
         return true;
     }
 
+    bool bestOnes()
+    {
+        const auto menuBack = [] {
+            h3::menuTouch();
+            h3::menuDraw( h3screen, h3::MENU_SCORES, false );
+        };
+        if ( !prepare( menuBack ) )
+            return false;
+        h3::menuDrop();
+        readScores();
+        showScores( -1 );
+        return true;
+    }
+
     /* HoMM3's main menu, till Quit; the start screen is gone after it */
     void playHeroes3()
     {
@@ -1617,6 +1779,8 @@ namespace
                 }
                 if ( to == QUIT )
                     return;
+                if ( to == OVER )
+                    theEnd();
             }
             const uint64_t t = time_us_64();
             if ( !h3::menuLoad( archives.sprites, archives.pictures ) ) {
@@ -1677,7 +1841,7 @@ namespace
                     gone = oldGame();
                     break;
                 case h3::MENU_SCORES:
-                    menuAsk( "High scores", "There are none yet: a game cannot be won in this version." );
+                    gone = bestOnes();
                     break;
                 case h3::MENU_CREDITS:
                     menuAsk( "Credits", "Heroes of Might and Magic III: New World Computing, 1999.\n\nThis engine: pico-heroes3 " FW_VERSION ", on murr-sdk. Its rules follow VCMI." );

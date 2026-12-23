@@ -786,6 +786,15 @@ namespace
             chief.able[i] = { arts[( number + i / 7 ) % 4], static_cast<uint8_t>( arts[( number + i / 7 ) % 4] ? 1 + number % 3 : 0 ) };
         const_cast<World &>( world() ).list[world().now].able[5] = { BALLISTICS, static_cast<uint8_t>( siege ? number % 4 : 0 ) };
         const_cast<World &>( world() ).list[world().now].able[6] = { NECROMANCY, static_cast<uint8_t>( number % 3 ) };
+        static Hero rival;
+        if ( number % 3 == 2 && !siege ) { /* they have a hero too: each of the classes, each colour */
+            rival = chief;
+            rival.machines = 0;
+            rival.type = static_cast<uint8_t>( number / 3 % 18 );
+            rival.id = static_cast<uint8_t>( number * 5 % 128 );
+            rival.owner = static_cast<uint8_t>( number / 3 % 8 );
+            w.hero = &rival;
+        }
         const size_t memory = memoryNow;
         static uint8_t map[sizeof out];
         touchAll();

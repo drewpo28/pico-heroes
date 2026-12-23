@@ -174,11 +174,11 @@ namespace h3
             const Archives * a;
             Fight fight;
             Force mine[ARMY];
-            Image back, bar, plate, good, ill, result, face;
+            Image back, bar, plate, good, ill, result, face, faceTheir;
             Image cliff;
             char field[16];
-            Sprite *buttons[BUTTONS], *okay, *small, *large, *flag, *shots[FIGHTERS], *stones[12];
-            Actor actor[FIGHTERS], hero;
+            Sprite *buttons[BUTTONS], *okay, *small, *large, *flag, *flagTheir, *shots[FIGHTERS], *stones[12];
+            Actor actor[FIGHTERS], hero, rival; /* rival: s is nullptr if they have no hero */
             uint32_t clock;
             uint32_t luck;       /* for the looks only */
             int event;           /* the one that is shown */
@@ -466,8 +466,10 @@ namespace h3
             textCover( X, Y, t.result.w, t.result.h );
             t.result.draw( b, X, Y );
             t.face.draw( b, X + 21, Y + 38 );
+            if ( t.faceTheir.px )
+                t.faceTheir.draw( b, X + 392, Y + 38 );
             int best = -1;
-            for ( int i = 0; i < f.count; ++i )
+            for ( int i = 0; i < f.count && !t.faceTheir.px; ++i )
                 if ( f.f[i].side == 1 && ( best < 0 || worldCreature( f.f[i].who ).value > worldCreature( f.f[best].who ).value ) )
                     best = i;
             if ( best >= 0 && f.f[best].who + 2 < t.large->frames )
@@ -644,6 +646,22 @@ namespace h3
             touchWall( THE_GATE );
         }
 
+        /* the heroes stand in the upper corners, as VCMI has them */
+        constexpr int HERO_X = -43, RIVAL_X = 693, HERO_Y = -19, FLAG_X = 28, FLAG_THEIR = 756, FLAG_Y = 20;
+
+        /* the last 32 colours of a picture are a player's */
+        void ofPlayer( const Lod & pictures, Sprite & s, const int player )
+        {
+            uint32_t n = 0;
+            uint8_t * const p = player < 8 ? pictures.load( "players.pal", n ) : nullptr;
+            if ( p && n >= 24 + 8 * 32 * 4 )
+                for ( int i = 0; i < 32; ++i ) {
+                    memcpy( s.rgb[224 + i], p + 24 + ( player * 32 + i ) * 4, 3 );
+                    paletteCount( s.rgb[224 + i][0], s.rgb[224 + i][1], s.rgb[224 + i][2], 20 );
+                }
+            bigFree( p );
+        }
+
         void drawBattle( const Band & b )
         {
             const Fight & f = t.fight;
@@ -660,8 +678,12 @@ namespace h3
                         shadeHex( b, t.aim.area[i], shade[1] );
                 }
                 drawSpots( b, true, 0 );
-                draw( b, *t.flag, static_cast<int>( t.clock / 120 ) % t.flag->frames, 28, 20, [] { Look l; l.flag = static_cast<uint8_t>( PAL_PLAYER + world().player ); return l; }() );
+                draw( b, *t.flag, static_cast<int>( t.clock / 120 ) % t.flag->frames, FLAG_X, FLAG_Y );
                 drawActor( b, t.hero );
+                if ( t.rival.s ) {
+                    draw( b, *t.flagTheir, static_cast<int>( t.clock / 120 ) % t.flagTheir->frames, FLAG_THEIR, FLAG_Y );
+                    drawActor( b, t.rival );
+                }
                 for ( int i = 0; i < f.count; ++i ) /* those who lie are under those who stand */
                     if ( t.actor[i].dead )
                         drawActor( b, t.actor[i] );
@@ -1721,10 +1743,11 @@ namespace h3
         t.luck = what.seed | 1;
         t.aim.about = t.aim.hex = t.aim.tail = -1;
         const Hero & h = world().hero();
-        FightSide side[2] = { fightSide( h ), {} };
+        FightSide side[2] = { fightSide( h ), what.hero ? fightSide( *what.hero ) : FightSide{} };
         for ( int s = 0; s < 2; ++s )
             memcpy( side[s].army, what.army[s], sizeof side[s].army );
         side[1].noMagic = what.hush;
+        side[1].book = false; /* he casts nothing yet */
         t.fight.begin( side[0], side[1], what.ground, what.shore, what.seed, what.siege, what.around );
         const Siege & siege = t.fight.siege;
         const SiegeFacts & walls = SIEGES[siege.type];
@@ -1767,6 +1790,10 @@ namespace h3
         }
         portraitName( h.id, name, sizeof name, true );
         ok = ok && t.face.load( a.pictures, name );
+        if ( ok && what.hero ) {
+            portraitName( what.hero->id, name, sizeof name, true );
+            ok = t.faceTheir.load( a.pictures, name );
+        }
         Image & cliff = t.cliff;
         for ( int i = 0; ok && i < t.fight.stones; ++i ) {
             const Obstacle & o = OBSTACLES[t.fight.stone[i].kind];
@@ -1808,15 +1835,22 @@ namespace h3
             ok = ( t.buttons[i] = spriteLoad( a.sprites, name ) ) != nullptr;
         }
         /* some of the files have a zero more in their names */
-        const bool odd = h.type == 10 || ( h.type >= 12 && h.type <= 15 );
-        snprintf( name, sizeof name, odd ? "ch0%d.def" : "ch%02d.def", h.type );
-        ok = ok && ( t.hero.s = spriteLoad( a.sprites, name ) ) && ( t.okay = spriteLoad( a.sprites, "iok6432.def" ) ) && ( t.small = spriteLoad( a.sprites, "cprsmall.def" ) )
+        const auto figure = [&]( Actor & o, const int type ) {
+            const bool odd = type == 10 || ( type >= 12 && type <= 15 );
+            snprintf( name, sizeof name, odd ? "ch0%d.def" : "ch%02d.def", type );
+            return ( o.s = spriteLoad( a.sprites, name ) ) != nullptr;
+        };
+        ok = ok && figure( t.hero, h.type ) && ( !what.hero || ( figure( t.rival, what.hero->type ) && ( t.flagTheir = spriteLoad( a.sprites, "cmflagr.def" ) ) ) );
+        ok = ok && ( t.okay = spriteLoad( a.sprites, "iok6432.def" ) ) && ( t.small = spriteLoad( a.sprites, "cprsmall.def" ) )
              && ( t.large = spriteLoad( a.sprites, "twcrport.def" ) ) && ( t.flag = spriteLoad( a.sprites, "cmflagl.def" ) ) && spriteLoad( a.sprites, "crcombat.def" )
              && ( t.wand = spriteLoad( a.sprites, "crspell.def" ) ) && swapSync();
         /* the plate is grey in the file, violet in the game */
         constexpr int GREYS[5] = { 100, 130, 160, 192, 224 };
         if ( ok ) {
             inksCount();
+            ofPlayer( a.pictures, *t.flag, world().player );
+            if ( what.hero )
+                ofPlayer( a.pictures, *t.flagTheir, what.hero->owner );
             if ( t.fight.side[0].book ) /* the spells' lights: fire, ice, lightning, life */
                 for ( const uint8_t( &c )[3] : LIGHTS )
                     for ( int k = 1; k < 5; ++k )
@@ -1830,7 +1864,7 @@ namespace h3
             inksFind();
             spritesRemap();
             lastError = nullptr;
-            for ( Image * i : { &t.back, &t.result, &t.bar, &t.plate, &t.face, &cliff } )
+            for ( Image * i : { &t.back, &t.result, &t.bar, &t.plate, &t.face, &t.faceTheir, &cliff } )
                 i->remap();
             for ( Image & i : t.piece )
                 i.remap();
@@ -1872,11 +1906,15 @@ namespace h3
             o.is.many = t.fight.f[i].was;
             settle( o );
         }
-        t.hero.is.x = -43;
-        t.hero.is.y = -19;
-        t.hero.rest = 4000;
-        play( t.hero, 0, 100, false );
-        settle( t.hero );
+        for ( Actor * const o : { &t.hero, &t.rival } )
+            if ( o->s ) {
+                o->left = o == &t.rival;
+                o->is.x = o->left ? RIVAL_X : HERO_X;
+                o->is.y = HERO_Y;
+                o->rest = o->left ? 6500 : 4000;
+                play( *o, 0, 100, false );
+                settle( *o );
+            }
         for ( int p = 0; p < PARTS && siege.fort; ++p )
             t.wall[p] = t.fight.wallFull( p );
         if ( siege.fort ) {
@@ -1904,7 +1942,7 @@ namespace h3
             return;
         sceneCover( t.cover );
         spellDrop();
-        for ( Image * i : { &t.back, &t.result, &t.bar, &t.plate, &t.good, &t.ill, &t.face } )
+        for ( Image * i : { &t.back, &t.result, &t.bar, &t.plate, &t.good, &t.ill, &t.face, &t.faceTheir } )
             i->drop();
         for ( Image & i : t.piece )
             i.drop();
@@ -1927,14 +1965,17 @@ namespace h3
         const uint32_t ms = t.automatic ? real * 2 : real;
         const int flag = static_cast<int>( t.clock / 120 );
         t.clock += real;
-        if ( static_cast<int>( t.clock / 120 ) != flag )
-            touch( 28, 20, t.flag->fullW, t.flag->fullH );
+        if ( static_cast<int>( t.clock / 120 ) != flag ) {
+            touch( FLAG_X, FLAG_Y, t.flag->fullW, t.flag->fullH );
+            if ( t.rival.s )
+                touch( FLAG_THEIR, FLAG_Y, t.flagTheir->fullW, t.flagTheir->fullH );
+        }
         if ( t.clock / 100 != ( t.clock - real ) / 100 )
             touchSpots();
-        for ( int i = 0; i <= t.fight.count; ++i ) {
-            Actor & a = i == t.fight.count ? t.hero : t.actor[i];
+        for ( int i = -2; i < t.fight.count; ++i ) {
+            Actor & a = i == -2 ? t.hero : i == -1 ? t.rival : t.actor[i];
             a.ms += ms;
-            const bool rests = &a == &t.hero ? !a.once : a.group == HOLDING;
+            const bool rests = i < 0 ? a.s && !a.once : a.group == HOLDING;
             if ( !rests || a.dead || a.hidden || t.over )
                 continue;
             a.rest = a.rest > ms ? a.rest - ms : 0;
@@ -1983,12 +2024,16 @@ namespace h3
             a.is.flag = a.dead ? 0 : t.idle && i == t.fight.now ? inkYellow : t.idle && i == t.aim.about ? PAL_WHITE : 0;
             settle( a );
         }
-        if ( t.hero.once && t.hero.s ) {
-            const Group * g = t.hero.s->find( t.hero.group );
-            if ( !g || t.hero.ms / t.hero.each >= g->count )
-                play( t.hero, 0, 100, false );
+        for ( Actor * const o : { &t.hero, &t.rival } ) {
+            if ( !o->s )
+                continue;
+            if ( o->once ) {
+                const Group * const g = o->s->find( o->group );
+                if ( !g || o->ms / o->each >= g->count )
+                    play( *o, 0, 100, false );
+            }
+            settle( *o );
         }
-        settle( t.hero );
         for ( int k = 0; k < 3; ++k )
             if ( t.tower[k].s && t.wall[TOWER_UPPER + k] )
                 settle( t.tower[k] );

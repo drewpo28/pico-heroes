@@ -483,15 +483,28 @@ namespace h3
             if ( win != 0xFF ) {
                 map.alsoUsual = u8();
                 skip( 1 );
-                static const uint8_t more[11] = { 0, 4, 5, 5, 3, 3, 3, 3, 0, 0, 4 };
-                if ( win > 10 )
+                if ( win > WIN_BRING )
                     bad = true;
-                else
-                    skip( more[win] + ( win < 2 ? idSize() : 0 ) );
+                if ( win == WIN_ART || win == WIN_ARMY )
+                    map.winWhat = static_cast<uint16_t>( ab ? u16() : u8() );
+                else if ( win == WIN_GOODS || win == WIN_BRING )
+                    map.winWhat = static_cast<uint16_t>( u8() );
+                if ( win == WIN_ARMY || win == WIN_GOODS )
+                    map.winMany = u32();
+                if ( ( win >= WIN_CITY && win <= WIN_BEAST ) || win == WIN_BRING )
+                    for ( uint8_t & i : map.winAt )
+                        i = static_cast<uint8_t>( u8() );
+                if ( win == WIN_CITY ) {
+                    map.winWhat = static_cast<uint16_t>( u8() );
+                    map.winMany = u8();
+                }
             }
             const uint32_t loss = u8();
-            if ( loss != 0xFF )
-                skip( loss < 2 ? 3 : 2 );
+            if ( loss < LOSS_TIME )
+                for ( uint8_t & i : map.lossAt )
+                    i = static_cast<uint8_t>( u8() );
+            else if ( loss != 0xFF )
+                map.lossDays = static_cast<uint16_t>( u16() );
             map.loss = static_cast<uint8_t>( loss );
             const bool teams = u8();
             for ( uint8_t & i : map.team )

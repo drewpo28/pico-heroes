@@ -309,6 +309,7 @@ namespace h3
         char name[64]; /* of the other side */
         bool around;   /* they stand around the hero's army */
         bool hush;     /* no magic there */
+        const Hero * hero; /* theirs; nullptr */
     };
     enum Outcome
     {
@@ -319,6 +320,23 @@ namespace h3
     const Battle * worldBattle(); /* to be fought now, once; nullptr: none */
     /* how it ended: what is left of the two armies, the experience for it */
     void worldFought( Outcome how, const Force * mine, const Force * theirs, int experience );
+    /* ---- the end of the game ---- */
+    enum Ending : uint8_t
+    {
+        GOES_ON,
+        WON,
+        LOST
+    };
+    bool worldJudge();    /* when nothing waits: is it over, by the usual rules and the map's; true: worldAsks() has something to say of it */
+    Ending worldEnding(); /* when that was read */
+    struct Result
+    {
+        int days, base, points; /* base: without the difficulty */
+        int difficulty;
+        char rank[26]; /* the creature that is as good */
+    };
+    int scoreCreature( int points ); /* scores.cpp */
+    Result worldResult(); /* as it stands now */
     void worldMana( int left ); /* the chosen hero's, after a battle */
     void worldMachines( int left ); /* the same; before worldFought() */
     int worldNext();                          /* the next one that can still go today, -1 */

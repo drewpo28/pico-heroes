@@ -147,16 +147,16 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    (DV, 504 MHz)**: `src/app`, `src/core/world`, `panel`, `town`. `build-host/h3town` checks a town on the PC.
    HoMM3's own main menu (`mainmenu`) and the pointer that shows what a click does, with the days of the
    way (`pointerFrame`): hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS). The way is counted 200 tiles a
-   frame while the pointer rests; `h3host` checks it against the click. Load game and high scores only say
-   that there are none yet.
+   frame while the pointer rests; `h3host` checks it against the click. Load game and high scores
+   came with their stages.
    The game's own screen to choose a scenario (`scenario`): the list with its sizes and orders, the card,
    the difficulty, which sets the resources at the start. hw-confirmed 2026-12-23 (DV, 252 MHz): 1.8 s to
    open. The beginnings of the 159 maps are read once, 2.5 s, and kept in `/pico-heroes3/maps.bin`
    (11 ms) till the files change. `build-host/h3choose` checks it on the PC. Seen on the board: a size,
    an order, a difficulty, a letter, End, a row, a double click, the list's slider (its arrow and a click
    on its way), Begin, Back, and there from a game; dragging the slider NOT hw-tested. Not there: the advanced options (the player is the
-   first a person may be), a random map. The special victory and loss conditions are shown, the game
-   does not know them yet.
+   first a person may be), a random map. The special victory and loss conditions are shown; the game
+   knows them since stage 8.
    Several heroes and the tavern (`world`, `meet`, `town`): hw-confirmed 2026-12-23 (DV, 252 MHz): the
    tavern, hiring, a hero into the garrison and out of it, two on the map, their meeting and a stack given
    over. Up to 8 on the map, 16 in all; each keeps his way. The map's own heroes are all the player's from
@@ -315,11 +315,24 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    the banks' order.
    hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS): the first day's event, a guard of the border, an imp cache lost and won, with its treasure (a window in 48-51 ms,
    the battle in 735), digging where one cannot. NOT hw-tested: the other places of this stage, other boards.
-   Not there: the puzzle and the list of quests (13), a quest for a hero of another player cannot be done yet (10), what else a grail does in some towns (11).
+   Not there: the puzzle and the list of quests (13), what else a grail does in some towns (11).
    With it: a new building appears in the town as in the original (after VCMI: it fades in for half a second, its line glows from white to dark and back, a second more;
    one that takes another's place has the line only), hw-confirmed 2026-12-23 (DV); harpies strike where they flew to and then go home (they were drawn at home for the
    blow; hw-confirmed 2026-12-23, DV); the panel's skills follow the artifacts; the field's lines were written two rows past its picture's memory.
-8. **The end of a game**: a victory and a defeat by the usual rule and by the map's own, seven days without a town, the high scores.
+8. **The end of a game**. **Done** (`world`, `film`, `scores`). The usual rule: no enemy has a town or a hero; the player has neither, or no town for seven days (the
+   original's words each day). The map's own eleven victories and three defeats, for whom the map says so and with or without the usual one. For that the heroes of the
+   other players who stand on the map can be fought: an army, skills and artifacts the same each time, their figure, flag and portrait in the battle, their artifacts go to
+   the winner; a quest for such a hero can be done too (by the code, NOT tested apart). They cast nothing till stage 10. Who has lost everything is told of once.
+   The points are counted as VCMI does. Then the original's film: the dragon and its round with the figures over it, a name, the table; at a defeat the guillotine.
+   `film.cpp` reads Smacker (after libsmacker), pictures only: loose `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` or all of `VIDEO.VID` in `/heroes3/data`; on the PC every
+   frame is the same as ffmpeg's. Without the films a victory has its figures on black, a defeat goes to the menu. The table, 100 lines, is in `/pico-heroes3/scores.bin`;
+   the page for campaigns is empty till 13. In the saves STAT is at stage 8: who is out, days without a town, the hero not to be lost; older games go on.
+   On the PC: `h3ends` wins and loses each map in each way it knows (all 159, nothing wrong; 40 under the sanitizers), `h3scores` the table, the films, the screens.
+   hw-confirmed 2026-12-23 (DV, 252 MHz): time run out, a treasure of gold (the day and the gold were written into the memory by the probe), both films, 10 frames a
+   second (a frame takes 70-105 ms, so there is little to spare; once 0.43 s, where the round begins), the ending without films, a name, the table (0.7 s to open) after a
+   restart, its reset, a battle with an enemy hero played by the computer for both, a new and an older saved game. NOT hw-tested: `VIDEO.VID` itself, the other
+   conditions, other boards.
+   Not there: the sound of the films (12).
 9. **The sea**: boats, shipyards, whirlpools, what floats, battles on ships, Navigation. **Spells on the map**, magic plains and cursed ground.
 10. **The computer players**: their heroes and towns, the turn of each, allies, their moves on the map (after VCMI's Nullkiller in small), casting and moving in
     battles after VCMI's BattleAI; surrender; creatures that join or flee, Diplomacy.
@@ -342,8 +355,8 @@ What a hero can come to and only reads "nothing happens yet", or that does not w
 | 7 (done) | creature bank 143/1215, obelisk 126/1050, crypt 97/277, keymaster 87/280, border guard 73/217, event 67/484, seer 66/265, dragon utopia 55/74, garrison 53/168 + 25/70, pyramid 41/60, border gate 32/72, abandoned mine 32/94, quest guard 31/114, Pandora's box 20/46, grail 20/20 |
 | 9 | flotsam 90/2019, shipyard 81/330, sea chest 80/826, survivor 72/362, shipwreck 69/401, whirlpool 62/224, mermaid 59/133, one-way monoliths 59/193 (on land, with stage 6), derelict ship 58/170, sirens 57/107, buoy 56/209, lighthouse 54/83, boat 41/118, bottle 15/29, cursed ground 53/382, magic plains 41/413 |
 
-A tenth or more of the first level is water on 99 maps. 51 maps have a victory of their own (a hero defeated 14, a town taken 5, creatures killed 7, an artifact 5,
-all dwellings 5, all mines 4, a grail or a building 7, the rest 4), 19 a defeat of their own (a town, a hero, a day).
+A tenth or more of the first level is water on 99 maps. 51 maps have a victory of their own (a town taken 14, creatures killed 7, a grail's building 6, a hero defeated 5,
+an artifact 5, all dwellings 5, all mines 4, an army 2, resources, a town built up and an artifact brought 1 each), 19 a defeat of their own (a day 15, a town 2, a hero 2).
 
 The rules:
 
@@ -353,10 +366,10 @@ The rules:
 | Movement | ground, roads, the slowest creature | the native ground (11), sea (9), flying and walking on water (9) |
 | Magic | all of battle | Summon and Scuttle Boat, Visions, View Earth and Air, Disguise, Fly, Water Walk, Dimension Door, Town Portal (9) |
 | Creatures | 25 qualities, wards against magic | hate, fear, stone gaze, blinding, curses, disease, acid, death stare of numbers, rebirth, fire shield, mana drain, casters (genies, ogre magi, pit lords raising demons, enchanters), crystals of the dragons (11) |
-| Battle | walls, towers, moat, machines, tactics | the enemy hero with his spells, surrender (10), a quick battle by the rules alone (10) |
+| Battle | walls, towers, moat, machines, tactics | the enemy hero's spells, surrender (10), a quick battle by the rules alone (10) |
 | Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower | shipyard (9); Brotherhood of the Sword, stables, fountain of fortune, treasury, Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11) |
-| Players | one person; other colours' towns only stand there | turns of others, allies, giving resources (10) |
-| Screens | | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13), high scores (8) |
+| Players | one person; other colours' towns and heroes only stand there | turns of others, allies, giving resources (10) |
+| Screens | high scores | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13) |
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

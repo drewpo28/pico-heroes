@@ -1368,8 +1368,8 @@ namespace h3
     /* a .fnt: 32 bytes (the height is the sixth), 256 x { left, width, right }, 256 offsets, a byte a pixel: 0, 1 shadow, 255 */
     bool textLoad( const Lod & pictures )
     {
-        static const char * const names[LETTERS] = { "smalfont.fnt", "medfont.fnt", "bigfont.fnt", "tiny.fnt" };
-        for ( int l = 0; l < LETTERS; ++l ) {
+        static const char * const names[LETTERS] = { "smalfont.fnt", "medfont.fnt", "bigfont.fnt", "tiny.fnt", "hiscore.fnt" };
+        for ( int l = 0; l < HIGH; ++l ) {
             bigFree( font[l] );
             font[l] = pictures.load( names[l], fontBytes[l] );
             if ( font[l] && fontBytes[l] < 32 + 256 * 16 ) {
@@ -1378,6 +1378,16 @@ namespace h3
             }
         }
         return font[SMALL] && font[MEDIUM] && font[BIG];
+    }
+
+    void textHigh( const Lod * const pictures )
+    {
+        bigFree( font[HIGH] );
+        font[HIGH] = pictures ? pictures->load( "hiscore.fnt", fontBytes[HIGH] ) : nullptr;
+        if ( font[HIGH] && fontBytes[HIGH] < 32 + 256 * 16 ) {
+            bigFree( font[HIGH] );
+            font[HIGH] = nullptr;
+        }
     }
 
     int textHeight( const Letters l )
@@ -1392,9 +1402,13 @@ namespace h3
     }
 
     /* the font that stands for this one while a piece of the scaled picture is drawn; nullptr: itself */
+    static Letters smaller( const Letters l )
+    {
+        return l == SMALL ? TINY : l == MEDIUM ? SMALL : l == HIGH ? BIG : MEDIUM;
+    }
     static const uint8_t * instead( const Letters l )
     {
-        return !later.on || l == TINY ? nullptr : font[l == SMALL ? TINY : l == MEDIUM ? SMALL : MEDIUM];
+        return !later.on || l == TINY ? nullptr : font[smaller( l )];
     }
 
     int textWidth( const char * s, const Letters l )
@@ -1433,7 +1447,7 @@ namespace h3
                 memcpy( later.chars + later.used, s, n );
                 later.text[later.texts++] = { static_cast<int16_t>( x * 4 / 5 ), static_cast<int16_t>( y * 4 / 5 + ( f[5] * 4 / 5 - own[5] + 1 ) / 2 ),
                                               static_cast<int16_t>( later.used ), static_cast<uint8_t>( n ), colour,
-                                              static_cast<uint8_t>( l == SMALL ? TINY : l == MEDIUM ? SMALL : MEDIUM ), static_cast<uint8_t>( later.covers ) };
+                                              static_cast<uint8_t>( smaller( l ) ), static_cast<uint8_t>( later.covers ) };
                 later.used += n;
                 return;
             }

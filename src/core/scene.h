@@ -89,11 +89,13 @@ namespace h3
         MEDIUM,
         BIG,
         TINY, /* only instead of SMALL in the scaled picture */
+        HIGH, /* there only after textHigh() */
         LETTERS
     };
     /* In the scaled picture a text is not scaled: it is put in after, in the next smaller of the game's fonts,
      * whose pixels stay whole. That one is narrower than the scaled letters, so all places stay. */
     bool textLoad( const Lod & pictures ); /* all of them */
+    void textHigh( const Lod * pictures ); /* the largest ones, for a while; nullptr: they go */
     void textCover( int x, int y, int w, int h ); /* what is drawn now hides the texts drawn before it there */
     int textHeight( Letters l );
     int textWidth( const char * s, Letters l = SMALL );
