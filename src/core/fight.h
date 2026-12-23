@@ -10,7 +10,8 @@
 namespace h3
 {
     constexpr int HEX_COLS = 17, HEX_ROWS = 11, HEXES = HEX_COLS * HEX_ROWS; /* the first and the last column are not stood on */
-    constexpr int FIGHTERS = 2 * ARMY, NO_HEX = 255, HERE_ALL = 255;
+    constexpr int GUESTS = 6; /* those that magic makes, in a battle */
+    constexpr int FIGHTERS = 2 * ARMY + GUESTS, NO_HEX = 255, HERE_ALL = 255;
 
     /* what a creature does beside its numbers: bits */
     enum Does : uint32_t
@@ -38,12 +39,32 @@ namespace h3
         DRAINS = 1 << 20,
         STARES = 1 << 21
     };
+    enum Ward : uint16_t /* against magic: bits */
+    {
+        NO_MIND = 1 << 0,
+        NO_FIRE = 1 << 1,
+        NO_BLIND = 1 << 2,
+        OF_WATER = 1 << 3,
+        OF_AIR = 1 << 4,
+        OF_EARTH = 1 << 5,
+        OF_FIRE = 1 << 6,
+        AURA = 1 << 7, /* those beside it resist too */
+        MIRROR = 1 << 8,
+        CHEAPER = 1 << 9, /* its hero's spells */
+        DEARER = 1 << 10  /* the enemy's */
+    };
     struct Nature
     {
         uint32_t does;
         int8_t morale, luck;
         uint8_t cut;     /* %: of the enemy's defense */
         uint8_t missile; /* in MISSILES, 255: none, or a ray */
+        uint8_t level;   /* 1..7 */
+        uint8_t king;    /* 1..: the slayers' prey */
+        uint8_t above;   /* spells up to this level do nothing to it */
+        uint8_t resist;  /* %: that a spell does nothing */
+        uint8_t less;    /* %: of the spells' damage */
+        uint16_t ward;   /* Ward */
     };
     extern const Nature NATURES[CREATURES];
     extern const char MISSILES[][9];
@@ -62,6 +83,16 @@ namespace h3
     extern const int OBSTACLE_KINDS;
     extern const int16_t OBSTACLE_TILES[];
 
+    enum Charm : uint8_t /* the spells that matter by name, by their numbers */
+    {
+        QUICKSAND = 10, LAND_MINE, FORCE_FIELD, FIRE_WALL, EARTHQUAKE, MAGIC_ARROW, ICE_BOLT, LIGHTNING, IMPLOSION, CHAIN, FROST_RING, FIREBALL, INFERNO, METEORS, DEATH_RIPPLE,
+        DESTROY_UNDEAD, ARMAGEDDON, SHIELD, AIR_SHIELD, FIRE_SHIELD, FROM_AIR, FROM_FIRE, FROM_WATER, FROM_EARTH, ANTI_MAGIC, DISPEL, MAGIC_MIRROR, CURE, RESURRECTION,
+        ANIMATE_DEAD, SACRIFICE, BLESS, CURSE, BLOODLUST, PRECISION, WEAKNESS, STONE_SKIN, DISRUPTING_RAY, PRAYER, MIRTH, SORROW, FORTUNE, MISFORTUNE, HASTE, SLOW, SLAYER,
+        FRENZY, TITANS_BOLT, COUNTERSTRIKE, BERSERK, HYPNOTIZE, FORGETFULNESS, BLIND, TELEPORT, REMOVE_OBSTACLE, CLONE, FIRE_ELEMENTAL, EARTH_ELEMENTAL, WATER_ELEMENTAL, AIR_ELEMENTAL
+    };
+    static_assert( AIR_ELEMENTAL == SPELLS - 1, "the spells' numbers" );
+    constexpr int CHARMS = BLIND + 1 - SHIELD; /* those that last on a stack */
+
     struct Fighter
     {
         uint16_t who, many, was; /* was: at the start; many 0: dead */
@@ -69,7 +100,21 @@ namespace h3
         uint8_t side, slot, at;  /* at: its head's hex; the tail of a wide one is behind */
         uint8_t shots, answers;  /* left */
         bool waited, acted, defends, cheered;
+        /* of magic */
+        uint8_t turns[CHARMS], grade[CHARMS]; /* rounds to go, and how well it was cast */
+        int16_t rays;   /* of the defense, for good */
+        uint16_t risen; /* of many: only till the end of the battle */
+        bool guest;     /* made by magic: not of the army */
+        uint8_t stays;  /* a clone: rounds to go; 0: no clone */
     };
+    struct Spot /* something of magic on the field */
+    {
+        uint8_t id;   /* QUICKSAND .. FIRE_WALL */
+        uint8_t at, hexes, hex[3];
+        uint8_t turns; /* 255: for the whole battle */
+        uint8_t grade, side;
+    };
+    constexpr int SPOTS = 24;
 
     enum Told : uint8_t
     {
@@ -88,6 +133,16 @@ namespace h3
         TOLD_LUCK,
         TOLD_DEATH_BLOW,
         TOLD_ROUND,
+        TOLD_CAST,   /* sum: the spell, to: where, from: the hex of the second choice */
+        TOLD_CHARM,  /* whom: it is under the spell sum now */
+        TOLD_RESIST, /* whom */
+        TOLD_RISE,   /* whom: sum of life, killed: how many stood up */
+        TOLD_JUMP,   /* who, from, to */
+        TOLD_COME,   /* who: a new one */
+        TOLD_GO,     /* who: a clone is no more */
+        TOLD_FADE,   /* who: the spell sum is over */
+        TOLD_SPOTS,  /* what lies on the field is another */
+        TOLD_TRAP,   /* who, to, sum: which spell's */
         TOLD_OVER
     };
     struct Tell
@@ -118,6 +173,18 @@ namespace h3
         Force army[ARMY];
         bool hero;
         int attack, defense;
+        /* his magic */
+        bool book;
+        int power, mana, sorcery;
+        uint8_t magic[4], spells[9];
+    };
+    enum Wants : uint8_t /* what a spell is to be aimed at */
+    {
+        WANTS_NOTHING, /* it is cast at once */
+        WANTS_STACK,
+        WANTS_HEX,
+        WANTS_STONE,
+        WANTS_TWO /* a stack, then another one, or a place */
     };
 
     struct Fight
@@ -131,6 +198,7 @@ namespace h3
         struct
         {
             uint8_t kind, at;
+            bool gone;
         } stone[12];
         int stones;
         int round, now; /* now: whose turn, -1: it is over */
@@ -139,9 +207,13 @@ namespace h3
         int8_t morale[2]; /* of the armies, without the creatures' own */
         uint8_t last;     /* the side that went last */
         uint32_t seed;
+        Spot spot[SPOTS];
+        int spots;
+        bool cast[2];   /* this round */
+        uint8_t summons; /* the only spell of the elementals for this battle, 0 */
         uint8_t far[HEXES], by[HEXES]; /* for the one whose turn it is: hexes to go, the hex before */
 
-        Tell tell[128]; /* what happened since tells was put to 0 */
+        Tell tell[160]; /* what happened since tells was put to 0 */
         int tells;
 
         void begin( const FightSide & left, const FightSide & right, uint8_t ground, bool shore, uint32_t seed );
@@ -169,7 +241,29 @@ namespace h3
         /* the damage of i to j: the least and the most */
         void guess( int i, int j, bool shot, int walked, int & low, int & high ) const;
         int spirits( int i ) const; /* its morale */
-        int left( int side ) const; /* stacks alive */
+        int left( int side ) const; /* stacks alive, without the guests */
+        /* ---- magic: cast.cpp ---- */
+        bool under( int i, int id ) const
+        {
+            return f[i].turns[id - SHIELD] != 0;
+        }
+        int effect( int i, int id ) const /* 0: it is not under it */
+        {
+            return under( i, id ) ? worldSpell( id ).effect[f[i].grade[id - SHIELD]] : 0;
+        }
+        int team( int i ) const { return f[i].side ^ under( i, HYPNOTIZE ); } /* who leads it now */
+        bool foe( int i, int j ) const { return i != j && ( under( i, BERSERK ) || team( i ) != team( j ) ); }
+        int grade( int side, int id ) const; /* 0..3 */
+        int price( int side, int id ) const;
+        Wants wants( int id ) const; /* of the one whose turn it is */
+        const char * cannot( int id ) const; /* why it cannot be cast now; nullptr: it can */
+        bool aims( int id, int hex ) const;             /* a good first choice */
+        bool aimsNext( int id, int hex, int to ) const; /* and a second one */
+        bool castSpell( int id, int hex = NO_HEX, int to = NO_HEX ); /* false: nothing happened */
+        int area( int id, int grade, int hex, uint8_t * to ) const;  /* its hexes: at most 19 */
+        int lying( int hex, int side ) const; /* the dead or thinned out one there, -1 */
+        int spellDamage( int id, int grade, int side, int j ) const;
+        int spotAt( int hex ) const;
 
     private:
         uint32_t dice();
@@ -184,8 +278,24 @@ namespace h3
         int hurt( int j, int damage );
         void strike( int i, int j, bool shot, int hex, int walked );
         void go( int i, int to );
+        /* ---- */
+        void dicesOf( int i, int & low, int & high ) const; /* of one of them */
+        int strength( int i, int j, bool shot ) const;
+        int guard( int i ) const;
+        bool takes( int id, int grade, int j ) const;
+        bool resists( int j );
+        void charm( int j, int id, int turns, int grade );
+        void wither( int j, int mood ); /* the spells on it: -1 the bad ones, 1 the good ones, 0 all */
+        void damage( int i, int j, int sum );
+        void raise( int j, int64_t life, bool forNow );
+        bool trap( int i, int from ); /* it came from there to its hex; true: no further */
+        int stoneAt( int hex, uint8_t * to, int & n ) const; /* its number, -1; and all of its hexes */
+        int mine() const { return team( now ); }
+        int newcomer( int who, int many, int side, int hex );
+        void fade(); /* a round is over */
     };
 
+    int spellMood( int id ); /* 1 for his own, -1 against the enemy, 0: neither */
     int hexNear( int hex, int dir ); /* 0 up and left, then clockwise; -1: none */
     int hexFar( int a, int b );
     inline bool hexField( const int hex )

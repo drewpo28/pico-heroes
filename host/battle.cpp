@@ -1,6 +1,6 @@
 /*
  * pico-heroes3 - battles on the PC: h3battle DATA-DIR MAP OUT-DIR [FROM TO]; FROM -1: the map's part,
- * from 200 on: each three of the creatures. Many battles that the computer fights with
+ * from 200 on: each three of the creatures, from 300 on: each spell. Many battles that the computer fights with
  * itself, by the rules alone; then some on the screen, with a look at the picture after every step.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -10,6 +10,7 @@
 #include <string>
 
 #include "../src/core/battle.h"
+#include "../src/core/book.h"
 #include "../src/core/fight.h"
 #include "../src/core/scene.h"
 #include "platform.h"
@@ -49,6 +50,39 @@ namespace
         s.hero = true;
         s.attack = roll( 10 );
         s.defense = roll( 10 );
+        s.book = true;
+        s.power = roll( 16 );
+        s.mana = 200;
+        s.sorcery = roll( 4 );
+        for ( uint8_t & m : s.magic )
+            m = static_cast<uint8_t>( roll( 4 ) );
+        memset( s.spells, 255, sizeof s.spells );
+    }
+
+    int casts[SPELLS];
+    /* a spell at random, at a random place that will do; what it says of itself is looked at */
+    void someSpell( Fight & f, const int number )
+    {
+        const int id = QUICKSAND + roll( SPELLS - QUICKSAND ), me = f.team( f.now );
+        if ( f.cannot( id ) )
+            return;
+        const Wants w = f.wants( id );
+        int first = NO_HEX, second = NO_HEX;
+        for ( int i = 0; i < 400 && w != WANTS_NOTHING; ++i ) {
+            const int h = roll( HEXES ), to = roll( HEXES );
+            if ( w == WANTS_TWO ? f.aimsNext( id, h, to ) : f.aims( id, h ) ) {
+                first = h;
+                second = w == WANTS_TWO ? to : NO_HEX;
+                break;
+            }
+        }
+        if ( w != WANTS_NOTHING && first == NO_HEX )
+            return;
+        const int mana = f.side[me].mana, price = f.price( me, id );
+        const bool done = f.castSpell( id, first, second );
+        check( done && f.cast[me] == ( f.cast[me] || f.winner >= 0 ) && f.side[me].mana == mana - price, "a spell is cast", number, id );
+        check( f.tells > 0 && f.tell[0].what == TOLD_CAST && f.tell[0].sum == id, "a spell is told", number, id );
+        ++casts[id];
     }
 
     void whole( const Fight & f, const int number )
@@ -57,7 +91,7 @@ namespace
         for ( int i = 0; i < f.count; ++i ) {
             const Fighter & t = f.f[i];
             const int full = worldCreature( t.who ).hp;
-            check( t.many <= t.was && ( t.many ? t.hp > 0 && t.hp <= full : t.hp == 0 ), "a stack's life", number, i );
+            check( t.many <= t.was && t.risen <= t.many && ( t.many ? t.hp > 0 && t.hp <= full : t.hp == 0 ), "a stack's life", number, i );
             if ( !t.many )
                 continue;
             for ( const int h : { static_cast<int>( t.at ), f.tail( i ) } )
@@ -68,8 +102,11 @@ namespace
                 }
         }
         if ( f.now >= 0 )
-            check( f.f[f.now].many && !f.f[f.now].acted == !f.f[f.now].cheered, "whose turn", number, f.now );
-        check( f.tells < 128, "too much to tell", number, f.tells );
+            check( f.f[f.now].many && !f.under( f.now, BLIND ) && !f.f[f.now].acted == !f.f[f.now].cheered, "whose turn", number, f.now );
+        for ( int i = 0; i < f.spots; ++i )
+            for ( int k = 0; k < f.spot[i].hexes; ++k )
+                check( hexField( f.spot[i].hex[k] ) && f.blocked[f.spot[i].hex[k]] == ( f.spot[i].id == FORCE_FIELD ), "a spot", number, f.spot[i].id );
+        check( f.tells < 160, "too much to tell", number, f.tells );
     }
 
     void rules( const int battles )
@@ -87,6 +124,14 @@ namespace
             int k = 0;
             for ( ; f.winner < 0 && k < 5000; ++k ) {
                 f.tells = 0;
+                if ( n % 2 && !roll( 3 ) ) {
+                    someSpell( f, n );
+                    whole( f, n );
+                    most = std::max( most, f.tells );
+                    if ( f.winner >= 0 )
+                        break;
+                    f.tells = 0;
+                }
                 Order o = f.think();
                 if ( !roll( 20 ) && !f.f[f.now].waited )
                     o = { DO_WAIT, 0, 0 }, ++waits;
@@ -102,7 +147,7 @@ namespace
                 if ( !done )
                     break;
             }
-            check( f.winner >= 0 && f.left( 1 - f.winner ) == 0 && f.left( f.winner ) > 0, "the end", n, f.round );
+            check( f.winner >= 0 && f.left( 1 - f.winner ) == 0 && ( n % 2 || f.left( f.winner ) > 0 ), /* a spell may kill all */ "the end", n, f.round );
             if ( f.winner < 0 )
                 printf( "  battle %d: %d rounds, stacks %d and %d\n", n, f.round, f.left( 0 ), f.left( 1 ) );
             wins += f.winner == 0;
@@ -110,8 +155,91 @@ namespace
             rounds += f.round;
             longest = std::max( longest, f.round );
         }
+        for ( int id = QUICKSAND; id < SPELLS; ++id )
+            check( casts[id] > ( id == EARTHQUAKE ? -1 : 5 ), "each spell is cast", id, casts[id] );
         printf( "%d battles: the left side won %d; %.1f rounds, %d at most; %.1f turns, %d blows, %d shots, %d waits; told %.1f a turn, %d at most\n", battles, wins,
                 double( rounds ) / battles, longest, double( acts ) / battles, strikes, shots, waits, double( tells ) / std::max( acts, 1L ), most );
+    }
+
+    /* each spell, by the numbers of the game's table */
+    void spells()
+    {
+        static Fight f;
+        const auto begin = [&]( const int who, const int many, const int whom, const int size, const int grade ) {
+            FightSide a = {}, b = {};
+            for ( int i = 0; i < ARMY; ++i )
+                a.army[i] = b.army[i] = { NOBODY, 0 };
+            a.army[0] = { static_cast<uint16_t>( who ), static_cast<uint16_t>( many ) };
+            b.army[0] = { static_cast<uint16_t>( whom ), static_cast<uint16_t>( size ) };
+            a.hero = a.book = true;
+            a.power = 5;
+            a.mana = 100;
+            memset( a.magic, grade, sizeof a.magic );
+            memset( a.spells, 255, sizeof a.spells );
+            f.begin( a, b, 5, false, 5 );
+            f.stones = 0;
+            memset( f.blocked, 0, sizeof f.blocked );
+            while ( f.now >= 0 && f.f[f.now].side )
+                f.act( { DO_DEFEND, 0, 0 } );
+            f.cast[0] = false;
+            f.tells = 0;
+        };
+        const auto life = [&]( const int i ) { return f.f[i].many ? ( f.f[i].many - 1 ) * worldCreature( f.f[i].who ).hp + f.f[i].hp : 0; };
+        const auto hit = [&]( const int id, const int whom, const int grade, const int want ) {
+            begin( 0, 10, whom, 100, grade );
+            const int before = life( 1 );
+            const bool done = f.castSpell( id, f.wants( id ) == WANTS_NOTHING ? static_cast<int>( NO_HEX ) : f.f[1].at );
+            check( ( done == ( want > 0 ) || f.wants( id ) != WANTS_STACK ) && before - life( 1 ) == want, worldSpell( id ).name, before - life( 1 ), want );
+        };
+        hit( MAGIC_ARROW, 56, 0, 60 );
+        hit( MAGIC_ARROW, 56, 3, 80 );
+        hit( ICE_BOLT, 56, 2, 120 );
+        hit( ICE_BOLT, 114, 0, 220 ); /* a fire elemental */
+        hit( ICE_BOLT, 115, 0, 0 );
+        hit( LIGHTNING, 112, 1, 270 );
+        hit( LIGHTNING, 32, 1, 67 ); /* an iron golem: half */
+        hit( IMPLOSION, 58, 3, 675 );
+        hit( FIREBALL, 52, 1, 0 ); /* an efreet */
+        hit( INFERNO, 58, 1, 70 );
+        hit( ARMAGEDDON, 83, 3, 0 ); /* a black dragon */
+        hit( ARMAGEDDON, 58, 3, 370 );
+        hit( DEATH_RIPPLE, 58, 1, 0 );
+        hit( DESTROY_UNDEAD, 58, 1, 60 );
+        hit( TITANS_BOLT, 58, 0, 600 );
+        begin( 12, 10, 58, 100, 1 ); /* angels */
+        int low, high, l2, h2;
+        f.guess( 0, 1, false, 0, low, high );
+        check( f.speed( 0 ) == 12 && f.castSpell( HASTE, f.f[0].at ) && f.speed( 0 ) == 15, "haste", f.speed( 0 ) );
+        check( !f.castSpell( BLESS, f.f[0].at ), "one spell a round" );
+        f.cast[0] = false;
+        check( f.castSpell( SLOW, f.f[1].at ) && f.speed( 1 ) == worldCreature( 58 ).speed * 3 / 4, "slow", f.speed( 1 ) );
+        begin( 0, 10, 56, 100, 3 );
+        f.guess( 0, 1, false, 0, low, high );
+        check( f.wants( BLESS ) == WANTS_NOTHING && f.castSpell( BLESS ), "bless on all" );
+        f.guess( 0, 1, false, 0, l2, h2 );
+        check( l2 == h2 && h2 == high + 10, "bless", l2, high ); /* 1-3 each: 4 */
+        begin( 0, 10, 2, 50, 1 );
+        check( f.aims( BLIND, f.f[1].at ) && f.castSpell( BLIND, f.f[1].at ) && f.f[f.now].side == 0, "blind" );
+        for ( int i = 0; i < 4; ++i ) {
+            f.act( { DO_DEFEND, 0, 0 } );
+            check( f.f[f.now].side == 0, "the blind do nothing", i );
+        }
+        f.act( { DO_DEFEND, 0, 0 } );
+        check( !f.under( 1, BLIND ), "blindness passes" );
+        begin( 0, 40, 58, 5, 1 );
+        f.f[0].many = 10; /* thirty fell: 5 * 50 + 40 of life come back, for this battle */
+        check( f.castSpell( RESURRECTION, f.f[0].at ) && f.f[0].many == 39 && f.f[0].risen == 29, "resurrection", f.f[0].many, f.f[0].risen );
+        begin( 0, 10, 58, 5, 1 );
+        check( f.castSpell( FIRE_ELEMENTAL ) && f.count == 3 && f.f[2].many == 10 && f.f[2].who == 114 && f.left( 0 ) == 1, "elementals", f.f[2].many );
+        begin( 0, 10, 0, 5, 1 );
+        check( f.castSpell( HYPNOTIZE, f.f[1].at ) && f.team( 1 ) == 0 && !f.foe( 0, 1 ), "hypnosis" );
+        begin( 0, 10, 0, 5, 1 );
+        check( f.castSpell( CLONE, f.f[0].at ) && f.f[2].many == 10 && f.f[2].stays == 5, "a clone" );
+        begin( 0, 10, 56, 5, 1 );
+        check( f.castSpell( FORCE_FIELD, 93 ) && f.blocked[93] && f.spots == 1, "a force field" );
+        for ( int i = 0; i < 6; ++i )
+            f.act( { DO_DEFEND, 0, 0 } );
+        check( !f.blocked[93] && !f.spots, "it passes", f.spots );
     }
 
     /* the numbers of the original's texts */
@@ -185,6 +313,113 @@ namespace
         }
     }
 
+    /* the hero of the map knows everything */
+    void wizard( const int power, const int grade )
+    {
+        Hero & h = const_cast<World &>( world() ).list[world().now];
+        h.book = true;
+        h.mana = 990;
+        h.skill[2] = static_cast<uint8_t>( power );
+        memset( h.magic, grade, sizeof h.magic );
+        memset( h.spells, 255, sizeof h.spells );
+    }
+
+    /* the book over the battle: a spell is chosen by a click; -1: none */
+    int fromBook( const Archives & a, const int number, const bool keep )
+    {
+        battleKey( 'c' );
+        if ( !battleBook() )
+            return -1;
+        check( bookOpen( a, &battleFight() ), "the book in a battle", number );
+        same( "the book over the battle", 0, number );
+        if ( keep )
+            save( "book" + std::to_string( number ) );
+        const char *title, *text;
+        for ( int i = 0; i < 200 && !bookDone(); ++i ) {
+            if ( !roll( 6 ) )
+                bookTurn( roll( 3 ) - 1 );
+            if ( !roll( 12 ) )
+                bookSchool( 1 );
+            bookMouse( 90 + 117 + roll( 390 ), 92 + roll( 290 ), true, 0 );
+            if ( bookSays( title, text ) )
+                check( battleFight().cannot( QUICKSAND + 5 ) == nullptr ? strstr( text, "\n\n" ) != nullptr : true, "why not", number );
+        }
+        same( "the book, turned", 1, number );
+        const int id = bookChosen();
+        bookClose();
+        touchAll();
+        return id;
+    }
+
+    /* one spell, shown from its beginning to its end */
+    void oneSpell( const Archives & a, const int id, const int grade )
+    {
+        Battle w = {};
+        for ( int s = 0; s < 2; ++s )
+            for ( int i = 0; i < ARMY; ++i ) {
+                static const uint16_t who[2][ARMY] = { { 2, 6, 26, 60, 34, 10, 14 }, { 56, 4, 32, 92, 18, 40, 58 } };
+                w.army[s][i] = { who[s][i], static_cast<uint16_t>( 40 / ( 1 + i ) ) };
+            }
+        if ( id == RESURRECTION || id == SACRIFICE || id == ANIMATE_DEAD )
+            w.army[0][1] = { static_cast<uint16_t>( id == ANIMATE_DEAD ? 56 : 0 ), 3 };
+        w.ground = static_cast<uint8_t>( id % 8 );
+        w.seed = static_cast<uint32_t>( id * 7919 + 13 );
+        snprintf( w.name, sizeof w.name, "somebody" );
+        wizard( id == HYPNOTIZE ? 30 : 6, grade );
+        const size_t memory = memoryNow;
+        if ( !battleOpen( a, w ) )
+            return check( false, lastError, id );
+        touchAll();
+        const Fight & f = battleFight();
+        Fight & open = const_cast<Fight &>( f );
+        for ( int i = 0; i < 4000 && !battleWaits(); ++i )
+            battleStep( 16 );
+        const std::string name = "spell" + std::to_string( id );
+        if ( id == EARTHQUAKE ) {
+            check( f.cannot( id ) != nullptr, "an earthquake in the field" );
+            battleClose();
+            return;
+        }
+        if ( id == DISPEL || id == CURE )
+            open.f[1].turns[WEAKNESS - SHIELD] = 3;
+        if ( id == RESURRECTION || id == SACRIFICE || id == ANIMATE_DEAD ) /* most of them fell */
+            open.f[1].was = 60;
+        battleCast( id );
+        const Wants wants = f.wants( id );
+        for ( int turn = 0; turn < ( wants == WANTS_TWO ? 2 : wants != WANTS_NOTHING ); ++turn ) {
+            bool found = false;
+            int px, py;
+            for ( int i = 0; i < 4000 && !found; ++i ) {
+                const int x = 60 + roll( 680 ), y = 90 + roll( 450 );
+                battleMouse( x, y, false, false );
+                found = battlePointer( px, py ) >= SPELL_POINTER;
+                if ( found && turn == 0 && ( wants == WANTS_HEX ) && ( x < 300 || x > 700 ) && i < 2000 )
+                    found = false; /* for the picture's sake */
+                if ( found ) {
+                    if ( !turn )
+                        same( "a spell is aimed", turn, id ), save( name + "_0" );
+                    battleMouse( x, y, true, true );
+                    battleMouse( x, y, false, false );
+                }
+            }
+            check( found, "a place for the spell", id, turn );
+        }
+        check( f.cast[0] && f.side[0].mana < 990, worldSpell( id ).name, id );
+        battleMouse( 400, 20, false, false );
+        for ( int i = 0; i < 250; ++i ) {
+            battleStep( 16 );
+            if ( i % 5 == 0 )
+                same( "the picture of a spell", i, id );
+            if ( i == 24 || i == 55 || i == 80 || i == 249 ) {
+                show();
+                save( name + "_" + std::to_string( i ) );
+            }
+        }
+        battleClose();
+        check( memoryNow == memory, "the spell's memory", id, int( memoryNow - memory ) );
+        printf( "%s (%d), as %d: palette %.1f dB\n", worldSpell( id ).name, id, grade, palettePsnr() );
+    }
+
     /* number: also the ground and the way it is played: by clicks at random places, or by the computer */
     void screen( const Archives & a, const int number )
     {
@@ -206,6 +441,9 @@ namespace
         w.shore = number % 10 == 9;
         w.seed = static_cast<uint32_t>( number * 7919 + 13 );
         snprintf( w.name, sizeof w.name, "somebody" );
+        const bool magic = number % 2 && number < 200;
+        if ( magic )
+            wizard( 5, number % 4 );
         const size_t memory = memoryNow;
         static uint8_t map[sizeof out];
         touchAll();
@@ -223,22 +461,32 @@ namespace
         save( name );
         const bool plays = number % 3 != 2;
         const uint32_t drawn = stats.drawnPx;
-        int steps = 0, clicks = 0, aims[20] = {}, orders = 0, shots = 0, still = 0;
+        int steps = 0, clicks = 0, aims[20] = {}, orders = 0, spells = 0, shots = 0, still = 0;
         if ( !plays )
             battleKey( 'a' );
         const char *title, *text;
         for ( ; battleFight().winner < 0 && steps < 60000; ++steps ) {
             battleStep( number >= 200 ? 8 : 16 );
+            if ( battleWaits() && magic && !battleFight().cast[0] && !roll( 30 ) ) {
+                const int id = fromBook( a, number, !spells );
+                if ( id >= 0 ) {
+                    ++spells;
+                    battleCast( id );
+                }
+            }
             if ( battleWaits() ) {
                 if ( ++still > 400 ) { /* the pointer finds nothing to do */
-                    battleKey( 'd' );
-                    still = 0;
+                    battleKey( 27 );
+                    if ( still > 420 ) {
+                        battleKey( 'd' );
+                        still = 0;
+                    }
                 }
                 const int x = roll( GAME_W ), y = 60 + roll( 500 );
                 battleMouse( x, y, false, false );
                 int px, py;
                 const int f = battlePointer( px, py );
-                ++aims[f];
+                ++aims[f >= SPELL_POINTER ? 19 : f];
                 if ( !roll( 40 ) && shots < 4 ) {
                     show();
                     save( name + "_" + std::to_string( ++shots ) );
@@ -248,7 +496,7 @@ namespace
                     battleMouse( x, y, false, false );
                     ++clicks;
                     orders += battleFight().tells > 0;
-                    check( !battleWaits() || f == 5, "a click does what the pointer says", number, f );
+                    check( !battleWaits() || f == 5 || f >= SPELL_POINTER, "a click does what the pointer says", number, f );
                     still = 0;
                 }
                 if ( battleSays( title, text ) )
@@ -276,9 +524,9 @@ namespace
         int left[2] = {};
         for ( int i = 0; i < ARMY; ++i )
             left[0] += mine[i].who != NOBODY, left[1] += theirs[i].who != NOBODY;
-        check( how == BATTLE_WON ? left[0] && !left[1] && experience > 0 : !left[0] && left[1], "what is left", left[0], left[1] );
-        printf( "battle %d on %d%s: %s, %d stacks, %d rounds, %d steps, %d clicks, %.0f%% of the picture a step, palette %.1f dB, memory %zu KB at most; aims", number, w.ground,
-                w.shore ? " (shore)" : "", how == BATTLE_WON ? "won" : "lost", battleFight().count, battleFight().round, steps, clicks, part * 100, palettePsnr(), peak / 1024 );
+        check( how == BATTLE_WON ? left[0] && !left[1] && experience > 0 : !left[0] && ( left[1] || magic ), "what is left", left[0], left[1] );
+        printf( "battle %d on %d%s: %s, %d stacks, %d rounds, %d steps, %d clicks, %d spells, %.0f%% of the picture a step, palette %.1f dB, memory %zu KB at most; aims", number, w.ground,
+                w.shore ? " (shore)" : "", how == BATTLE_WON ? "won" : "lost", battleFight().count, battleFight().round, steps, clicks, spells, part * 100, palettePsnr(), peak / 1024 );
         for ( int i = 0; i < 20; ++i )
             if ( aims[i] )
                 printf( " %d:%d", i, aims[i] );
@@ -373,13 +621,17 @@ int main( int argc, char ** argv )
     cacheSize( 3072 * 1024 );
     if ( !from ) {
         numbers();
+        spells();
         rules( 3000 );
     }
     dice = static_cast<uint32_t>( from * 77 + 1000 );
     if ( from < 0 )
         onMap( a, argv[2] );
     for ( int i = from; i >= 0 && i < to; ++i )
-        screen( a, i );
+        if ( i >= 300 )
+            oneSpell( a, QUICKSAND + ( i - 300 ) % 60, i < 360 ? 1 : 3 );
+        else
+            screen( a, i );
     printf( "%d wrong\n", bad );
     return bad != 0;
 }

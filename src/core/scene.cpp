@@ -110,7 +110,7 @@ namespace h3
         uint32_t fontBytes[LETTERS];
         struct Later /* the texts of the piece being drawn, for after its scaling */
         {
-            static constexpr int TEXTS = 64, CHARS = 2048, COVERS = 4;
+            static constexpr int TEXTS = 64, CHARS = 2048, COVERS = 24;
             struct Text
             {
                 int16_t x, y, from; /* in the output's coordinates; its first letter in chars[] */
@@ -122,6 +122,7 @@ namespace h3
             } cover[COVERS];
             char chars[CHARS];
             int texts, used, covers;
+            int top, end; /* the piece's rows, of the 800x600 */
             bool on;
         } later H3_COLD;
         void ( *cover )( const Band & );
@@ -1028,6 +1029,8 @@ namespace h3
         void drawScaled( uint8_t * out, uint8_t * band, const int x, const int y, const int w, const int h, void ( *over )( const Band & ) )
         {
             later.texts = later.covers = later.used = 0;
+            later.top = y;
+            later.end = y + h;
             later.on = true;
             drawPiece( { band, w, x, y, w, h } );
             later.on = false;
@@ -1249,7 +1252,7 @@ namespace h3
 
     void textCover( const int x, const int y, const int w, const int h )
     {
-        if ( later.on && later.texts && later.covers < Later::COVERS )
+        if ( later.on && later.texts && later.covers < Later::COVERS && y < later.end && y + h > later.top )
             later.cover[later.covers++] = { static_cast<int16_t>( x * 4 / 5 ), static_cast<int16_t>( y * 4 / 5 ), static_cast<int16_t>( ( x + w ) * 4 / 5 ),
                                             static_cast<int16_t>( ( y + h ) * 4 / 5 ) };
     }

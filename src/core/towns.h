@@ -69,6 +69,8 @@ namespace h3
     {
         uint8_t spell; /* he has a book with it at the start; 255: no book */
         uint8_t wisdom; /* 0..3 */
+        uint8_t magic[4]; /* the schools: earth, water, fire, air; 0..3 */
+        uint8_t sorcery;
     };
     extern const HeroFacts HEROES[156];
 }

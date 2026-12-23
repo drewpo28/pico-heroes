@@ -44,6 +44,8 @@ namespace h3
         int mana, experience;
         bool book;         /* of magic: without it no spell is learnt */
         uint8_t wisdom;    /* 0..3: spells up to the second level, the third... */
+        uint8_t magic[4];  /* 0..3: the schools: earth, water, fire, air */
+        uint8_t sorcery;   /* 0..3 */
         uint8_t spells[9]; /* a bit for each he knows */
         char name[24], rank[24];
         Force army[ARMY];
@@ -74,8 +76,11 @@ namespace h3
     struct Spell
     {
         char name[28], brief[24];
-        uint8_t level, schools, cost; /* cost: without knowledge of its school */
-        bool battle;                  /* else it is for the map */
+        uint8_t level, schools;
+        bool battle;       /* else it is for the map */
+        uint8_t cost[4];   /* by how well its school is known */
+        uint8_t power;     /* for each point of the hero's */
+        uint16_t effect[4];
         uint8_t chance[9];            /* in the guilds, by the town's type */
     };
 
@@ -163,6 +168,7 @@ namespace h3
     const Battle * worldBattle(); /* to be fought now, once; nullptr: none */
     /* how it ended: what is left of the two armies, the experience for it */
     void worldFought( Outcome how, const Force * mine, const Force * theirs, int experience );
+    void worldMana( int left ); /* the chosen hero's, after a battle */
     int worldNext();                          /* the next one that can still go today, -1 */
     int worldMet();                           /* the chosen one came to this one, once; -1 */
     /* stacks between two heroes: cell 0..6 of the first, 7..13 of the second */
@@ -210,6 +216,7 @@ namespace h3
     int worldGuild( const Town & t );                 /* its level, 0: none */
     int worldScrolls( const Town & t, int level );    /* how many spells the level (0..4) has */
     bool worldKnows( const Hero & h, int spell );
+    int worldMastery( const Hero & h, int spell ); /* 0..3: of the best of its schools */
     bool worldBuyBook( int hero ); /* he is in a town with a guild; its spells are learnt at once */
     void worldResource( int r, char * name, uint32_t size );
     void worldLine( const Lod & texts, const int * lines, int count, char * to, uint32_t each ); /* of the game's general texts */

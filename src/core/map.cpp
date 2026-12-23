@@ -184,9 +184,16 @@ namespace h3
                 if ( flag() ) {
                     extra.ownSkills = true;
                     for ( uint32_t n = u32(); n && !bad; --n ) {
-                        const uint32_t skill = u8(), level = u8();
+                        const uint32_t skill = u8();
+                        const uint8_t level = static_cast<uint8_t>( std::min<uint32_t>( u8(), 3 ) );
                         if ( skill == 7 )
-                            extra.wisdom = static_cast<uint8_t>( std::min<uint32_t>( level, 3 ) );
+                            extra.wisdom = level;
+                        else if ( skill == 14 || skill == 15 ) /* fire, air */
+                            extra.magic[skill - 12] = level;
+                        else if ( skill == 16 || skill == 17 ) /* water, earth */
+                            extra.magic[17 - skill] = level;
+                        else if ( skill == 25 )
+                            extra.sorcery = level;
                     }
                 }
                 if ( flag() )

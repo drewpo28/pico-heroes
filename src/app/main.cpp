@@ -5,7 +5,7 @@
  * original game; HoMM2 is an image of its own (src/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
  * H the next hero, U the level under, Enter goes, F or F12 figures, Esc the menu; in a town T the
- * tavern, B the market, G the guild of magic; C the hero's spells; in a battle W waits, D or the space defends, A lets the computer play, R retreats. In the list of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
+ * tavern, B the market, G the guild of magic; C the hero's spells; in a battle W waits, D or the space defends, C opens the book of spells (Esc: no spell), A lets the computer play, R retreats. In the list of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -54,7 +54,7 @@ namespace
     uint8_t band[h3::GAME_W * h3::BAND_H] __attribute__( ( aligned( 4 ) ) );
     h3::Archives archives;
     bool card, opened, swapReady;
-    h3::Sprite * cursor;
+    h3::Sprite *cursor, *wand; /* wand: when a spell is aimed */
     int pointing; /* its frame */
     bool figures;
     uint32_t sleptUs;
@@ -182,7 +182,7 @@ namespace
 
     void pointerPoint( int & x, int & y )
     {
-        if ( fighting )
+        if ( fighting && !reading )
             h3::battlePointer( x, y );
         else
             h3::pointerSpot( pointing, x, y );
@@ -195,7 +195,7 @@ namespace
         if ( cursor ) {
             int x, y;
             pointerPoint( x, y );
-            h3::draw( b, *cursor, pointing, input.x * 4 / 5 - x, input.y * 4 / 5 - y );
+            h3::draw( b, *( pointing >= h3::SPELL_POINTER ? wand : cursor ), pointing % h3::SPELL_POINTER, input.x * 4 / 5 - x, input.y * 4 / 5 - y );
         }
     }
 
@@ -207,9 +207,9 @@ namespace
         if ( cursor ) {
             static int was;
             int x, y;
-            pointing = fighting ? h3::battlePointer( x, y ) : inTown >= 0 || meeting || reading ? 0 : h3::pointerFrame( input.x, input.y );
+            pointing = inTown >= 0 || meeting || reading ? 0 : fighting ? h3::battlePointer( x, y ) : h3::pointerFrame( input.x, input.y );
             pointerPoint( x, y );
-            const h3::Frame & f = cursor->frame[pointing];
+            const h3::Frame & f = ( pointing >= h3::SPELL_POINTER ? wand : cursor )->frame[pointing % h3::SPELL_POINTER];
             o[n++] = { static_cast<int16_t>( input.x * 4 / 5 + f.x - x ), static_cast<int16_t>( input.y * 4 / 5 + f.y - y ), static_cast<int16_t>( f.w ),
                        static_cast<int16_t>( f.h ), pointing != was };
             was = pointing;
@@ -258,6 +258,8 @@ namespace
         static const uint8_t black[256][3] = {};
         screenPalette( black );
         cursor = h3::spriteLoad( archives.sprites, fighting ? "crcombat.def" : "cradvntr.def" ); /* loaded already: this finds it */
+        if ( fighting )
+            wand = h3::spriteLoad( archives.sprites, "crspell.def" );
         show();
         screenPalette( h3::palette );
     }
@@ -533,7 +535,7 @@ namespace
         cursor = nullptr;
         show();
         const uint64_t from = time_us_64();
-        reading = h3::bookOpen( archives );
+        reading = h3::bookOpen( archives, fighting ? &h3::battleFight() : nullptr );
         printf( "h3: the book of spells: %lu ms%s%s\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), reading ? "" : ", ", reading ? "" : h3::lastError );
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
         h3::touchAll();
@@ -561,8 +563,11 @@ namespace
             return;
         cursor = nullptr;
         reading = false;
+        const int spell = done ? -1 : h3::bookChosen();
         h3::bookClose();
-        cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+        cursor = h3::spriteLoad( archives.sprites, fighting ? "crcombat.def" : "cradvntr.def" );
+        if ( fighting && spell >= 0 )
+            h3::battleCast( spell );
     }
 
     void fight( const h3::Battle & b )
@@ -596,8 +601,13 @@ namespace
                 h3::battleKey( 'a' );
             else if ( k == KEY_R )
                 h3::battleKey( 'r' );
-            else if ( k == KEY_ENTER || k == KEY_ESC || k == 0x58 )
+            else if ( k == KEY_C )
+                h3::battleKey( 'c' );
+            else if ( k == KEY_ENTER || k == KEY_ESC || k == 0x58 ) {
+                if ( k == KEY_ESC )
+                    h3::battleKey( 27 );
                 h3::battleKey( '\r' );
+            }
         }
         h3::battleMouse( input.x, input.y, input.click, input.held );
         const char *title, *text;
@@ -608,6 +618,10 @@ namespace
             windowed( [&] { yes = !menuAsk( "Retreat", text, "Yes", "No" ); } ); /* 0: the first button */
             h3::battleAnswer( yes );
         }
+        if ( h3::battleBook() ) {
+            openBook();
+            return STAY;
+        }
         h3::battleStep( ms );
         h3::Outcome how;
         static h3::Force mine[h3::ARMY], theirs[h3::ARMY];
@@ -616,6 +630,7 @@ namespace
             return STAY;
         cursor = nullptr;
         fighting = false;
+        h3::worldMana( h3::battleMana() );
         h3::battleClose();
         h3::worldFought( how, mine, theirs, experience );
         h3::panelChoose( -1 );
@@ -917,14 +932,14 @@ namespace
             const uint64_t now = time_us_64();
             const uint32_t ms = static_cast<uint32_t>( std::min<uint64_t>( ( now - last ) / 1000, 100 ) );
             last += ( now - last ) / 1000 * 1000; /* the rest counts the next time */
-            if ( fighting )
+            if ( reading )
+                bookControl();
+            else if ( fighting )
                 to = battleControl( ms );
             else if ( meeting )
                 meetControl();
             else if ( inGuild )
                 guildControl();
-            else if ( reading )
-                bookControl();
             else if ( inTown >= 0 ) {
                 townControl();
                 h3::townStep( ms );

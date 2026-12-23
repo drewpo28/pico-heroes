@@ -21,12 +21,12 @@ for f in 'adventure offensive other timed'.split():
 heroes = {}
 for f in 'castle rampart tower inferno necropolis dungeon stronghold fortress conflux special'.split():
     for h in load('heroes/' + f).values():
-        wisdom = [s['level'] for s in h.get('skills', []) if s['skill'] == 'wisdom']
+        skills = {s['skill']: ['basic', 'advanced', 'expert'].index(s['level']) + 1 for s in h.get('skills', [])}
         book = h.get('spellbook')
         assert book is None or len(book) == 1
-        heroes[h['index']] = (spells[book[0]] if book else 255, ['basic', 'advanced', 'expert'].index(wisdom[0]) + 1 if wisdom else 0)
+        heroes[h['index']] = (spells[book[0]] if book else 255,) + tuple(skills.get(s, 0) for s in 'wisdom earthMagic waterMagic fireMagic airMagic sorcery'.split())
 print("/* Made by tools/heroes.py out of VCMI's config files, GPL-2.0-or-later. Do not edit. */")
 print('const HeroFacts HEROES[156] = {')
-for i in range(0, 156, 8):
-    print('    ' + ' '.join('{ %d, %d },' % heroes[k] for k in range(i, min(i + 8, 156))))
+for i in range(0, 156, 4):
+    print('    ' + ' '.join('{ %d, %d, { %d, %d, %d, %d }, %d },' % heroes[k] for k in range(i, min(i + 4, 156))))
 print('};')

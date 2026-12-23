@@ -165,7 +165,7 @@ int main( int argc, char ** argv )
          || !screenLoad( a, ADVENTURE, argv[2], true ) || !cacheSize( 2048 * 1024 ) )
         return printf( "%s\n", lastError ), 1;
     check( !strcmp( worldSpell( 0 ).name, "Summon Boat" ) && !strcmp( worldSpell( 69 ).name, "Air Elemental" ) && worldSpell( 15 ).schools == 15
-               && worldSpell( 8 ).cost == 25 && !worldSpell( 9 ).battle && worldSpell( 10 ).battle && worldSpell( 24 ).chance[4] == 50, "the table of spells (English)" );
+               && worldSpell( 8 ).cost[0] == 25 && worldSpell( 8 ).cost[1] == 20 && worldSpell( 57 ).effect[0] == 600 && !worldSpell( 9 ).battle && worldSpell( 10 ).battle && worldSpell( 24 ).chance[4] == 50, "the table of spells (English)" );
     guilds();
     if ( !worldPlays() )
         return printf( "nobody to play for\n%d wrong\n", bad ), bad;

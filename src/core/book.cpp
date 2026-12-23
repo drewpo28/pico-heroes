@@ -23,13 +23,16 @@ namespace h3
         struct State
         {
             bool open, done, told, battle;
+            const Fight * fight;
+            Cover before;
+            int chosen, mana;
             int tab, page, under; /* the spell under the pointer, 255 */
             int mark;
             uint32_t cache;
             const Archives * a;
             Image back, left, right, line;
             Sprite *spells, *tabs, *schools, *border[4];
-            uint8_t list[SPELLS];
+            uint8_t list[SPELLS], price[SPELLS];
             int count;
             char caption[32], level[GUILD][20];
             char title[32], says[560];
@@ -77,7 +80,10 @@ namespace h3
 
         void drawBook( const Band & b )
         {
-            sceneUnder( b );
+            if ( t.before )
+                t.before( b );
+            else
+                sceneUnder( b );
             textCover( X, Y, t.back.w, t.back.h );
             t.back.draw( b, X, Y );
             if ( t.page )
@@ -87,7 +93,6 @@ namespace h3
             draw( b, *t.tabs, t.tab, X + 524, Y + 88 );
             if ( lead() && !t.page )
                 draw( b, *t.schools, t.tab, X + 117, Y + 74 );
-            const Hero & h = world().hero();
             char s[64];
             for ( int c = 0; c < PAGE; ++c ) {
                 const int id = spellOf( c );
@@ -102,13 +107,13 @@ namespace h3
                         draw( b, *t.border[i], 0, x, y );
                         break;
                     }
-                const bool can = k.cost <= h.mana;
+                const bool can = t.price[id] <= t.mana;
                 textMiddle( b, x + 39, y + 64, k.brief[0] ? k.brief : k.name, PAL_WHITE );
                 textMiddle( b, x + 39, y + 76, t.level[k.level - 1], can ? PAL_WHITE : ORANGE );
-                snprintf( s, sizeof s, "%s: %u", t.caption, k.cost );
+                snprintf( s, sizeof s, "%s: %u", t.caption, t.price[id] );
                 textMiddle( b, x + 39, y + 88, s, can ? PAL_WHITE : ORANGE );
             }
-            snprintf( s, sizeof s, "%d", h.mana );
+            snprintf( s, sizeof s, "%d", t.mana );
             textMiddle( b, X + 435, Y + 420, s, inkYellow );
             t.line.draw( b, X + 7, Y + 569 );
             if ( t.under < SPELLS )
@@ -129,7 +134,7 @@ namespace h3
         }
     }
 
-    bool bookOpen( const Archives & a )
+    bool bookOpen( const Archives & a, const Fight * const fight )
     {
         t = {};
         t.cache = cacheSize();
@@ -138,6 +143,13 @@ namespace h3
         t.open = true;
         t.a = &a;
         t.tab = 4;
+        for ( int i = 0; i < SPELLS; ++i )
+            t.price[i] = static_cast<uint8_t>( fight ? fight->price( 0, i ) : worldSpell( i ).cost[worldMastery( world().hero(), i )] );
+        t.fight = fight;
+        t.battle = fight != nullptr;
+        t.chosen = -1;
+        t.mana = fight ? fight->side[0].mana : world().hero().mana;
+        t.before = sceneCover( nullptr );
         lastError = nullptr;
         bool ok = t.back.load( a.pictures, "spelback.pcx" );
         const struct
@@ -168,7 +180,7 @@ namespace h3
         }
         cacheGive( t.cache );
         fill();
-        if ( !t.count ) { /* the original opens it at the spells for the map: here not when there are only others */
+        if ( !t.count && !fight ) { /* the original opens it at the spells for the map: here not when there are only others */
             t.battle = true;
             fill();
             if ( !t.count ) {
@@ -184,7 +196,7 @@ namespace h3
     {
         if ( !t.open )
             return;
-        sceneCover( nullptr );
+        sceneCover( t.before );
         for ( Image * i : { &t.back, &t.left, &t.right, &t.line } )
             i->drop();
         const uint32_t bytes = t.cache;
@@ -229,16 +241,22 @@ namespace h3
                 t.done = true;
             else if ( in( 221, 405, 36, 56 ) )
                 bookBattle( true );
-            else if ( in( 355, 405, 36, 56 ) )
+            else if ( in( 355, 405, 36, 56 ) && !t.fight )
                 bookBattle( false );
             else if ( t.page && in( 97, 77, 33, 39 ) )
                 bookTurn( -1 );
             else if ( in( 487, 72, 29, 32 ) )
                 bookTurn( 1 );
             else if ( const int id = spellAt( x, y ); id < SPELLS ) {
+                const char * const why = t.fight ? t.fight->cannot( id ) : nullptr;
                 snprintf( t.title, sizeof t.title, "%s", worldSpell( id ).name );
+                if ( t.fight && !why ) {
+                    t.chosen = id;
+                    t.done = true;
+                    return;
+                }
                 worldSpellAbout( t.a->pictures, id, t.says, 480 );
-                snprintf( t.says + strlen( t.says ), sizeof t.says - strlen( t.says ), "\n\nIt cannot be cast yet in this version." );
+                snprintf( t.says + strlen( t.says ), sizeof t.says - strlen( t.says ), why ? "\n\n%s." : t.battle ? "\n\nIt is cast in a battle." : "\n\nThe spells for the map cannot be cast yet in this version.", why ? why : "" );
                 t.told = true;
             }
             for ( int i = 0; i < TABS; ++i )
@@ -251,6 +269,11 @@ namespace h3
         if ( under != t.under )
             touch( X + 7, Y + 566, 606, 24 );
         t.under = under;
+    }
+
+    int bookChosen()
+    {
+        return t.chosen;
     }
 
     bool bookDone()

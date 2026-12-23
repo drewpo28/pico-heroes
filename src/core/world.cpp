@@ -675,9 +675,13 @@ namespace h3
                             s.level = static_cast<uint8_t>( v );
                         else if ( column < 7 )
                             s.schools |= static_cast<uint8_t>( ( strchr( c, 'x' ) != nullptr ) << ( column - 3 ) );
-                        else if ( column == 7 )
-                            s.cost = static_cast<uint8_t>( v );
-                        else if ( column >= 16 && column < 25 )
+                        else if ( column < 11 )
+                            s.cost[column - 7] = static_cast<uint8_t>( v );
+                        else if ( column == 11 )
+                            s.power = static_cast<uint8_t>( v );
+                        else if ( column < 16 )
+                            s.effect[column - 12] = static_cast<uint16_t>( v );
+                        else if ( column < 25 )
                             s.chance[column - 16] = static_cast<uint8_t>( v );
                         k = 0;
                         ++column;
@@ -913,7 +917,10 @@ namespace h3
             }
             h.mana = h.skill[3] * 10;
             const HeroFacts & f = HEROES[h.id < 156 ? h.id : 0];
-            h.wisdom = e && e->ownSkills ? e->wisdom : f.wisdom;
+            const bool own = e && e->ownSkills;
+            h.wisdom = own ? e->wisdom : f.wisdom;
+            memcpy( h.magic, own ? e->magic : f.magic, sizeof h.magic );
+            h.sorcery = own ? e->sorcery : f.sorcery;
             h.book = f.spell < SPELLS;
             memset( h.spells, 0, sizeof h.spells );
             if ( e && e->ownSpells ) {
@@ -1685,6 +1692,8 @@ namespace h3
             int left = 0;
             for ( int k = 0; k < ARMY; ++k )
                 left += theirs[k].who == NOBODY ? 0 : theirs[k].many;
+            if ( !left ) /* a spell was the end of all of them */
+                remove( i );
             m->thing[i].amount = static_cast<uint16_t>( std::max( 1, std::min( left, 4000 ) ) | ( m->thing[i].amount & SAME_AMOUNT ) );
         }
         if ( how == BATTLE_FLED ) { /* he waits in the taverns, alone but for one creature */
@@ -1925,6 +1934,21 @@ namespace h3
     bool worldKnows( const Hero & h, const int id )
     {
         return in( h.spells, id );
+    }
+
+    int worldMastery( const Hero & h, const int id )
+    {
+        int n = 0;
+        for ( int i = 0; i < 4; ++i )
+            if ( spell[id].schools >> i & 1 )
+                n = std::max<int>( n, h.magic[i] );
+        return n;
+    }
+
+    void worldMana( const int left )
+    {
+        me().mana = left;
+        ++changes;
     }
 
     bool worldBuyBook( const int who )

@@ -179,7 +179,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    gate or in the garrison learns them if he has a book (500 gold) and enough wisdom: levels 1 and 2 without it.
    A night there gives all spell points. The heroes' first spells and wisdom are `heroes.inc`, made by
    `tools/heroes.py` out of VCMI's files. The guild's picture is 24-bit: 2 MB while it loads, 7.6 MB in all at
-   most on 42 maps. Not there: casting, schools of magic, the Conflux's Aurora, shrines, the settings a SoD
+   most on 42 maps. Not there: casting on the map, the Conflux's Aurora, shrines, the settings a SoD
    map has for heroes that do not stand on it.
    Battles: the rules (`fight`, without a picture) and the field (`battle`, a palette of its own over the map).
    hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS, 1.4 ms a frame, worst 7): opens in 2.5 s with 3.0 MB left; a stack's
@@ -193,10 +193,20 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    by a tenth a week. Guards attack before the hero takes what they guard; one can go straight at the creatures (until
    2026-12-23 the way ended beside them). `build-host/h3battle`: 3000 battles by the rules, the screen after steps, all
    creatures in turn, the map's part.
-   Not there: spells in battles and what creatures cast (stone gaze, curse, poison, blindness, the phoenix...), war
+   Spells in battles (`cast` the rules, the field's part in `battle`): C or the book's button, then a target; Esc: not
+   now. All the spells of battle but Earthquake, which wants walls. Once a round; the price, the strength and whether one
+   or all are touched go by the hero's school of magic; sorcery, resistance, immunities, protections, the mirror. What
+   lies on a stack shows by the colour of its number and in its window. The risen (but by those spells that raise for
+   good), the clones and the elementals are not in the army afterwards. hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS): the
+   book opens in 0.2 s, Meteor Shower over two stacks, Fortune on an own one, Esc, the second spell of a round refused,
+   the spell points on the map afterwards. The worst frame while Fortune was cast was 63 ms (probably its pictures read
+   from the card). All other spells NOT hw-tested; on the PC `h3battle` does each of the 60 at the basic and the expert
+   level, compares numbers, and mixes them into every other of the 3000 battles.
+   Not there: the computer casts nothing (nor does it for the player), Bloodlust has no picture, what creatures cast (stone
+   gaze, curse, poison, blindness, the phoenix...), heroes' specialities and artifacts in the numbers, war
    machines, sieges (a town's garrison fights in the open field), tactics, surrender, creatures that join or flee,
    levels (the experience is only counted), sound.
-4. Casting spells, sieges, blacksmith, shipyard; levels, saves, the AI, sound.
+4. Spells on the map, sieges, blacksmith, shipyard; levels, saves, the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

@@ -1,15 +1,18 @@
 /*
  * pico-heroes3 - the chosen hero's book of spells, a window over the map in the map's palette. The spells
- * can be read about; none can be cast yet.
+ * can be read about; those for a battle are cast in one.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once
 
+#include "fight.h"
 #include "scene.h"
 
 namespace h3
 {
-    bool bookOpen( const Archives & a ); /* false: lastError, and the map is back */
+    /* fight: over a battle, to choose a spell for it. false: lastError, and what was there is back */
+    bool bookOpen( const Archives & a, const Fight * fight = nullptr );
+    int bookChosen(); /* the spell, -1 */
     void bookClose();
     void bookMouse( int x, int y, bool click, int wheel ); /* 800x600 */
     void bookTurn( int pages );

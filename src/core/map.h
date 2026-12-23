@@ -30,7 +30,8 @@ namespace h3
         uint8_t bits[6];
         uint8_t hero; /* its number, 255: any */
         bool ownSpells, ownSkills; /* a hero's are the map's, not his usual ones */
-        uint8_t wisdom;            /* 0..3, with ownSkills */
+        uint8_t wisdom;            /* 0..3, with ownSkills; so are the next ones */
+        uint8_t magic[4], sorcery; /* the schools: earth, water, fire, air */
         uint8_t spells[9];         /* bits: a hero's, or what a town's guild must have */
         uint8_t never[9];          /* and what it must not */
     };
