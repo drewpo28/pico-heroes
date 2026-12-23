@@ -315,7 +315,7 @@ namespace
             Fight f;
             FightSide s[2] = { fightSide( h ), {} };
             memcpy( s[1].army, who, sizeof who );
-            f.begin( s[0], s[1], b->ground, b->shore, b->seed, b->siege, b->around );
+            f.begin( s[0], s[1], b->ground, b->field, b->seed, b->siege, b->around );
             bool used[HEXES] = {};
             for ( int g = 0; g < f.count; ++g )
                 for ( const int hex : { int( f.f[g].at ), f.tail( g ) } )
@@ -721,7 +721,7 @@ namespace
                 memcpy( &each, file.data() + i + 4, 4 );
                 const uint8_t * const end = file.data() + i + 12 + each;
                 for ( const uint8_t * p = end - 6 - 3 - 28; p <= end - 6 - 28; ++p ) /* 28: the artifacts that came out already, the end of the game */
-                    if ( p[0] == 8 && p[5] == 1 ) {
+                    if ( p[0] == 9 && p[5] == 1 ) {
                         gx = p[2];
                         gy = p[3];
                         gz = p[4];

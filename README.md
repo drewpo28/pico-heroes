@@ -55,6 +55,7 @@ Instead of `VIDEO.VID` three files out of it will do, 11 MB: `HSANIM.SMK`, `HSLO
 
 Saved games are in `/pico-heroes3/saves/`: Esc on the map opens the menu to save and load, `Autosave` is written
 every day. In the list Del deletes a game. `D` on the map digs for the grail: a whole day of the hero.
+`V` on the map shows the world from above, `H` in a town opens its shipyard.
 The high scores are in `/pico-heroes3/scores.bin`.
 
 Or through the debug probe, with the test running (350 KB/s; what is there already is skipped):
@@ -84,6 +85,7 @@ artifacts: `build-host/h3arts DATA-DIR FILE.h3m OUT-DIR`;
 what is not seen yet: `build-host/h3fog DATA-DIR FILE.h3m OUT-DIR`;
 places without a fight and their windows: `build-host/h3places DATA-DIR FILE.h3m OUT-DIR`;
 places with a fight and with a key, events, the grail: `build-host/h3deeds DATA-DIR FILE.h3m OUT-DIR`;
+boats, the sea and the spells for the map: `build-host/h3sea DATA-DIR FILE.h3m OUT-DIR`;
 victories and defeats: `build-host/h3ends DATA-DIR FILE.h3m OUT-DIR`;
 the high scores and the films: `build-host/h3scores DATA-DIR OUT-DIR`.
 

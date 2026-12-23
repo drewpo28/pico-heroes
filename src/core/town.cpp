@@ -36,7 +36,8 @@ namespace h3
             HIRE,
             INN,
             SHOP,
-            SMITH
+            SMITH,
+            HARBOUR /* boats are built */
         };
         enum Act : uint8_t
         {
@@ -133,6 +134,8 @@ namespace h3
         }
         bool has( const int id )
         {
+            if ( id == SHIP ) /* the picture of the shipyard with one in it */
+                return here().has >> SHIPYARD & 1 && worldDockState( t.number, -1 ) == DOCK_TAKEN;
             return here().has >> id & 1;
         }
         const TownPlace & placeAt( const int i )
@@ -292,7 +295,7 @@ namespace h3
                 touch( INN_X, INN_Y, 395 + 8, 504 + 8 );
             else if ( t.window == SHOP )
                 touch( SHOP_X, SHOP_Y, 601 + 8, GAME_H - SHOP_Y );
-            else if ( t.window == SMITH )
+            else if ( t.window == SMITH || t.window == HARBOUR )
                 touch( SMITH_X, SMITH_Y, SMITH_W + 8, SMITH_H + 8 );
         }
         void openWindow( const Window w )
@@ -451,7 +454,8 @@ namespace h3
                 tell( here().name, "There is no memory for the smith." );
                 return;
             }
-            if ( !t.forge.px && t.forge.load( t.a->pictures, "tpsmitbk.pcx" ) )
+            t.forge.drop(); /* a harbour's */
+            if ( t.forge.load( t.a->pictures, "tpsmitbk.pcx" ) )
                 t.forge.remap();
             char name[16];
             snprintf( name, sizeof name, "%s.def", CREATURE_DEF[who] );
@@ -459,6 +463,29 @@ namespace h3
             swapSync();
             t.machine = who;
             openWindow( SMITH );
+        }
+        void openHarbour()
+        {
+            const DockState is = worldDockState( t.number, -1 );
+            static const int line = 52;
+            char name[64], about[160];
+            nameOf( SHIPYARD, name, sizeof name );
+            if ( is == DOCK_TAKEN || is == DOCK_NONE ) {
+                worldLine( t.a->pictures, &line, 1, about, sizeof about );
+                tell( name, is == DOCK_TAKEN ? about : "Something lies in the water before the harbour: there is no place for a boat." );
+                return;
+            }
+            if ( !loadWindow( t.smith, "tpship.pcx" ) ) {
+                tell( here().name, "There is no memory for the shipyard." );
+                return;
+            }
+            t.forge.drop();
+            if ( t.forge.load( t.a->pictures, "tpshipbk.pcx" ) )
+                t.forge.remap();
+            snprintf( name, sizeof name, "ab0%d_.def", 1 + worldDockBoat( t.number ) );
+            t.engine = spriteLoad( t.a->sprites, name );
+            swapSync();
+            openWindow( HARBOUR );
         }
         /* why he cannot buy it; "": he can */
         const char * smithTrouble()
@@ -520,6 +547,10 @@ namespace h3
             }
             else if ( t.window == SMITH ) {
                 add( BUY, t.buy30, SMITH_X + 42, SMITH_Y + 312, !smithTrouble()[0] );
+                add( CANCEL, t.no30, SMITH_X + 224, SMITH_Y + 312 );
+            }
+            else if ( t.window == HARBOUR ) {
+                add( BUY, t.buy30, SMITH_X + 42, SMITH_Y + 312, worldDockState( t.number, -1 ) == DOCK_CAN );
                 add( CANCEL, t.no30, SMITH_X + 224, SMITH_Y + 312 );
             }
             else if ( t.view == STREET ) {
@@ -672,6 +703,14 @@ namespace h3
                 touch( 0, PANEL_Y, GAME_W, GAME_H - PANEL_Y );
                 snprintf( s, sizeof s, "%s has got a new %s", world().list[hero].name, worldCreature( t.machine ).name );
                 status( s );
+            }
+            else if ( t.window == HARBOUR ) {
+                if ( !worldDockBuild( t.number, -1 ) )
+                    return;
+                openWindow( NONE );
+                findSeen();
+                touchAll();
+                status( "The boat is ready" );
             }
             else if ( t.window == HIRE && t.many ) {
                 if ( !worldRecruit( t.number, t.level, hired(), t.many ) ) {
@@ -841,6 +880,10 @@ namespace h3
                 openSmith( id );
                 return;
             }
+            if ( id == SHIPYARD || id == SHIP ) {
+                openHarbour();
+                return;
+            }
             const int level = levelOf( id );
             if ( level >= 0 ) {
                 openHire( level );
@@ -848,8 +891,7 @@ namespace h3
             }
             char name[64], about[480];
             worldBuilding( here(), id, name, sizeof name, about, sizeof about );
-            const bool later = id == SHIPYARD;
-            snprintf( t.says, sizeof t.says, "%s%s", about, later ? "\n\nIt stands here, but nothing can be done in it yet in this version." : "" );
+            snprintf( t.says, sizeof t.says, "%s", about );
             tell( name, t.says );
         }
 
@@ -1401,6 +1443,33 @@ namespace h3
             textMiddle( b, X + 165, Y + SMITH_H - 25, smithTrouble(), PAL_WHITE );
         }
 
+        void drawHarbour( const Band & b )
+        {
+            constexpr int X = SMITH_X, Y = SMITH_Y;
+            textCover( X, Y, SMITH_W + 8, SMITH_H + 8 );
+            t.smith.draw( b, X, Y );
+            shadow( b, X, Y, t.smith.w, t.smith.h );
+            const Band sea = b.cut( X + 100, Y + 69, t.forge.w, t.forge.h );
+            if ( sea.w && sea.h ) {
+                t.forge.draw( sea, X + 100, Y + 69 );
+                const Group * const g = t.engine ? t.engine->find( 7 ) : nullptr;
+                Look look;
+                look.flag = static_cast<uint8_t>( PAL_PLAYER + world().player );
+                if ( g && g->count )
+                    draw( sea, *t.engine, g->first + static_cast<int>( t.ms / 120 ) % g->count, X + 100 + ( t.forge.w - t.engine->fullW ) / 2, Y + 69 + ( t.forge.h - t.engine->fullH ) / 2, look );
+            }
+            textMiddle( b, X + 164, Y + 27 - textHeight( BIG ) / 2, "Build A New Ship", inkYellow, BIG );
+            textMiddle( b, X + 164, Y + 212, "Resource cost:", PAL_WHITE, MEDIUM );
+            put( b, t.goods, GOLD, X + 100, Y + 244 );
+            put( b, t.goods, WOOD, X + 196, Y + 244 );
+            char s[16];
+            snprintf( s, sizeof s, "%d", BOAT_GOLD );
+            textMiddle( b, X + 118, Y + 287, s, PAL_WHITE );
+            snprintf( s, sizeof s, "%d", BOAT_WOOD );
+            textMiddle( b, X + 212, Y + 287, s, PAL_WHITE );
+            textMiddle( b, X + 164, Y + t.smith.h - 25, worldDockState( t.number, -1 ) == DOCK_POOR ? "Not enough resources" : "", PAL_WHITE );
+        }
+
         void drawTown( const Band & b )
         {
             /* without what a window hides */
@@ -1423,6 +1492,8 @@ namespace h3
                     drawShop( b );
                 else if ( w == SMITH )
                     drawSmith( b );
+                else if ( w == HARBOUR )
+                    drawHarbour( b );
                 else
                     drawHire( b );
             }
@@ -1563,7 +1634,7 @@ namespace h3
             return;
         if ( t.window == HIRE )
             touch( HIRE_X + 132, HIRE_Y + 64, 222, 132 );
-        if ( t.window == SMITH )
+        if ( t.window == SMITH || t.window == HARBOUR )
             touch( SMITH_X + 64, SMITH_Y + 50, 200, 150 );
         if ( t.view == YARD )
             for ( int i = 0; i < LEVELS; ++i )
@@ -1658,6 +1729,17 @@ namespace h3
             if ( t.view != STREET )
                 go( STREET );
             openShop();
+        }
+    }
+
+    void townHarbour()
+    {
+        if ( !has( SHIPYARD ) )
+            status( "There is no shipyard in this town" );
+        else if ( t.window == NONE ) {
+            if ( t.view != STREET )
+                go( STREET );
+            openHarbour();
         }
     }
 

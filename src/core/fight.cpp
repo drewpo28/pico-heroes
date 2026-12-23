@@ -23,6 +23,11 @@ namespace h3
         {
             return who < 112 ? who / 14 : who <= 131 && who != 116 && who != 117 ? 8 : 9;
         }
+        int temper( const int who ) /* 1 good, -1 evil */
+        {
+            const int t = townOf( who );
+            return t < 3 ? 1 : t < 6 ? -1 : 0;
+        }
         bool hates( const int a, const int b, int & percent )
         {
             static const uint8_t pairs[][4] = { { 12, 13, 54, 55 }, { 54, 55, 12, 13 }, { 36, 37, 52, 53 }, { 52, 53, 36, 37 }, { 41, 41, 83, 83 }, { 83, 83, 41, 41 },
@@ -169,6 +174,7 @@ namespace h3
         }
         if ( f[i].who != 12 && f[i].who != 13 && nature( i ).morale > 0 )
             n += nature( i ).morale;
+        n += field == FIELD_HOLY ? temper( f[i].who ) : field == FIELD_EVIL ? -temper( f[i].who ) : 0;
         return std::max( -3, std::min( side[0].noMorale || side[1].noMorale ? 0 : 3, n + angel - fear ) );
     }
 
@@ -215,9 +221,11 @@ namespace h3
         const uint8_t * const can = side[f[i].side].can;
         return !machine( i ) || ( f[i].who == BALLISTA && can[ARTILLERY] ) || ( f[i].who == TENT && can[FIRST_AID] );
     }
+    /* rounds after which a tent has nothing left: two of them would keep the last two creatures alive for ever */
+    constexpr int TIRED = 100;
     bool Fight::canHeal( const int j ) const
     {
-        return now >= 0 && !arranging && f[now].who == TENT && f[j].many && !machine( j ) && team( j ) == team( now ) && f[j].hp < full( j );
+        return now >= 0 && !arranging && f[now].who == TENT && round <= TIRED && f[j].many && !machine( j ) && team( j ) == team( now ) && f[j].hp < full( j );
     }
 
     /* ---- before the battle ---- */
@@ -489,13 +497,22 @@ namespace h3
         return s;
     }
 
-    void Fight::begin( const FightSide & l, const FightSide & r, const uint8_t what, const bool beach, const uint32_t from, const Siege & town, const bool around )
+    void Fight::begin( const FightSide & l, const FightSide & r, const uint8_t what, const uint8_t where, const uint32_t from, const Siege & town, const bool around )
     {
         memset( this, 0, sizeof *this );
         side[0] = l;
         side[1] = r;
         ground = what;
-        shore = beach;
+        field = where || what < 8 ? where : uint8_t( FIELD_SHIP );
+        for ( FightSide & k : side ) {
+            for ( const auto & school : { std::pair( FIELD_ROCKS, EARTH_MAGIC ), std::pair( FIELD_LUCID, WATER_MAGIC ), std::pair( FIELD_FIERY, FIRE_MAGIC ), std::pair( FIELD_CLOUDS, AIR_MAGIC ) } )
+                if ( field == FIELD_MAGIC || field == school.first )
+                    k.can[school.second] = 3;
+            if ( field == FIELD_CURSED ) {
+                k.noMorale = k.noLuck = true;
+                k.ceiling = 1;
+            }
+        }
         seed = from ? from : 1;
         now = winner = -1;
         last = 1;
@@ -567,13 +584,16 @@ namespace h3
             start();
             return;
         }
-        if ( around ) {
+        if ( field == FIELD_SHIPS ) /* the water between them */
+            for ( const uint8_t h : { 6, 7, 8, 9, 24, 25, 26, 58, 59, 60, 75, 76, 77, 92, 93, 94, 109, 110, 111, 126, 127, 128, 159, 160, 161, 162, 163, 176, 177, 178, 179, 180 } )
+                blocked[h] = true;
+        if ( around || field == FIELD_SHIPS ) {
             start();
             return;
         }
         /* a cliff now and then, then stones till enough of the field is taken */
         int want = 5 + roll( 8 );
-        const uint16_t bit = static_cast<uint16_t>( shore ? 256 : ground < 8 ? 1 << ground : 512 );
+        const uint32_t bit = 1u << ( field ? 7 + field : ground );
         const auto kindOf = [&]( const bool whole ) {
             int n = 0, pick;
             for ( int i = 0; i < OBSTACLE_KINDS; ++i )
@@ -865,7 +885,7 @@ namespace h3
                 }
         }
         int more = 0;
-        int fortune = std::max<int>( a.luck + side[f[i].side].can[LUCK] + side[f[i].side].fortune + effect( i, FORTUNE ) - effect( i, MISFORTUNE ), 0 );
+        int fortune = std::max<int>( a.luck + ( field == FIELD_CLOVER && temper( f[i].who ) == 0 ? 2 : 0 ) + side[f[i].side].can[LUCK] + side[f[i].side].fortune + effect( i, FORTUNE ) - effect( i, MISFORTUNE ), 0 );
         fortune = side[0].noLuck || side[1].noLuck ? 0 : std::min( fortune, 3 );
         for ( int k = 0; k < count && fortune; ++k ) /* the devils' enemies have less of it */
             if ( f[k].many && f[k].side != f[i].side && nature( k ).luck < 0 ) {

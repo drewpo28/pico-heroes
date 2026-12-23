@@ -53,10 +53,11 @@ namespace h3
             PURCHASE,
             LEAVE_GUARDS,
             MAKE_ROOM,
+            NO_BOAT,
             LINES
         };
         constexpr int CELLS[LINES] = { 158, 160, 161, 162, 163, 164, 165, 169, 268, 270, 271, 273, 314, 315, 316, 317,
-                                       319, 345, 433, 476, 477, 478, 479, 480, 481, 604, 605, 606, 607, 608, 609, 610, 710, 36 };
+                                       319, 345, 433, 476, 477, 478, 479, 480, 481, 604, 605, 606, 607, 608, 609, 610, 710, 36, 330 };
         enum Act : uint8_t
         {
             NO_ACT,
@@ -96,6 +97,7 @@ namespace h3
             uint16_t art[ALTAR_ARTS];
             uint8_t course[4];
             uint8_t armed;
+            uint32_t sails; /* the boat's picture now */
             bool dealt, says, half;
             Doll doll;
             char line[LINES][240];
@@ -479,6 +481,10 @@ namespace h3
                 add( OKAY, t.no, 290, 313 );
                 slider( most() > 0 );
                 return n;
+            case STALL_DOCK:
+                add( DEAL, t.deal, 42, 312, worldDockState( -1, t.is.thing ) == DOCK_CAN );
+                add( OKAY, t.no, 224, 312 );
+                return n;
             case STALL_GARRISON:
                 add( HALF, t.deal, 88, 314, true, t.half );
                 add( OKAY, t.okay, 399, 314 );
@@ -593,6 +599,10 @@ namespace h3
         void deal()
         {
             switch ( t.is.kind ) {
+            case STALL_DOCK:
+                if ( worldDockBuild( -1, t.is.thing ) )
+                    t.done = true;
+                break;
             case STALL_POST:
                 if ( worldDeal( t.give, t.want, t.many, STALL_MARKETS ) )
                     nobodyChosen();
@@ -1071,6 +1081,26 @@ namespace h3
             say( b, 197, 488, trouble[worldInnState( t.give )] );
         }
 
+        void drawDock( const Band & b )
+        {
+            const Group * const g = t.house ? t.house->find( 7 ) : nullptr;
+            if ( const Band in = b.cut( t.x + 100, t.y + 69, t.card[0].w, t.card[0].h ); in.w && in.h ) {
+                t.card[0].draw( in, t.x + 100, t.y + 69 );
+                if ( g && g->count ) {
+                    Look look;
+                    look.flag = static_cast<uint8_t>( PAL_PLAYER + world().player );
+                    draw( in, *t.house, g->first + t.sails % g->count, t.x + 100 + ( t.card[0].w - t.house->fullW ) / 2, t.y + 69 + ( t.card[0].h - t.house->fullH ) / 2, look );
+                }
+            }
+            say( b, 164, 27, "Build A New Ship", inkYellow, BIG );
+            say( b, 164, 220, "Resource cost:", PAL_WHITE, MEDIUM );
+            put( b, t.goods, GOLD, 100, 244 );
+            put( b, t.goods, WOOD, 196, 244 );
+            number( b, 118, 294, BOAT_GOLD );
+            number( b, 212, 294, BOAT_WOOD );
+            say( b, 164, t.back.h - 17, worldDockState( -1, t.is.thing ) == DOCK_POOR ? t.line[NO_BOAT] : "" );
+        }
+
         void drawStall( const Band & b )
         {
             sceneUnder( b );
@@ -1095,6 +1125,9 @@ namespace h3
                 break;
             case STALL_TAVERN:
                 drawTavern( b );
+                break;
+            case STALL_DOCK:
+                drawDock( b );
                 break;
             case STALL_GARRISON:
                 drawGarrison( b );
@@ -1190,7 +1223,7 @@ namespace h3
         bool loadAll()
         {
             const Lod &pic = t.a->pictures, &spr = t.a->sprites;
-            static const char * const backs[] = { "tpmrkres.pcx", "tpmrkabs.pcx", "tpmrkcrs.pcx", "altarmon.pcx", "univers1.pcx", "aphlftbk.pcx", "tprcrt.pcx", "tptavern.pcx", "garrison.pcx" };
+            static const char * const backs[] = { "tpmrkres.pcx", "tpmrkabs.pcx", "tpmrkcrs.pcx", "altarmon.pcx", "univers1.pcx", "aphlftbk.pcx", "tprcrt.pcx", "tptavern.pcx", "garrison.pcx", "tpship.pcx" };
             t.arts = t.is.kind == STALL_ALTAR && worldGood( hero() );
             if ( !t.back.load( pic, t.arts ? "altrart2.pcx" : backs[t.is.kind] ) )
                 return false;
@@ -1277,6 +1310,14 @@ namespace h3
                 sprite( t.house, "crest58.def" );
                 face( 0, hero() );
                 break;
+            case STALL_DOCK:
+                sprite( t.goods, "resource.def" );
+                sprite( t.deal, "ibuy30.def" );
+                sprite( t.no, "icancel.def" );
+                snprintf( name, sizeof name, "ab0%d_.def", 1 + worldDockBoat( -1 ) );
+                sprite( t.house, name );
+                ok = ok && t.card[0].load( pic, "tpshipbk.pcx" );
+                break;
             case STALL_TAVERN:
                 sprite( t.guild, "tptav02.def" );
                 sprite( t.deal, "tptav01.def" );
@@ -1306,7 +1347,7 @@ namespace h3
         t.mark = spritesMark();
         t.open = true;
         lastError = nullptr;
-        static const int16_t sizes[][2] = { { 601, 593 }, { 601, 593 }, { 601, 593 }, { 601, 595 }, { 465, 388 }, { 652, 348 }, { 485, 395 }, { 395, 504 }, { 549, 396 } };
+        static const int16_t sizes[][2] = { { 601, 593 }, { 601, 593 }, { 601, 593 }, { 601, 595 }, { 465, 388 }, { 652, 348 }, { 485, 395 }, { 395, 504 }, { 549, 396 }, { 328, 389 } };
         t.x = ( GAME_W - sizes[s.kind][0] ) / 2;
         t.y = ( GAME_H - sizes[s.kind][1] ) / 2;
         worldLine( a.pictures, CELLS, LINES, t.line[0], sizeof t.line[0] );
@@ -1324,7 +1365,8 @@ namespace h3
             return false;
         }
         cacheGive( t.cache );
-        sceneWindow( drawStall, t.x, t.y, t.back.w, t.back.h ); /* its shadow lies on the map */
+        sceneWindow( drawStall, t.x, t.y, t.back.w, t.back.h );
+        touchWindow(); /* its shadow lies on the map, beyond it */
         return true;
     }
 
@@ -1332,9 +1374,10 @@ namespace h3
     {
         if ( !t.open )
             return;
+        if ( t.back.w )
+            touchWindow();
         if ( t.is.kind == STALL_ALTAR ) {
             giveBack();
-            touchWindow();
             dollStop();
         }
         else if ( t.is.kind == STALL_GARRISON )
@@ -1387,6 +1430,10 @@ namespace h3
             const int run = k.w - 32 - THUMB;
             const int64_t to = std::max( 0, std::min( run, x - t.x - k.x - 16 - THUMB / 2 ) );
             setMany( static_cast<int>( ( to * most() + run / 2 ) / run ) );
+        }
+        if ( const uint32_t now = static_cast<uint32_t>( nowUs() / 120000 ); t.is.kind == STALL_DOCK && now != t.sails ) {
+            t.sails = now;
+            touch( t.x + 100, t.y + 69, t.card[0].w, t.card[0].h );
         }
         if ( !held )
             t.dragging = false;

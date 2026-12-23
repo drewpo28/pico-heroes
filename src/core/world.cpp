@@ -32,10 +32,12 @@ namespace h3
             SCROLL = 93,
             ALTAR = 2,
             ARENA = 4,
+            VESSEL = 8, /* a boat: it goes into a list of them */
             PANDORA = 6,
             BLACK_MARKET = 7,
             BORDER_GUARD = 9,
             KEYMASTER = 10,
+            BUOY = 11,
             CAMPFIRE = 12,
             CARTOGRAPHER = 13,
             SWANS = 14,
@@ -43,12 +45,15 @@ namespace h3
             CREATURE_BANK = 16,  /* seven kinds of them, of creatures */
             DWELLING_1 = 17,
             DWELLING_4 = 20, /* of four kinds */
+            CURSED_1 = 21, /* ground */
             CORPSE = 22,
             TOWER_OF_DEFENSE = 23,
+            DERELICT = 24,
             UTOPIA = 25, /* the dragons' */
             EVENT = 26,
             EYE = 27, /* of the magi */
             FAERIES = 28,
+            FLOTSAM = 29,
             FOUNTAIN_OF_FORTUNE = 30,
             FOUNTAIN_OF_YOUTH = 31,
             GARDEN = 32,
@@ -60,19 +65,23 @@ namespace h3
             IDOL = 38,
             LEAN_TO = 39,
             LIBRARY = 41,
+            LIGHTHOUSE = 42,
             MONOLITH_IN = 43,
             MONOLITH_OUT = 44,
             MONOLITH = 45,
+            PLAINS_1 = 46, /* of magic */
             SCHOOL_OF_MAGIC = 47,
             SPRING = 48,
             WELL = 49,
             CAMP = 51,
+            MERMAIDS = 52,
             MINE = 53,
             MONSTER = 54,
             MYSTICAL_GARDEN = 55,
             OASIS = 56,
             OBELISK = 57,
             OBSERVATORY = 58,
+            BOTTLE = 59,
             PILLAR = 60, /* of fire */
             STAR_AXIS = 61,
             PRISON = 62,
@@ -89,11 +98,16 @@ namespace h3
             RESOURCE = 79,
             SANCTUARY = 80,
             WISE_MAN = 81,
+            SEA_CHEST = 82,
             SEER = 83,
             CRYPT = 84,
+            SHIPWRECK = 85,
+            SURVIVOR = 86,
+            DOCK = 87, /* where boats are built */
             SHRINE_1 = 88,
             SHRINE_3 = 90,
             SIGN = 91,
+            SIRENS = 92,
             STABLES = 94,
             INN = 95,
             TEMPLE = 96,
@@ -110,6 +124,7 @@ namespace h3
             TOMB = 108,
             WATER_WHEEL = 109,
             WATERING_HOLE = 110,
+            WHIRLPOOL = 111,
             WINDMILL = 112,
             WITCH = 113,
             MONSTER_5 = 162,
@@ -122,10 +137,20 @@ namespace h3
             DWELLING_OF_TOWN = 218,
             GARRISON_2 = 219,
             ABANDONED = 220, /* a mine */
-            TRADING_POST_2 = 221
+            TRADING_POST_2 = 221,
+            CLOVER = 222, /* those from here on lie on the ground: see lands */
+            CURSED = 223,
+            FOG = 224,
+            WINDS = 225,
+            FIERY = 226,
+            HOLY = 227,
+            LUCID = 228,
+            CLOUDS = 229,
+            PLAINS = 230,
+            ROCKS = 231
         };
 
-        enum Ground : uint8_t
+        enum Ground : uint16_t
         {
             BLOCKED = 1,
             VISIT = 2,   /* something to come to: a path ends here */
@@ -134,7 +159,10 @@ namespace h3
             GUARDED = 16, /* a monster is near */
             WILD = 32,    /* it is here */
             OWN = 128,    /* to come to, and to go through */
-            DARK = 64     /* not seen yet: there is no way into it, and what is there is not known */
+            DARK = 64,    /* not seen yet: there is no way into it, and what is there is not known */
+            WET = 256,    /* water */
+            SHORED = 512, /* one comes to it from the shore, too */
+            MOORED = 1024 /* a boat with nobody in it */
         };
 
         World w H3_COLD;
@@ -150,7 +178,11 @@ namespace h3
         int difficulty = 1;
         bool plays;
         uint32_t seed;
-        uint8_t * ground; /* a tile's Ground bits */
+        uint16_t * ground; /* a tile's Ground bits */
+        uint8_t * lands;   /* what the ground does there: a Field, WINDY */
+        constexpr uint8_t WINDY = 128;
+        WorldBoat boat[BOATS] H3_COLD;
+        int boats;
         uint8_t * seen;   /* a bit a tile: the player knows it, for good */
         uint32_t * reach; /* movement to come to a tile, days that end on the way included */
         uint8_t * cameBy; /* the direction of the step into it */
@@ -163,6 +195,11 @@ namespace h3
             uint8_t x, y, z;
             int points, most, path;
         } field;
+        struct /* how he goes today, and from tomorrow on: % more for a tile, -1: he cannot */
+        {
+            int air[2], wade[2]; /* over everything; on the water */
+        } way;
+        bool quickBoards; /* he boards and lands without losing the day */
         uint32_t changes; /* another number: what lies on the map, or the hero, is not as it was */
 
         struct Text
@@ -304,6 +341,10 @@ namespace h3
         {
             return ( z * m->size + y ) * m->size + x;
         }
+        inline bool wet( const int x, const int y, const int z )
+        {
+            return m->at( x, y, z ).terrain == 8;
+        }
         inline bool monster( const uint8_t id )
         {
             return id == MONSTER || ( id >= ANY_MONSTER && id <= MONSTER_4 ) || ( id >= MONSTER_5 && id <= MONSTER_7 );
@@ -342,17 +383,30 @@ namespace h3
             return -1;
         }
 
+        int boatAt( const int x, const int y, const int z )
+        {
+            for ( int i = 0; i < boats; ++i )
+                if ( boat[i].x == x && boat[i].y == y && boat[i].z == z )
+                    return i;
+            return -1;
+        }
+        inline int boatOf( const int type ) /* a town's */
+        {
+            static const uint8_t is[TOWN_TYPES] = { 1, 1, 1, 1, 0, 1, 1, 2, 0 };
+            return is[type % TOWN_TYPES];
+        }
+
         inline bool dark( const int tile )
         {
             return !( seen[tile / 8] >> tile % 8 & 1 );
         }
 
-        /* who watches from a tile holds those beside it */
+        /* who watches from a tile holds those beside it; from the water, only there */
         void watch( const int x, const int y, const int z )
         {
             ground[tileOf( x, y, z )] |= WILD;
             for ( int d = 0; d < 8; ++d )
-                if ( x + DX[d] >= 0 && y + DY[d] >= 0 && x + DX[d] < m->size && y + DY[d] < m->size )
+                if ( x + DX[d] >= 0 && y + DY[d] >= 0 && x + DX[d] < m->size && y + DY[d] < m->size && wet( x + DX[d], y + DY[d], z ) == wet( x, y, z ) )
                     ground[tileOf( x + DX[d], y + DY[d], z )] |= GUARDED;
         }
 
@@ -367,7 +421,11 @@ namespace h3
         /* it is entered from above too; after VCMI */
         bool fromTop( const uint8_t id )
         {
-            return barracks( id ) || id == WISE_MAN || id == CAMPFIRE || id == BORDER_GUARD || id == BORDER_GATE || id == QUEST_GUARD || id == CORPSE;
+            return barracks( id ) || id == WISE_MAN || id == CAMPFIRE || id == BORDER_GUARD || id == BORDER_GATE || id == QUEST_GUARD || id == CORPSE || id == WHIRLPOOL;
+        }
+        bool floats( const uint8_t id ) /* it is taken from the tile beside it */
+        {
+            return id == FLOTSAM || id == SEA_CHEST || id == SURVIVOR || id == BOTTLE || id == SHIPWRECK || id == BUOY;
         }
 
         void makeGround()
@@ -375,27 +433,27 @@ namespace h3
             const int area = m->size * m->size;
             field.good = false;
             for ( int i = 0; i < area * m->levels; ++i )
-                ground[i] = static_cast<uint8_t>( ( m->tile[i].terrain >= 8 ? BLOCKED : 0 ) | ( dark( i ) ? DARK : 0 ) ); /* water and rock */
+                ground[i] = static_cast<uint16_t>( ( m->tile[i].terrain == 9 ? BLOCKED : m->tile[i].terrain == 8 ? WET : 0 ) | ( dark( i ) ? DARK : 0 ) );
             for ( int i = 0; i < m->things; ++i ) {
                 const Thing & t = m->thing[i];
                 const Kind & k = m->kind[t.kind];
                 if ( t.z == NOWHERE || k.id == EVENT )
                     continue;
                 const bool open = k.id == BORDER_GATE && key( k );
-                const bool beside = ( k.type >= 2 && k.type <= 5 ) || k.id == PRISON || k.id == PANDORA || k.id == BORDER_GUARD || k.id == BORDER_GATE || k.id == QUEST_GUARD;
-                const int own = barracks( k.id ) && t.owner == w.player ? OWN : 0;
+                const bool beside = ( k.type >= 2 && k.type <= 5 ) || k.id == PRISON || k.id == PANDORA || k.id == BORDER_GUARD || k.id == BORDER_GATE || k.id == QUEST_GUARD || floats( k.id );
+                const int own = barracks( k.id ) && t.owner == w.player ? OWN : k.id == SHIPWRECK ? SHORED : 0;
                 for ( int r = 0; r < 6 && r <= t.y; ++r )
                     for ( int c = 0; c < 8 && c <= t.x; ++c ) {
                         if ( t.x - c >= m->size || t.y - r >= m->size )
                             continue;
-                        uint8_t & g = ground[tileOf( t.x - c, t.y - r, t.z )];
+                        uint16_t & g = ground[tileOf( t.x - c, t.y - r, t.z )];
                         const bool enter = k.visit[r] >> c & 1;
                         if ( enter && open )
                             continue;
                         if ( k.block[r] >> c & 1 )
                             g |= BLOCKED;
                         if ( enter )
-                            g |= static_cast<uint8_t>( VISIT | own | ( beside ? BESIDE : fromTop( k.id ) ? 0 : NO_TOP ) );
+                            g |= static_cast<uint16_t>( VISIT | own | ( beside ? BESIDE : fromTop( k.id ) ? 0 : NO_TOP ) );
                     }
                 int x, y;
                 if ( monster( k.id ) && entrance( t, x, y ) && x < m->size && y < m->size && !dark( tileOf( x, y, t.z ) ) )
@@ -403,7 +461,9 @@ namespace h3
             }
             for ( int i = 0; i < w.heroes; ++i ) /* one comes to the others, too */
                 if ( i != w.now && w.list[i].z != NOWHERE )
-                    ground[tileOf( w.list[i].x, w.list[i].y, w.list[i].z )] |= VISIT | BESIDE;
+                    ground[tileOf( w.list[i].x, w.list[i].y, w.list[i].z )] |= static_cast<uint16_t>( VISIT | BESIDE | ( w.list[i].boat ? SHORED : 0 ) );
+            for ( int i = 0; i < boats; ++i )
+                ground[tileOf( boat[i].x, boat[i].y, boat[i].z )] |= VISIT | SHORED | MOORED;
             alive();
         }
 
@@ -428,7 +488,7 @@ namespace h3
             if ( !dark( i ) )
                 return;
             seen[i / 8] |= static_cast<uint8_t>( 1 << i % 8 );
-            ground[i] &= static_cast<uint8_t>( ~DARK );
+            ground[i] &= static_cast<uint16_t>( ~DARK );
             if ( y != sight.row ) { /* they come row by row */
                 sightRow();
                 sight.row = y;
@@ -544,35 +604,84 @@ namespace h3
             return top;
         }
 
-        /* a step's cost: the ground it starts on; a road counts when both tiles have one */
-        int stepCost( const int from, const int to )
+        /* by his artifacts, or a spell for today */
+        void ways()
         {
+            const Hero & h = me();
+            const int fly = h.gives( FLYING ) && !h.boat ? 0 : -1, wade = h.gives( WATER_WALKING ) && !h.boat ? 0 : -1;
+            way.air[1] = fly;
+            way.wade[1] = wade;
+            way.air[0] = fly < 0 && h.fly && !h.boat ? 20 * ( h.fly - 1 ) : fly;
+            way.wade[0] = wade < 0 && h.wade && !h.boat ? 20 * ( h.wade - 1 ) : wade;
+        }
+
+        /* a tile he may only pass over, or by: the day cannot end there */
+        inline bool hovers( const int tile )
+        {
+            const uint16_t g = ground[tile];
+            return !me().boat && ( g & WET || ( g & ( BLOCKED | VISIT ) && !( g & OWN ) ) );
+        }
+
+        /* a step's cost: the ground it starts on; a road counts when both tiles have one */
+        int stepCost( const int from, const int to, const int day = 0 )
+        {
+            if ( me().boat )
+                return lands[from] & WINDY ? 66 : 100;
             static const uint8_t terrain[10] = { 100, 150, 100, 150, 175, 125, 100, 100, 100, 100 };
             static const uint8_t road[4] = { 100, 75, 65, 50 };
             const Tile & a = m->tile[from];
-            return a.road && m->tile[to].road ? road[a.road & 3] : std::max( 100, terrain[a.terrain % 10] - 25 * me().can( PATHFINDING ) );
-        }
-
-        /* the movement spent after this step; days that end before it are spent whole */
-        uint32_t spend( const uint32_t before, const int straight, const bool diagonal )
-        {
-            const uint32_t most = static_cast<uint32_t>( me().most ), left = most - before % most;
-            const uint32_t cost = static_cast<uint32_t>( diagonal ? straight * 141421 / 100000 : straight );
-            if ( cost <= left )
-                return before + cost;
-            if ( diagonal && static_cast<uint32_t>( straight ) <= left )
-                return before + left;
-            return ( before / most + 1 ) * most + cost;
+            const int n = a.road && m->tile[to].road ? road[a.road & 3] : std::max( 100, terrain[a.terrain % 10] - 25 * me().can( PATHFINDING ) );
+            const int air = way.air[std::min( day, 1 )], wade = way.wade[std::min( day, 1 )];
+            return air >= 0 ? std::min( n, 100 + air ) : ground[to] & WET && wade > 0 ? n * ( 100 + wade ) / 100 : n;
         }
 
         /* may one go from a tile to its neighbour */
-        bool open( const int from, const int to, const int dir )
+        bool open( const int from, const int to, const int dir, const int day = 0 )
         {
-            const uint8_t g = ground[to];
-            if ( ( g & ( BLOCKED | VISIT ) ) == BLOCKED || g & DARK )
+            const uint16_t g = ground[to], f = ground[from];
+            if ( g & DARK )
                 return false;
+            const bool boat = me().boat;
+            if ( boat && !( g & WET ) )
+                return !( g & ( BLOCKED | VISIT ) ); /* ashore */
+            if ( !boat && way.air[std::min( day, 1 )] >= 0 )
+                return m->tile[to].terrain != 9;
+            if ( ( g & ( BLOCKED | VISIT ) ) == BLOCKED )
+                return false;
+            if ( boat ) {
+                if ( g & MOORED || ( dir & 1 && !( ground[from + DX[dir]] & WET && ground[from + DY[dir] * m->size] & WET ) ) )
+                    return false; /* not over a corner of the land */
+            }
+            else if ( g & WET && !( g & SHORED && !( f & WET ) ) && ( way.wade[std::min( day, 1 )] < 0 || g & ( VISIT | GUARDED ) ) )
+                return false;
+            else if ( f & WET && g & BESIDE )
+                return false; /* nothing is taken from the water */
             const bool up = dir == 7 || dir <= 1, down = dir >= 3 && dir <= 5;
-            return !( down && g & NO_TOP ) && !( up && ground[from] & NO_TOP );
+            return !( down && g & NO_TOP ) && !( up && f & NO_TOP );
+        }
+
+        /* the movement spent after this step, FAR: there is no such step. Days that end before it are spent whole */
+        uint32_t spend( const uint32_t before, const int from, const int to, const int dir, const bool hover )
+        {
+            const uint32_t most = static_cast<uint32_t>( me().most ), left = most - before % most, day = before / most;
+            uint32_t sum = FAR;
+            if ( hover && !( before % most ) )
+                return FAR; /* the day ended over it */
+            for ( uint32_t late = 0; late < ( hover ? 1u : 2u ) && sum == FAR; ++late ) {
+                if ( !open( from, to, dir, static_cast<int>( day + late ) ) )
+                    continue;
+                const int straight = stepCost( from, to, static_cast<int>( day + late ) );
+                const uint32_t cost = static_cast<uint32_t>( dir & 1 ? straight * 141421 / 100000 : straight );
+                if ( late )
+                    sum = ( day + 1 ) * most + cost;
+                else if ( cost <= left )
+                    sum = before + cost;
+                else if ( dir & 1 && static_cast<uint32_t>( straight ) <= left )
+                    sum = before + left;
+            }
+            if ( sum != FAR && !quickBoards && ( me().boat ? !( ground[to] & WET ) : ground[to] & MOORED && way.air[0] < 0 ) )
+                sum = ( sum + most - 1 ) / most * most; /* into a boat and out of it: that is all for the day */
+            return sum;
         }
 
         void fieldBegin()
@@ -581,6 +690,8 @@ namespace h3
             if ( field.good && field.x == h.x && field.y == h.y && field.z == h.z && field.points == h.points && field.most == h.most && field.path == h.can( PATHFINDING ) )
                 return;
             field = { true, h.x, h.y, h.z, h.points, h.most, h.can( PATHFINDING ) };
+            ways();
+            quickBoards = h.gives( QUICK_BOARDING ) != 0;
             ++changes;
             memset( reach, 0xFF, m->size * m->size * sizeof( uint32_t ) );
             heapCount = 0;
@@ -596,7 +707,7 @@ namespace h3
         }
 
         /* counts on until the tile is settled; false: not yet, after this many steps */
-        bool fieldRun( const int target, int most )
+        bool fieldRun( const int target, int & most )
         {
             const int level = field.z * m->size * m->size, start = field.y * m->size + field.x;
             for ( ; !settled( target ); --most ) {
@@ -606,18 +717,21 @@ namespace h3
                 const int at = static_cast<int>( top & 0xFFFFFFFF );
                 if ( top >> 32 != reach[at] )
                     continue;
-                if ( at != start && ground[level + at] & VISIT && !( ground[level + at] & OWN ) )
+                const uint16_t g = ground[level + at];
+                const bool flies = way.air[reach[at] >= static_cast<uint32_t>( me().most )] >= 0;
+                if ( at != start && !flies && ( ( g & VISIT && !( g & OWN ) ) || ( me().boat && !( g & WET ) ) ) )
                     continue; /* one stops there */
-                const bool held = at != start && ground[level + at] & GUARDED; /* and there, but for a step to those who watch */
+                const bool held = at != start && !flies && g & GUARDED; /* and there, but for a step to those who watch */
+                const bool hover = at != start && hovers( level + at );
                 const int x = at % m->size, y = at / m->size;
                 for ( int d = 0; d < 8; ++d ) {
                     const int nx = x + DX[d], ny = y + DY[d];
                     if ( nx < 0 || ny < 0 || nx >= m->size || ny >= m->size )
                         continue;
                     const int to = ny * m->size + nx;
-                    if ( ( held && !( ground[level + to] & WILD ) ) || !open( level + at, level + to, d ) )
+                    if ( held && !( ground[level + to] & WILD ) )
                         continue;
-                    const uint32_t cost = spend( reach[at], stepCost( level + at, level + to ), d & 1 );
+                    const uint32_t cost = spend( reach[at], level + at, level + to, d, hover );
                     if ( cost < reach[to] ) {
                         reach[to] = cost;
                         cameBy[to] = static_cast<uint8_t>( d );
@@ -628,9 +742,48 @@ namespace h3
             return true;
         }
 
-        inline int turnOf( const int tile )
+        /* can a way end there */
+        bool goal( const int tile )
         {
-            return static_cast<int>( std::min<uint32_t>( ( reach[tile] - 1 ) / me().most, 255 ) );
+            const uint16_t g = ground[tile];
+            if ( g & DARK || ( g & ( BLOCKED | VISIT ) ) == BLOCKED )
+                return false;
+            return me().boat ? ( g & WET ? !( g & MOORED ) : !( g & VISIT ) ) : !( g & WET ) || g & SHORED;
+        }
+
+        /* the way's end: its cost, FAR: there is none; the last step. false: not known yet, after so many steps. Who flies
+         * must come down before what is taken from the tile beside it */
+        bool landing( const int target, uint32_t & cost, int & dir, int most )
+        {
+            const int level = field.z * m->size * m->size, start = field.y * m->size + field.x;
+            if ( way.air[0] < 0 || !( ground[level + target] & ( BESIDE | MOORED ) ) ) {
+                if ( !fieldRun( target, most ) )
+                    return false;
+                cost = reach[target];
+                dir = cameBy[target];
+                return true;
+            }
+            cost = FAR;
+            dir = 0;
+            const int x = target % m->size, y = target / m->size;
+            for ( int d = 0; d < 8; ++d ) {
+                const int fx = x - DX[d], fy = y - DY[d], from = fy * m->size + fx;
+                if ( fx < 0 || fy < 0 || fx >= m->size || fy >= m->size || ( from != start && hovers( level + from ) ) || ground[level + from] & DARK )
+                    continue;
+                if ( !fieldRun( from, most ) )
+                    return false;
+                const uint32_t sum = reach[from] == FAR ? FAR : spend( reach[from], level + from, level + target, d, false );
+                if ( sum < cost ) {
+                    cost = sum;
+                    dir = d;
+                }
+            }
+            return true;
+        }
+
+        inline int turnOf( const uint32_t cost )
+        {
+            return static_cast<int>( std::min<uint32_t>( ( cost - 1 ) / me().most, 255 ) );
         }
 
         bool findPath( const int tx, const int ty )
@@ -639,25 +792,31 @@ namespace h3
             const int level = h.z * m->size * m->size;
             const int start = h.y * m->size + h.x, target = ty * m->size + tx;
             me().steps = me().at = 0;
-            if ( start == target || ground[level + target] & DARK || ( ground[level + target] & ( BLOCKED | VISIT ) ) == BLOCKED )
+            if ( start == target || !goal( level + target ) )
                 return false;
             fieldBegin();
-            fieldRun( target, 1 << 30 );
+            uint32_t cost;
+            int last;
+            landing( target, cost, last, 1 << 30 );
             alive();
-            if ( reach[target] == FAR )
+            if ( cost == FAR )
                 return false;
-            int count = 0;
-            for ( int at = target; at != start; at -= DY[cameBy[at]] * m->size + DX[cameBy[at]] )
-                ++count;
+            int count = 0; /* only the last step is landing()'s: who flies may have passed over the target before it */
+            for ( int at = target; at != start; ++count ) {
+                const int d = count ? cameBy[at] : last;
+                at -= DY[d] * m->size + DX[d];
+            }
             constexpr int MOST = sizeof h.path / sizeof h.path[0];
             me().steps = std::min( count, MOST ); /* a longer way: its beginning */
             for ( int at = target, i = count - 1; i >= 0; --i ) {
-                const int d = cameBy[at];
+                const int d = i + 1 < count ? cameBy[at] : last;
                 if ( i < MOST )
                     me().path[i] = { static_cast<uint8_t>( at % m->size ), static_cast<uint8_t>( at / m->size ), static_cast<uint8_t>( d ),
-                                  static_cast<uint8_t>( turnOf( at ) ) };
+                                  static_cast<uint8_t>( turnOf( i + 1 == count ? cost : reach[at] ) ) };
                 at -= DY[d] * m->size + DX[d];
             }
+            while ( count > MOST && me().steps > 1 && hovers( level + me().path[me().steps - 1].y * m->size + me().path[me().steps - 1].x ) )
+                --me().steps;
             return true;
         }
 
@@ -826,6 +985,13 @@ namespace h3
             for ( const Force & f : h.army )
                 if ( f.who < CREATURES )
                     slowest = std::min<int>( slowest, creature[f.who].speed );
+            if ( h.boat ) {
+                static const uint8_t more[4] = { 100, 150, 200, 250 };
+                int lights = 0;
+                for ( int i = 0; i < m->things; ++i )
+                    lights += m->thing[i].z != NOWHERE && m->thing[i].owner == w.player && m->kind[m->thing[i].kind].id == LIGHTHOUSE;
+                return 1500 * more[h.can( NAVIGATION )] / 100 + h.gives( SEA ) + 500 * lights;
+            }
             return by[std::max( slowest, 3 ) - 3] * ( 10 + h.can( LOGISTICS ) ) / 10 + h.gives( LAND ) + ( h.stables ? 400 : 0 );
         }
 
@@ -1560,11 +1726,12 @@ namespace h3
                                                 { { 26, 8 }, { 82, 6 }, { 27, 3 }, { 83, 2 } },
                                                 { { 26, 8 }, { 82, 6 }, { 27, 4 }, { 83, 3 } },
                                                 { { 26, 8 }, { 82, 7 }, { 27, 6 }, { 83, 5 } } };
+        constexpr uint8_t WRECK[4] = { 2, 3, 5, 10 }, HULK[4] = { 4, 6, 8, 12 }; /* wights, water elementals: in each of five stacks */
         constexpr uint8_t GUARDIANS[3][2] = { { 116, 40 }, { 117, 10 }, { 117, 10 } }; /* the pyramid's */
 
         inline bool bank( const uint8_t id )
         {
-            return id == CREATURE_BANK || id == UTOPIA || id == CRYPT || id == PYRAMID;
+            return id == CREATURE_BANK || id == UTOPIA || id == CRYPT || id == PYRAMID || id == SHIPWRECK || id == DERELICT;
         }
         inline bool abandoned( const Kind & k )
         {
@@ -1590,6 +1757,9 @@ namespace h3
                 stand( DRAGONS_[rich], 4 );
             else if ( k.id == PYRAMID )
                 stand( GUARDIANS, 3 );
+            else if ( k.id == SHIPWRECK || k.id == DERELICT )
+                for ( int s = 0; s < 5; ++s )
+                    to[s] = { static_cast<uint16_t>( k.id == SHIPWRECK ? 60 : 115 ), k.id == SHIPWRECK ? WRECK[rich] : HULK[rich] };
             else {
                 const auto & b = BANKS[k.sub % 7];
                 for ( int s = 0; s < 5; ++s )
@@ -1682,6 +1852,7 @@ namespace h3
         }
 
         void enterHome( int i );
+        uint8_t fieldAt( int x, int y, int z );
 
         /* with wild creatures, or for a town; at: the tile it is about */
         void attack( const int i, const int x, const int y, const bool here )
@@ -1717,10 +1888,9 @@ namespace h3
                 }
             }
             battle.ground = abandoned( k ) ? 6 : m->at( x, y, me().z ).terrain;
-            for ( int d = 0; d < 8 && battle.ground < 8; ++d ) {
-                const int nx = x + DX[d], ny = y + DY[d];
-                battle.shore |= nx >= 0 && ny >= 0 && nx < m->size && ny < m->size && m->at( nx, ny, me().z ).terrain == 8;
-            }
+            battle.field = abandoned( k ) ? uint8_t( FIELD_LAND ) : fieldAt( x, y, me().z );
+            if ( battle.ground == 8 && hero( k.id ) )
+                battle.field = FIELD_SHIPS;
             battle.seed = seed ^ ( static_cast<uint32_t>( y * 251 + x ) * 65599 + static_cast<uint32_t>( w.day ) );
             fights = true;
             arrived = here;
@@ -1829,6 +1999,8 @@ namespace h3
             h.y = static_cast<uint8_t>( y );
             h.z = t.z;
             h.dir = 4;
+            if ( wet( x, y, t.z ) )
+                h.boat = static_cast<uint8_t>( 1 + boatOf( h.type / 2 ) );
             lookHero( w.list[addHero( h )] );
             tell( "%s is free, and joins you", h.name );
             remove( i );
@@ -2241,7 +2413,7 @@ namespace h3
                 int16_t points;
             } GIVES[] = { { SWANS, 29, 30, 0, 2, -1 },  { FAERIES, 49, 50, 0, 1, 0 },     { FOUNTAIN_OF_FORTUNE, 55, 56, 0, 0, 0 }, { FOUNTAIN_OF_YOUTH, 57, 58, 1, 0, 400 },
                           { IDOL, 62, 63, 0, 0, 0 },    { OASIS, 95, 94, 1, 0, 800 },     { RALLY_FLAG, 111, 110, 1, 1, 400 },      { TEMPLE, 140, 141, 1, 0, 0 },
-                          { WATERING_HOLE, 166, 167, 1, 0, 400 } };
+                          { WATERING_HOLE, 166, 167, 1, 0, 400 }, { BUOY, 21, 22, 1, 0, 0 }, { MERMAIDS, 83, 82, 0, 1, 0 } };
             const uint8_t id = m->kind[m->thing[i].kind].id;
             Hero & h = me();
             for ( uint32_t n = 0; n < sizeof GIVES / sizeof GIVES[0]; ++n ) {
@@ -2389,6 +2561,276 @@ namespace h3
                 picture( ASK_MORALE, 0, "%+d morale", -3 );
             }
             t.amount |= EMPTY;
+        }
+
+        /* ---- the sea ---- */
+        /* what the ground does to a battle there */
+        uint8_t fieldAt( const int x, const int y, const int z )
+        {
+            if ( wet( x, y, z ) )
+                return FIELD_SHIP;
+            if ( const uint8_t f = lands[tileOf( x, y, z )] & 127 )
+                return f;
+            for ( int d = 0; d < 8; ++d ) {
+                const int nx = x + DX[d], ny = y + DY[d];
+                if ( nx >= 0 && ny >= 0 && nx < m->size && ny < m->size && wet( nx, ny, z ) )
+                    return FIELD_SHORE;
+            }
+            return FIELD_LAND;
+        }
+
+        /* where the picture of a thing has something, by the game's masks */
+        void readLands( const Lod & lod )
+        {
+            static const uint8_t is[] = { FIELD_CLOVER, FIELD_CURSED, FIELD_EVIL, WINDY, FIELD_FIERY, FIELD_HOLY, FIELD_LUCID, FIELD_CLOUDS, FIELD_MAGIC, FIELD_ROCKS }; /* from CLOVER on */
+            for ( int n = 0; n < m->kinds; ++n ) {
+                const Kind & k = m->kind[n];
+                const int what = k.id == CURSED_1 ? int( FIELD_CURSED ) : k.id == PLAINS_1 ? int( FIELD_MAGIC ) : k.id >= CLOVER && k.id <= ROCKS ? is[k.id - CLOVER] : 0;
+                if ( !what )
+                    continue;
+                char name[16];
+                snprintf( name, sizeof name, "%.8s", k.def );
+                if ( char * const dot = strchr( name, '.' ) )
+                    *dot = 0;
+                strcat( name, ".msk" );
+                Text mask = {};
+                mask.load( lod, name );
+                for ( int i = 0; i < m->things && mask.p && mask.n >= 8; ++i ) {
+                    const Thing & t = m->thing[i];
+                    for ( int r = 0; r < 6 && t.kind == n && t.z != NOWHERE; ++r )
+                        for ( int c = 0; c < mask.p[0] && c < 8; ++c )
+                            if ( mask.p[7 - r] >> ( 8 - mask.p[0] + c ) & 1 && t.x >= c && t.y >= r && t.x - c < m->size && t.y - r < m->size ) {
+                                uint8_t & to = lands[tileOf( t.x - c, t.y - r, t.z )];
+                                to = what == WINDY ? to | WINDY : static_cast<uint8_t>( ( to & WINDY ) | what );
+                            }
+                }
+                mask.drop();
+            }
+        }
+
+        bool boatMake( const int x, const int y, const int z, const int type, const int dir )
+        {
+            if ( boats == BOATS )
+                return false;
+            boat[boats++] = { static_cast<uint8_t>( x ), static_cast<uint8_t>( y ), static_cast<uint8_t>( z ), static_cast<uint8_t>( type ), static_cast<uint8_t>( dir ) };
+            return true;
+        }
+        void boatGone( const int i )
+        {
+            boat[i] = boat[--boats];
+        }
+
+        void newMost( Hero & h ) /* he goes another way now: the day is over, but for one who boards quickly */
+        {
+            const int most = dayPoints( h );
+            h.points = h.gives( QUICK_BOARDING ) ? h.points * most / std::max( h.most, 1 ) : 0;
+            h.most = most;
+        }
+        void embark( const int i )
+        {
+            Hero & h = me();
+            h.boat = static_cast<uint8_t>( 1 + boat[i].type );
+            boatGone( i );
+            newMost( h );
+            makeGround();
+            ++changes;
+        }
+        void leaveBoat() /* it stays where he is still */
+        {
+            Hero & h = me();
+            boatMake( h.x, h.y, h.z, h.boat - 1, h.dir );
+            h.boat = 0;
+            newMost( h );
+            makeGround();
+            ++changes;
+        }
+
+        /* where a dock lets a boat down */
+        DockState dockPlace( const int n, const int thing, int & x, int & y )
+        {
+            static const int8_t yard[][2] = { { -2, 0 }, { 2, 0 }, { -2, 1 }, { 2, 1 }, { -1, 1 }, { 1, 1 }, { 0, 1 }, { -2, -1 }, { 2, -1 }, { -1, -1 }, { 1, -1 }, { 0, -1 } },
+                                harbour[][2] = { { -1, 2 }, { 1, 2 } };
+            int fx = 0, fy = 0, z;
+            if ( n >= 0 ) {
+                fx = town[n].x;
+                fy = town[n].y;
+                z = town[n].z;
+            }
+            else {
+                z = m->thing[thing].z;
+                if ( !entrance( m->thing[thing], fx, fy ) )
+                    return DOCK_NONE;
+            }
+            for ( int i = 0; i < ( n >= 0 ? 2 : 12 ); ++i ) {
+                x = fx + ( n >= 0 ? harbour : yard )[i][0];
+                y = fy + ( n >= 0 ? harbour : yard )[i][1];
+                if ( x < 0 || y < 0 || x >= m->size || y >= m->size || !wet( x, y, z ) )
+                    continue;
+                if ( boatAt( x, y, z ) >= 0 || heroAt( x, y, z, -1 ) >= 0 )
+                    return DOCK_TAKEN;
+                if ( !( ground[tileOf( x, y, z )] & ( BLOCKED | VISIT ) ) )
+                    return DOCK_CAN;
+            }
+            return DOCK_NONE;
+        }
+
+        void spoken( const int line ) /* of the general texts, about the hero */
+        {
+            says( -1, line );
+            place.file = "genrltxt.txt";
+            place.bare = true;
+            snprintf( place.about[0], sizeof place.about[0], "%s", me().name );
+        }
+
+        /* Half of the weakest stack is lost, and he comes out of another one */
+        void whirl( const int i )
+        {
+            Hero & h = me();
+            Force * weakest = nullptr;
+            int all = 0;
+            for ( Force & f : h.army )
+                if ( f.who < CREATURES && f.many ) {
+                    all += f.many;
+                    if ( !weakest || double( creature[f.who].value ) * f.many < double( creature[weakest->who].value ) * weakest->many )
+                        weakest = &f;
+                }
+            if ( weakest && all > 1 && !h.gives( SAFE_WHIRLS ) ) {
+                const int lost = ( weakest->many + 1 ) / 2;
+                says( i, 168 );
+                picture( ASK_ARMY, weakest->who + 2, "%d", -lost );
+                weakest->many = static_cast<uint16_t>( weakest->many - lost );
+                if ( !weakest->many )
+                    *weakest = { NOBODY, 0 };
+            }
+            for ( int pass = 0, n = 0, at = 0; pass < 2; ++pass ) {
+                for ( int o = 0; o < m->things; ++o ) {
+                    const Thing & t = m->thing[o];
+                    const Kind & k = m->kind[t.kind];
+                    if ( o == i || t.z == NOWHERE || k.id != WHIRLPOOL || k.sub != m->kind[m->thing[i].kind].sub )
+                        continue;
+                    for ( int r = 0; r < 6; ++r )
+                        for ( int c = 0; c < 8; ++c ) {
+                            const int x = t.x - c, y = t.y - r;
+                            if ( !( k.visit[r] >> c & 1 ) || x < 0 || y < 0 || x >= m->size || y >= m->size || !wet( x, y, t.z ) || heroAt( x, y, t.z, w.now ) >= 0 )
+                                continue;
+                            if ( !pass )
+                                ++n;
+                            else if ( !at-- ) {
+                                h.x = static_cast<uint8_t>( x );
+                                h.y = static_cast<uint8_t>( y );
+                                h.z = t.z;
+                                lookHero( h );
+                                return;
+                            }
+                        }
+                }
+                if ( !n )
+                    return tell( "The whirlpool leads nowhere" );
+                at = random( n );
+            }
+        }
+
+        /* the sea's own places; false: it is none of them */
+        bool afloat( const int i )
+        {
+            Hero & h = me();
+            Thing & t = m->thing[i];
+            const uint8_t id = m->kind[t.kind].id;
+            const int luck = random( 100 );
+            switch ( id ) {
+            case FLOTSAM: {
+                const int what = luck / 25;
+                says( i, 51 + what );
+                if ( what )
+                    wealth( WOOD, what == 3 ? 10 : 5 );
+                if ( what > 1 )
+                    wealth( GOLD, what == 3 ? 500 : 200 );
+                remove( i );
+                return true;
+            }
+            case SEA_CHEST: {
+                const int art = luck < 20 || luck >= 30 ? 0 : treasure( ANY_ARTIFACT + 1 );
+                says( i, luck < 20 ? 116 : art ? 117 : 118 );
+                if ( luck >= 20 )
+                    wealth( GOLD, art ? 1000 : 1500 );
+                if ( art ) {
+                    worldArt( static_cast<uint16_t>( art ), place.about[0], sizeof place.about[0] );
+                    artPicture( art );
+                }
+                remove( i );
+                return true;
+            }
+            case SURVIVOR: {
+                const int art = treasure( ANY_ARTIFACT + ( luck < 55 ? 1 : luck < 75 ? 2 : luck < 95 ? 3 : 4 ) );
+                if ( !art ) {
+                    tell( "The pack is full" );
+                    return true;
+                }
+                says( i, 125 );
+                worldArt( static_cast<uint16_t>( art ), place.about[0], sizeof place.about[0] );
+                artPicture( art );
+                remove( i );
+                return true;
+            }
+            case SIRENS: {
+                constexpr uint32_t HEARD = 1u << 28;
+                if ( h.blessed & HEARD ) {
+                    says( i, 133 );
+                    return true;
+                }
+                h.blessed |= HEARD;
+                int sum = 0;
+                for ( Force & f : h.army )
+                    if ( f.who < CREATURES && f.many > 1 ) {
+                        const int drown = ( f.many * 3 + 9 ) / 10;
+                        sum += drown * creature[f.who].hp;
+                        f.many = static_cast<uint16_t>( f.many - drown );
+                    }
+                sum = worldLearnt( h, sum );
+                says( i, sum ? 132 : 134 );
+                snprintf( place.about[0], sizeof place.about[0], "%d", sum );
+                h.experience += sum;
+                return true;
+            }
+            case LIGHTHOUSE:
+                if ( t.owner != w.player ) {
+                    sceneThing( i );
+                    t.owner = w.player;
+                    lookAround();
+                    says( i, 69 );
+                }
+                else
+                    tell( "%s: it is yours", nameOf( t ) );
+                return true;
+            case WHIRLPOOL:
+                whirl( i );
+                return true;
+            case DOCK: {
+                if ( t.owner != w.player ) {
+                    sceneThing( i );
+                    t.owner = w.player;
+                    lookAround();
+                }
+                int x, y;
+                const DockState is = dockPlace( -1, i, x, y );
+                if ( is == DOCK_TAKEN )
+                    spoken( 52 );
+                else if ( is == DOCK_NONE )
+                    spoken( 135 );
+                else
+                    openStall( STALL_DOCK, i );
+                return true;
+            }
+            default:
+                return false;
+            }
+        }
+
+        /* can he be there: himself, not over it */
+        bool stays( const int x, const int y, const int z )
+        {
+            const uint16_t g = ground[tileOf( x, y, z )];
+            return !( g & ( BLOCKED | VISIT ) ) && !( g & WET ) == !me().boat && heroAt( x, y, z, w.now ) < 0;
         }
 
         void fromGeneral( const int line, const uint8_t kind = 0 ) /* the text of a place is among the general ones */
@@ -2662,20 +3104,20 @@ namespace h3
             Hero & h = me();
             const Thing & t = m->thing[i];
             const uint8_t id = m->kind[t.kind].id;
-            constexpr uint32_t GRAVES = 1u << 30, CURSE = 1u << 29;
+            constexpr uint32_t GRAVES = 1u << 30, CURSE = 1u << 29, DROWNED = 1u << 27, SUNK = 1u << 26;
             if ( !( t.amount & EMPTY ) ) {
-                says( i, id == CREATURE_BANK ? 32 : id == UTOPIA ? 47 : id == CRYPT ? 119 : 105, CREATURE_BANK );
+                says( i, id == CREATURE_BANK ? 32 : id == UTOPIA ? 47 : id == CRYPT ? 119 : id == SHIPWRECK ? 122 : id == DERELICT ? 41 : 105, CREATURE_BANK );
                 snprintf( place.about[0], sizeof place.about[0], "%s", nameOf( t ) );
                 yesNo();
                 return;
             }
-            says( i, id == CRYPT ? 120 : id == PYRAMID ? 107 : 33 );
+            says( i, id == CRYPT ? 120 : id == PYRAMID ? 107 : id == SHIPWRECK ? 123 : id == DERELICT ? 42 : 33 );
             snprintf( place.about[0], sizeof place.about[0], "%s", nameOf( t ) );
-            const uint32_t bit = id == CRYPT ? GRAVES : id == PYRAMID ? CURSE : 0;
+            const uint32_t bit = id == CRYPT ? GRAVES : id == PYRAMID ? CURSE : id == SHIPWRECK ? DROWNED : id == DERELICT ? SUNK : 0;
             if ( !bit || h.blessed & bit )
                 return;
             h.blessed |= bit;
-            if ( id == CRYPT ) {
+            if ( id != PYRAMID ) {
                 h.cheer = static_cast<int8_t>( h.cheer - 1 );
                 picture( ASK_MORALE, 2, "%+d morale", -1 );
             }
@@ -2704,7 +3146,7 @@ namespace h3
                 snprintf( place.ask.option[0], sizeof place.ask.option[0], "%s", spell[id].name );
                 return;
             }
-            says( i, k.id == CRYPT ? 121 : 34 );
+            says( i, k.id == CRYPT ? 121 : k.id == SHIPWRECK ? 124 : k.id == DERELICT ? 43 : 34 );
             char * const list = place.about[1];
             constexpr uint32_t SIZE = sizeof place.about[1];
             const auto brings = [&]( const int r, const int n ) {
@@ -2729,6 +3171,14 @@ namespace h3
                 static const uint8_t gold[4] = { 15, 20, 25, 50 };
                 brings( GOLD, 100 * gold[rich] );
                 finds( 1, rich / 2 );
+            }
+            else if ( k.id == SHIPWRECK || k.id == DERELICT ) {
+                static const uint8_t gold[2][4] = { { 20, 30, 40, 50 }, { 30, 30, 40, 60 } };
+                brings( GOLD, 100 * gold[k.id == DERELICT][rich] );
+                if ( rich == 3 )
+                    finds( 2, 1 );
+                else
+                    finds( 1, rich == 2 || ( rich && k.id == DERELICT ) );
             }
             else if ( k.id == UTOPIA ) {
                 static const uint8_t arts[4][4] = { { 1, 1, 1, 1 }, { 0, 1, 1, 2 }, { 0, 0, 1, 3 }, { 0, 0, 0, 4 } };
@@ -3195,7 +3645,7 @@ namespace h3
                 return put( x, y, z );
             constexpr int EDGE = 9;
             const auto may = [&]( const int gx, const int gy, const int gz ) {
-                return !( ground[tileOf( gx, gy, gz )] & ( BLOCKED | VISIT ) ) && ( !given || ( gx - x ) * ( gx - x ) + ( gy - y ) * ( gy - y ) <= radius * radius );
+                return !( ground[tileOf( gx, gy, gz )] & ( BLOCKED | VISIT | WET ) ) && ( !given || ( gx - x ) * ( gx - x ) + ( gy - y ) * ( gy - y ) <= radius * radius );
             };
             for ( int n = 0, at = -1; at < 0 || n; ) {
                 const bool count = at < 0;
@@ -3509,7 +3959,7 @@ namespace h3
             Thing & t = m->thing[i];
             const Kind & k = m->kind[t.kind];
             Hero & h = me();
-            if ( blessing( i ) || forage( i ) )
+            if ( blessing( i ) || forage( i ) || afloat( i ) )
                 return true;
             switch ( k.id ) {
             case SHRINE_1:
@@ -3541,6 +3991,7 @@ namespace h3
                 says( i, 114 );
                 break;
             case SIGN:
+            case BOTTLE:
                 says( i, 0 );
                 if ( t.extra != NO_EXTRA && m->extra[t.extra].text )
                     place.text = m->extra[t.extra].text;
@@ -3548,6 +3999,8 @@ namespace h3
                     place.file = "randsign.txt";
                     place.line = static_cast<int>( mix( i, 0 ) % 24 );
                 }
+                if ( k.id == BOTTLE )
+                    remove( i );
                 break;
             case TOMB:
                 says( i, 161, TOMB );
@@ -3575,6 +4028,8 @@ namespace h3
             case UTOPIA:
             case CRYPT:
             case PYRAMID:
+            case SHIPWRECK:
+            case DERELICT:
                 visitBank( i );
                 break;
             case GARRISON:
@@ -3770,11 +4225,15 @@ namespace h3
         /* the hero came to a tile: those who watch it attack first, then he takes what is there */
         void arrive( const int x, const int y )
         {
+            if ( const int i = me().boat ? -1 : boatAt( x, y, me().z ); i >= 0 ) {
+                embark( i );
+                return;
+            }
             if ( ground[tileOf( x, y, me().z )] & GUARDED )
                 for ( int d = 0; d < 8; ++d ) {
                     const int gx = x + DX[d], gy = y + DY[d];
                     const int i = gx < 0 || gy < 0 || gx >= m->size || gy >= m->size ? -1 : thingAt( gx, gy, me().z );
-                    if ( i >= 0 && monster( m->kind[m->thing[i].kind].id ) ) {
+                    if ( i >= 0 && monster( m->kind[m->thing[i].kind].id ) && wet( gx, gy, me().z ) == wet( x, y, me().z ) ) {
                         attack( i, x, y, true );
                         comeX = x;
                         comeY = y;
@@ -3895,11 +4354,15 @@ namespace h3
     void worldDrop()
     {
         bigFree( ground );
+        bigFree( lands );
+        lands = nullptr;
+        boats = 0;
         bigFree( seen );
         bigFree( reach );
         bigFree( cameBy );
         bigFree( heap );
-        ground = cameBy = seen = nullptr;
+        ground = nullptr;
+        cameBy = seen = nullptr;
         reach = nullptr;
         heap = nullptr;
         names.drop();
@@ -4017,19 +4480,28 @@ namespace h3
             map.thing[i].phase = static_cast<uint16_t>( i * 7 );
 
         const int area = map.size * map.size;
-        ground = static_cast<uint8_t *>( bigAlloc( area * map.levels ) );
+        ground = static_cast<uint16_t *>( bigAlloc( area * map.levels * sizeof( uint16_t ) ) );
+        lands = static_cast<uint8_t *>( bigAlloc( area * map.levels ) );
         const int bits = ( area * map.levels + 7 ) / 8;
         seen = static_cast<uint8_t *>( bigAlloc( bits ) );
         reach = static_cast<uint32_t *>( bigAlloc( area * sizeof( uint32_t ) ) );
         cameBy = static_cast<uint8_t *>( bigAlloc( area ) );
         heap = static_cast<uint64_t *>( bigAlloc( HEAP * sizeof( uint64_t ) ) );
-        if ( !ground || !seen || !reach || !cameBy || !heap || !readCreatures( lod ) || !readSpells( lod ) || !readCosts( lod ) || !makeTowns( lod ) ) {
+        if ( !ground || !lands || !seen || !reach || !cameBy || !heap || !readCreatures( lod ) || !readSpells( lod ) || !readCosts( lod ) || !makeTowns( lod ) ) {
             lastError = "no memory for the game";
             worldDrop();
             return false;
         }
 
-        memset( ground, 0, area * map.levels );
+        memset( ground, 0, area * map.levels * sizeof( uint16_t ) );
+        memset( lands, 0, area * map.levels );
+        for ( int i = 0; i < map.things; ++i )
+            if ( Thing & t = map.thing[i]; map.kind[t.kind].id == VESSEL ) {
+                int x, y;
+                if ( entrance( t, x, y ) && x < map.size && y < map.size )
+                    boatMake( x, y, t.z, std::min<int>( map.kind[t.kind].sub, 2 ), 2 );
+                t.z = NOWHERE;
+            }
         memset( seen, 0, bits );
         lossHero = 255;
 
@@ -4050,6 +4522,8 @@ namespace h3
                     h.z = t.z;
                     h.type = static_cast<uint8_t>( k.id == HERO && k.sub < 18 ? k.sub : k.id == TOWN && k.sub < 9 ? k.sub * 2 + random( 2 ) : random( 16 ) );
                     h.dir = pass ? 4 : 2;
+                    if ( !pass && wet( x, y, t.z ) )
+                        h.boat = static_cast<uint8_t>( 1 + boatOf( h.type / 2 ) );
                     if ( !pass )
                         t.z = NOWHERE; /* it is the player's own now, not the map's */
                     const Extra * const e = t.extra == NO_EXTRA || pass ? nullptr : &map.extra[t.extra];
@@ -4178,8 +4652,8 @@ namespace h3
             const int n = i < 0 ? -1 : townOf( i );
             if ( tx == me().x && ty == me().y )
                 return last.look = n >= 0 ? AIM_TOWN : AIM_HERO;
-            const uint8_t g = ground[tileOf( tx, ty, z )];
-            if ( ( g & ( BLOCKED | VISIT ) ) == BLOCKED )
+            const uint16_t g = ground[tileOf( tx, ty, z )];
+            if ( !goal( tileOf( tx, ty, z ) ) )
                 return AIM_NOTHING;
             const bool meets = heroAt( tx, ty, z, w.now ) >= 0;
             bool fight = ( i >= 0 && ( monster( id ) || ( hero( id ) && !friendly( m->thing[i].owner ) ) ) ) || g & GUARDED;
@@ -4187,16 +4661,18 @@ namespace h3
                 fight |= guarded( town[n].guard );
             else if ( i >= 0 && barracks( id ) && m->thing[i].owner != w.player )
                 fight |= watched( i );
-            last.look = meets ? AIM_MEET : fight ? AIM_ATTACK : g & VISIT ? AIM_VISIT : AIM_MOVE;
+            last.look = meets ? AIM_MEET : fight ? AIM_ATTACK : me().boat && !( g & WET ) ? AIM_LAND : g & MOORED ? AIM_SAIL : g & WET ? ( g & VISIT ? AIM_FLOATING : AIM_SAIL ) : g & VISIT ? AIM_VISIT : AIM_MOVE;
             last.target = ty * m->size + tx;
         }
         if ( last.target < 0 )
             return last.look;
-        if ( !fieldRun( last.target, 200 ) )
+        uint32_t cost;
+        int dir;
+        if ( !landing( last.target, cost, dir, 200 ) )
             return AIM_LATER;
-        if ( reach[last.target] == FAR )
+        if ( cost == FAR )
             return AIM_NOTHING;
-        turn = turnOf( last.target );
+        turn = turnOf( cost );
         return last.look;
     }
 
@@ -4212,7 +4688,11 @@ namespace h3
     {
         if ( me().walking && me().at < me().steps ) { /* at the end of this step */
             scenePath();
-            me().steps = me().at + 1;
+            const Hero & h = me();
+            int to = h.at + 1;
+            while ( to < h.steps && hovers( tileOf( h.path[to - 1].x, h.path[to - 1].y, h.z ) ) )
+                ++to; /* he comes down first */
+            me().steps = to;
         }
     }
 
@@ -4224,6 +4704,7 @@ namespace h3
         for ( int i = 0; i < w.heroes; ++i ) {
             Hero & h = w.list[i];
             h.drank = false;
+            h.fly = h.wade = h.doors = h.disguise = h.visions = 0;
             h.stables &= w.day % 7 != 0;
             h.most = h.points = dayPoints( h );
             h.mana = std::max( h.mana, h.gives( ALL_MANA ) ? worldManaMost( h ) : std::min( h.mana + 1 + h.can( MYSTICISM ) + h.gives( MANA ), worldManaMost( h ) ) );
@@ -4319,6 +4800,8 @@ namespace h3
         static uint32_t part;
         if ( !h.done ) { /* a step begins: is there movement for it */
             const Step & s = me().path[me().at];
+            ways();
+            const bool flies = way.air[0] >= 0;
             const int from = tileOf( h.x, h.y, h.z ), to = tileOf( s.x, s.y, h.z );
             const int straight = stepCost( from, to ), cost = s.dir & 1 ? straight * 141421 / 100000 : straight;
             if ( straight > h.points || ( !( s.dir & 1 ) && cost > h.points ) ) {
@@ -4329,7 +4812,9 @@ namespace h3
             h.points = std::max( 0, h.points - cost );
             h.dir = s.dir;
             part = 0;
-            if ( ground[to] & BESIDE ) {
+            if ( h.boat && !( ground[to] & WET ) )
+                leaveBoat();
+            if ( ground[to] & BESIDE && ( !flies || h.at + 1 == h.steps ) ) {
                 h.walking = false;
                 const int x = s.x, y = s.y;
                 clearPath();
@@ -4353,8 +4838,8 @@ namespace h3
         lookHero( h );
         if ( me().at < me().steps ) {
             const Step & next = me().path[me().at];
-            const uint8_t there = ground[tileOf( next.x, next.y, h.z )];
-            if ( ( !( ground[tileOf( h.x, h.y, h.z )] & GUARDED ) || there & WILD ) && eventAt( h.x, h.y, h.z ) < 0 )
+            const uint16_t there = ground[tileOf( next.x, next.y, h.z )];
+            if ( way.air[0] >= 0 || ( ( !( ground[tileOf( h.x, h.y, h.z )] & GUARDED ) || there & WILD ) && eventAt( h.x, h.y, h.z ) < 0 ) )
                 return; /* the next step takes over */
             /* somebody he did not see when he set out watches this tile */
         }
@@ -4430,7 +4915,7 @@ namespace h3
                 ++from;
             memmove( about, from, strlen( from ) + 1 );
         }
-        constexpr uint32_t IDLE = 1u << DIPLOMACY | 1u << NAVIGATION | 1u << EAGLE_EYE;
+        constexpr uint32_t IDLE = 1u << DIPLOMACY | 1u << EAGLE_EYE;
         return !( IDLE >> what & 1 );
     }
 
@@ -4698,6 +5183,319 @@ namespace h3
 
     /* ---- artifacts ---- */
 
+    /* ---- the sea ---- */
+    void worldLands( const Lod & sprites )
+    {
+        if ( plays )
+            readLands( sprites );
+    }
+    int worldBoats( const WorldBoat *& list )
+    {
+        list = boat;
+        return boats;
+    }
+    DockState worldDockState( const int n, const int thing )
+    {
+        int x, y;
+        const DockState is = dockPlace( n, thing, x, y );
+        return is == DOCK_CAN && ( w.have[GOLD] < BOAT_GOLD || w.have[WOOD] < BOAT_WOOD ) ? DOCK_POOR : is == DOCK_CAN && boats == BOATS ? DOCK_TAKEN : is;
+    }
+    int worldDockBoat( const int n )
+    {
+        return n < 0 ? 1 : boatOf( town[n].type );
+    }
+    bool worldDockBuild( const int n, const int thing )
+    {
+        int x, y;
+        if ( worldDockState( n, thing ) != DOCK_CAN || dockPlace( n, thing, x, y ) != DOCK_CAN )
+            return false;
+        w.have[GOLD] -= BOAT_GOLD;
+        w.have[WOOD] -= BOAT_WOOD;
+        boatMake( x, y, n < 0 ? m->thing[thing].z : town[n].z, worldDockBoat( n ), 2 );
+        makeGround();
+        ++changes;
+        return true;
+    }
+
+    /* ---- the spells for the map ---- */
+    namespace
+    {
+        constexpr int REACH_X = 9, REACH_Y = 8; /* tiles of what is on the screen */
+
+        bool lasts( const int id ) /* % of the times, by how well it is known */
+        {
+            return random( 100 ) < spell[id].effect[worldMastery( me(), id )];
+        }
+        void paid( const int id )
+        {
+            Hero & h = me();
+            h.mana = std::max( 0, h.mana - spell[id].cost[worldMastery( h, id )] );
+            ++changes;
+            field.good = false;
+        }
+        int tires( const int id )
+        {
+            return worldMastery( me(), id ) == 3 ? 200 : 300;
+        }
+        void moves( const int x, const int y, const int z )
+        {
+            Hero & h = me();
+            clearPath();
+            h.x = static_cast<uint8_t>( x );
+            h.y = static_cast<uint8_t>( y );
+            h.z = static_cast<uint8_t>( z );
+            field.good = false;
+            makeGround();
+            lookHero( h );
+        }
+
+        bool summonBoat()
+        {
+            const Hero & h = me();
+            int at = -1;
+            for ( int d = 0; d < 8 && at < 0; ++d ) {
+                const int x = h.x + DX[d], y = h.y + DY[d];
+                if ( x >= 0 && y >= 0 && x < m->size && y < m->size && wet( x, y, h.z ) && !( ground[tileOf( x, y, h.z )] & ( BLOCKED | VISIT ) ) )
+                    at = d;
+            }
+            if ( h.boat || at < 0 ) {
+                spoken( h.boat ? 334 : 335 );
+                return false;
+            }
+            const bool works = lasts( SUMMON_BOAT );
+            int best = -1, bestD = 1 << 30;
+            for ( int i = 0; i < boats; ++i ) {
+                const int d = ( boat[i].x - h.x ) * ( boat[i].x - h.x ) + ( boat[i].y - h.y ) * ( boat[i].y - h.y ) + ( boat[i].z != h.z ) * 100000;
+                if ( d < bestD ) {
+                    bestD = d;
+                    best = i;
+                }
+            }
+            if ( best < 0 && ( worldMastery( h, SUMMON_BOAT ) < 2 || boats == BOATS ) ) {
+                spoken( 336 );
+                return false;
+            }
+            paid( SUMMON_BOAT );
+            if ( !works ) {
+                spoken( 337 );
+                return true;
+            }
+            if ( best < 0 )
+                boatMake( 0, 0, 0, 0, 2 ), best = boats - 1;
+            boat[best].x = static_cast<uint8_t>( h.x + DX[at] );
+            boat[best].y = static_cast<uint8_t>( h.y + DY[at] );
+            boat[best].z = h.z;
+            makeGround();
+            sameWay();
+            tell( "A boat comes to %s", h.name );
+            return true;
+        }
+    }
+
+    int worldPortals( int * to, const int most )
+    {
+        const Hero & h = me();
+        int n = 0;
+        const auto far = [&]( const int i ) { return ( town[i].x - h.x ) * ( town[i].x - h.x ) + ( town[i].y - h.y ) * ( town[i].y - h.y ); };
+        for ( int i = 0; i < towns && n < most; ++i ) {
+            if ( !friendly( town[i].owner ) )
+                continue;
+            int at = n++;
+            for ( ; at && far( to[at - 1] ) > far( i ); --at )
+                to[at] = to[at - 1];
+            to[at] = i;
+        }
+        return n;
+    }
+    void worldPortal( const int n )
+    {
+        if ( !plays || !someone() || n < 0 || n >= towns || !friendly( town[n].owner ) )
+            return;
+        if ( worldVisitor( town[n] ) >= 0 ) {
+            spoken( 124 );
+            return;
+        }
+        Hero & h = me();
+        h.points = std::max( 0, h.points - tires( TOWN_PORTAL ) );
+        paid( TOWN_PORTAL );
+        moves( town[n].x, town[n].y, town[n].z );
+        h.dir = 4;
+        if ( town[n].owner == w.player ) {
+            entered = n;
+            teach();
+            offerGrail( n );
+        }
+    }
+
+    CastState worldCast( const int id )
+    {
+        if ( !plays || !someone() || me().walking || fights || id < 0 || id > TOWN_PORTAL || !worldKnows( me(), id ) )
+            return CAST_NOT;
+        Hero & h = me();
+        if ( spell[id].level > 1 && ( lands[tileOf( h.x, h.y, h.z )] & 127 ) == FIELD_CURSED ) {
+            spoken( 538 );
+            return CAST_NOT;
+        }
+        const int grade = worldMastery( h, id ), price = spell[id].cost[grade];
+        if ( h.mana < price ) {
+            spoken( 207 );
+            snprintf( place.about[0], sizeof place.about[0], "%d", price );
+            snprintf( place.about[1], sizeof place.about[1], "%d", h.mana );
+            return CAST_NOT;
+        }
+        const auto no = [&]( const int line ) {
+            spoken( line );
+            return CAST_NOT;
+        };
+        const uint8_t more = grade == 3 ? 1 : grade == 2 ? 2 : 3;
+        switch ( id ) {
+        case SUMMON_BOAT:
+            return summonBoat() ? CAST_DONE : CAST_NOT;
+        case SCUTTLE_BOAT:
+            return CAST_AIM;
+        case VISIONS:
+            h.visions = static_cast<uint8_t>( 1 + grade );
+            tell( "%s sees more of those who are near, till the day is over", h.name );
+            break;
+        case VIEW_EARTH:
+        case VIEW_AIR:
+            paid( id );
+            return CAST_VIEW;
+        case DISGUISE:
+            h.disguise = static_cast<uint8_t>( 1 + grade );
+            tell( "%s is disguised till the day is over", h.name );
+            break;
+        case FLY:
+            if ( h.boat )
+                return no( 193 );
+            h.fly = more;
+            tell( "%s flies till the day is over", h.name );
+            break;
+        case WATER_WALK:
+            if ( h.boat )
+                return no( 136 );
+            h.wade = more;
+            tell( "%s walks on water till the day is over", h.name );
+            break;
+        case DIMENSION_DOOR:
+            return h.points <= 0 ? no( 126 ) : h.doors >= ( grade == 3 ? 4 : grade == 2 ? 3 : 2 ) ? no( 339 ) : CAST_AIM;
+        case TOWN_PORTAL: {
+            if ( h.boat )
+                return no( 136 );
+            if ( h.points < tires( id ) )
+                return no( 126 );
+            int one;
+            if ( !worldPortals( &one, 1 ) )
+                return no( 125 );
+            if ( grade > 1 )
+                return CAST_TOWN;
+            int all[64];
+            worldPortals( all, 64 );
+            if ( worldVisitor( town[all[0]] ) >= 0 )
+                return no( 124 );
+            worldPortal( all[0] );
+            return CAST_DONE;
+        }
+        default:
+            return CAST_NOT;
+        }
+        paid( id );
+        sameWay();
+        return CAST_DONE;
+    }
+
+    bool worldCastMay( const int id, const int x, const int y )
+    {
+        if ( !plays || !someone() || x < 0 || y < 0 || x >= m->size || y >= m->size || std::abs( x - me().x ) > REACH_X || std::abs( y - me().y ) > REACH_Y )
+            return false;
+        return id == SCUTTLE_BOAT ? boatAt( x, y, me().z ) >= 0 && worldSeen( x, y, me().z ) : x != me().x || y != me().y;
+    }
+
+    void worldCastAt( const int id, const int x, const int y )
+    {
+        if ( !worldCastMay( id, x, y ) || me().mana < spell[id].cost[worldMastery( me(), id )] )
+            return;
+        Hero & h = me();
+        if ( id == SCUTTLE_BOAT ) {
+            const bool works = lasts( id );
+            paid( id );
+            if ( !works ) {
+                spoken( 338 );
+                return;
+            }
+            boatGone( boatAt( x, y, h.z ) );
+            makeGround();
+            sameWay();
+            tell( "The boat sinks" );
+            return;
+        }
+        if ( id != DIMENSION_DOOR )
+            return;
+        const bool works = stays( x, y, h.z );
+        h.points = std::max( 0, h.points - tires( id ) );
+        ++h.doors;
+        paid( id );
+        if ( works )
+            moves( x, y, h.z );
+        else
+            spoken( 71 );
+    }
+
+    int worldMarks( const int z, const int id, Mark * const to, const int most )
+    {
+        const int grade = id < 0 ? 0 : worldMastery( me(), id );
+        enum : uint8_t { M_TOWN, M_HERO, M_ART, M_TELEPORT, M_GATE, M_MINE, M_RES = 12, M_NONE = 255 };
+        int n = 0;
+        const auto add = [&]( const int x, const int y, const uint8_t what, const int owner ) {
+            if ( n < most )
+                to[n++] = { static_cast<uint8_t>( x ), static_cast<uint8_t>( y ), what, static_cast<uint8_t>( owner < 8 ? owner : 8 ) };
+        };
+        for ( int i = 0; i < m->things; ++i ) {
+            const Thing & t = m->thing[i];
+            const Kind & k = m->kind[t.kind];
+            int x, y;
+            if ( t.z != z || !entrance( t, x, y ) || x >= m->size || y >= m->size )
+                continue;
+            const auto kindOf = [&]() -> int {
+                if ( hero( k.id ) )
+                    return M_HERO;
+                if ( abandoned( k ) )
+                    return M_MINE + ( std::max<int>( t.amount, 1 ) - 1 ) % RESOURCES;
+                switch ( k.id ) {
+                case TOWN:
+                    return M_TOWN;
+                case ARTIFACT:
+                case SCROLL:
+                    return M_ART;
+                case MONOLITH:
+                case MONOLITH_IN:
+                case MONOLITH_OUT:
+                case WHIRLPOOL:
+                    return M_TELEPORT;
+                case GATE:
+                    return M_GATE;
+                case MINE:
+                    return M_MINE + k.sub;
+                case RESOURCE:
+                    return M_RES + std::min<int>( k.sub, GOLD );
+                default:
+                    return M_NONE;
+                }
+            };
+            const uint8_t what = static_cast<uint8_t>( kindOf() );
+            if ( what == M_NONE )
+                continue;
+            const bool shown = id == VIEW_AIR ? what == M_ART || ( what == M_HERO && grade > 1 ) || ( what == M_TOWN && grade > 2 )
+                               : id == VIEW_EARTH && ( what >= M_RES || ( what >= M_MINE && grade > 1 ) );
+            if ( shown || !dark( tileOf( x, y, z ) ) )
+                add( x, y, what, t.owner );
+        }
+        for ( int i = 0; i < w.heroes; ++i )
+            if ( w.list[i].z == z )
+                add( w.list[i].x, w.list[i].y, M_HERO, w.player );
+        return n;
+    }
+
     /* ---- the end of the game ---- */
     bool worldJudge()
     {
@@ -4852,9 +5650,33 @@ namespace h3
             snprintf( to, size, "%s, %s", w.list[hero].name, w.list[hero].rank );
             return;
         }
+        if ( boatAt( x, y, z ) >= 0 ) {
+            names.cell( VESSEL, 0, to, size );
+            return;
+        }
         const int i = m && x >= 0 && y >= 0 && x < m->size && y < m->size && z < m->levels ? thingAt( x, y, z ) : -1;
         const int n = i < 0 ? -1 : townOf( i );
         snprintf( to, size, "%s", n >= 0 ? town[n].name : i < 0 ? "" : nameOf( m->thing[i] ) );
+        if ( i < 0 || !someone() || !me().visions )
+            return;
+        /* the spell: how many they are; what a hero, and what a town has with him */
+        const int far = std::max( 3, me().value( 2 ) * std::max( me().visions - 1, 1 ) ), dx = x - me().x, dy = y - me().y;
+        const uint8_t id = m->kind[m->thing[i].kind].id;
+        if ( z != me().z || dx * dx + dy * dy > far * far )
+            return;
+        const auto all = [&]( const Force * a ) {
+            for ( int k = 0, any = 0; k < ARMY; ++k )
+                if ( a[k].who < CREATURES && a[k].many ) {
+                    const size_t at = strlen( to );
+                    snprintf( to + at, size - at, "%s%u %s", any++ ? ", " : ": ", a[k].many, a[k].many == 1 ? creature[a[k].who].name : creature[a[k].who].plural );
+                }
+        };
+        if ( monster( id ) && m->kind[m->thing[i].kind].sub < CREATURES )
+            snprintf( to, size, "%d %s", herd( m->thing[i] ), creature[m->kind[m->thing[i].kind].sub].plural );
+        else if ( ( id == HERO || id == ANY_HERO ) && me().visions > 2 )
+            all( rivalHero( i ).army );
+        else if ( n >= 0 && me().visions > 3 )
+            all( town[n].guard );
     }
 
     /* ---- towns ---- */
@@ -5087,6 +5909,13 @@ namespace h3
         for ( int i = 0; i < 4; ++i )
             if ( spell[id].schools >> i & 1 )
                 n = std::max( n, h.can( SCHOOL[i] ) );
+        if ( plays && !spell[id].battle && h.z < m->levels ) { /* the ground helps, for the map's own spells */
+            static const uint8_t helps[4] = { FIELD_ROCKS, FIELD_LUCID, FIELD_FIERY, FIELD_CLOUDS };
+            const uint8_t here = lands[tileOf( h.x, h.y, h.z )] & 127;
+            for ( int i = 0; i < 4; ++i )
+                if ( here == FIELD_MAGIC || ( spell[id].schools >> i & 1 && here == helps[i] ) )
+                    n = 3;
+        }
         return n;
     }
 
@@ -5146,11 +5975,8 @@ namespace h3
                 if ( town[i].owner == t.owner && town[i].has & bit( CAPITOL ) )
                     return NEVER;
         if ( id == SHIPYARD ) {
-            bool water = false;
-            for ( int x = t.x - 2; x <= t.x + 2 && !water; ++x )
-                for ( int y = t.y + 1; y <= t.y + 2 && !water; ++y )
-                    water = x >= 0 && x < m->size && y < m->size && m->at( x, y, t.z ).terrain == 8;
-            if ( !water )
+            int x, y;
+            if ( dockPlace( static_cast<int>( &t - town ), -1, x, y ) == DOCK_NONE )
                 return NEVER;
         }
         if ( worldMissing( t, id ) )
@@ -5390,7 +6216,7 @@ namespace h3
             free &= hole[i][0] != h.x || hole[i][1] != h.y || hole[i][2] != h.z;
         const bool room = h.packed < PACK;
         const bool here = grail[3] == 1 && grail[0] == h.x && grail[1] == h.y && grail[2] == h.z;
-        const int line = h.points < h.most ? 57 : !room ? 248 : !free ? 98 : here ? 59 : 60;
+        const int line = h.boat ? 61 : h.points < h.most ? 57 : !room ? 248 : !free ? 98 : here ? 59 : 60;
         says( -1, line );
         place.file = "genrltxt.txt";
         if ( line != 59 && line != 60 )
@@ -5669,7 +6495,7 @@ namespace h3
         for ( int d = 0; d < 8; ++d ) {
             x = me().x + DX[( d + 4 ) % 8];
             y = me().y + DY[( d + 4 ) % 8];
-            if ( x >= 0 && y >= 0 && x < m->size && y < m->size && !( ground[tileOf( x, y, me().z )] & ( BLOCKED | VISIT | GUARDED ) ) && heroAt( x, y, me().z, -1 ) < 0 )
+            if ( x >= 0 && y >= 0 && x < m->size && y < m->size && !( ground[tileOf( x, y, me().z )] & ( BLOCKED | VISIT | GUARDED | WET ) ) && heroAt( x, y, me().z, -1 ) < 0 )
                 return true;
         }
         return false;
@@ -5789,7 +6615,7 @@ namespace h3
         memcpy( s.seeds, seeds, sizeof seeds );
         s.player = w.player;
         s.placeSeed = placeSeed;
-        s.stage = 8;
+        s.stage = 9;
         s.outs = outs;
         memcpy( s.bare, bare, sizeof bare );
         s.lossHero = lossHero;
@@ -5801,7 +6627,7 @@ namespace h3
         bool ok = add( &head, sizeof head ) && piece( tag( "STAT" ), &s, sizeof s, 1 ) && piece( tag( "HERO" ), w.list, sizeof( Hero ), MOST_HEROES + 1 )
                   && piece( tag( "OFFR" ), w.offer, sizeof( Hero ), OFFERS ) && piece( tag( "TOWN" ), town, sizeof( Town ), towns )
                   && piece( tag( "THNG" ), m->thing, sizeof( Thing ), m->things ) && piece( tag( "BEEN" ), been, sizeof( Been ), beens )
-                  && piece( tag( "POST" ), post, sizeof( Post ), posts ) && piece( tag( "HOLE" ), hole, 3, holes )
+                  && piece( tag( "POST" ), post, sizeof( Post ), posts ) && piece( tag( "HOLE" ), hole, 3, holes ) && piece( tag( "BOAT" ), boat, sizeof( WorldBoat ), boats )
                   && piece( tag( "SEEN" ), seen, 1, ( m->size * m->size * m->levels + 7 ) / 8 );
         const Chunk k = { tag( "KIND" ), KIND_BYTES, static_cast<uint32_t>( m->kinds ) };
         ok = ok && add( &k, sizeof k );
@@ -5820,7 +6646,7 @@ namespace h3
     bool worldLoad( const uint8_t * const p, const uint32_t n )
     {
         SaveHead head;
-        Chunk stat, heroes, offers, places, things, kinds, learnt, known, armies, dug, end;
+        Chunk stat, heroes, offers, places, things, kinds, learnt, known, armies, dug, fleet, end;
         lastError = "this is no saved game, or the file is spoiled";
         if ( n < sizeof head + sizeof end + 4 )
             return false;
@@ -5832,13 +6658,14 @@ namespace h3
         const uint8_t * const s = pieceOf( p, n, tag( "STAT" ), stat ), * const h = pieceOf( p, n, tag( "HERO" ), heroes ), * const o = pieceOf( p, n, tag( "OFFR" ), offers ),
                       * const t = pieceOf( p, n, tag( "TOWN" ), places ), * const g = pieceOf( p, n, tag( "THNG" ), things ), * const k = pieceOf( p, n, tag( "KIND" ), kinds ),
                       * const b = pieceOf( p, n, tag( "BEEN" ), learnt ), * const e = pieceOf( p, n, tag( "SEEN" ), known ),
-                      * const a = pieceOf( p, n, tag( "POST" ), armies ), * const d = pieceOf( p, n, tag( "HOLE" ), dug );
+                      * const a = pieceOf( p, n, tag( "POST" ), armies ), * const d = pieceOf( p, n, tag( "HOLE" ), dug ),
+                      * const f = pieceOf( p, n, tag( "BOAT" ), fleet );
         if ( !s || !h || !o || !t || !g || !k || !b || !pieceOf( p, n, DONE, end ) )
             return false;
         lastError = "the game was saved by a newer version";
         if ( stat.each > sizeof( State ) || heroes.each > sizeof( Hero ) || offers.each > sizeof( Hero ) || places.each > sizeof( Town ) || things.each > sizeof( Thing )
              || kinds.each != KIND_BYTES || learnt.each > sizeof( Been ) || heroes.count > MOST_HEROES + 1 || offers.count > OFFERS || learnt.count > BEEN
-             || ( a && ( armies.each != sizeof( Post ) || armies.count > POSTS ) ) || ( d && ( dug.each != 3 || dug.count > HOLES ) ) )
+             || ( a && ( armies.each != sizeof( Post ) || armies.count > POSTS ) ) || ( d && ( dug.each != 3 || dug.count > HOLES ) ) || ( f && ( fleet.each != sizeof( WorldBoat ) || fleet.count > BOATS ) ) )
             return false;
         lastError = "the map is not the one the game was saved on";
         if ( !plays || things.count != static_cast<uint32_t>( m->things ) || places.count != static_cast<uint32_t>( towns )
@@ -5878,7 +6705,7 @@ namespace h3
                 m->thing[i].amount = amount; /* as at the beginning */
             if ( now.stage < 7 && abandoned( m->kind[m->thing[i].kind] ) )
                 m->thing[i].amount = amount;
-            if ( m->kind[m->thing[i].kind].id == BURIED )
+            if ( m->kind[m->thing[i].kind].id == BURIED || m->kind[m->thing[i].kind].id == VESSEL )
                 m->thing[i].z = NOWHERE;
         }
         copy( town, sizeof( Town ), t, places );
@@ -5894,6 +6721,10 @@ namespace h3
         if ( d ) {
             memcpy( hole, d, dug.count * 3 );
             holes = static_cast<int>( dug.count );
+        }
+        if ( f ) { /* else those of the map stay */
+            memcpy( boat, f, fleet.count * sizeof( WorldBoat ) );
+            boats = static_cast<int>( fleet.count );
         }
         keys = now.keys;
         if ( now.stage >= 7 ) {

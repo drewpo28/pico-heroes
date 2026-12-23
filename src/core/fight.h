@@ -76,7 +76,7 @@ namespace h3
     struct Obstacle
     {
         char name[9];
-        uint16_t where; /* a bit for each ground; 256: the shore, 512: a ship */
+        uint32_t where; /* a bit for each ground, then for each Field from the shore on */
         bool whole;     /* a picture with a place of its own: w, h */
         bool front;     /* stands among the creatures, else lies on the ground */
         int16_t w, h;
@@ -263,7 +263,7 @@ namespace h3
         int count;
         FightSide side[2]; /* 0 attacks, from the left */
         uint8_t ground;    /* the map's */
-        bool shore;
+        uint8_t field;     /* Field */
         bool blocked[HEXES];
         struct
         {
@@ -291,7 +291,7 @@ namespace h3
         Tell tell[160]; /* what happened since tells was put to 0 */
         int tells;
 
-        void begin( const FightSide & left, const FightSide & right, uint8_t ground, bool shore, uint32_t seed, const Siege & siege = {}, bool around = false ); /* around: the right one stands around the left one */
+        void begin( const FightSide & left, const FightSide & right, uint8_t ground, uint8_t field, uint32_t seed, const Siege & siege = {}, bool around = false ); /* around: the right one stands around the left one */
         bool act( const Order & o ); /* false: it cannot be done, nothing happened */
         Order think() const;         /* what the computer would do */
         bool canFlee() const { return !side[0].noRetreat && !side[1].noRetreat; }

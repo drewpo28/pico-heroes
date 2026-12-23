@@ -148,7 +148,7 @@ namespace h3
             return "An artifact lets nobody cast spells here";
         for ( const FightSide & k : side )
             if ( k.ceiling && worldSpell( id ).level > k.ceiling )
-                return "An artifact lets nobody cast such strong spells here";
+                return field == FIELD_CURSED ? "On cursed ground nobody can cast such strong spells" : "An artifact lets nobody cast such strong spells here";
         if ( cast[mine()] )
             return "The hero has cast a spell in this round already";
         if ( s.mana < price( mine(), id ) )

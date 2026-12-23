@@ -240,7 +240,7 @@ namespace
                 memcpy( s[1].army, b->army[1], sizeof s[1].army );
                 s[1].book = false;
                 Fight f;
-                f.begin( s[0], s[1], b->ground, b->shore, b->seed, b->siege, b->around );
+                f.begin( s[0], s[1], b->ground, b->field, b->seed, b->siege, b->around );
                 int first = 0;
                 while ( first < ARMY - 1 && b->army[1][first].who == NOBODY )
                     ++first;

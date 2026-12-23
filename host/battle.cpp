@@ -773,7 +773,7 @@ namespace
         memcpy( w.army[0], l.army, sizeof l.army );
         memcpy( w.army[1], r.army, sizeof r.army );
         w.ground = static_cast<uint8_t>( number % 9 );
-        w.shore = number % 10 == 9;
+        w.field = static_cast<uint8_t>( number % 7 == 6 && number % 9 < 8 ? FIELD_CURSED + number / 7 % ( FIELDS - FIELD_CURSED ) : number % 10 == 9 ? FIELD_SHORE : FIELD_LAND );
         w.seed = static_cast<uint32_t>( number * 7919 + 13 );
         snprintf( w.name, sizeof w.name, "somebody" );
         const bool magic = number % 2 && ( number < 200 || siege );
@@ -905,8 +905,8 @@ namespace
             check( dead > had || left[0] == ARMY, "necromancy", dead, had );
         }
         check( how == BATTLE_WON ? left[0] && !left[1] && experience > 0 : !left[0] && ( left[1] || magic ), "what is left", left[0], left[1] );
-        printf( "battle %d on %d%s: %s, %d stacks, %d rounds, %d steps, %d clicks, %d spells, %.0f%% of the picture a step, palette %.1f dB, memory %zu KB at most; aims", number, w.ground,
-                w.shore ? " (shore)" : "", how == BATTLE_WON ? "won" : "lost", battleFight().count, battleFight().round, steps, clicks, spells, part * 100, palettePsnr(), peak / 1024 );
+        printf( "battle %d on %d (%d): %s, %d stacks, %d rounds, %d steps, %d clicks, %d spells, %.0f%% of the picture a step, palette %.1f dB, memory %zu KB at most; aims", number, w.ground,
+                w.field, how == BATTLE_WON ? "won" : "lost", battleFight().count, battleFight().round, steps, clicks, spells, part * 100, palettePsnr(), peak / 1024 );
         for ( int i = 0; i < 20; ++i )
             if ( aims[i] )
                 printf( " %d:%d", i, aims[i] );

@@ -4,8 +4,8 @@
  * From the card: /heroes3/data/H3sprite.lod, H3bitmap.lod and /heroes3/maps/ *.h3m of the
  * original game; HoMM2 is an image of its own (src/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
- * H the next hero, U the level under, Enter goes, F or F12 figures, Esc the menu (save, load); in a town T the
- * tavern, B the market, G the guild of magic, S the blacksmith; C the hero's spells; a click on
+ * H the next hero, U the level under, V the world from above, Enter goes, F or F12 figures, Esc the menu (save, load); in a town T the
+ * tavern, B the market, G the guild of magic, S the blacksmith, H the shipyard; C the hero's spells; a click on
  * the chosen hero's box: his screen, there up, down and H the other heroes, D dismisses; in a battle
  * W waits, D or the space defends, C opens the book of spells (Esc: no spell), A lets the computer
  * play, R retreats; before it, with the skill of tactics, N another stack, Enter begins. In the list
@@ -22,7 +22,9 @@
 #include "../board/screen.h"
 #include "../core/ask.h"
 #include "../core/battle.h"
+#include "../core/atlas.h"
 #include "../core/book.h"
+#include "../core/gate.h"
 #include "../core/guild.h"
 #include "../core/doll.h"
 #include "../core/hero.h"
@@ -198,6 +200,9 @@ namespace
     bool asking;     /* a place on the map */
     bool dealing;    /* a market, a dwelling and the like, over the map */
     bool choosing;   /* the game's menu */
+    bool gating;     /* the towns a spell can go to, over the map */
+    bool viewing;    /* the world from above, over the map */
+    int aiming = -1; /* a spell that wants a place on the map */
     bool dayBegan;   /* it is saved as soon as nothing waits */
     h3::Figure strip[] = { { "FPS", "", 80 }, { "Processor", "", 126 }, { "Picture", "", 110 }, { "Memory", "", 126 }, { "Card", "", 118 }, { "", "", 80 } };
     bool stripNew;
@@ -238,6 +243,18 @@ namespace
         }
     }
 
+    /* where the spell may be cast */
+    bool aimed( int & x, int & y )
+    {
+        return h3::tileAt( input.x, input.y, x, y ) && h3::viewZ() == h3::world().hero().z && h3::worldCastMay( aiming, x, y );
+    }
+    int aimPointer()
+    {
+        const int edge = h3::pointerFrame( input.x, input.y );
+        int x, y;
+        return edge >= 32 && edge < 40 ? edge : aimed( x, y ) ? ( aiming == h3::DIMENSION_DOOR ? 41 : 42 ) : 0;
+    }
+
     void show()
     {
         static bool had;
@@ -246,7 +263,7 @@ namespace
         if ( cursor ) {
             static int was, wasFrame;
             int x, y, frame;
-            pointing = inTown >= 0 || meeting || reading || inHero || rising || asking || dealing || choosing ? 0 : fighting ? h3::battlePointer( x, y ) : h3::pointerFrame( input.x, input.y );
+            pointing = inTown >= 0 || meeting || reading || inHero || rising || asking || dealing || choosing || gating || viewing ? 0 : fighting ? h3::battlePointer( x, y ) : aiming >= 0 ? aimPointer() : h3::pointerFrame( input.x, input.y );
             pointerPoint( x, y );
             h3::Sprite * const s = pointerSprite( frame );
             const h3::Frame & f = s->frame[frame];
@@ -972,6 +989,90 @@ namespace
             say( h.name, h3::lastError ? h3::lastError : "The book could not be shown." );
     }
 
+    /* the world from above; spell: with what it shows, -1 */
+    void openAtlas( const int spell )
+    {
+        cursor = nullptr;
+        show();
+        const uint64_t from = time_us_64();
+        overMap( viewing, h3::atlasOpen( archives, spell ), "the world from above", from );
+    }
+
+    void atlasControl( const uint32_t ms )
+    {
+        static uint32_t rest;
+        inputPoll( false );
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            if ( k == KEY_ESC || k == KEY_ENTER || k == 0x58 || k == KEY_V )
+                h3::atlasEnd();
+            else if ( k == KEY_U )
+                h3::atlasLevel();
+            else if ( k == KEY_1 || k == KEY_1 + 1 || k == KEY_1 + 3 )
+                h3::atlasZoom( k == KEY_1 ? 0 : k == KEY_1 + 1 ? 1 : 2 );
+        }
+        const int dx = ( input.arrows & 2 || input.x > h3::GAME_W - 5 ) - ( input.arrows & 1 || input.x < 4 );
+        const int dy = ( input.arrows & 8 || input.y > h3::GAME_H - 5 ) - ( input.arrows & 4 || input.y < 4 );
+        rest = dx || dy ? rest + ms : 40;
+        if ( const int n = static_cast<int>( rest / 40 ) ) {
+            rest %= 40;
+            if ( dx || dy )
+                h3::atlasMove( dx * n, dy * n );
+        }
+        h3::atlasMouse( input.x, input.y, input.click, input.held, input.wheel );
+        if ( !h3::atlasDone() )
+            return;
+        cursor = nullptr;
+        viewing = false;
+        h3::atlasClose();
+        cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+    }
+
+    void gateControl()
+    {
+        inputPoll( false );
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            if ( k == KEY_UP || k == KEY_DOWN )
+                h3::gateMove( k == KEY_UP ? -1 : 1 );
+            else if ( k == KEY_ENTER || k == 0x58 || k == KEY_ESC )
+                h3::gateEnd( k != KEY_ESC );
+        }
+        h3::gateMouse( input.x, input.y, input.click, input.held, input.wheel );
+        int town;
+        if ( !h3::gateDone( town ) )
+            return;
+        cursor = nullptr;
+        gating = false;
+        h3::gateClose();
+        cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+        if ( town >= 0 )
+            h3::worldPortal( town );
+    }
+
+    /* the hero casts a spell from the book on the map */
+    void castOnMap( const int spell )
+    {
+        switch ( h3::worldCast( spell ) ) {
+        case h3::CAST_AIM:
+            aiming = spell;
+            h3::viewHero();
+            break;
+        case h3::CAST_TOWN: {
+            cursor = nullptr;
+            show();
+            const uint64_t from = time_us_64();
+            overMap( gating, h3::gateOpen( archives ), "the towns to go to", from );
+            break;
+        }
+        case h3::CAST_VIEW:
+            openAtlas( spell );
+            break;
+        default:
+            break;
+        }
+    }
+
     void bookControl()
     {
         inputPoll( false );
@@ -997,6 +1098,8 @@ namespace
         cursor = h3::spriteLoad( archives.sprites, fighting ? "crcombat.def" : "cradvntr.def" );
         if ( fighting && spell >= 0 )
             h3::battleCast( spell );
+        else if ( spell >= 0 )
+            castOnMap( spell );
     }
 
     void fight( const h3::Battle & b )
@@ -1300,6 +1403,10 @@ namespace
         case KEY_D:
             h3::worldDig();
             break;
+        case KEY_V:
+            if ( h3::worldPlays() && h3::worldCalm() )
+                openAtlas( -1 );
+            break;
         case KEY_F:
         case KEY_F12:
             figures = !figures;
@@ -1361,7 +1468,7 @@ namespace
         wasState = state;
         wasWalking = w.hero().walking;
         wasDay = w.day;
-        char s[64] = "";
+        char s[96] = "";
         if ( x >= 0 && !w.hero().walking )
             h3::worldName( x, y, h3::viewZ(), s, sizeof s );
         else if ( item >= 0 && !w.hero().walking )
@@ -1386,6 +1493,8 @@ namespace
                 h3::townGuild();
             else if ( k == KEY_S )
                 h3::townSmith();
+            else if ( k == KEY_H )
+                h3::townHarbour();
             else if ( k == KEY_F || k == KEY_F12 )
                 figures = !figures;
         }
@@ -1408,11 +1517,23 @@ namespace
         Leave to = STAY;
         for ( int i = 0, n = input.keyCount; i < n && to == STAY; ++i ) {
             const uint8_t k = input.keys[i];
+            if ( aiming >= 0 ) { /* any key takes the spell back */
+                aiming = -1;
+                continue;
+            }
             to = key( k );
             if ( k == KEY_ESC ) /* the menu had the input meanwhile */
                 return to;
         }
-        if ( input.click && to == STAY )
+        if ( input.click && to == STAY && aiming >= 0 ) {
+            int x, y;
+            const bool may = aimed( x, y );
+            if ( may )
+                h3::worldCastAt( aiming, x, y );
+            if ( may || !h3::tileAt( input.x, input.y, x, y ) ) /* beside the map: he thinks better of it */
+                aiming = -1;
+        }
+        else if ( input.click && to == STAY )
             click();
         if ( inTown >= 0 || to != STAY )
             return to;
@@ -1537,7 +1658,8 @@ namespace
         screenPointer( false );
         figures = settings.figures;
         inTown = armed = -1;
-        meeting = inGuild = reading = fighting = inHero = rising = asking = dealing = choosing = dayBegan = false;
+        meeting = inGuild = reading = fighting = inHero = rising = asking = dealing = choosing = gating = viewing = dayBegan = false;
+        aiming = -1;
         show();
         screenPalette( h3::palette );
         uint64_t last = time_us_64(), second = last;
@@ -1567,6 +1689,10 @@ namespace
                 stallControl();
             else if ( choosing )
                 to = menuControl();
+            else if ( gating )
+                gateControl();
+            else if ( viewing )
+                atlasControl( ms );
             else if ( inGuild )
                 guildControl();
             else if ( inTown >= 0 ) {
@@ -1579,7 +1705,7 @@ namespace
                     h3::screenStep( ms );
                 static h3::Ask q;
                 static h3::Stall s;
-                if ( to != STAY || inTown >= 0 || inHero || reading || choosing )
+                if ( to != STAY || inTown >= 0 || inHero || reading || choosing || viewing )
                     ;
                 else if ( const h3::Battle * const b = h3::worldBattle() )
                     fight( *b );

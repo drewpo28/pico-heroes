@@ -1748,7 +1748,7 @@ namespace h3
             memcpy( side[s].army, what.army[s], sizeof side[s].army );
         side[1].noMagic = what.hush;
         side[1].book = false; /* he casts nothing yet */
-        t.fight.begin( side[0], side[1], what.ground, what.shore, what.seed, what.siege, what.around );
+        t.fight.begin( side[0], side[1], what.ground, what.field, what.seed, what.siege, what.around );
         const Siege & siege = t.fight.siege;
         const SiegeFacts & walls = SIEGES[siege.type];
         memset( t.stood, NO_HEX, sizeof t.stood );
@@ -1759,7 +1759,8 @@ namespace h3
         static const char * const fields[][3] = { { "drtr", "drmt", "drdd" }, { "des", "des", "des" }, { "grmt", "grtr", "grtr" }, { "snmt", "sntr", "sntr" }, { "swmp", "swmp", "swmp" },
                                                   { "rgh", "rgh", "rgh" },    { "sub", "sub", "sub" }, { "lava", "lava", "lava" }, { "deck", "deck", "deck" } };
         char name[16];
-        snprintf( t.field, sizeof t.field, "cmbk%s.pcx", what.shore ? "bch" : fields[std::min<int>( what.ground, 8 )][what.seed / 7 % 3] );
+        static const char * const special[FIELDS] = { "", "bch", "deck", "cur", "mag", "hg", "ef", "cf", "lp", "ff", "rk", "mc", "boat" };
+        snprintf( t.field, sizeof t.field, "cmbk%s.pcx", what.field ? special[what.field] : fields[std::min<int>( what.ground, 8 )][what.seed / 7 % 3] );
         if ( siege.fort )
             snprintf( t.field, sizeof t.field, "sg%sback.pcx", walls.name );
         lastError = nullptr;

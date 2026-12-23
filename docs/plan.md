@@ -333,12 +333,27 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    restart, its reset, a battle with an enemy hero played by the computer for both, a new and an older saved game. NOT hw-tested: `VIDEO.VID` itself, the other
    conditions, other boards.
    Not there: the sound of the films (12).
-9. **The sea**: boats, shipyards, whirlpools, what floats, battles on ships, Navigation. **Spells on the map**, magic plains and cursed ground.
+9. **The sea**. **Done** (`world`, `stall`, `town`). Boats of the three kinds of heroes, boarding and landing for all of the day's points, ways at sea; shipyards on the
+   map and in towns (1000 gold, 10 wood; `H` in a town), whirlpools (half of the weakest stack is lost), what floats, survivors, mermaids, sirens, buoys, lighthouses, wrecks
+   with their guards, battles on ships, Navigation and the artifacts for the sea.
+   **Spells on the map**. **Done** (`world`, `book`, `gate`, `atlas`): all ten, chosen in the book, by VCMI's numbers for each level of the school. Town Portal has the
+   original's list of towns, View Earth and Air the world from above, which is also there without a spell (`V`): three scales, both levels, the map drawn small by
+   averaging it. Magic plains, cursed ground and the other special grounds, on the map and in battle, with the field's own pictures and obstacles.
+   In the saves the piece BOAT; older games go on.
+   Found on the way and mended: the special grounds never worked, their masks were looked for in the wrong archive; free boats were not drawn; a way through the air could
+   loop for ever; a day could end over water; battles of one against one with a first aid tent never ended (after round 100 it heals nothing: ours, not the original's).
+   On the PC `h3sea` goes by land, sea, air and water and counts the days against the plan, visits what floats, buys boats, casts all ten, clicks about in the windows
+   (all 159 maps, nothing wrong; 7 under the sanitizers).
+   hw-confirmed 2026-12-24 (DV, 252 MHz, 125 FPS): the book, View Earth (opens in 983 ms, the worst frame while scrolling 35 ms), Dimension Door, Summon Boat, boarding,
+   sailing, Disguise, a game saved before this stage loaded, another loaded and its day ended. The points, the spells and the skill were written into the memory by the probe.
+   NOT hw-tested: the shipyards' windows, Town Portal's list, whirlpools and what floats, battles on ships, a game saved with a boat, the other spells, other boards.
+   Not there: whom Disguise deceives (10), the puzzle's button in the world view (13). Known: with an artifact for flying or walking on water a crossing longer than
+   what is left of the day may show no way until the next day.
 10. **The computer players**: their heroes and towns, the turn of each, allies, their moves on the map (after VCMI's Nullkiller in small), casting and moving in
     battles after VCMI's BattleAI; surrender; creatures that join or flee, Diplomacy.
 11. **The rest of the rules**: heroes' specialties, the towns' artifact merchants, what creatures cast, special buildings of the towns, the native ground, moving stacks on the hero's screen, formations.
 12. **Sound and music**, the animated water and lava.
-13. Overview of the kingdom, puzzle, quest log, world view, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
+13. Overview of the kingdom, puzzle, quest log, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
 
 ### Against VCMI, point by point
 
@@ -353,7 +368,7 @@ What a hero can come to and only reads "nothing happens yet", or that does not w
 | 5 | observatory 94/284, cartographer 65/104, cover of darkness 50/105, eye 46/173 and hut 44/106 of the magi, pillar of fire 37/70 (done) |
 | 6 (done but the den of thieves) | black market 105/154, altar of sacrifice 88/177, freelancers' guild 40/86, dwellings 115/1980 (four kinds at once 38/80, random ones 75/1326 and 22/276), well 145/915, windmill 145/780, idol 133/563, scholar 131/694, shrines 126/530 + 113/375 + 109/338, water wheel 118/430, temple 117/409, fountain of fortune 115/385, den of thieves 107/227, mystical garden 103/286, faerie ring 102/255, refugee camp 101/321, fountain of youth 100/271, rally flag 91/331, trading post 87/204 (snow 27/33), corpse 82/321, warrior's tomb 82/261, university 75/143, wagon 74/163, swan pond 73/183, sanctuary 71/127, hill fort 69/146, stables 65/143, sign 65/327, lean-to 57/101, tavern 47/93, watering hole 43/55, magic spring 39/70, oasis 37/55 |
 | 7 (done) | creature bank 143/1215, obelisk 126/1050, crypt 97/277, keymaster 87/280, border guard 73/217, event 67/484, seer 66/265, dragon utopia 55/74, garrison 53/168 + 25/70, pyramid 41/60, border gate 32/72, abandoned mine 32/94, quest guard 31/114, Pandora's box 20/46, grail 20/20 |
-| 9 | flotsam 90/2019, shipyard 81/330, sea chest 80/826, survivor 72/362, shipwreck 69/401, whirlpool 62/224, mermaid 59/133, one-way monoliths 59/193 (on land, with stage 6), derelict ship 58/170, sirens 57/107, buoy 56/209, lighthouse 54/83, boat 41/118, bottle 15/29, cursed ground 53/382, magic plains 41/413 |
+| 9 (done) | flotsam 90/2019, shipyard 81/330, sea chest 80/826, survivor 72/362, shipwreck 69/401, whirlpool 62/224, mermaid 59/133, one-way monoliths 59/193 (on land, with stage 6), derelict ship 58/170, sirens 57/107, buoy 56/209, lighthouse 54/83, boat 41/118, bottle 15/29, cursed ground 53/382, magic plains 41/413 |
 
 A tenth or more of the first level is water on 99 maps. 51 maps have a victory of their own (a town taken 14, creatures killed 7, a grail's building 6, a hero defeated 5,
 an artifact 5, all dwellings 5, all mines 4, an army 2, resources, a town built up and an artifact brought 1 each), 19 a defeat of their own (a day 15, a town 2, a hero 2).
@@ -362,14 +377,14 @@ The rules:
 
 | | There is | There is not (stage) |
 |---|---|---|
-| Hero | levels, 25 of 28 skills, artifacts | specialties (11), Diplomacy in full (10), Navigation (9), Eagle Eye (11) |
-| Movement | ground, roads, the slowest creature | the native ground (11), sea (9), flying and walking on water (9) |
-| Magic | all of battle | Summon and Scuttle Boat, Visions, View Earth and Air, Disguise, Fly, Water Walk, Dimension Door, Town Portal (9) |
+| Hero | levels, 26 of 28 skills, artifacts | specialties (11), Diplomacy in full (10), Eagle Eye (11) |
+| Movement | ground, roads, the slowest creature, sea, flying and walking on water | the native ground (11) |
+| Magic | all of battle, all ten of the map, special grounds | whom Disguise deceives (10) |
 | Creatures | 25 qualities, wards against magic | hate, fear, stone gaze, blinding, curses, disease, acid, death stare of numbers, rebirth, fire shield, mana drain, casters (genies, ogre magi, pit lords raising demons, enchanters), crystals of the dragons (11) |
 | Battle | walls, towers, moat, machines, tactics | the enemy hero's spells, surrender (10), a quick battle by the rules alone (10) |
-| Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower | shipyard (9); Brotherhood of the Sword, stables, fountain of fortune, treasury, Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11) |
+| Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard | Brotherhood of the Sword, stables, fountain of fortune, treasury, Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11) |
 | Players | one person; other colours' towns and heroes only stand there | turns of others, allies, giving resources (10) |
-| Screens | high scores | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13) |
+| Screens | high scores, world view | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13) |
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

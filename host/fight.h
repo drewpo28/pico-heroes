@@ -18,7 +18,7 @@ inline bool fightWaiting()
     for ( int i = 0; i < 2; ++i )
         for ( int k = 0; k < ARMY; ++k )
             s[i].army[k] = b->army[i][k];
-    f.begin( s[0], s[1], b->ground, b->shore, b->seed );
+    f.begin( s[0], s[1], b->ground, b->field, b->seed );
     for ( int i = 0; f.winner < 0 && i < 5000; ++i ) {
         f.tells = 0;
         f.act( f.think() );

@@ -134,6 +134,19 @@ namespace
                             if ( ( y < 118 && ( x < 222 || x > 576 ) ) )
                                 continue; /* the corners turn the page */
                             bookMouse( x, y, true, 0 );
+                            if ( bookChosen() >= 0 ) { /* one for the map is cast at once */
+                                const int page = p, id = bookChosen();
+                                check( bookDone() && !battle && !worldSpell( id ).battle, "a spell is chosen", id );
+                                n += !told[id]++ && s == 4;
+                                bookClose();
+                                if ( !bookOpen( a ) )
+                                    return check( false, "the book again" );
+                                bookBattle( battle );
+                                for ( int k = 0; k <= s; ++k )
+                                    bookSchool( 1 );
+                                bookTurn( page );
+                                continue;
+                            }
                             if ( bookSays( title, text ) )
                                 for ( int i = 0; i < SPELLS; ++i )
                                     if ( !strcmp( title, worldSpell( i ).name ) && !told[i]++ && s == 4 )

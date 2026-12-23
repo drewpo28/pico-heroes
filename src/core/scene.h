@@ -60,6 +60,9 @@ namespace h3
     /* before a window is loaded: the cache stays if there is so much memory without it; what is to be given to cacheGive() */
     uint32_t cacheLend( uint32_t need );
     void cacheGive( uint32_t bytes ); /* cacheSize() of so much or less, as the memory allows */
+    /* tiles of the view's level in small, size pixels each, into to; bare: without the dark, but nothing that is hidden is shown */
+    void sceneShrunk( uint8_t * to, int stride, int tx, int ty, int tw, int th, int size, bool bare );
+    void sceneFrame( int x, int y, int w, int h ); /* the frame on the small map, in the map's pixels; w 0: the view's own */
     bool tileAt( int x, int y, int & tx, int & ty ); /* under a point of the 800x600 screen; false: not on the map */
     /* the frame of cradvntr.def for a point of the 800x600 screen; its spot is the pixel that points */
     int pointerFrame( int x, int y );

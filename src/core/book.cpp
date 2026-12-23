@@ -245,13 +245,13 @@ namespace h3
             else if ( const int id = spellAt( x, y ); id < SPELLS ) {
                 const char * const why = t.fight ? t.fight->cannot( id ) : nullptr;
                 snprintf( t.title, sizeof t.title, "%s", worldSpell( id ).name );
-                if ( t.fight && !why ) {
+                if ( t.fight ? !why : !t.battle ) { /* on the map worldCast() has the say */
                     t.chosen = id;
                     t.done = true;
                     return;
                 }
                 worldSpellAbout( t.a->pictures, id, t.says, 480 );
-                snprintf( t.says + strlen( t.says ), sizeof t.says - strlen( t.says ), why ? "\n\n%s." : t.battle ? "\n\nIt is cast in a battle." : "\n\nThe spells for the map cannot be cast yet in this version.", why ? why : "" );
+                snprintf( t.says + strlen( t.says ), sizeof t.says - strlen( t.says ), why ? "\n\n%s." : "\n\nIt is cast in a battle.", why ? why : "" );
                 t.told = true;
             }
             for ( int i = 0; i < TABS; ++i )

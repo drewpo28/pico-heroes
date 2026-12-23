@@ -59,6 +59,9 @@ namespace h3
         bool stables, drank;    /* till the week's end, the day's */
         int8_t cheer, fortune;  /* what places did to the army's morale and luck */
         uint32_t blessed;       /* a bit for each kind of them: once a battle */
+        uint8_t boat;           /* he is in one: 1 + its type; 0: he is not */
+        /* spells till the day's end: 1 + a fifth of the % that a tile takes more; how often he went through the door; 1 + how well */
+        uint8_t fly, wade, doors, disguise, visions;
         int gives( int gift, int of = -1 ) const; /* what those he wears do, all together */
         int value( int i ) const;                 /* a primary skill with them */
         int can( const int what ) const /* 0..3 */
@@ -69,6 +72,11 @@ namespace h3
             return 0;
         }
     };
+    struct WorldBoat /* nobody is in it. type: 0 of the dead, 1 of a castle, 2 of a fortress */
+    {
+        uint8_t x, y, z, type, dir;
+    };
+    constexpr int BOATS = 64;
     constexpr int WANDERING = 8, MOST_HEROES = 16; /* a player's: on the map, with those in garrisons */
     constexpr int HERO_COST = 2500, OFFERS = 2;
 
@@ -225,7 +233,8 @@ namespace h3
         STALL_FORT, /* on a hill: creatures made better */
         STALL_DWELLING,
         STALL_TAVERN,
-        STALL_GARRISON /* an army there, or those who found no place in the hero's */
+        STALL_GARRISON, /* an army there, or those who found no place in the hero's */
+        STALL_DOCK      /* where boats are built */
     };
     struct Stall
     {
@@ -279,7 +288,10 @@ namespace h3
         AIM_MOVE,
         AIM_ATTACK,
         AIM_VISIT,
-        AIM_MEET /* another hero of the player's */
+        AIM_MEET, /* another hero of the player's */
+        AIM_SAIL, /* on the water, or into a boat */
+        AIM_LAND,
+        AIM_FLOATING /* a thing on the water */
     };
     Aim worldLook( int x, int y, int z, int & turn ); /* turn: 0 today, 1 tomorrow... */
     /* ---- the heroes: numbers in world().list ---- */
@@ -291,6 +303,54 @@ namespace h3
     int worldArtWhole( int hero, int place );            /* what it would make with the others he wears; 0 */
     bool worldArtJoin( int hero, int whole );
     bool worldArtSplit( int hero, int place );
+    /* ---- the sea ---- */
+    void worldLands( const Lod & sprites ); /* after worldStart(): where there is cursed ground and the like; the masks are with the sprites */
+    int worldBoats( const WorldBoat *& list );
+    enum DockState : uint8_t
+    {
+        DOCK_CAN,
+        DOCK_POOR,
+        DOCK_TAKEN, /* a boat lies there already */
+        DOCK_NONE   /* there is no water where it could be let down */
+    };
+    constexpr int BOAT_GOLD = 1000, BOAT_WOOD = 10;
+    /* of a town, or, town -1, of a shipyard on the map */
+    DockState worldDockState( int town, int thing );
+    int worldDockBoat( int town ); /* the type of the boats built there */
+    bool worldDockBuild( int town, int thing );
+    /* ---- the spells for the map ---- */
+    enum CastState : uint8_t
+    {
+        CAST_NOT,  /* worldAsks() says why */
+        CAST_DONE,
+        CAST_AIM,  /* it wants a tile: worldCastAt() */
+        CAST_TOWN, /* it wants a town: worldPortal() */
+        CAST_VIEW  /* the world is shown */
+    };
+    enum MapSpell : uint8_t /* by their numbers */
+    {
+        SUMMON_BOAT,
+        SCUTTLE_BOAT,
+        VISIONS,
+        VIEW_EARTH,
+        DISGUISE,
+        VIEW_AIR,
+        FLY,
+        WATER_WALK,
+        DIMENSION_DOOR,
+        TOWN_PORTAL
+    };
+    CastState worldCast( int spell );
+    bool worldCastMay( int spell, int x, int y ); /* a tile of the hero's level */
+    void worldCastAt( int spell, int x, int y );
+    int worldPortals( int * towns, int most ); /* those he may go to; the nearest first */
+    void worldPortal( int town );
+    /* what a spell shows of the world; a tile unseen too. -1: nothing, else a picture of vwsymbol.def without the owner's row */
+    struct Mark
+    {
+        uint8_t x, y, what, owner; /* owner: 0..7, 8 nobody */
+    };
+    int worldMarks( int z, int spell, Mark * to, int most ); /* spell: VIEW_EARTH, VIEW_AIR, -1: only what is seen */
     /* ---- battles ---- */
     struct Siege
     {
@@ -298,12 +358,29 @@ namespace h3
         uint8_t type;  /* the town's */
         uint8_t built; /* how many buildings, without the improved ones: the towers' strength */
     };
+    enum Field : uint8_t /* what of the place matters more than the ground */
+    {
+        FIELD_LAND,
+        FIELD_SHORE,
+        FIELD_SHIP, /* its deck */
+        FIELD_CURSED,
+        FIELD_MAGIC,
+        FIELD_HOLY,
+        FIELD_EVIL, /* fog */
+        FIELD_CLOVER,
+        FIELD_LUCID,
+        FIELD_FIERY,
+        FIELD_ROCKS,
+        FIELD_CLOUDS,
+        FIELD_SHIPS, /* two of them, side by side */
+        FIELDS
+    };
     struct Battle
     {
         Force army[2][ARMY]; /* the chosen hero's and the other side's */
         int thing;           /* the wild creatures, or the town */
         uint8_t ground;      /* where it is */
-        bool shore;
+        uint8_t field;       /* Field */
         uint32_t seed;
         Siege siege;
         char name[64]; /* of the other side */

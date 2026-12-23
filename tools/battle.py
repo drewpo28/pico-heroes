@@ -81,16 +81,14 @@ for i in range(149):
 print('};')
 
 GROUND = ['dirt', 'sand', 'grass', 'snow', 'swamp', 'rough', 'subterra', 'lava']
+FIELD = ['sand_shore', 'ship', 'cursed_ground', 'magic_plains', 'holy_ground', 'evil_fog', 'clover_field', 'lucid_pools', 'fiery_fields', 'rocklands', 'magic_clouds'] # enum Field
 rows, blocked = [], []
 for k, o in load('obstacles').items():
     where = sum(1 << GROUND.index(t) for t in o.get('allowedTerrains') or [] if t in GROUND)
-    if 'sand_shore' in (o.get('specialBattlefields') or []):
-        where |= 1 << 8
-    if 'ship' in (o.get('specialBattlefields') or []):
-        where |= 1 << 9
+    where |= sum(1 << 8 + FIELD.index(t) for t in o.get('specialBattlefields') or [])
     if not where:
         continue
-    rows.append('{ "%s", 0x%03x, %d, %d, %d, %d, %d, %d }' % (o['animation'].lower()[:-4], where, o['absolute'], bool(o.get('foreground')), o['width'], o['height'],
+    rows.append('{ "%s", 0x%05x, %d, %d, %d, %d, %d, %d }' % (o['animation'].lower()[:-4], where, o['absolute'], bool(o.get('foreground')), o['width'], o['height'],
                                                               len(blocked), len(o['blockedTiles'])))
     blocked += o['blockedTiles']
 print('const Obstacle OBSTACLES[] = {')
