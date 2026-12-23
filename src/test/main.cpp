@@ -22,8 +22,8 @@
 #include "frank/video.h"
 #include "hardware/clocks.h"
 #include "pico/stdlib.h"
-#include "receive.h"
-#include "screen.h"
+#include "../board/receive.h"
+#include "../board/screen.h"
 
 /* a mouse and keys from the PC through the debug probe (tools/remote.sh) */
 extern "C" {

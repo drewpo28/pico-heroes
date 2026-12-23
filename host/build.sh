@@ -9,3 +9,5 @@ done
 CXX="c++ -std=c++17 -O2 -g -Wall -Wextra $H3_CXXFLAGS -Ithird_party/zlib"
 $CXX host/maps.cpp host/platform.cpp src/core/{lod,map,sprite,palette}.cpp build-host/z/*.o -o build-host/h3maps
 [ ! -f host/h3host.cpp ] || $CXX host/h3host.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3host
+$CXX host/town.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3town
+$CXX host/start.cpp host/platform.cpp src/core/{start,paint,dialog,lod,palette,sprite}.cpp build-host/z/*.o -o build-host/h3start

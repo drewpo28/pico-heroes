@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "panel.h"
 #include "scene.h"
 
 namespace h3
@@ -36,7 +37,7 @@ namespace h3
             Sprite * s;
             int16_t x, y, frame;
         };
-        Button buttons[64];
+        Button buttons[64] H3_COLD;
         int buttonCount;
 
         constexpr int MAX_VISIBLE = 1500;
@@ -66,7 +67,25 @@ namespace h3
             uint32_t ms;
             Over over[4];
             int overs;
-        } shown = { false, 0, 0, 0, 0, {}, 0 };
+            Visible actor[2];
+            int actors;
+            int have[RESOURCES], day, points;
+        } shown = {};
+
+        /* the hero and the flag behind: they move by pixels, so they are not among the map's things */
+        Sprite *heroSprite, *flagSprite, *arrows;
+        Visible actor[2]; /* thing: 1 mirrored */
+        int actors, actorsBefore; /* the first visible thing drawn over them */
+        bool follows;             /* the view goes with the hero */
+
+        /* pieces of the map that changed, in its pixels: where they are on the screen is known when it is drawn */
+        struct Spot
+        {
+            int16_t x, y, w, h;
+        };
+        Spot spots[64] H3_COLD;
+        int spotCount;
+        char line[96], hint[64]; /* under the map */
 
         struct Stack
         {
@@ -79,8 +98,9 @@ namespace h3
         Stack stacks[14];
         int stackCount;
 
-        uint8_t * font;
-        uint32_t fontBytes;
+        uint8_t * font[LETTERS];
+        uint32_t fontBytes[LETTERS];
+        void ( *cover )( const Band & );
 
         const char * const TERRAIN[10] = { "DIRTTL.def", "SANDTL.def", "GRASTL.def", "SNOWTL.def", "SWMPTL.def",
                                            "ROUGTL.def", "SUBBTL.def", "LAVATL.def", "WATRTL.def", "ROCKTL.def" };
@@ -98,6 +118,14 @@ namespace h3
         {
             if ( !theMap.load( mapFile ) )
                 return false;
+            if ( worldStart( theMap, a.pictures, static_cast<uint32_t>( nowUs() ) ) ) {
+                char name[16];
+                snprintf( name, sizeof name, "ah%02d_.def", world().hero.type );
+                heroSprite = spriteLoad( a.sprites, name );
+                snprintf( name, sizeof name, "af%02d.def", world().hero.owner );
+                flagSprite = spriteLoad( a.sprites, name );
+                arrows = spriteLoad( a.sprites, "adag.def" );
+            }
             bool used[10] = {}, road[4] = {}, river[5] = {};
             for ( int i = 0; i < theMap.size * theMap.size * theMap.levels; ++i ) {
                 used[theMap.tile[i].terrain % 10] = true;
@@ -122,17 +150,14 @@ namespace h3
             if ( !back.load( a.pictures, "advmap.pcx" ) )
                 return false;
             bar.load( a.pictures, "aresbar.pcx" );
-            static const struct
-            {
-                const char * name;
-                int16_t x, y;
-            } list[] = { { "iam002.def", 679, 196 }, { "iam003.def", 711, 196 }, { "iam004.def", 679, 228 }, { "iam005.def", 711, 228 },
-                         { "iam006.def", 679, 260 }, { "iam007.def", 711, 260 }, { "iam008.def", 679, 292 }, { "iam009.def", 711, 292 },
-                         { "iam000.def", 679, 324 }, { "iam001.def", 679, 356 } };
-            for ( const auto & b : list )
-                button( a.sprites, b.name, b.x, b.y );
+            if ( !panelLoad( a ) )
+                return false;
             mini = static_cast<uint8_t *>( bigAlloc( MINI * MINI ) );
             viewSet( 0, 0, 0 );
+            if ( worldPlays() ) {
+                viewHero();
+                return true;
+            }
             /* start where there is something to see: at the first town */
             for ( int i = 0; i < theMap.things; ++i ) {
                 const Thing & t = theMap.thing[i];
@@ -236,6 +261,156 @@ namespace h3
             }
         }
 
+        void spot( const int x, const int y, const int w, const int h )
+        {
+            if ( x + w <= shown.x || y + h <= shown.y || x >= shown.x + MAP_W || y >= shown.y + MAP_H )
+                return;
+            if ( spotCount < 64 )
+                spots[spotCount++] = { static_cast<int16_t>( x ), static_cast<int16_t>( y ), static_cast<int16_t>( w ), static_cast<int16_t>( h ) };
+            else
+                touchAll();
+        }
+
+        /* a piece of the map's window */
+        void touchMap( const int left, const int top, const int right, const int bottom )
+        {
+            const int l = std::max( left, MAP_X ), t = std::max( top, MAP_Y );
+            touch( l, t, std::min( right, MAP_X + MAP_W ) - l, std::min( bottom, MAP_Y + MAP_H ) - t );
+        }
+
+        void placeActor( Sprite * s, const int group, const bool mirror, const int phase, const int x, const int y )
+        {
+            const Group * g = s ? s->find( group ) : nullptr;
+            if ( !g || !g->count )
+                return;
+            Visible & v = actor[actors++];
+            v.frame = static_cast<uint16_t>( g->first + phase % g->count );
+            v.thing = mirror;
+            const Frame & f = s->frame[v.frame];
+            v.x = static_cast<int16_t>( x );
+            v.y = static_cast<int16_t>( y );
+            v.left = static_cast<int16_t>( x + ( mirror ? s->fullW - f.x - f.w : f.x ) );
+            v.top = static_cast<int16_t>( y + f.y );
+            v.right = static_cast<int16_t>( v.left + f.w );
+            v.bottom = static_cast<int16_t>( v.top + f.h );
+        }
+
+        /* always two of them or none: the flag, then the hero */
+        void placeActors()
+        {
+            actors = 0;
+            if ( !worldPlays() || world().hero.z != camZ || !heroSprite || !flagSprite )
+                return;
+            static const int8_t DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+            const Hero & h = world().hero;
+            const bool mirror = h.dir > 4;
+            const int group = ( mirror ? 8 - h.dir : h.dir ) + ( h.walking ? 5 : 0 );
+            /* against the exact view: the drawn one goes in fives, and the hero would tremble */
+            const int x = ( h.x - 1 ) * 32 + DX[h.dir] * h.done - ( follows ? exactX : camX ) + MAP_X;
+            const int y = ( h.y - 1 ) * 32 + DY[h.dir] * h.done - ( follows ? exactY : camY ) + MAP_Y;
+            placeActor( flagSprite, group, mirror, static_cast<int>( clockMs / 100 ), x, y );
+            placeActor( heroSprite, group, mirror, h.done / 4, x, y );
+            const int row = h.y + ( h.done && DY[h.dir] > 0 );
+            for ( actorsBefore = 0; actorsBefore < visibleCount; ++actorsBefore ) {
+                const Thing & t = theMap.thing[visible[actorsBefore].thing];
+                if ( !theMap.kind[t.kind].priority && t.y > row )
+                    break;
+            }
+        }
+
+        /* what of the game changed since the last picture, but for the map's things */
+        void touchGame()
+        {
+            for ( int i = 0; i < spotCount; ++i ) {
+                const int x = spots[i].x - camX + MAP_X, y = spots[i].y - camY + MAP_Y;
+                touchMap( x, y, x + spots[i].w, y + spots[i].h );
+            }
+            spotCount = 0;
+            const int dx = shown.x - camX, dy = shown.y - camY;
+            for ( int i = 0; i < 2; ++i ) {
+                const Visible &a = actor[i], &b = shown.actor[i];
+                const bool is = i < actors, was = i < shown.actors;
+                if ( is && was && a.x == b.x + dx && a.y == b.y + dy && a.frame == b.frame && a.thing == b.thing )
+                    continue;
+                if ( is )
+                    touchMap( a.left, a.top, a.right, a.bottom );
+                if ( was )
+                    touchMap( b.left + dx, b.top + dy, b.right + dx, b.bottom + dy );
+            }
+            for ( int i = 0; i < 2; ++i )
+                shown.actor[i] = actor[i];
+            shown.actors = actors;
+
+            const World & w = world();
+            char now[sizeof line];
+            if ( w.messageMs )
+                snprintf( now, sizeof now, "%s", w.message );
+            else if ( hint[0] || !worldPlays() )
+                snprintf( now, sizeof now, "%s", hint[0] ? hint : theMap.name );
+            else
+                snprintf( now, sizeof now, "%s: movement %d of %d", theMap.name, w.hero.points, w.hero.most );
+            if ( strcmp( now, line ) ) {
+                strcpy( line, now );
+                touch( 0, 553, 610, 20 );
+            }
+            if ( memcmp( shown.have, w.have, sizeof shown.have ) || shown.day != w.day ) {
+                memcpy( shown.have, w.have, sizeof shown.have );
+                shown.day = w.day;
+                touch( 0, 572, GAME_W, 28 );
+            }
+        }
+
+        void drawActors( const Band & b )
+        {
+            for ( int i = 0; i < actors; ++i ) {
+                const Visible & v = actor[i];
+                if ( v.top >= b.y + b.h || v.bottom <= b.y || v.left >= b.x + b.w || v.right <= b.x )
+                    continue;
+                Look look;
+                look.mirrorX = v.thing;
+                look.flag = static_cast<uint8_t>( PAL_PLAYER + world().hero.owner );
+                draw( b, i ? *heroSprite : *flagSprite, v.frame, v.x, v.y, look );
+            }
+        }
+
+        /* the arrows: see docs/plan.md for the order of the frames */
+        void drawPath( const Band & b )
+        {
+            const World & w = world();
+            if ( !arrows || arrows->frames < 50 || !worldPlays() || w.hero.z != camZ )
+                return;
+            for ( int i = w.at; i < w.steps; ++i ) {
+                const Step & s = w.path[i];
+                const int x = s.x * 32 - camX + MAP_X, y = s.y * 32 - camY + MAP_Y;
+                if ( x >= b.x + b.w || y >= b.y + b.h || x + 32 <= b.x || y + 32 <= b.y )
+                    continue;
+                int frame = 0;
+                if ( i + 1 < w.steps ) {
+                    const int out = w.path[i + 1].dir, turn = ( out - s.dir + 8 ) & 7;
+                    /* the straight one, or the curve that ends the same way */
+                    if ( !turn )
+                        frame = 9 + out;
+                    else if ( turn > 4 ) {
+                        const int in = ( out + 1 ) & 7;
+                        frame = in ? in : 8;
+                    }
+                    else {
+                        const int in = ( out + 7 ) & 7;
+                        frame = in == 7 ? 17 : 18 + in;
+                    }
+                }
+                draw( b, *arrows, frame + ( s.turn ? 25 : 0 ), x, y );
+            }
+        }
+
+        void drawBars( const Band & b )
+        {
+            textDraw( b, 10, 556, line, PAL_WHITE );
+            if ( !worldPlays() )
+                return;
+            resourcesDraw( b, 36, 85, 610, 180 );
+        }
+
         /* the things' frames and places for this moment; those that moved since the last picture are to be drawn */
         void placeVisible()
         {
@@ -270,6 +445,9 @@ namespace h3
                 const int d = std::min<int>( std::max<int>( v.bottom, v.y + was.y + was.h ), MAP_Y + MAP_H );
                 touch( l, u, e - l, d - u );
             }
+            placeActors();
+            touchGame();
+            panelStep( camZ );
         }
 
         void drawMap( const Band & all )
@@ -308,7 +486,12 @@ namespace h3
                     if ( rowsOf[i][0] <= to && rowsOf[i][1] >= from && closeCount < static_cast<int>( sizeof close / sizeof close[0] ) )
                         close[closeCount++] = static_cast<uint16_t>( i );
             }
+            bool there = false;
             for ( int i = 0; i < closeCount; ++i ) {
+                if ( !there && close[i] >= actorsBefore ) {
+                    drawActors( b );
+                    there = true;
+                }
                 const Visible * v = &visible[close[i]];
                 if ( v->top >= bottom || v->bottom <= b.y || v->left >= right || v->right <= b.x )
                     continue;
@@ -317,6 +500,9 @@ namespace h3
                 look.flag = static_cast<uint8_t>( t.owner < 8 ? PAL_PLAYER + t.owner : PAL_NEUTRAL );
                 draw( b, *theMap.kind[t.kind].sprite, v->frame, v->x, v->y, look );
             }
+            if ( !there )
+                drawActors( b );
+            drawPath( b );
         }
 
         /* the screen's picture around the map: under it there is nothing to see */
@@ -394,7 +580,14 @@ namespace h3
     void screenDrop()
     {
         now = SCREENS;
+        cover = nullptr;
+        panelDrop();
+        worldDrop();
         theMap.drop();
+        heroSprite = flagSprite = arrows = nullptr;
+        actors = spotCount = 0;
+        follows = false;
+        hint[0] = 0;
         back.drop();
         bar.drop();
         extra.drop();
@@ -440,12 +633,15 @@ namespace h3
             return false;
         }
         const uint64_t t = nowUs();
+        inksCount();
         paletteEnd( withMix );
+        inksFind();
         const uint64_t t2 = nowUs();
         spritesRemap();
         back.remap();
         bar.remap();
         extra.remap();
+        panelRemap();
         stats.paletteUs += t2 - t;
         stats.remapUs += nowUs() - t2;
         clockMs = 0;
@@ -468,6 +664,70 @@ namespace h3
     void screenStep( const uint32_t ms )
     {
         clockMs += ms;
+        if ( now != ADVENTURE || !worldPlays() )
+            return;
+        const Hero & h = world().hero;
+        const uint8_t x = h.x, y = h.y, z = h.z;
+        const bool was = h.walking;
+        worldStep( ms );
+        if ( h.walking || was )
+            viewHero();
+        else if ( x != h.x || y != h.y || z != h.z )
+            viewHero();
+        follows = h.walking;
+    }
+
+    /* On a tile the view is in whole fives, and between two tiles it goes evenly: the hero stands
+     * where it is drawn at both ends, without a jump. */
+    void viewHero()
+    {
+        static const int8_t DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+        const Hero & h = world().hero;
+        const int most[2] = { ( theMap.size * 32 - MAP_W + 4 ) / 5 * 5, ( theMap.size * 32 - MAP_H + 4 ) / 5 * 5 };
+        const auto rest = [&]( const int tile, const int axis ) {
+            return std::max( 0, std::min( most[axis], ( tile * 32 + 16 - ( axis ? MAP_H : MAP_W ) / 2 ) / 5 * 5 ) );
+        };
+        const int x = rest( h.x, 0 ), y = rest( h.y, 1 );
+        viewSet( x + ( rest( h.x + DX[h.dir], 0 ) - x ) * h.done / 32, y + ( rest( h.y + DY[h.dir], 1 ) - y ) * h.done / 32, h.z );
+    }
+
+    void sceneCover( void ( *draw )( const Band & ) )
+    {
+        cover = draw;
+        touchAll();
+    }
+
+    const Image & sceneBar()
+    {
+        return bar;
+    }
+
+    bool tileAt( const int x, const int y, int & tx, int & ty )
+    {
+        if ( now != ADVENTURE || x < MAP_X || y < MAP_Y || x >= MAP_X + MAP_W || y >= MAP_Y + MAP_H )
+            return false;
+        tx = ( x - MAP_X + camX ) / 32;
+        ty = ( y - MAP_Y + camY ) / 32;
+        return tx < theMap.size && ty < theMap.size;
+    }
+
+    void screenHint( const char * s )
+    {
+        snprintf( hint, sizeof hint, "%s", s );
+    }
+
+    void sceneThing( const int number )
+    {
+        const Thing & t = theMap.thing[number];
+        const Sprite * s = theMap.kind[t.kind].sprite;
+        if ( s && t.z == camZ )
+            spot( ( t.x + 1 ) * 32 - s->fullW, ( t.y + 1 ) * 32 - s->fullH, s->fullW, s->fullH );
+        stale = true;
+    }
+
+    void sceneTile( const int x, const int y )
+    {
+        spot( x * 32, y * 32, 32, 32 );
     }
 
     void viewSet( const int x, const int y, const int z )
@@ -503,6 +763,10 @@ namespace h3
 
     static void drawPiece( const Band & b )
     {
+        if ( cover ) {
+            cover( b );
+            return;
+        }
         switch ( now ) {
         case ADVENTURE:
             drawAround( b );
@@ -515,8 +779,8 @@ namespace h3
                 const int side = theMap.size * 32;
                 frameDraw( m, MINI_X + camX * MINI / side, MINI_Y + camY * MINI / side, MAP_W * MINI / side, MAP_H * MINI / side, PAL_PLAYER + 7 );
             }
-            drawButtons( b );
-            textDraw( b, 10, 556, theMap.name, PAL_WHITE );
+            panelDraw( b );
+            drawBars( b );
             break;
         case TOWN:
             back.draw( b, 0, 0 );
@@ -652,7 +916,7 @@ namespace h3
     void present( uint8_t * out, uint8_t * band, const Fit fit, const int winX, const int winY, void ( *over )( const Band & ), const Over * overs,
                   const int count )
     {
-        const bool adventure = now == ADVENTURE;
+        const bool adventure = now == ADVENTURE && !cover;
         if ( fit == WINDOW ) {
             shown.whole = false;
             if ( adventure )
@@ -670,7 +934,7 @@ namespace h3
         }
         if ( adventure && shown.z != camZ )
             shown.whole = false;
-        if ( now == BATTLE ) /* until there is a real one */
+        if ( now == BATTLE && !cover ) /* until there is a real one */
             shown.whole = false;
         Piece piece[4];
         int pieces = 0;
@@ -724,50 +988,163 @@ namespace h3
     }
 
     /* a .fnt: 32 bytes (the height is the sixth), 256 x { left, width, right }, 256 offsets, a byte a pixel: 0, 1 shadow, 255 */
-    bool textLoad( const Lod & pictures, const char * name )
+    bool textLoad( const Lod & pictures, const char * name, const Letters l )
     {
-        bigFree( font );
-        font = pictures.load( name, fontBytes );
-        if ( font && fontBytes < 32 + 256 * 16 ) {
-            bigFree( font );
-            font = nullptr;
+        bigFree( font[l] );
+        font[l] = pictures.load( name, fontBytes[l] );
+        if ( font[l] && fontBytes[l] < 32 + 256 * 16 ) {
+            bigFree( font[l] );
+            font[l] = nullptr;
         }
-        return font != nullptr;
+        return font[l] != nullptr;
     }
 
-    int textWidth( const char * s )
+    int textHeight( const Letters l )
+    {
+        return font[l] ? font[l][5] : 0;
+    }
+
+    static int widthOf( const uint8_t * f, const uint8_t c )
+    {
+        const uint8_t * m = f + 32 + c * 12;
+        return le( m ) + le( m + 4 ) + le( m + 8 );
+    }
+
+    int textWidth( const char * s, const Letters l )
     {
         int w = 0;
-        for ( ; font && *s; ++s ) {
-            const uint8_t * m = font + 32 + static_cast<uint8_t>( *s ) * 12;
-            w += le( m ) + le( m + 4 ) + le( m + 8 );
-        }
+        for ( ; font[l] && *s; ++s )
+            w += widthOf( font[l], static_cast<uint8_t>( *s ) );
         return w;
     }
 
-    void textDraw( const Band & b, int x, const int y, const char * s, const uint8_t colour )
+    static void drawLetters( const Band & b, int x, const int y, const char * s, const int n, const uint8_t colour, const Letters l )
     {
-        if ( !font )
+        const uint8_t * const f = font[l];
+        if ( !f )
             return;
-        const int h = font[5];
+        const int h = f[5];
         if ( y >= b.y + b.h || y + h <= b.y )
             return;
-        for ( ; *s; ++s ) {
-            const uint8_t c = static_cast<uint8_t>( *s );
-            const uint8_t * m = font + 32 + c * 12;
+        for ( int i = 0; i < n; ++i ) {
+            const uint8_t c = static_cast<uint8_t>( s[i] );
+            const uint8_t * m = f + 32 + c * 12;
             const int w = le( m + 4 );
-            const uint32_t at = 32 + 256 * 16 + le( font + 32 + 256 * 12 + c * 4 );
+            const uint32_t at = 32 + 256 * 16 + le( f + 32 + 256 * 12 + c * 4 );
             x += le( m );
             const Band p = b.cut( x, y, w, h );
-            if ( at + w * h <= fontBytes )
-                for ( int i = 0; i < p.h; ++i ) {
-                    const uint8_t * from = font + at + ( p.y + i - y ) * w + p.x - x;
-                    uint8_t * to = p.px + i * p.stride;
-                    for ( int k = 0; k < p.w; ++k )
-                        if ( from[k] )
-                            to[k] = from[k] == 255 ? colour : PAL_BLACK;
+            if ( at + w * h <= fontBytes[l] )
+                for ( int k = 0; k < p.h; ++k ) {
+                    const uint8_t * from = f + at + ( p.y + k - y ) * w + p.x - x;
+                    uint8_t * to = p.px + k * p.stride;
+                    for ( int j = 0; j < p.w; ++j )
+                        if ( from[j] )
+                            to[j] = from[j] == 255 ? colour : PAL_BLACK;
                 }
             x += w + le( m + 8 );
+        }
+    }
+
+    void textDraw( const Band & b, const int x, const int y, const char * s, const uint8_t colour, const Letters l )
+    {
+        drawLetters( b, x, y, s, static_cast<int>( strlen( s ) ), colour, l );
+    }
+
+    void textMiddle( const Band & b, const int x, const int y, const char * s, const uint8_t colour, const Letters l )
+    {
+        if ( y < b.y + b.h && y + textHeight( l ) > b.y )
+            textDraw( b, x - textWidth( s, l ) / 2, y, s, colour, l );
+    }
+
+    void textBox( const Band & b, const int x, const int y, const int w, const int h, const char * s, const uint8_t colour, const Letters l )
+    {
+        if ( !font[l] || y >= b.y + b.h || y + h <= b.y )
+            return;
+        struct
+        {
+            const char * s;
+            int n, w;
+        } line[12];
+        int lines = 0;
+        while ( *s && lines < 12 ) {
+            int n = 0, wide = 0, end = 0, endW = 0;
+            for ( ;; ++n ) {
+                if ( !s[n] || s[n] == '\n' || s[n] == ' ' ) {
+                    end = n;
+                    endW = wide;
+                    if ( s[n] != ' ' )
+                        break;
+                }
+                wide += widthOf( font[l], static_cast<uint8_t>( s[n] ) );
+                if ( wide > w ) {
+                    if ( !end ) { /* a word longer than the line */
+                        end = std::max( n, 1 );
+                        endW = w;
+                    }
+                    break;
+                }
+            }
+            line[lines++] = { s, end, endW };
+            s += end;
+            while ( *s == ' ' )
+                ++s;
+            if ( *s == '\n' )
+                ++s;
+        }
+        const int step = font[l][5];
+        int top = y + std::max( 0, ( h - lines * step ) / 2 );
+        for ( int i = 0; i < lines && top + step <= y + h + 2; ++i, top += step )
+            drawLetters( b, x + ( w - line[i].w ) / 2, top, line[i].s, line[i].n, colour, l );
+    }
+
+    uint8_t inkYellow = PAL_WHITE, inkGold = PAL_WHITE;
+    void inksCount()
+    {
+        paletteCount( 229, 215, 123, 20000 );
+        paletteCount( 173, 142, 66, 20000 );
+    }
+    void inksFind()
+    {
+        inkYellow = paletteNearest( 229, 215, 123 );
+        inkGold = paletteNearest( 173, 142, 66 );
+    }
+
+    void resourcesDraw( const Band & b, const int x, const int step, const int dateX, const int dateW )
+    {
+        if ( b.y + b.h <= 579 || b.y >= 579 + textHeight( SMALL ) )
+            return;
+        const World & w = world();
+        char s[40];
+        for ( int i = 0; i < RESOURCES; ++i ) {
+            snprintf( s, sizeof s, "%d", w.have[i] );
+            textDraw( b, x + step * i, 579, s, PAL_WHITE );
+        }
+        snprintf( s, sizeof s, "Month: %d, Week: %d, Day: %d", w.day / 28 + 1, w.day / 7 % 4 + 1, w.day % 7 + 1 );
+        textMiddle( b, dateX + dateW / 2, 579, s, PAL_WHITE );
+    }
+
+    /* the bar's own pieces: the gold line before the date, the date's plain cell, the bar's end */
+    void stripDraw( const Band & all, const Image & bar, const Figure * f, const int n )
+    {
+        const Band b = all.cut( 0, 0, OUT_W, STRIP_H );
+        if ( !b.w || !b.h )
+            return;
+        constexpr int LINE = 602, CELL = 605, END = 787;
+        const int y = textHeight( SMALL ) < STRIP_H ? ( STRIP_H - textHeight( SMALL ) ) / 2 : 0;
+        int x = 0;
+        for ( int i = 0; i < n; ++i ) {
+            const int w = i + 1 < n ? f[i].w : OUT_W - x;
+            for ( int at = 3; at < w; at += END - CELL - 20 ) { /* a cell wider than the date's goes in pieces */
+                const int piece = std::min( w - at, END - CELL - 20 );
+                bar.draw( b.cut( x + at, 0, piece, STRIP_H ), x + at - CELL - ( at > 3 ? 10 : 0 ), 0 );
+            }
+            bar.draw( b.cut( x + w - 7, 0, 7, STRIP_H ), x + w - bar.w, 0 );
+            bar.draw( b.cut( x, 0, 3, STRIP_H ), x - LINE, 0 );
+            const int name = textWidth( f[i].name ), gap = f[i].name[0] ? 5 : 0;
+            const int left = x + 3 + ( w - 3 - name - gap - textWidth( f[i].value ) ) / 2;
+            textDraw( b, left, y, f[i].name, inkYellow );
+            textDraw( b, left + name + gap, y, f[i].value, PAL_WHITE );
+            x += w;
         }
     }
 

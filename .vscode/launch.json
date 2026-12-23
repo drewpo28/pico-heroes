@@ -1,0 +1,60 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Pico Debug (Cortex-Debug)",
+            "cwd": "${userHome}/.pico-sdk/openocd/0.12.0+dev/scripts",
+            "executable": "${workspaceFolder}/${input:pickELF}",
+            "request": "launch",
+            "type": "cortex-debug",
+            "servertype": "openocd",
+            "serverpath": "${userHome}/.pico-sdk/openocd/0.12.0+dev/openocd",
+            "gdbPath": "${userHome}/.pico-sdk/toolchain/14_3_Rel1/bin/arm-none-eabi-gdb",
+            "device": "RP2350",
+            "configFiles": [
+                "interface/cmsis-dap.cfg",
+                "target/rp2350.cfg"
+            ],
+            "svdFile": "${userHome}/.pico-sdk/sdk/2.3.1/src/rp2350/hardware_regs/RP2350.svd",
+            "overrideLaunchCommands": [
+                "monitor reset init",
+                "load",
+                "monitor reset halt"
+            ],
+            "openOCDLaunchCommands": [
+                "adapter speed 2000"
+            ]
+        },
+        {
+            "name": "Pico Attach (no flash)",
+            "cwd": "${userHome}/.pico-sdk/openocd/0.12.0+dev/scripts",
+            "executable": "${workspaceFolder}/${input:pickELF}",
+            "request": "attach",
+            "type": "cortex-debug",
+            "servertype": "openocd",
+            "serverpath": "${userHome}/.pico-sdk/openocd/0.12.0+dev/openocd",
+            "gdbPath": "${userHome}/.pico-sdk/toolchain/14_3_Rel1/bin/arm-none-eabi-gdb",
+            "device": "RP2350",
+            "configFiles": [
+                "interface/cmsis-dap.cfg",
+                "target/rp2350.cfg"
+            ],
+            "svdFile": "${userHome}/.pico-sdk/sdk/2.3.1/src/rp2350/hardware_regs/RP2350.svd",
+            "openOCDLaunchCommands": [
+                "adapter speed 2000"
+            ]
+        }
+    ],
+    "inputs": [
+        {
+            "id": "pickELF",
+            "type": "command",
+            "command": "shellCommand.execute",
+            "args": {
+                "command": "cd ${workspaceFolder} && find build-* -maxdepth 2 -name '*_heroes*.elf' -printf '%T@\\t%p\\n' 2>/dev/null | sort -rn | cut -f2-",
+                "description": "Select ELF file to debug (most recent first)",
+                "useFirstResult": false
+            }
+        }
+    ]
+}

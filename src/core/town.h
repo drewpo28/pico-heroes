@@ -1,0 +1,23 @@
+/*
+ * pico-heroes3 - inside a town: its picture, the hall where one builds, the fort, hiring. It is shown over
+ * the adventure map, which stays in the memory; the palette and the cache are the town's meanwhile.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#pragma once
+
+#include "scene.h"
+
+namespace h3
+{
+    /* false: lastError, and the map is back */
+    bool townOpen( const Archives & a, int town );
+    void townClose();
+    void townStep( uint32_t ms );
+    /* 800x600; click: the button went down now, held: it is down. */
+    void townMouse( int x, int y, bool click, bool held, int wheel );
+    void townBack();  /* Esc: out of the window, out of the hall, out of the town */
+    void townEnter(); /* Enter: the window's Okay */
+    int townNext();   /* -1: stay, -2: out to the map, else another town is chosen; once */
+    bool townSays( const char *& title, const char *& text ); /* something to tell, once */
+    const Image & townBar();
+}

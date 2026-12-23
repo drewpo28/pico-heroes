@@ -1,0 +1,26 @@
+/* pico-heroes3 - the mouse, keys and pads for the game and the windows. SPDX-License-Identifier: GPL-2.0-or-later */
+#pragma once
+
+#include <cstdint>
+
+enum Key : uint8_t /* HID's */
+{
+    KEY_A = 0x04, KEY_E = 0x08, KEY_F = 0x09, KEY_H = 0x0B, KEY_U = 0x18, KEY_Z = 0x1D,
+    KEY_ENTER = 0x28, KEY_ESC = 0x29, KEY_TAB = 0x2B, KEY_SPACE = 0x2C, KEY_F12 = 0x45,
+    KEY_HOME = 0x4A, KEY_PAGE_UP = 0x4B, KEY_END = 0x4D, KEY_PAGE_DOWN = 0x4E,
+    KEY_RIGHT = 0x4F, KEY_LEFT = 0x50, KEY_DOWN = 0x51, KEY_UP = 0x52
+};
+
+struct Input
+{
+    int x = 400, y = 300; /* of 800x600 */
+    bool moved, click, held; /* the left button */
+    int wheel;               /* up is more */
+    uint8_t keys[8];
+    int keyCount;
+    uint32_t arrows; /* held: 1 left 2 right 4 up 8 down */
+};
+extern Input input;
+
+void inputPoll( bool menu ); /* menu: the pad's cross is the arrows, held arrows repeat */
+void inputMouseSpeed( int level ); /* 1..9 */

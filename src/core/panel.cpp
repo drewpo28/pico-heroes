@@ -1,0 +1,347 @@
+/*
+ * pico-heroes3 - the right side of the adventure screen, see panel.h.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "panel.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+namespace h3
+{
+    namespace
+    {
+        constexpr int ROWS = 5, MOST_TOWNS = 48;
+        constexpr int HERO_X = 610, TOWN_X = 748, LIST_Y = 212, BOX_X = 612, BOX_Y = 392, BOX_W = 176, BOX_H = 166;
+
+        struct Place
+        {
+            const char * def;
+            int16_t x, y, w, h;
+        };
+        const Place BUTTON[PANEL_BUTTONS] = {
+            { "iam002.def", 679, 196, 32, 32 }, { "iam003.def", 711, 196, 32, 32 }, { "iam004.def", 679, 228, 32, 32 }, { "iam005.def", 711, 228, 32, 32 },
+            { "iam006.def", 679, 260, 32, 32 }, { "iam007.def", 711, 260, 32, 32 }, { "iam008.def", 679, 292, 32, 32 }, { "iam009.def", 711, 292, 32, 32 },
+            { "iam000.def", 679, 324, 64, 32 }, { "iam001.def", 679, 356, 64, 32 }, { "iam012.def", 609, 196, 64, 16 }, { "iam013.def", 609, 373, 64, 16 },
+            { "iam014.def", 747, 196, 48, 16 }, { "iam015.def", 747, 373, 48, 16 } };
+
+        struct State
+        {
+            Sprite *button[PANEL_BUTTONS], *up, *wake; /* the last two: out of the underground, awake */
+            Sprite *points, *mana, *towns, *town, *halls, *forts, *army;
+            Image small, large, none, boxHero, boxTown;
+            int chosen, first, pressed, level;
+            uint32_t buttons, lists, box; /* what is in the picture */
+        };
+        State p H3_COLD;
+
+        int mine( int * to )
+        {
+            int n = 0;
+            for ( int i = 0; i < worldTowns() && n < MOST_TOWNS; ++i )
+                if ( worldPlays() && worldTown( i ).owner == world().hero.owner )
+                    to[n++] = i;
+            return n;
+        }
+
+        int townFrame( const Town & t )
+        {
+            return ( t.has >> FORT & 1 ? 0 : 18 ) + t.type * 2 + t.built;
+        }
+
+        int hallLevel( const Town & t )
+        {
+            return t.has >> CAPITOL & 1 ? 3 : t.has >> CITY_HALL & 1 ? 2 : t.has >> TOWN_HALL & 1 ? 1 : 0;
+        }
+
+        int fortLevel( const Town & t )
+        {
+            return t.has >> CASTLE & 1 ? 2 : t.has >> CITADEL & 1 ? 1 : t.has >> FORT & 1 ? 0 : 3;
+        }
+
+        void put( const Band & b, Sprite * s, const int frame, const int x, const int y )
+        {
+            if ( s && frame >= 0 && frame < s->frames )
+                draw( b, *s, frame, x, y );
+        }
+
+        struct Sum /* FNV */
+        {
+            uint32_t v = 2166136261u;
+            void add( const void * from, const size_t n )
+            {
+                for ( size_t i = 0; i < n; ++i )
+                    v = ( v ^ static_cast<const uint8_t *>( from )[i] ) * 16777619u;
+            }
+            void add( const uint32_t i )
+            {
+                add( &i, sizeof i );
+            }
+        };
+
+        void changed( uint32_t & was, const Sum & s, const int x, const int y, const int w, const int h )
+        {
+            if ( was != s.v )
+                touch( x, y, w, h );
+            was = s.v;
+        }
+
+        void drawArmy( const Band & b, const Force * army )
+        {
+            static const int16_t cell[ARMY][2] = { { 36, 73 }, { 72, 73 }, { 108, 73 }, { 18, 122 }, { 54, 122 }, { 90, 122 }, { 126, 122 } };
+            for ( int i = 0; i < ARMY; ++i ) {
+                if ( army[i].who == NOBODY || !army[i].many )
+                    continue;
+                put( b, p.army, army[i].who + 2, BOX_X + cell[i][0], BOX_Y + cell[i][1] );
+                char s[8];
+                snprintf( s, sizeof s, "%u", army[i].many );
+                textMiddle( b, BOX_X + cell[i][0] + 17, BOX_Y + cell[i][1] + 32, s, PAL_WHITE );
+            }
+        }
+
+        void drawBox( const Band & all )
+        {
+            const Band b = all.cut( BOX_X, BOX_Y, BOX_W, BOX_H );
+            if ( !b.w || !b.h || !worldPlays() )
+                return;
+            char s[16];
+            if ( p.chosen >= 0 ) {
+                const Town & t = worldTown( p.chosen );
+                p.boxTown.draw( b, BOX_X, BOX_Y );
+                put( b, p.town, townFrame( t ), BOX_X + 3, BOX_Y + 2 );
+                textDraw( b, BOX_X + 66, BOX_Y + 1, t.name, PAL_WHITE );
+                put( b, p.halls, hallLevel( t ), BOX_X + 66, BOX_Y + 31 );
+                put( b, p.forts, fortLevel( t ), BOX_X + 105, BOX_Y + 31 );
+                snprintf( s, sizeof s, "%d", worldTownIncome( t ) );
+                textMiddle( b, BOX_X + 157, BOX_Y + 50, s, PAL_WHITE );
+                drawArmy( b, t.guard );
+                return;
+            }
+            const Hero & h = world().hero;
+            p.boxHero.draw( b, BOX_X, BOX_Y );
+            p.large.draw( b, BOX_X + 3, BOX_Y + 2 );
+            textDraw( b, BOX_X + 66, BOX_Y + 1, h.name, PAL_WHITE );
+            for ( int i = 0; i < 4; ++i ) {
+                snprintf( s, sizeof s, "%u", h.skill[i] );
+                textMiddle( b, BOX_X + 76 + 28 * i, BOX_Y + 50, s, PAL_WHITE );
+            }
+            snprintf( s, sizeof s, "%d", h.mana );
+            textMiddle( b, BOX_X + 158, BOX_Y + 90, s, PAL_WHITE );
+            drawArmy( b, h.army );
+        }
+    }
+
+    void portraitName( char * to, const uint32_t size, const bool large )
+    {
+        static const char kind[16][3] = { "kn", "cl", "rn", "dr", "al", "wz", "hr", "dm", "dk", "nc", "ov", "wl", "br", "bm", "bs", "wh" };
+        const int id = world().hero.id;
+        const char * const s = id < 128 ? kind[id / 8] : id < 136 ? "pl" : id < 144 ? "el" : "sh";
+        snprintf( to, size, "hp%c%03d%s.pcx", large ? 'l' : 's', id < 128 ? id : id < 136 ? id - 128 : id < 144 ? id - 136 : ( id - 144 ) % 10, s );
+    }
+
+    bool panelLoad( const Archives & a )
+    {
+        p = {};
+        p.chosen = p.pressed = -1;
+        for ( int i = 0; i < PANEL_BUTTONS; ++i )
+            if ( !( p.button[i] = spriteLoad( a.sprites, BUTTON[i].def ) ) )
+                return false;
+        p.up = spriteLoad( a.sprites, "iam010.def" );
+        p.wake = spriteLoad( a.sprites, "iam011.def" );
+        p.none.load( a.pictures, "hpsxxx.pcx" );
+        p.towns = spriteLoad( a.sprites, "itpa.def" );
+        if ( !worldPlays() )
+            return true;
+        p.points = spriteLoad( a.sprites, "imobil.def" );
+        p.mana = spriteLoad( a.sprites, "imana.def" );
+        p.town = spriteLoad( a.sprites, "itpt.def" );
+        p.halls = spriteLoad( a.sprites, "itmtls.def" );
+        p.forts = spriteLoad( a.sprites, "itmcls.def" );
+        p.army = spriteLoad( a.sprites, "cprsmall.def" );
+        char name[16];
+        portraitName( name, sizeof name, false );
+        p.small.load( a.pictures, name );
+        portraitName( name, sizeof name, true );
+        p.large.load( a.pictures, name );
+        p.boxHero.load( a.pictures, "adstathr.pcx" );
+        p.boxTown.load( a.pictures, "adstatcs.pcx" );
+        return true;
+    }
+
+    void panelRemap()
+    {
+        for ( Image * i : { &p.small, &p.large, &p.none, &p.boxHero, &p.boxTown } )
+            i->remap();
+    }
+
+    void panelDrop()
+    {
+        for ( Image * i : { &p.small, &p.large, &p.none, &p.boxHero, &p.boxTown } )
+            i->drop();
+        p = {};
+        p.chosen = p.pressed = -1;
+    }
+
+    void panelStep( const int level )
+    {
+        const World & w = world();
+        int own[MOST_TOWNS];
+        const int n = mine( own );
+        p.first = std::max( 0, std::min( p.first, n - ROWS ) );
+        p.level = level;
+        if ( p.chosen >= 0 && worldTown( p.chosen ).owner != w.hero.owner )
+            p.chosen = -1;
+
+        Sum b;
+        b.add( p.pressed );
+        b.add( level | w.hero.sleeps << 1 | panelWorks( PANEL_MOVE ) << 2 | panelWorks( PANEL_TOWN_UP ) << 3 | panelWorks( PANEL_TOWN_DOWN ) << 4 );
+        changed( p.buttons, b, 603, 194, 194, 196 );
+
+        Sum l, t;
+        l.add( std::min( w.hero.points / 100, 25 ) );
+        l.add( std::min( w.hero.mana / 5, 25 ) );
+        l.add( p.chosen );
+        for ( int i = p.first; i < std::min( n, p.first + ROWS ); ++i )
+            l.add( own[i] << 8 | townFrame( worldTown( own[i] ) ) );
+        changed( p.lists, l, 603, 194, 194, 196 );
+
+        t.add( p.chosen );
+        if ( p.chosen >= 0 ) {
+            const Town & town = worldTown( p.chosen );
+            t.add( &town.has, sizeof town.has );
+            t.add( town.built );
+            t.add( town.guard, sizeof town.guard );
+        }
+        else {
+            t.add( w.hero.skill, sizeof w.hero.skill );
+            t.add( w.hero.mana );
+            t.add( w.hero.army, sizeof w.hero.army );
+        }
+        changed( p.box, t, BOX_X, BOX_Y, BOX_W, BOX_H );
+    }
+
+    void panelDraw( const Band & all )
+    {
+        const Band b = all.cut( 603, 190, GAME_W - 603, GAME_H - 190 );
+        if ( !b.w || !b.h )
+            return;
+        for ( int i = 0; i < PANEL_BUTTONS; ++i ) {
+            Sprite * const s = i == PANEL_LEVEL && p.level ? p.up : i == PANEL_SLEEP && world().hero.sleeps ? p.wake : p.button[i];
+            put( b, s, p.pressed == i ? 1 : panelWorks( i ) ? 0 : 2, BUTTON[i].x, BUTTON[i].y );
+        }
+        int own[MOST_TOWNS];
+        const int n = mine( own );
+        for ( int i = 0; i < ROWS; ++i ) {
+            const int y = LIST_Y + 32 * i;
+            if ( !i && worldPlays() ) {
+                put( b, p.points, std::min( world().hero.points / 100, 25 ), HERO_X, y + 1 );
+                p.small.draw( b, HERO_X + 7, y );
+                if ( p.chosen < 0 )
+                    frameDraw( b, HERO_X + 7, y, 48, 32, inkYellow );
+                put( b, p.mana, std::min( world().hero.mana / 5, 25 ), HERO_X + 56, y + 1 );
+            }
+            else
+                p.none.draw( b, HERO_X + 7, y );
+            const int at = p.first + i;
+            put( b, p.towns, at < n ? 2 + townFrame( worldTown( own[at] ) ) : 0, TOWN_X, y );
+            if ( at < n && own[at] == p.chosen )
+                put( b, p.towns, 1, TOWN_X, y );
+        }
+        drawBox( b );
+    }
+
+    int panelAt( const int x, const int y )
+    {
+        const auto in = [&]( const int l, const int t, const int w, const int h ) { return x >= l && x < l + w && y >= t && y < t + h; };
+        for ( int i = 0; i < PANEL_BUTTONS; ++i )
+            if ( in( BUTTON[i].x, BUTTON[i].y, BUTTON[i].w, BUTTON[i].h ) )
+                return i;
+        if ( !worldPlays() )
+            return -1;
+        if ( in( HERO_X, LIST_Y, 62, 32 ) )
+            return PANEL_HERO;
+        if ( in( BOX_X, BOX_Y, BOX_W, BOX_H ) )
+            return PANEL_BOX;
+        if ( in( TOWN_X, LIST_Y, 48, 32 * ROWS ) ) {
+            int own[MOST_TOWNS];
+            const int n = mine( own ), at = p.first + ( y - LIST_Y ) / 32;
+            if ( at < n )
+                return PANEL_TOWN + own[at];
+        }
+        return -1;
+    }
+
+    bool panelWorks( const int item )
+    {
+        const World & w = world();
+        int own[MOST_TOWNS];
+        switch ( item ) {
+        case PANEL_LEVEL:
+            return map().levels > 1;
+        case PANEL_MOVE:
+            return worldPlays() && w.at < w.steps;
+        case PANEL_HERO_UP:
+        case PANEL_HERO_DOWN:
+            return false; /* there is one hero */
+        case PANEL_TOWN_UP:
+            return p.first > 0;
+        case PANEL_TOWN_DOWN:
+            return p.first + ROWS < mine( own );
+        case PANEL_SYSTEM:
+        case PANEL_SCENARIO:
+            return true;
+        default:
+            return worldPlays();
+        }
+    }
+
+    void panelPress( const int item )
+    {
+        p.pressed = item < PANEL_BUTTONS && panelWorks( item ) ? item : -1;
+    }
+
+    void panelHint( const int item, char * to, const uint32_t size )
+    {
+        static const char * const names[PANEL_BUTTONS] = { "Kingdom overview", "", "Quest log", "", "Move the hero", "Spell book", "Scenario information",
+                                                           "Game menu", "Next hero", "End turn", "", "", "", "" };
+        const char * s = item >= 0 && item < PANEL_BUTTONS ? names[item] : "";
+        if ( item == PANEL_LEVEL && panelWorks( item ) )
+            s = viewZ() ? "To the surface" : "To the underground";
+        else if ( item == PANEL_SLEEP )
+            s = !worldPlays() ? "" : world().hero.sleeps ? "Wake the hero" : "Let the hero sleep";
+        else if ( item == PANEL_LEVEL )
+            s = "This map has no underground";
+        else if ( item == PANEL_MOVE && !panelWorks( item ) )
+            s = "Move the hero: choose where to go on the map first";
+        if ( item >= PANEL_TOWN ) {
+            const Town & t = worldTown( item - PANEL_TOWN );
+            snprintf( to, size, "%s", t.name );
+        }
+        else if ( item == PANEL_HERO )
+            snprintf( to, size, "%s, %s", world().hero.name, world().hero.rank );
+        else
+            snprintf( to, size, "%s", s );
+    }
+
+    void panelChoose( const int town )
+    {
+        p.chosen = town;
+        int own[MOST_TOWNS];
+        const int n = mine( own );
+        for ( int i = 0; i < n; ++i )
+            if ( own[i] == town )
+                p.first = std::max( i - ROWS + 1, std::min( p.first, i ) );
+    }
+
+    int panelChosen()
+    {
+        return p.chosen;
+    }
+
+    void panelScroll( const int by )
+    {
+        int own[MOST_TOWNS];
+        p.first = std::max( 0, std::min( p.first + by, mine( own ) - ROWS ) );
+    }
+}

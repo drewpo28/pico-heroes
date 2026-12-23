@@ -27,7 +27,7 @@ namespace h3
 
         constexpr int MAX_SPRITES = 1024, MAX_W = 1024;
         Sprite ** sprites;
-        int count;
+        int count, own; /* own: the first of the screen on top, see spritesMark() */
         uint32_t tables;
         /* the swap file: a header, the table by the sprite's number in the archive, then for each
          * sprite its frames and a record of what else is to be known */
@@ -359,9 +359,27 @@ namespace h3
     {
         for ( int i = 0; i < count; ++i )
             bigFree( sprites[i] );
-        count = 0;
+        count = own = 0;
         tables = 0;
         head = next = lapEnd = 0;
+    }
+
+    int spritesMark()
+    {
+        const int before = own;
+        own = count;
+        return before;
+    }
+
+    void spritesRelease( const int mark )
+    {
+        cacheSize( cacheBytes );
+        while ( count > own ) {
+            Sprite * s = sprites[--count];
+            tables -= static_cast<uint32_t>( sizeof( Sprite ) + s->frames * sizeof( Frame ) + s->groups * sizeof( Group ) );
+            bigFree( s );
+        }
+        own = mark;
     }
 
     uint32_t swapUsed()
@@ -453,8 +471,8 @@ namespace h3
         static Kind kind[256];
         kinds( s->rgb, type, kind );
 
-        static uint8_t row[MAX_W];
-        static uint8_t packed[MAX_W * 2 + 2];
+        static uint8_t row[MAX_W] H3_COLD;
+        static uint8_t packed[MAX_W * 2 + 2] H3_COLD;
         uint32_t fill = 0;
         uint32_t * from = static_cast<uint32_t *>( bigAlloc( ( frames + 1 ) * sizeof( uint32_t ) ) ); /* frames used twice are packed once */
         ok = from != nullptr;
@@ -551,13 +569,19 @@ namespace h3
         return ok;
     }
 
+    static void remap( Sprite & s )
+    {
+        for ( int c = 0; c < 256; ++c )
+            s.lut[c] = paletteQuick( s.rgb[c][0], s.rgb[c][1], s.rgb[c][2] );
+    }
+
     Sprite * spriteLoad( const Lod & lod, const char * name )
     {
         if ( !sprites )
             sprites = static_cast<Sprite **>( bigAlloc( MAX_SPRITES * sizeof( Sprite * ) ) );
         if ( !sprites )
             return nullptr;
-        for ( int i = 0; i < count; ++i )
+        for ( int i = own; i < count; ++i )
             if ( !strcasecmp( sprites[i]->name, name ) )
                 return sprites[i];
         if ( count == MAX_SPRITES ) {
@@ -603,6 +627,8 @@ namespace h3
                     paletteCount( r->rgb[i][0], r->rgb[i][1], r->rgb[i][2], r->used[i] );
             tables += bytes;
             sprites[count++] = s;
+            if ( !paletteCounting() )
+                remap( *s );
         }
         else
             bigFree( s );
@@ -612,9 +638,8 @@ namespace h3
 
     void spritesRemap()
     {
-        for ( int i = 0; i < count; ++i ) {
-            for ( int c = 0; c < 256; ++c )
-                sprites[i]->lut[c] = paletteQuick( sprites[i]->rgb[c][0], sprites[i]->rgb[c][1], sprites[i]->rgb[c][2] );
+        for ( int i = own; i < count; ++i ) {
+            remap( *sprites[i] );
             alive();
         }
     }
@@ -648,6 +673,26 @@ namespace h3
         }
     }
 
+    bool spriteHit( Sprite & s, const int frame, const int x, const int y )
+    {
+        Frame & f = s.frame[frame];
+        const int at = x - f.x, row = y - f.y;
+        const uint8_t * data = at >= 0 && at < f.w && row >= 0 && row < f.h ? fetch( s, f ) : nullptr;
+        if ( !data )
+            return false;
+        const uint8_t * p = data + f.h * 2 + reinterpret_cast<const uint16_t *>( data )[row];
+        for ( int to = 0; *p; ) {
+            const uint8_t op = *p++;
+            const int kind = op >> 6, n = kind == SHADOW ? op & 31 : op & 63;
+            to += n;
+            if ( at < to )
+                return kind == COPY || kind == FLAG;
+            if ( kind == COPY )
+                p += n;
+        }
+        return false;
+    }
+
     /* ---- pictures ---- */
 
     bool Image::load( const Lod & lod, const char * name )
@@ -671,7 +716,7 @@ namespace h3
             for ( uint32_t i = 0; i < n; ++i, p += 3 )
                 paletteCount( p[2], p[1], p[0], 1 );
         else {
-            static uint32_t used[256];
+            static uint32_t used[256] H3_COLD;
             memset( used, 0, sizeof used );
             for ( uint32_t i = 0; i < n; ++i )
                 ++used[p[i]];

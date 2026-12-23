@@ -1,0 +1,1076 @@
+/*
+ * pico-heroes3 - inside a town, see town.h. Places of things on the screen follow VCMI's (GPL-2.0-or-later).
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "town.h"
+
+#include "panel.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <new>
+
+namespace h3
+{
+    namespace
+    {
+        constexpr int PANEL_Y = 374, MOST_PLACES = 56, FRAME_MS = 180;
+        constexpr int CELLS_X = 305, CELLS_STEP = 62, CELL_W = 58, CELL_H = 64, CELLS_Y[2] = { 387, 483 };
+        constexpr int BUILD_X = 202, BUILD_Y = 39, HIRE_X = 157, HIRE_Y = 102;
+        constexpr int TRACK_X = HIRE_X + 173, TRACK_Y = HIRE_Y + 279, TRACK_W = 140, THUMB = 16;
+        constexpr int CARD_W = 100, CARD_H = 130, YARD_CARD_H = 120;
+
+        enum View : uint8_t
+        {
+            STREET,
+            HALL,
+            YARD /* of the fort */
+        };
+        enum Window : uint8_t
+        {
+            NONE,
+            BUILD,
+            HIRE
+        };
+        enum Act : uint8_t
+        {
+            NO_ACT,
+            LEAVE,
+            SPLIT,
+            LIST_UP,
+            LIST_DOWN,
+            BACK,
+            BUY,
+            CANCEL,
+            MOST,
+            LESS,
+            MORE
+        };
+        struct Button
+        {
+            Act act;
+            Sprite * s;
+            int16_t x, y, w, h;
+            uint8_t first; /* its frames: as it is, pressed, grey */
+            bool works;
+        };
+
+        struct State
+        {
+            void * palette;
+            int mark;
+            uint32_t cache;
+            bool open;
+
+            int number;
+            const TownFacts * facts;
+            Image back, panel, bar, barHigh, hall, yard, build, hire, card, stats, hero;
+            Sprite *place[MOST_PLACES], *creature[LEVELS][2];
+            Sprite *icons, *plates, *marks, *halls, *forts, *towns, *town, *large, *small, *crest, *corner, *up, *down;
+            Sprite *okay, *buy30, *no30, *buy32, *no32, *most, *slider, *goods;
+            bool seen[MOST_PLACES];
+
+            View view;
+            Window window;
+            uint32_t ms;
+            int x, y;
+            Act armed;
+            bool inside, dragging;
+            int building, level, which, many; /* what the windows are about */
+            int from;                         /* the chosen cell, -1 */
+            bool half;
+            int first; /* in the list of towns */
+            int next;
+            char status[96], title[64], says[640];
+            bool told;
+        };
+        State t H3_COLD;
+
+        void clear()
+        {
+            new ( &t ) State(); /* in place: it is large for the stack */
+        }
+
+        const Town & here()
+        {
+            return worldTown( t.number );
+        }
+        bool has( const int id )
+        {
+            return here().has >> id & 1;
+        }
+        const TownPlace & placeAt( const int i )
+        {
+            return PLACES[t.facts->first + i];
+        }
+        int places()
+        {
+            return std::min<int>( t.facts->places, MOST_PLACES );
+        }
+
+        void put( const Band & b, Sprite * s, const int frame, const int x, const int y )
+        {
+            if ( s && frame >= 0 && frame < s->frames )
+                draw( b, *s, frame, x, y );
+        }
+
+        void tell( const char * title, const char * text )
+        {
+            snprintf( t.title, sizeof t.title, "%s", title );
+            if ( text != t.says )
+                snprintf( t.says, sizeof t.says, "%s", text );
+            t.told = true;
+        }
+
+        void status( const char * s )
+        {
+            if ( !strcmp( s, t.status ) )
+                return;
+            snprintf( t.status, sizeof t.status, "%s", s );
+            touch( 0, 553, 744, 22 );
+        }
+
+        /* of the buildings that replace each other only the last one is seen */
+        void findSeen()
+        {
+            int root[BUILDINGS], depth[BUILDINGS], best[BUILDINGS];
+            for ( int i = 0; i < BUILDINGS; ++i )
+                best[i] = -1;
+            for ( int i = 0; i < BUILDINGS; ++i ) {
+                root[i] = i;
+                depth[i] = 0;
+                while ( t.facts->after[root[i]] != NOTHING && depth[i] < 8 ) {
+                    root[i] = t.facts->after[root[i]];
+                    ++depth[i];
+                }
+                if ( has( i ) && ( best[root[i]] < 0 || depth[i] > depth[best[root[i]]] ) )
+                    best[root[i]] = i;
+            }
+            for ( int i = 0; i < places(); ++i ) {
+                const int id = placeAt( i ).id;
+                t.seen[i] = id == NOTHING || best[root[id]] == id;
+            }
+        }
+
+        /* the group of a level's dwelling, a horde's too; -1: no dwelling */
+        int levelOf( const int id )
+        {
+            if ( id >= DWELLING && id < DWELLING + LEVELS )
+                return id - DWELLING;
+            if ( id >= DWELLING_UP && id < DWELLING_UP + LEVELS )
+                return id - DWELLING_UP;
+            const int horde = id == HORDE_1 || id == HORDE_1_UP ? t.facts->horde[0] : id == HORDE_2 || id == HORDE_2_UP ? t.facts->horde[1] : 255;
+            return horde < LEVELS ? horde : -1;
+        }
+        bool upgraded( const int level )
+        {
+            return has( DWELLING_UP + level );
+        }
+
+        /* ---- the hall ---- */
+        /* what a box offers: the first that is not built, else the last one */
+        int offered( const uint8_t * chain )
+        {
+            int last = NOTHING;
+            for ( int i = 0; i < 5 && chain[i] != NOTHING; ++i ) {
+                const int id = chain[i];
+                if ( ( id == HORDE_1_UP || id == HORDE_2_UP ) && !has( id ) )
+                    break; /* they come by themselves */
+                last = id;
+                if ( !has( id ) )
+                    break;
+            }
+            return last;
+        }
+        struct Box
+        {
+            int x, y, id;
+        };
+        int boxes( Box * to )
+        {
+            int n = 0;
+            for ( int row = 0; row < 5; ++row ) {
+                int cols = 0;
+                while ( cols < 4 && t.facts->slots[row][cols][0] != NOTHING )
+                    ++cols;
+                for ( int c = 0; c < cols; ++c )
+                    to[n++] = { 400 - cols * 77 - ( cols - 1 ) * 20 + 194 * c, 35 + 104 * row, offered( t.facts->slots[row][c] ) };
+            }
+            return n;
+        }
+
+        void nameOf( const int id, char * to, const uint32_t size )
+        {
+            worldBuilding( here(), id, to, size );
+        }
+
+        const char * creatureName( const Force & f )
+        {
+            const Creature & c = worldCreature( f.who );
+            return f.many == 1 ? c.name : c.plural;
+        }
+
+        /* ---- hiring ---- */
+        int hired()
+        {
+            return t.facts->creature[t.level][t.which];
+        }
+        int affordable()
+        {
+            const Creature & c = worldCreature( hired() );
+            int n = here().pool[t.level];
+            for ( int r = 0; r < RESOURCES; ++r )
+                if ( c.cost[r] )
+                    n = std::min( n, world().have[r] / c.cost[r] );
+            return n;
+        }
+
+        void touchWindow()
+        {
+            if ( t.window == BUILD )
+                touch( BUILD_X, BUILD_Y, 395 + 8, 521 + 8 );
+            else if ( t.window == HIRE )
+                touch( HIRE_X, HIRE_Y, 485 + 8, 395 + 8 );
+        }
+        void openWindow( const Window w )
+        {
+            touchWindow();
+            t.window = w;
+            t.armed = NO_ACT;
+            t.dragging = false;
+            touchWindow();
+        }
+        void go( const View v )
+        {
+            t.window = NONE;
+            t.view = v;
+            t.armed = NO_ACT;
+            t.from = -1;
+            t.half = false;
+            t.status[0] = 0;
+            touchAll();
+        }
+        void openHire( const int level )
+        {
+            if ( !has( DWELLING + level ) ) {
+                char name[64], s[96];
+                nameOf( DWELLING + level, name, sizeof name );
+                snprintf( s, sizeof s, "%s is not built", name );
+                status( s );
+                return;
+            }
+            t.level = level;
+            t.which = upgraded( level );
+            t.many = 0;
+            openWindow( HIRE );
+        }
+        void openBuild( const int id )
+        {
+            t.building = id;
+            openWindow( BUILD );
+        }
+
+        /* ---- buttons ---- */
+        int mine( int * to, const int most )
+        {
+            int n = 0;
+            for ( int i = 0; i < worldTowns() && n < most; ++i )
+                if ( worldTown( i ).owner == world().hero.owner )
+                    to[n++] = i;
+            return n;
+        }
+
+        int buttons( Button * to )
+        {
+            int n = 0;
+            const auto add = [&]( const Act act, Sprite * s, const int x, const int y, const bool works = true, const int first = 0 ) {
+                if ( s )
+                    to[n++] = { act, s, static_cast<int16_t>( x ), static_cast<int16_t>( y ), static_cast<int16_t>( s->fullW ), static_cast<int16_t>( s->fullH ),
+                                static_cast<uint8_t>( first ), works };
+            };
+            if ( t.window == BUILD ) {
+                add( BUY, t.buy30, BUILD_X + 45, BUILD_Y + 446, worldBuildState( here(), t.building ) == CAN );
+                add( CANCEL, t.no30, BUILD_X + 290, BUILD_Y + 445 );
+            }
+            else if ( t.window == HIRE ) {
+                const int most = affordable();
+                add( MOST, t.most, HIRE_X + 134, HIRE_Y + 313, most > 0 );
+                add( BUY, t.buy32, HIRE_X + 212, HIRE_Y + 313, t.many > 0 );
+                add( CANCEL, t.no32, HIRE_X + 290, HIRE_Y + 313 );
+                add( LESS, t.slider, TRACK_X, TRACK_Y );
+                add( MORE, t.slider, TRACK_X + TRACK_W - 16, TRACK_Y, true, 2 );
+            }
+            else if ( t.view == STREET ) {
+                int own[48];
+                add( LEAVE, t.corner, 744, 544, true, 4 );
+                add( SPLIT, t.corner, 744, 382 );
+                add( LIST_UP, t.up, 744, 414, t.first > 0 );
+                add( LIST_DOWN, t.down, 744, 526, t.first + 3 < mine( own, 48 ) );
+            }
+            else
+                add( BACK, t.okay, 748, 556 );
+            return n;
+        }
+
+        int buttonFrame( const Button & b )
+        {
+            if ( b.act == LESS || b.act == MORE )
+                return b.first + ( t.armed == b.act && t.inside );
+            if ( !b.works )
+                return std::min( b.first + 2, b.s->frames - 1 );
+            return b.first + ( ( t.armed == b.act && t.inside ) || ( b.act == SPLIT && t.half ) );
+        }
+
+        void drawButtons( const Band & b )
+        {
+            Button list[8];
+            for ( int i = 0, n = buttons( list ); i < n; ++i )
+                put( b, list[i].s, buttonFrame( list[i] ), list[i].x, list[i].y );
+        }
+
+        bool over( const Button & b )
+        {
+            return t.x >= b.x && t.x < b.x + b.w && t.y >= b.y && t.y < b.y + b.h;
+        }
+
+        void setMany( const int n )
+        {
+            const int now = std::max( 0, std::min( n, affordable() ) );
+            if ( now != t.many )
+                touch( HIRE_X + 60, HIRE_Y + 240, 365, 110 );
+            t.many = now;
+        }
+
+        void buy()
+        {
+            char name[64], s[96];
+            if ( t.window == BUILD ) {
+                if ( worldBuildState( here(), t.building ) != CAN || !worldBuild( t.number, t.building ) )
+                    return;
+                nameOf( t.building, name, sizeof name );
+                snprintf( s, sizeof s, "%s is built", name );
+                findSeen();
+                go( STREET );
+                status( s );
+            }
+            else if ( t.window == HIRE && t.many ) {
+                if ( !worldRecruit( t.number, t.level, hired(), t.many ) ) {
+                    tell( here().name, "There is no room in the garrison for these creatures." );
+                    return;
+                }
+                const Creature & c = worldCreature( hired() );
+                snprintf( s, sizeof s, "%d %s joined", t.many, t.many == 1 ? c.name : c.plural );
+                openWindow( NONE );
+                touch( 0, PANEL_Y, GAME_W, GAME_H - PANEL_Y );
+                if ( t.view != STREET )
+                    touchAll();
+                status( s );
+            }
+        }
+
+        void act( const Act a )
+        {
+            switch ( a ) {
+            case LEAVE:
+                t.next = -2;
+                break;
+            case SPLIT:
+                t.half = !t.half;
+                status( t.half ? "Choose a stack, then an empty cell for the half of it" : "" );
+                break;
+            case LIST_UP:
+            case LIST_DOWN:
+                t.first += a == LIST_UP ? -1 : 1;
+                touch( 744, 410, 56, 134 );
+                break;
+            case BACK:
+                go( STREET );
+                break;
+            case BUY:
+                buy();
+                break;
+            case CANCEL:
+                openWindow( NONE );
+                break;
+            case MOST:
+                setMany( affordable() );
+                break;
+            case LESS:
+            case MORE:
+                setMany( t.many + ( a == LESS ? -1 : 1 ) );
+                break;
+            default:
+                break;
+            }
+        }
+
+        /* ---- the street ---- */
+        int frameNow( const int i, const uint32_t ms )
+        {
+            const Sprite & s = *t.place[i];
+            return static_cast<int>( ( ms + i * 37u ) / FRAME_MS ) % s.frames;
+        }
+
+        int buildingAt( const int x, const int y )
+        {
+            for ( int i = places() - 1; i >= 0; --i ) {
+                const TownPlace & p = placeAt( i );
+                if ( t.seen[i] && p.id != NOTHING && t.place[i] && spriteHit( *t.place[i], frameNow( i, t.ms ), x - p.x, y - p.y ) )
+                    return p.id;
+            }
+            return -1;
+        }
+
+        int cellAt( const int x, const int y )
+        {
+            for ( int row = 0; row < 2; ++row )
+                if ( y >= CELLS_Y[row] && y < CELLS_Y[row] + CELL_H && x >= CELLS_X && ( x - CELLS_X ) / CELLS_STEP < ARMY
+                     && ( x - CELLS_X ) % CELLS_STEP < CELL_W && ( !row || worldVisiting( here() ) ) )
+                    return row * ARMY + ( x - CELLS_X ) / CELLS_STEP;
+            return -1;
+        }
+        const Force & cell( const int i )
+        {
+            return i < ARMY ? here().guard[i] : world().hero.army[i - ARMY];
+        }
+        int growthAt( const int x, const int y )
+        {
+            for ( int i = 0; i < LEVELS; ++i ) {
+                const int l = 14 + 55 * ( i % 4 ), u = i < 4 ? 459 : 507;
+                if ( x >= l && x < l + 48 && y >= u && y < u + 46 )
+                    return i;
+            }
+            return -1;
+        }
+        int listAt( const int x, const int y )
+        {
+            int own[48];
+            const int n = mine( own, 48 ), i = t.first + ( y - 430 ) / 32;
+            return x >= 744 && x < 792 && y >= 430 && y < 526 && i < n ? own[i] : -1;
+        }
+
+        void clickCell( const int c )
+        {
+            touch( CELLS_X - 4, CELLS_Y[0] - 4, ARMY * CELLS_STEP + 8, CELLS_Y[1] + CELL_H - CELLS_Y[0] + 8 );
+            if ( t.from < 0 ) {
+                if ( cell( c ).who != NOBODY )
+                    t.from = c;
+                return;
+            }
+            const int from = t.from;
+            t.from = -1;
+            if ( from == c )
+                return;
+            if ( !worldMove( t.number, from, c, t.half ) )
+                status( t.half ? "The half goes to an empty cell" : "The hero must keep at least one stack" );
+            else if ( t.half ) {
+                t.half = false;
+                touch( 744, 382, 48, 28 );
+            }
+        }
+
+        void clickBuilding( const int id )
+        {
+            if ( id >= VILLAGE_HALL && id <= CAPITOL ) {
+                go( HALL );
+                return;
+            }
+            if ( id >= FORT && id <= CASTLE ) {
+                go( YARD );
+                return;
+            }
+            const int level = levelOf( id );
+            if ( level >= 0 ) {
+                openHire( level );
+                return;
+            }
+            char name[64], about[480];
+            worldBuilding( here(), id, name, sizeof name, about, sizeof about );
+            const bool later = id <= TAVERN || id == SHIPYARD || id == MARKETPLACE || id == BLACKSMITH;
+            snprintf( t.says, sizeof t.says, "%s%s", about, later ? "\n\nIt stands here, but nothing can be done in it yet in this version." : "" );
+            tell( name, t.says );
+        }
+
+        void hover()
+        {
+            char s[96] = "";
+            if ( t.window != NONE )
+                return;
+            if ( t.view == HALL ) {
+                Box list[20];
+                for ( int i = 0, n = boxes( list ); i < n; ++i )
+                    if ( t.x >= list[i].x && t.x < list[i].x + 154 && t.y >= list[i].y && t.y < list[i].y + 92 && list[i].id != NOTHING ) {
+                        char name[64];
+                        nameOf( list[i].id, name, sizeof name );
+                        static const char * const say[] = { "%s is built", "Build %s", "%s: another building is needed first", "%s: not enough resources",
+                                                            "%s: only one building a day", "%s cannot be built here" };
+                        snprintf( s, sizeof s, say[worldBuildState( here(), list[i].id )], name );
+                    }
+            }
+            else if ( t.view == STREET && t.y < PANEL_Y ) {
+                const int id = buildingAt( t.x, t.y );
+                if ( id >= 0 )
+                    nameOf( id, s, sizeof s );
+            }
+            else if ( t.view == STREET ) {
+                const int c = cellAt( t.x, t.y ), g = growthAt( t.x, t.y ), other = listAt( t.x, t.y );
+                if ( c >= 0 && cell( c ).who != NOBODY )
+                    snprintf( s, sizeof s, "%u %s", cell( c ).many, creatureName( cell( c ) ) );
+                else if ( g >= 0 && has( DWELLING + g ) )
+                    snprintf( s, sizeof s, "Recruit %s: %u available", worldCreature( t.facts->creature[g][upgraded( g )] ).plural, here().pool[g] );
+                else if ( other >= 0 )
+                    snprintf( s, sizeof s, "%s", worldTown( other ).name );
+            }
+            status( s );
+        }
+
+        void click()
+        {
+            if ( t.window == HIRE ) {
+                if ( upgraded( t.level ) )
+                    for ( int i = 0; i < 2; ++i ) {
+                        const int x = HIRE_X + 243 - 111 + 120 * i;
+                        if ( t.x >= x && t.x < x + 102 && t.y >= HIRE_Y + 64 && t.y < HIRE_Y + 64 + 132 && t.which != i ) {
+                            t.which = i;
+                            t.many = 0;
+                            touchWindow();
+                        }
+                    }
+                t.dragging = t.x >= TRACK_X + 16 && t.x < TRACK_X + TRACK_W - 16 && t.y >= TRACK_Y && t.y < TRACK_Y + 17;
+                return;
+            }
+            if ( t.window != NONE )
+                return;
+            if ( t.view == HALL ) {
+                Box list[20];
+                for ( int i = 0, n = boxes( list ); i < n; ++i )
+                    if ( t.x >= list[i].x && t.x < list[i].x + 154 && t.y >= list[i].y && t.y < list[i].y + 92 && list[i].id != NOTHING ) {
+                        char name[64];
+                        if ( worldBuildState( here(), list[i].id ) != BUILT )
+                            openBuild( list[i].id );
+                        else {
+                            worldBuilding( here(), list[i].id, name, sizeof name, t.says, sizeof t.says );
+                            tell( name, t.says );
+                        }
+                        return;
+                    }
+                return;
+            }
+            if ( t.view == YARD ) {
+                for ( int i = 0; i < LEVELS; ++i ) {
+                    const int x = i == 6 ? 206 : i & 1 ? 404 : 10, y = i == 6 ? 421 : 22 + i / 2 * 133;
+                    if ( t.x >= x && t.x < x + 386 && t.y >= y && t.y < y + 126 )
+                        openHire( i );
+                }
+                return;
+            }
+            if ( t.y < PANEL_Y ) {
+                const int id = buildingAt( t.x, t.y );
+                if ( id >= 0 )
+                    clickBuilding( id );
+                return;
+            }
+            const int c = cellAt( t.x, t.y ), g = growthAt( t.x, t.y ), other = listAt( t.x, t.y );
+            if ( c >= 0 )
+                clickCell( c );
+            else if ( g >= 0 )
+                openHire( g );
+            else if ( other >= 0 && other != t.number )
+                t.next = other;
+            else if ( t.y >= 413 && t.y < 451 && t.x >= 80 && t.x < 118 )
+                go( HALL );
+            else if ( t.y >= 413 && t.y < 451 && t.x >= 122 && t.x < 160 && has( FORT ) )
+                go( YARD );
+        }
+
+        /* ---- drawing ---- */
+        void statusDraw( const Band & b, const int x )
+        {
+            textMiddle( b, x, 556, t.status, PAL_WHITE );
+        }
+
+        void drawStreet( const Band & b )
+        {
+            const Band top = b.cut( 0, 0, GAME_W, PANEL_Y );
+            if ( top.w && top.h ) {
+                t.back.draw( top, 0, 0 );
+                for ( int i = 0; i < places(); ++i )
+                    if ( t.seen[i] && t.place[i] )
+                        put( top, t.place[i], frameNow( i, t.ms ), placeAt( i ).x, placeAt( i ).y );
+            }
+            if ( b.y + b.h <= PANEL_Y )
+                return;
+            const Town & town = here();
+            const World & w = world();
+            t.panel.draw( b, 0, PANEL_Y );
+            t.bar.draw( b, 3, 575 );
+            char s[32];
+            put( b, t.town, ( has( FORT ) ? 0 : 18 ) + town.type * 2 + town.built, 15, 387 );
+            textMiddle( b, 153, 387, town.name, inkYellow );
+            put( b, t.halls, has( CAPITOL ) ? 3 : has( CITY_HALL ) ? 2 : has( TOWN_HALL ) ? 1 : 0, 80, 413 );
+            put( b, t.forts, has( CASTLE ) ? 2 : has( CITADEL ) ? 1 : has( FORT ) ? 0 : 3, 122, 413 );
+            snprintf( s, sizeof s, "%d", worldTownIncome( town ) );
+            textMiddle( b, 195, 437, s, PAL_WHITE );
+            for ( int i = 0; i < LEVELS; ++i ) {
+                const int x = 14 + 55 * ( i % 4 ), y = i < 4 ? 459 : 507;
+                if ( !has( DWELLING + i ) )
+                    continue;
+                put( b, t.small, t.facts->creature[i][upgraded( i )] + 2, x + 8, y );
+                snprintf( s, sizeof s, "%u", town.pool[i] );
+                textMiddle( b, x + 24, y + 31, s, PAL_WHITE );
+            }
+            put( b, t.crest, w.hero.owner, 241, CELLS_Y[0] );
+            const bool visits = worldVisiting( town );
+            if ( visits )
+                t.hero.draw( b, 241, CELLS_Y[1] );
+            for ( int i = 0; i < ( visits ? 2 * ARMY : ARMY ); ++i ) {
+                const int x = CELLS_X + CELLS_STEP * ( i % ARMY ), y = CELLS_Y[i / ARMY];
+                const Force & f = cell( i );
+                if ( f.who == NOBODY )
+                    continue;
+                put( b, t.large, f.who + 2, x, y );
+                if ( t.from == i )
+                    put( b, t.large, 1, x, y );
+                snprintf( s, sizeof s, "%u", f.many );
+                textDraw( b, x + CELL_W - 2 - textWidth( s, MEDIUM ), y + CELL_H - 19, s, PAL_WHITE, MEDIUM );
+            }
+            int own[48];
+            const int n = mine( own, 48 );
+            for ( int i = 0; i < 3; ++i ) {
+                const int at = t.first + i;
+                const Town * o = at < n ? &worldTown( own[at] ) : nullptr;
+                put( b, t.towns, o ? 2 + ( o->has >> FORT & 1 ? 0 : 18 ) + o->type * 2 + o->built : 0, 744, 430 + 32 * i );
+                if ( o && own[at] == t.number )
+                    put( b, t.towns, 1, 744, 430 + 32 * i );
+            }
+            statusDraw( b, 370 );
+            resourcesDraw( b, 36, 85, 610, 180 );
+        }
+
+        void drawHall( const Band & b )
+        {
+            t.hall.draw( b, 0, 0 );
+            char s[64];
+            nameOf( has( CAPITOL ) ? CAPITOL : has( CITY_HALL ) ? CITY_HALL : has( TOWN_HALL ) ? TOWN_HALL : VILLAGE_HALL, s, sizeof s );
+            textMiddle( b, 400, 4, s, inkYellow, MEDIUM );
+            Box list[20];
+            for ( int i = 0, n = boxes( list ); i < n; ++i ) {
+                const Box & x = list[i];
+                if ( x.id == NOTHING || x.y >= b.y + b.h || x.y + 94 <= b.y )
+                    continue;
+                put( b, t.icons, x.id, x.x + 2, x.y + 2 );
+                const BuildState st = worldBuildState( here(), x.id );
+                put( b, t.plates, st == BUILT ? 0 : st == CAN ? 1 : st == POOR ? 2 : st == NEVER ? 3 : 2, x.x + 1, x.y + 73 );
+                if ( st != CAN )
+                    put( b, t.marks, st == BUILT ? 0 : st == POOR ? 2 : 1, x.x + 136, x.y + 56 );
+                nameOf( x.id, s, sizeof s );
+                textMiddle( b, x.x + 77, x.y + 74, s, PAL_WHITE );
+            }
+            statusDraw( b, 370 );
+            t.barHigh.draw( b, 3, 575 );
+            resourcesDraw( b, 32, 76, 554, 180 );
+        }
+
+        /* a creature on its town's ground; as it stands in a battle, its middle in the card's middle */
+        void drawCard( const Band & b, const int level, const int which, const int x, const int y, const int h )
+        {
+            const Band c = b.cut( x, y, CARD_W, h );
+            if ( !c.w || !c.h )
+                return;
+            t.card.draw( c, x, y );
+            Sprite * s = t.creature[level][which];
+            const Group * g = s ? s->find( 2 ) : nullptr;
+            if ( !g || !g->count )
+                g = s ? s->find( 0 ) : nullptr;
+            if ( !g || !g->count )
+                return;
+            const Frame & f = s->frame[g->first];
+            draw( c, *s, g->first + static_cast<int>( t.ms / 120 ) % g->count, x + CARD_W / 2 - f.x - f.w / 2, y - 155 );
+        }
+
+        void drawYard( const Band & b )
+        {
+            t.yard.draw( b, 0, 0 );
+            char s[64];
+            nameOf( has( CASTLE ) ? CASTLE : has( CITADEL ) ? CITADEL : FORT, s, sizeof s );
+            textMiddle( b, 400, 1, s, inkYellow, MEDIUM );
+            for ( int i = 0; i < LEVELS; ++i ) {
+                const int x = i == 6 ? 206 : i & 1 ? 404 : 10, y = i == 6 ? 421 : 22 + i / 2 * 133;
+                if ( y >= b.y + b.h || y + 130 <= b.y )
+                    continue;
+                const bool up = upgraded( i );
+                const Creature & c = worldCreature( t.facts->creature[i][up] );
+                t.stats.draw( b, x + 261, y + 3 );
+                drawCard( b, i, up, x + 159, y + 4, YARD_CARD_H );
+                const int id = up ? DWELLING_UP + i : DWELLING + i;
+                put( b, t.icons, id, x + 4, y + 21 );
+                textMiddle( b, x + 78, y + 3, c.plural, PAL_WHITE );
+                nameOf( id, s, sizeof s );
+                textMiddle( b, x + 78, y + 93, s, PAL_WHITE );
+                if ( has( DWELLING + i ) )
+                    snprintf( s, sizeof s, "Available: %u", here().pool[i] );
+                else
+                    snprintf( s, sizeof s, "Not built" );
+                textMiddle( b, x + 78, y + 110, s, has( DWELLING + i ) ? PAL_WHITE : inkYellow );
+                static const char * const names[6] = { "Attack", "Defense", "Damage", "Health", "Speed", "Growth" };
+                static const uint8_t rows[6] = { 4, 24, 45, 65, 86, 106 };
+                const int value[6] = { c.attack, c.defense, c.low, c.hp, c.speed, has( DWELLING + i ) ? worldGrowth( here(), i ) : c.growth };
+                for ( int k = 0; k < 6; ++k ) {
+                    if ( k == 2 && c.low != c.high )
+                        snprintf( s, sizeof s, "%u-%u", c.low, c.high );
+                    else
+                        snprintf( s, sizeof s, "%d", value[k] );
+                    textDraw( b, x + 289, y + rows[k], names[k], PAL_WHITE );
+                    textDraw( b, x + 381 - textWidth( s ), y + rows[k], s, PAL_WHITE );
+                }
+            }
+            statusDraw( b, 370 );
+            t.barHigh.draw( b, 3, 575 );
+            resourcesDraw( b, 32, 76, 554, 180 );
+        }
+
+        /* resources with figures below, in rows of four around a middle */
+        void drawCost( const Band & b, const uint16_t * cost, const int times, const int x, const int y, const int step, const int under )
+        {
+            int list[RESOURCES], n = 0;
+            for ( int r = 0; r < RESOURCES; ++r )
+                if ( cost[r] )
+                    list[n++] = r;
+            for ( int i = 0; i < n; ++i ) {
+                const int row = i / 4, in = std::min( 4, n - row * 4 );
+                const int cx = x + ( i % 4 ) * step - ( in - 1 ) * step / 2, cy = y + row * 60;
+                put( b, t.goods, list[i], cx - 16, cy );
+                char s[16];
+                snprintf( s, sizeof s, "%d", cost[list[i]] * times );
+                textMiddle( b, cx, cy + under, s, PAL_WHITE );
+            }
+        }
+
+        void shadow( const Band & b, const int x, const int y, const int w, const int h )
+        {
+            for ( const Band & c : { b.cut( x + w, y + 8, 8, h ), b.cut( x + 8, y + h, w - 8, 8 ) } )
+                for ( int i = 0; c.w && i < c.h; ++i )
+                    for ( int k = 0; k < c.w; ++k )
+                        c.px[i * c.stride + k] = shade[1][c.px[i * c.stride + k]];
+        }
+
+        void drawBuild( const Band & b )
+        {
+            constexpr int X = BUILD_X, Y = BUILD_Y;
+            t.build.draw( b, X, Y );
+            shadow( b, X, Y, t.build.w, t.build.h );
+            char name[64], about[480], s[400];
+            worldBuilding( here(), t.building, name, sizeof name, about, sizeof about );
+            const BuildState st = worldBuildState( here(), t.building );
+            snprintf( s, sizeof s, "Build %s", name );
+            textMiddle( b, X + 197, Y + 20, s, inkYellow, MEDIUM );
+            put( b, t.icons, t.building, X + 125, Y + 50 );
+            textBox( b, X + 36, Y + 136, 323, 66, about, PAL_WHITE );
+            if ( st == NEEDS ) {
+                const uint64_t need = worldMissing( here(), t.building );
+                int n = snprintf( s, sizeof s, "Requires: " );
+                for ( int i = 0, first = 1; i < BUILDINGS; ++i )
+                    if ( need >> i & 1 && n < static_cast<int>( sizeof s ) - 70 ) {
+                        nameOf( i, name, sizeof name );
+                        n += snprintf( s + n, sizeof s - n, "%s%s", first ? "" : ", ", name );
+                        first = 0;
+                    }
+            }
+            else
+                snprintf( s, sizeof s, "%s",
+                          st == CAN     ? "All requirements for this building have been met."
+                          : st == POOR  ? "There are not enough resources for this building."
+                          : st == TODAY ? "Only one building a day can be built in a town."
+                          : st == NEVER ? "This cannot be built in this town."
+                                        : "" );
+            textBox( b, X + 36, Y + 217, 323, 66, s, PAL_WHITE );
+            drawCost( b, worldCost( here(), t.building ), 1, X + 197, Y + 305, 76, 35 );
+        }
+
+        void drawHire( const Band & b )
+        {
+            constexpr int X = HIRE_X, Y = HIRE_Y;
+            t.hire.draw( b, X, Y );
+            shadow( b, X, Y, t.hire.w, t.hire.h );
+            const Creature & c = worldCreature( hired() );
+            char s[64];
+            snprintf( s, sizeof s, "Recruit %s", c.plural );
+            textMiddle( b, X + 243, Y + 20, s, inkYellow, BIG );
+            const bool two = upgraded( t.level );
+            for ( int i = 0; i < 1 + two; ++i ) {
+                const int x = two ? X + 243 - 111 + 120 * i : X + 243 - 51;
+                drawCard( b, t.level, i, x + 1, Y + 65, CARD_H );
+                frameDraw( b, x, Y + 64, 102, 132, i == t.which ? inkYellow : inkGold );
+                if ( i == t.which )
+                    frameDraw( b, x - 1, Y + 63, 104, 134, inkYellow );
+            }
+            const int cost[2] = { X + 113, X + 371 };
+            textMiddle( b, cost[0], Y + 224, "Cost per troop", PAL_WHITE );
+            textMiddle( b, cost[1], Y + 224, "Total cost", PAL_WHITE );
+            drawCost( b, c.cost, 1, cost[0], Y + 244, 44, 35 );
+            if ( t.many )
+                drawCost( b, c.cost, t.many, cost[1], Y + 244, 44, 35 );
+            textMiddle( b, X + 205, Y + 227, "Available", PAL_WHITE );
+            textMiddle( b, X + 280, Y + 227, "Recruit", PAL_WHITE );
+            snprintf( s, sizeof s, "%d", here().pool[t.level] - t.many );
+            textMiddle( b, X + 205, Y + 246, s, PAL_WHITE );
+            snprintf( s, sizeof s, "%d", t.many );
+            textMiddle( b, X + 280, Y + 246, s, PAL_WHITE );
+            const int most = affordable(), run = TRACK_W - 32 - THUMB;
+            put( b, t.slider, 4, TRACK_X + 16 + ( most ? run * t.many / most : 0 ), TRACK_Y );
+        }
+
+        void drawTown( const Band & b )
+        {
+            /* without what a window hides */
+            if ( t.view == HALL )
+                drawHall( b );
+            else if ( t.view == YARD )
+                drawYard( b );
+            else
+                drawStreet( b );
+            if ( t.window != NONE ) { /* the screen's own buttons stay as they are */
+                const Window w = t.window;
+                t.window = NONE;
+                drawButtons( b );
+                t.window = w;
+                if ( w == BUILD )
+                    drawBuild( b );
+                else
+                    drawHire( b );
+            }
+            drawButtons( b );
+        }
+
+        bool loadAll( const Archives & a, const int number )
+        {
+            const Town & town = worldTown( number );
+            t.facts = &TOWNS[town.type];
+            const Lod &pic = a.pictures, &spr = a.sprites;
+            char name[24];
+            const auto image = [&]( Image & to, const char * file ) {
+                snprintf( name, sizeof name, "%s.pcx", file );
+                return to.load( pic, name );
+            };
+            if ( !image( t.back, t.facts->back ) || !image( t.panel, "townscrn" ) || !image( t.hall, t.facts->hall ) || !image( t.yard, "tpcastl7" )
+                 || !image( t.build, "tpubuild" ) || !image( t.hire, "tprcrt" ) )
+                return false;
+            image( t.bar, "aresbar" );
+            image( t.barHigh, "kresbar" );
+            image( t.card, t.facts->creatures );
+            image( t.stats, "tpcainfo" );
+            portraitName( name, sizeof name, true );
+            t.hero.load( pic, name );
+            for ( int i = 0; i < places(); ++i ) {
+                snprintf( name, sizeof name, "%s.def", placeAt( i ).def );
+                t.place[i] = spriteLoad( spr, name );
+            }
+            snprintf( name, sizeof name, "%s.def", t.facts->icons );
+            t.icons = spriteLoad( spr, name );
+            for ( int i = 0; i < LEVELS * 2; ++i ) {
+                snprintf( name, sizeof name, "%s.def", CREATURE_DEF[t.facts->creature[i / 2][i & 1]] );
+                t.creature[i / 2][i & 1] = spriteLoad( spr, name );
+            }
+            const struct
+            {
+                Sprite ** to;
+                const char * name;
+            } list[] = { { &t.plates, "tpthbar" },  { &t.marks, "tpthchk" },    { &t.halls, "itmtl" },     { &t.forts, "itmcl" },    { &t.towns, "itpa" },
+                         { &t.town, "itpt" },       { &t.large, "twcrport" },   { &t.small, "cprsmall" },  { &t.crest, "crest58" },  { &t.corner, "tsbtns" },
+                         { &t.up, "iam014" },       { &t.down, "iam015" },      { &t.okay, "tpmage1" },    { &t.buy30, "ibuy30" },   { &t.no30, "icancel" },
+                         { &t.buy32, "iby6432" },   { &t.no32, "icn6432" },     { &t.most, "ircbtns" },    { &t.slider, "igpcrdiv" }, { &t.goods, "resource" } };
+            for ( const auto & l : list ) {
+                snprintf( name, sizeof name, "%s.def", l.name );
+                if ( !( *l.to = spriteLoad( spr, name ) ) )
+                    return false;
+            }
+            return t.icons != nullptr && spriteLoad( spr, "cradvntr.def" ) != nullptr;
+        }
+
+        /* as much as there is, up to what is wanted; a megabyte is left for the windows */
+        void giveCache( uint32_t bytes )
+        {
+            void * room = bigAlloc( 1024 * 1024 );
+            while ( bytes > 512 * 1024 && !cacheSize( bytes ) )
+                bytes -= 256 * 1024;
+            bigFree( room );
+            if ( !cacheSize() )
+                cacheSize( 512 * 1024 );
+        }
+
+        Image * const images[] = { &t.back, &t.panel, &t.bar, &t.barHigh, &t.hall, &t.yard, &t.build, &t.hire, &t.card, &t.stats, &t.hero };
+    }
+
+    bool townOpen( const Archives & a, const int number )
+    {
+        clear();
+        t.cache = cacheSize();
+        cacheSize( 0 ); /* its memory is lent to the loading */
+        t.palette = paletteKeep();
+        if ( !t.palette ) {
+            giveCache( t.cache );
+            lastError = "no memory for the town";
+            return false;
+        }
+        t.mark = spritesMark();
+        t.open = true;
+        t.number = number;
+        t.from = -1;
+        t.next = -1;
+        t.x = t.y = -1;
+        lastError = nullptr;
+        if ( !paletteBegin() || !loadAll( a, number ) || !swapSync() ) {
+            const char * why = lastError;
+            if ( paletteCounting() )
+                paletteEnd( false );
+            townClose();
+            lastError = why ? why : "a picture of the town is missing";
+            return false;
+        }
+        inksCount();
+        paletteEnd( true );
+        inksFind();
+        spritesRemap();
+        for ( Image * i : images )
+            i->remap();
+        giveCache( 3072 * 1024 );
+        findSeen();
+        int own[48];
+        const int n = mine( own, 48 );
+        for ( int i = 0; i < n; ++i )
+            if ( own[i] == number )
+                t.first = std::max( 0, std::min( i - 1, n - 3 ) );
+        sceneCover( drawTown );
+        return true;
+    }
+
+    void townClose()
+    {
+        if ( !t.open )
+            return;
+        sceneCover( nullptr );
+        for ( Image * i : images )
+            i->drop();
+        spritesRelease( t.mark );
+        paletteBack( t.palette );
+        inksFind();
+        const uint32_t bytes = t.cache;
+        clear();
+        giveCache( bytes );
+    }
+
+    void townStep( const uint32_t ms )
+    {
+        const uint32_t was = t.ms;
+        t.ms += ms;
+        if ( t.view == STREET ) {
+            for ( int i = 0; i < places(); ++i ) {
+                if ( !t.seen[i] || !t.place[i] )
+                    continue;
+                const int a = frameNow( i, was ), b = frameNow( i, t.ms );
+                const Frame &f = t.place[i]->frame[a], &g = t.place[i]->frame[b];
+                if ( a == b || f.swapAt == g.swapAt )
+                    continue;
+                const int x = std::min( f.x, g.x ), y = std::min( f.y, g.y );
+                touch( placeAt( i ).x + x, placeAt( i ).y + y, std::max( f.x + f.w, g.x + g.w ) - x,
+                       std::min( std::max( f.y + f.h, g.y + g.h ) - y, PANEL_Y - placeAt( i ).y - y ) );
+            }
+        }
+        if ( was / 120 == t.ms / 120 )
+            return;
+        if ( t.window == HIRE )
+            touch( HIRE_X + 132, HIRE_Y + 64, 222, 132 );
+        if ( t.view == YARD )
+            for ( int i = 0; i < LEVELS; ++i )
+                touch( ( i == 6 ? 206 : i & 1 ? 404 : 10 ) + 159, ( i == 6 ? 421 : 22 + i / 2 * 133 ) + 4, CARD_W, YARD_CARD_H );
+    }
+
+    void townMouse( const int x, const int y, const bool down, const bool held, const int wheel )
+    {
+        const bool moved = x != t.x || y != t.y;
+        t.x = x;
+        t.y = y;
+        Button list[8];
+        const int n = buttons( list );
+        const Button * at = nullptr;
+        for ( int i = 0; i < n; ++i ) {
+            if ( over( list[i] ) )
+                at = &list[i];
+            if ( list[i].act == t.armed && t.armed != NO_ACT ) {
+                const bool inside = over( list[i] );
+                if ( inside != t.inside || !held )
+                    touch( list[i].x, list[i].y, list[i].w, list[i].h );
+                t.inside = inside;
+            }
+        }
+        if ( down ) {
+            if ( at ) {
+                if ( at->works ) {
+                    t.armed = at->act;
+                    t.inside = true;
+                    touch( at->x, at->y, at->w, at->h );
+                }
+            }
+            else
+                click();
+        }
+        else if ( !held && t.armed != NO_ACT ) {
+            const Act a = t.armed;
+            t.armed = NO_ACT;
+            if ( t.inside )
+                act( a );
+        }
+        if ( t.dragging && t.window == HIRE ) {
+            const int run = TRACK_W - 32 - THUMB, most = affordable();
+            setMany( ( std::max( 0, std::min( run, x - TRACK_X - 16 - THUMB / 2 ) ) * most + run / 2 ) / run );
+        }
+        if ( !held )
+            t.dragging = false;
+        if ( wheel && t.window == HIRE )
+            setMany( t.many + wheel );
+        if ( moved && !held )
+            hover();
+    }
+
+    void townBack()
+    {
+        if ( t.window != NONE )
+            openWindow( NONE );
+        else if ( t.view != STREET )
+            go( STREET );
+        else
+            t.next = -2;
+    }
+
+    void townEnter()
+    {
+        if ( t.window == HIRE && !t.many )
+            setMany( affordable() );
+        else if ( t.window != NONE )
+            buy();
+        else if ( t.view == STREET )
+            go( HALL );
+    }
+
+    int townNext()
+    {
+        const int n = t.next;
+        t.next = -1;
+        return n;
+    }
+
+    bool townSays( const char *& title, const char *& text )
+    {
+        const bool told = t.told;
+        t.told = false;
+        title = t.title;
+        text = t.says;
+        return told;
+    }
+
+    const Image & townBar()
+    {
+        return t.bar;
+    }
+}

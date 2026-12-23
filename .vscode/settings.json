@@ -1,0 +1,7 @@
+{
+    "cmake.configureOnEdit": false,
+    "cmake.automaticReconfigure": false,
+    "cmake.configureOnOpen": false,
+    "cmake.generator": "Ninja",
+    "C_Cpp.debugShortcut": false
+}

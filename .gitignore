@@ -1,10 +1,13 @@
 build*/
 release/
 __pycache__/
-.vscode/
 
 # the game's own files never go into the repository
 *.[lL][oO][dD]
+*.[aA][gG][gG]
+*.[mM][pPxX]2
+*.[hH][xX][cC]
+*.[sS][mM][kK]
 *.[sS][nN][dD]
 *.[vV][iI][dD]
 *.[hH]3[mMcC]

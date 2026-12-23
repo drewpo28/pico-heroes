@@ -1,0 +1,17 @@
+// <condition_variable> without gthreads, see <mutex> here. There is nobody to
+// wait for, so there is no wait(): code that needs one must not compile.
+#pragma once
+
+#include_next <condition_variable>
+
+#ifndef _GLIBCXX_HAS_GTHREADS
+namespace std
+{
+    class condition_variable
+    {
+    public:
+        void notify_one() noexcept {}
+        void notify_all() noexcept {}
+    };
+}
+#endif

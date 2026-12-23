@@ -8,7 +8,7 @@
  */
 #pragma once
 
-#include "map.h"
+#include "world.h"
 
 namespace h3
 {
@@ -48,6 +48,11 @@ namespace h3
     int viewX();
     int viewY();
     int viewZ();
+    void viewHero(); /* the hero in the middle */
+    /* a screen shown for a while over the map, which stays as it was; nullptr: the map again */
+    void sceneCover( void ( *draw )( const Band & ) );
+    bool tileAt( int x, int y, int & tx, int & ty ); /* under a point of the 800x600 screen; false: not on the map */
+    void screenHint( const char * s ); /* the line under the map, when the game says nothing */
 
     enum Fit
     {
@@ -66,8 +71,34 @@ namespace h3
     void touchAll();                          /* all of it: also when somebody else drew into the picture */
 
     /* the game's own fonts */
-    bool textLoad( const Lod & pictures, const char * name );
-    int textWidth( const char * s );
-    void textDraw( const Band & b, int x, int y, const char * s, uint8_t colour );
+    enum Letters
+    {
+        SMALL,
+        MEDIUM,
+        BIG,
+        LETTERS
+    };
+    bool textLoad( const Lod & pictures, const char * name, Letters l = SMALL );
+    int textHeight( Letters l );
+    int textWidth( const char * s, Letters l = SMALL );
+    void textDraw( const Band & b, int x, int y, const char * s, uint8_t colour, Letters l = SMALL );
+    void textMiddle( const Band & b, int x, int y, const char * s, uint8_t colour, Letters l = SMALL ); /* x: its middle */
+    void textBox( const Band & b, int x, int y, int w, int h, const char * s, uint8_t colour, Letters l = SMALL ); /* wrapped, in the middle */
+    /* the colours of the game's texts in this screen's palette */
+    extern uint8_t inkYellow, inkGold;
+    void inksCount(); /* before paletteEnd() */
+    void inksFind();  /* after it */
+    void resourcesDraw( const Band & b, int x, int step, int dateX, int dateW ); /* the figures on the lowest bar */
+
+    /* a line of figures in the frame of the game's own bar; in the output's coordinates, at 0,0 */
+    struct Figure
+    {
+        const char * name;
+        char value[14];
+        int16_t w;
+    };
+    constexpr int STRIP_H = 22;
+    void stripDraw( const Band & b, const Image & bar, const Figure * f, int n );
+    const Image & sceneBar(); /* the map's, for it */
     void frameDraw( const Band & b, int x, int y, int w, int h, uint8_t colour );
 }

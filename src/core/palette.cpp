@@ -29,6 +29,7 @@ namespace h3
         };
         constexpr int CELLS = 32768;
         uint32_t * counts;
+        bool counting; /* from paletteBegin() to paletteEnd(): afterwards the memory is paletteQuick()'s */
         float psnr;
 
         inline int distance( const uint8_t * p, const int r, const int g, const int b )
@@ -93,12 +94,14 @@ namespace h3
             return false;
         }
         memset( counts, 0, CELLS * sizeof( uint32_t ) );
+        counting = true;
         return true;
     }
 
     void paletteCount( const int r, const int g, const int b, const uint32_t n )
     {
-        counts[( r >> 3 ) << 10 | ( g >> 3 ) << 5 | b >> 3] += n;
+        if ( counting )
+            counts[( r >> 3 ) << 10 | ( g >> 3 ) << 5 | b >> 3] += n;
     }
 
     uint8_t paletteNearest( const int r, const int g, const int b )
@@ -114,6 +117,35 @@ namespace h3
         if ( !k )
             k = paletteNearest( ( r & 0xF8 ) | r >> 5, ( g & 0xF8 ) | g >> 5, ( b & 0xF8 ) | b >> 5 );
         return k;
+    }
+
+    bool paletteCounting()
+    {
+        return counting;
+    }
+
+    void * paletteKeep()
+    {
+        uint8_t * p = static_cast<uint8_t *>( bigAlloc( sizeof palette + sizeof shade + sizeof mix ) );
+        if ( p ) {
+            memcpy( p, palette, sizeof palette );
+            memcpy( p + sizeof palette, shade, sizeof shade );
+            memcpy( p + sizeof palette + sizeof shade, mix, sizeof mix );
+        }
+        return p;
+    }
+
+    void paletteBack( void * kept )
+    {
+        const uint8_t * p = static_cast<const uint8_t *>( kept );
+        if ( !p )
+            return;
+        memcpy( palette, p, sizeof palette );
+        memcpy( shade, p + sizeof palette, sizeof shade );
+        memcpy( mix, p + sizeof palette + sizeof shade, sizeof mix );
+        bigFree( kept );
+        memset( counts, 0, CELLS );
+        counting = false;
     }
 
     float palettePsnr()
@@ -208,6 +240,7 @@ namespace h3
             bigFree( list );
         }
         memset( counts, 0, CELLS );
+        counting = false;
         for ( int i = 0; i < 256; ++i ) {
             const uint8_t * p = palette[i];
             shade[0][i] = paletteNearest( p[0] * 3 / 4, p[1] * 3 / 4, p[2] * 3 / 4 );

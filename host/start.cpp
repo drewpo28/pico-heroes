@@ -1,0 +1,86 @@
+/*
+ * pico-heroes3 - the first screen and the windows on the PC. h3start HEROES2.AGG H3-DATA-DIR OUT-DIR
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include <cstdio>
+#include <string>
+
+#include "../src/core/dialog.h"
+#include "../src/core/paint.h"
+#include "../src/core/start.h"
+#include "platform.h"
+
+static uint8_t out[640 * 480];
+
+static void save( const std::string & name )
+{
+    FILE * f = fopen( ( name + ".ppm" ).c_str(), "wb" );
+    fprintf( f, "P6\n640 480\n255\n" );
+    for ( const uint8_t p : out )
+        fwrite( h3::palette[p], 1, 3, f );
+    fclose( f );
+}
+
+int main( int argc, char ** argv )
+{
+    if ( argc < 4 )
+        return printf( "h3start HEROES2.AGG H3-DATA-DIR OUT-DIR\n" ), 1;
+    const std::string dir = argv[3];
+    h3::Lod lod;
+    const bool three = lod.open( ( std::string( argv[2] ) + "/H3bitmap.lod" ).c_str() );
+    h3::File * two = h3::fileOpen( argv[1], false );
+    if ( two )
+        h3::fileClose( two );
+    if ( !h3::paint::skinLoad( three ? &lod : nullptr, argv[1] ) )
+        return printf( "no letters\n" ), 1;
+    if ( !h3::startLoad( { argv[1], three ? &lod : nullptr, two ? nullptr : "/heroes2/data/HEROES2.AGG", three ? nullptr : "/heroes3/data/H3bitmap.lod", 142, 157, "0.01" } ) )
+        return printf( "%s\n", h3::lastError ), 1;
+    printf( "memory %zu KB at most, palette %.1f dB\n", memoryPeak / 1024, h3::palettePsnr() );
+    for ( int i = 0; i < h3::START_ITEMS; ++i ) {
+        h3::startDraw( out, static_cast<h3::StartItem>( i ) );
+        save( dir + "/start" + std::to_string( i ) );
+    }
+
+    h3::DialogLook board;
+    board.title = "Board settings";
+    board.rows = board.visible = 9;
+    board.row = []( const int i, h3::DialogRow & to ) {
+        static const char * const names[9] = { "FPS Line", "Card Icon", "Brightness", "Mouse Speed", "Frequency", "Date", "Information", "Restart", "USB Update" };
+        static const char * const values[9] = { "Off", "On", "5", "5", "252 MHz", "23.12.2026", "", "", "" };
+        strcpy( to.name, names[i] );
+        strcpy( to.value, values[i] );
+    };
+    board.help = "Set the date and time that saved games are marked with. The board has no clock of its own: after power off the time goes on from the last save.";
+    board.helpLines = 4;
+    board.focus = 5;
+    board.buttons[0] = "Okay";
+    h3::Dialog a, b, c;
+    a.open( board, out );
+    save( dir + "/board" );
+    h3::DialogLook ask;
+    ask.w = 360;
+    ask.title = "Restart";
+    ask.text = "Processor: 378 MHz\nFlash: 94 MHz, PSRAM: 94 MHz\n\nKeep these clocks? 20";
+    ask.buttons[0] = "Yes";
+    ask.buttons[1] = "No";
+    ask.focus = 1;
+    b.open( ask, out );
+    save( dir + "/ask" );
+    b.close( out );
+    a.close( out );
+    h3::DialogLook maps;
+    maps.w = 520;
+    maps.title = "Choose a map";
+    maps.rows = 157;
+    maps.visible = 14;
+    maps.first = 40;
+    maps.focus = 45;
+    maps.row = []( const int i, h3::DialogRow & to ) { snprintf( to.name, sizeof to.name, "%s %d", i % 7 ? "Myth and Legend" : "A map with a name that is much too long for the line", i ); };
+    maps.buttons[0] = "Play";
+    maps.buttons[1] = "Back";
+    c.open( maps, out );
+    save( dir + "/maps" );
+    printf( "with a window %zu KB at most\n", memoryPeak / 1024 );
+    c.close( out );
+    h3::startDrop();
+}

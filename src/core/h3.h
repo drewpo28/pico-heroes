@@ -20,7 +20,7 @@
 
 namespace h3
 {
-    /* ---- what the platform gives (src/test/platform.cpp, host/h3host.cpp) ---- */
+    /* ---- what the platform gives (src/board/platform.cpp, host/platform.cpp) ---- */
     struct File;
     File * fileOpen( const char * name, bool create );
     void fileClose( File * );
@@ -84,6 +84,9 @@ namespace h3
     uint8_t paletteNearest( int r, int g, int b );
     uint8_t paletteQuick( int r, int g, int b ); /* the same by 5 bits a channel, remembered */
     float palettePsnr(); /* over all counted pixels */
+    bool paletteCounting(); /* between paletteBegin() and paletteEnd() */
+    void * paletteKeep(); /* all of it, for a screen shown for a while over this one; nullptr: no memory */
+    void paletteBack( void * kept ); /* and frees it */
 
     /* ---- where things are drawn: a piece of the 800x600 screen ---- */
     struct Band
@@ -129,15 +132,18 @@ namespace h3
     void swapForget();   /* everything is packed anew */
     uint32_t swapUsed();
     void spritesDrop();  /* a new screen: all sprites leave the memory */
+    int spritesMark();   /* a screen over this one: what is loaded from now on is its own */
+    void spritesRelease( int mark ); /* and leaves; empties the cache */
     bool cacheSize( uint32_t bytes ); /* empties it; 0 gives the memory back */
     uint32_t cacheSize();
     Sprite * spriteLoad( const Lod & lod, const char * name ); /* once a name; nullptr if there is none */
-    void spritesRemap(); /* after paletteEnd() */
+    void spritesRemap(); /* after paletteEnd(); those since the mark */
     int spriteCount();
     uint32_t spriteTables(); /* bytes of frame tables */
     uint32_t spriteBytes( const Sprite & s );
     /* x, y: the corner of the full size */
     void draw( const Band & b, Sprite & s, int frame, int x, int y, const Look & look = Look() );
+    bool spriteHit( Sprite & s, int frame, int x, int y ); /* is there anything at this point of the full size */
 
     /* ---- whole pictures (PCX), 8 bits a pixel in PSRAM ---- */
     struct Image

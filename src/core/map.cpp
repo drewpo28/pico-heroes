@@ -17,6 +17,8 @@ namespace h3
             const uint8_t * end;
             bool ab, sod;
             bool bad = false;
+            uint32_t amount = 0; /* of the object read last */
+            Extra extra = {};    /* the same, for a town and a hero */
 
             void skip( const uint32_t n )
             {
@@ -60,6 +62,15 @@ namespace h3
             {
                 skip( u32() );
             }
+            void text( char * to, const uint32_t size )
+            {
+                const uint32_t n = u32(), k = std::min( n, size - 1 );
+                const uint8_t * t = p;
+                skip( n );
+                if ( !bad )
+                    memcpy( to, t, k );
+                to[bad ? 0 : k] = 0;
+            }
             uint32_t id() /* an artifact's or a creature's */
             {
                 return ab ? u16() : u8();
@@ -71,6 +82,17 @@ namespace h3
             void creatures()
             {
                 skip( 7 * ( idSize() + 2 ) );
+            }
+            void army()
+            {
+                extra.hasArmy = true;
+                for ( Force & f : extra.army ) {
+                    const uint32_t most = ab ? 0xFFFF : 0xFF, who = id();
+                    f.many = static_cast<uint16_t>( u16() );
+                    f.who = static_cast<uint16_t>( who == most ? NOBODY : who >= most - 14 ? ANY_CREATURE + ( most - 1 - who ) : who );
+                    if ( !f.many )
+                        f.who = NOBODY;
+                }
             }
             void guards()
             {
@@ -146,9 +168,9 @@ namespace h3
                 if ( ab )
                     skip( 4 );
                 const uint32_t owner = u8();
-                skip( 1 );
+                extra.hero = static_cast<uint8_t>( u8() );
                 if ( flag() )
-                    text();
+                    text( extra.name, sizeof extra.name );
                 if ( !sod || flag() )
                     skip( 4 );
                 if ( flag() )
@@ -156,7 +178,7 @@ namespace h3
                 if ( flag() )
                     skip( u32() * 2 );
                 if ( flag() )
-                    creatures();
+                    army();
                 skip( 1 );
                 artifacts();
                 skip( 1 );
@@ -182,14 +204,18 @@ namespace h3
                     skip( 4 );
                 const uint32_t owner = u8();
                 if ( flag() )
-                    text();
+                    text( extra.name, sizeof extra.name );
                 if ( flag() )
-                    creatures();
+                    army();
                 skip( 1 );
-                if ( flag() )
-                    skip( 12 );
+                extra.custom = flag();
+                if ( extra.custom ) {
+                    for ( uint8_t & b : extra.bits )
+                        b = static_cast<uint8_t>( u8() );
+                    skip( 6 );
+                }
                 else
-                    flag();
+                    extra.fort = flag();
                 if ( ab )
                     skip( 9 );
                 skip( 9 );
@@ -235,10 +261,18 @@ namespace h3
                 memcpy( map.name, t, k );
                 map.name[k] = 0;
             }
-            text();
+            const uint32_t size = std::min<uint32_t>( u32(), static_cast<uint32_t>( end - p ) );
+            map.about = size ? static_cast<char *>( bigAlloc( size + 1 ) ) : nullptr;
+            if ( map.about ) {
+                memcpy( map.about, p, size );
+                map.about[size] = 0;
+            }
+            skip( size );
             skip( ab ? 2 : 1 );
             for ( int i = 0; i < 8; ++i ) {
-                skip( 3 + ( sod ? 1 : 0 ) + ( ab ? 2 : 1 ) + 1 );
+                if ( flag() )
+                    map.humans |= static_cast<uint8_t>( 1 << i );
+                skip( 2 + ( sod ? 1 : 0 ) + ( ab ? 2 : 1 ) + 1 );
                 if ( flag() )
                     skip( ( ab ? 2 : 0 ) + 3 );
                 skip( 1 );
@@ -331,7 +365,8 @@ namespace h3
             case 164: /* monsters */
                 if ( ab )
                     skip( 4 );
-                skip( 2 + 1 );
+                amount = u16();
+                skip( 1 );
                 if ( flag() ) {
                     text();
                     skip( 28 + idSize() );
@@ -375,7 +410,8 @@ namespace h3
             case 76:
             case 79: /* resources */
                 guards();
-                skip( 8 );
+                amount = u32();
+                skip( 4 );
                 break;
             case 77:
             case 98:
@@ -426,6 +462,50 @@ namespace h3
         }
     }
 
+    namespace
+    {
+        uint8_t mirrored( const uint8_t v )
+        {
+            uint8_t r = 0;
+            for ( int i = 0; i < 8; ++i )
+                r |= static_cast<uint8_t>( ( v >> i & 1 ) << ( 7 - i ) );
+            return r;
+        }
+    }
+
+    int Map::addKind( const Kind & k )
+    {
+        constexpr int MORE = 64;
+        if ( kinds >= kindRoom ) {
+            Kind * all = static_cast<Kind *>( bigAlloc( ( kinds + MORE ) * sizeof( Kind ) ) );
+            if ( !all )
+                return -1;
+            memcpy( all, kind, kinds * sizeof( Kind ) );
+            bigFree( kind );
+            kind = all;
+            kindRoom = kinds + MORE;
+        }
+        kind[kinds] = k;
+        return kinds++;
+    }
+
+    bool Map::addExtra( const Extra & e )
+    {
+        constexpr int MORE = 32;
+        if ( extras >= extraRoom ) {
+            Extra * all = static_cast<Extra *>( bigAlloc( ( extras + MORE ) * sizeof( Extra ) ) );
+            if ( !all )
+                return false;
+            if ( extras )
+                memcpy( all, extra, extras * sizeof( Extra ) );
+            bigFree( extra );
+            extra = all;
+            extraRoom = extras + MORE;
+        }
+        extra[extras++] = e;
+        return true;
+    }
+
     bool Map::parse( const uint8_t * data, const uint32_t n )
     {
         Reader r{ data, data + n, false, false };
@@ -451,10 +531,8 @@ namespace h3
         }
         tile = static_cast<Tile *>( bigAlloc( area ) );
         kind = static_cast<Kind *>( bigAlloc( kinds * sizeof( Kind ) ) );
-        uint8_t * sub = static_cast<uint8_t *>( bigAlloc( kinds + 1 ) );
-        if ( !tile || !kind || !sub ) {
+        if ( !tile || !kind ) {
             lastError = "no memory for the map";
-            bigFree( sub );
             return false;
         }
         memcpy( tile, tiles, area );
@@ -466,23 +544,27 @@ namespace h3
             r.skip( len );
             if ( !r.bad )
                 memcpy( k.def, t, std::min<uint32_t>( len, 12 ) );
-            r.skip( 6 + 6 + 2 + 2 );
+            /* the file has the rows from the top one, the bits from the left one; blocked is 0 */
+            for ( int row = 5; row >= 0; --row )
+                k.block[row] = mirrored( static_cast<uint8_t>( ~r.u8() ) );
+            for ( int row = 5; row >= 0; --row )
+                k.visit[row] = mirrored( static_cast<uint8_t>( r.u8() ) );
+            r.skip( 2 + 2 );
             k.id = static_cast<uint8_t>( std::min<uint32_t>( r.u32(), 255 ) );
-            sub[i] = static_cast<uint8_t>( std::min<uint32_t>( r.u32(), 255 ) );
-            r.skip( 1 );
+            k.sub = static_cast<uint8_t>( std::min<uint32_t>( r.u32(), 255 ) );
+            k.type = static_cast<uint8_t>( r.u8() );
             k.priority = static_cast<uint8_t>( r.u8() );
             r.skip( 16 );
         }
         const uint32_t count = r.u32();
         if ( r.bad || count > 60000 ) {
             lastError = "bad map templates";
-            bigFree( sub );
             return false;
         }
+        kindRoom = kinds;
         thing = static_cast<Thing *>( bigAlloc( ( count + 1 ) * sizeof( Thing ) ) );
         if ( !thing ) {
             lastError = "no memory for the map";
-            bigFree( sub );
             return false;
         }
         for ( uint32_t i = 0; i < count && !r.bad; ++i ) {
@@ -498,11 +580,16 @@ namespace h3
             }
             t.kind = static_cast<uint16_t>( k );
             t.phase = static_cast<uint16_t>( i * 7 );
-            const uint32_t owner = r.body( kind[k].id, sub[k] ) & 255;
+            r.amount = 0;
+            r.extra = {};
+            const uint32_t owner = r.body( kind[k].id, kind[k].sub ) & 255;
+            t.amount = static_cast<uint16_t>( std::min<uint32_t>( r.amount, 65535 ) );
             t.owner = static_cast<uint8_t>( owner < 8 ? owner : 255 );
+            const uint8_t id = kind[k].id;
+            const bool more = id == 34 || id == 70 || id == 77 || id == 98; /* heroes and towns */
+            t.extra = more && addExtra( r.extra ) ? static_cast<uint16_t>( extras - 1 ) : NO_EXTRA;
             things = static_cast<int>( i + 1 );
         }
-        bigFree( sub );
         for ( uint32_t k = r.u32(); k && !r.bad; --k )
             r.event();
         if ( r.bad ) {
@@ -565,6 +652,8 @@ namespace h3
         bigFree( tile );
         bigFree( kind );
         bigFree( thing );
+        bigFree( extra );
+        bigFree( about );
         *this = Map();
     }
 }

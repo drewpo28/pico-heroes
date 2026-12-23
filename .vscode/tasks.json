@@ -1,0 +1,55 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Configure and Build",
+            "type": "shell",
+            "command": "BOARD=\"${input:boardConfig}\"; if [ \"$BOARD\" = \"HOST\" ]; then host/build.sh; else ./build.sh $BOARD; fi",
+            "options": { "cwd": "${workspaceFolder}" },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            },
+            "problemMatcher": "$gcc"
+        },
+        {
+            "label": "Flash both games",
+            "type": "shell",
+            "command": "tools/run.sh ${input:flashBoard} both",
+            "options": { "cwd": "${workspaceFolder}" },
+            "presentation": {
+                "reveal": "always",
+                "panel": "dedicated"
+            },
+            "problemMatcher": []
+        }
+    ],
+    "inputs": [
+        {
+            "id": "boardConfig",
+            "description": "Board and console (HOST: the PC bench)",
+            "type": "pickString",
+            "options": [
+                "DV -uart",
+                "M1 -uart",
+                "M2 -uart",
+                "Z0",
+                "OL -uart",
+                "all",
+                "HOST"
+            ],
+            "default": "DV -uart"
+        },
+        {
+            "id": "flashBoard",
+            "description": "The board on the probe",
+            "type": "pickString",
+            "options": ["DV", "M1", "M2", "Z0", "OL"],
+            "default": "DV"
+        }
+    ]
+}

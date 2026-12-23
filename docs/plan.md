@@ -80,6 +80,13 @@ The swap keeps what was packed (96 MB of file: all 2565 DEFs of the archive pack
 Of the 2.1 s making the palette is 1.0. PSRAM free with the adventure map loaded and no cache: 6.2 MB.
 Two DEFs do not go into the swap's format (a frame over 64 KB): OVSLOT and TPMrkS.
 
+### HoMM2's sprite store in the flash
+
+It is at 0x400000 here and at 0x380000 in pico-heroes2 by itself: whichever runs writes over the
+other's. Taken from pico-heroes2 (5f26611) on 2026-12-23: a sprite found is compared whole, the start
+looks at one in every 64 KB and begins the store anew if it is wrong; the input starts after the
+store. hw-confirmed there for the store (DV), in this firmware NOT hw-tested.
+
 ## 800x600 on a 640x480 screen
 
 1. The game's own layout, a 640x480 window that follows the pointer. Nothing is
@@ -111,7 +118,14 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
 
 1. The test firmware, its figures from DV. **Done.**
 2. Faster scaled adventure map; the sprites packed into the swap once. **Done.**
-3. A hero walks the adventure map; then towns, battles, saves, the AI, sound.
+3. A hero walks the adventure map, the panel, towns: building and hiring. **Done, hw-confirmed 2026-12-23
+   (DV, 504 MHz)**: `src/app`, `src/core/world`, `panel`, `town`. `build-host/h3town` checks a town on the PC.
+4. Several heroes, tavern, market, mage guild and spells, blacksmith, shipyard; battles, saves, the AI, sound.
 
-Left for later: town buildings (their places are in the game's exe, so the town is empty here),
-water and lava by palette cycling.
+A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
+leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),
+8123 KB with Back For Revenge (its town opens on DV).
+
+Known to be wrong: random dwellings are green circles; in 5 maps a kept picture differs in h3host's 1000 steps
+(Middletown, The Mandate of Heaven, Noahs Ark, Rebellion, one more).
+Left for later: water and lava by palette cycling.

@@ -1,0 +1,14 @@
+/* pico-heroes3 - the board's settings: pico-heroes2's Board window for HoMM3. SPDX-License-Identifier: GPL-2.0-or-later */
+#pragma once
+
+struct Settings
+{
+    int figures = 0, icon = 1, brightness = 5, mouse = 5; /* 0 or 1, 0 or 1, 1 to 9, 1 to 9 */
+    int game = 0; /* the one played last: 2 or 3 */
+};
+extern Settings settings;
+
+void settingsLoad();
+void settingsSave();
+void boardDialog();
+void boardAfterStart(); /* asks about clocks on trial, tells about ones that did not work */

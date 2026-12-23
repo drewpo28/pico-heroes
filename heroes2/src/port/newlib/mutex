@@ -1,0 +1,30 @@
+// <mutex> for a toolchain without gthreads: the engine runs on one core with
+// no threads (H2_NO_THREADS), so the locks have nothing to do.
+// Never lock with these between core0 and core1, or against an interrupt.
+#pragma once
+
+#include_next <mutex>
+
+#ifndef _GLIBCXX_HAS_GTHREADS
+namespace std
+{
+    class mutex
+    {
+    public:
+        constexpr mutex() noexcept = default;
+        mutex( const mutex & ) = delete;
+        mutex & operator=( const mutex & ) = delete;
+
+        void lock() {}
+        bool try_lock()
+        {
+            return true;
+        }
+        void unlock() {}
+    };
+
+    class recursive_mutex : public mutex
+    {
+    };
+}
+#endif

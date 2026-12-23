@@ -1,9 +1,10 @@
 /*
  * pico-heroes3 - the screens on the PC: pictures to look at, and what the swap file and the
- * cache cost. h3host DATA-DIR MAP OUT-DIR
+ * cache cost. h3host DATA-DIR MAP OUT-DIR [N: only N steps of the hero's walk]
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -63,6 +64,8 @@ namespace
     }
 
     /* the kept picture must be the one drawn anew, whatever the view, the pointer and the clock did */
+    std::string where;
+    int walkSteps = 6000;
     h3::Sprite * cursor;
     int px, py;
     void over( const h3::Band & b )
@@ -81,7 +84,20 @@ namespace
         uint32_t r = 1, drawn = 0;
         const auto random = [&]( const int n ) { return int( ( r = r * 1664525 + 1013904223 ) >> 8 ) % n; };
         h3::touchAll();
-        for ( int i = 0; i < 600; ++i ) {
+        const bool plays = h3::screenNow() == h3::ADVENTURE && h3::worldPlays();
+        int tiles = 0, days = 0;
+        const int steps = plays ? walkSteps : 600;
+        for ( int i = 0; i < steps; ++i ) {
+            if ( plays && random( 4 ) == 0 ) {
+                const h3::World & w = h3::world();
+                if ( !w.hero.walking && random( 3 ) == 0 )
+                    h3::worldGo();
+                else if ( !w.hero.walking || random( 100 ) == 0 )
+                    h3::worldClick( w.hero.x + random( 21 ) - 10, w.hero.y + random( 21 ) - 10 );
+                if ( !w.hero.walking && w.hero.points < 100 )
+                    h3::worldEndTurn(), ++days;
+            }
+            const int hx = plays ? h3::world().hero.x : 0, hy = plays ? h3::world().hero.y : 0;
             if ( random( 2 ) )
                 h3::viewMove( random( 81 ) - 40, random( 81 ) - 40 );
             if ( random( 40 ) == 0 )
@@ -89,9 +105,10 @@ namespace
             if ( random( 2 ) )
                 px = random( 640 ), py = random( 480 );
             h3::screenStep( random( 60 ) );
+            tiles += plays && ( h3::world().hero.x != hx || h3::world().hero.y != hy );
             h3::stats = {};
             draw( out );
-            drawn += h3::stats.drawnPx / 600;
+            drawn += h3::stats.drawnPx / steps;
             memcpy( fresh, out, sizeof out );
             h3::touchAll();
             draw( out );
@@ -101,7 +118,15 @@ namespace
                     return false;
                 }
         }
-        printf( "  the kept picture is right in 600 steps, %u of %u pixels drawn a step\n", drawn, h3::GAME_W * h3::GAME_H );
+        printf( "  the kept picture is right in %d steps, %u of %u pixels drawn a step\n", steps, drawn, h3::GAME_W * h3::GAME_H );
+        if ( plays ) {
+            const h3::World & w = h3::world();
+            printf( "  the hero walked %d tiles in %d days; has", tiles, days );
+            for ( const int n : w.have )
+                printf( " %d", n );
+            printf( "; %s\n", w.message );
+            save( where + "/walked.ppm", out, h3::OUT_W, h3::OUT_H );
+        }
         return true;
     }
 }
@@ -110,14 +135,17 @@ int main( int argc, char ** argv )
 {
     if ( argc < 4 )
         return printf( "h3host DATA-DIR MAP OUT-DIR\n" ), 1;
-    const std::string to = argv[3];
+    const std::string to = where = argv[3];
     memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
     h3::Archives a;
     if ( !a.open( argv[1] ) || !h3::swapOpen( ( to + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures, "smalfont.fnt" ) )
         return printf( "%s\n", h3::lastError ), 1;
     printf( "archives open: %zu KB\n", memoryNow / 1024 );
     int bad = 0;
-    for ( int s = 0; s < h3::SCREENS; ++s ) {
+    const bool walk = argc > 4;
+    if ( walk )
+        walkSteps = atoi( argv[4] );
+    for ( int s = 0; s < ( walk ? 1 : h3::SCREENS ); ++s ) {
         h3::cacheSize( 64 );
         h3::stats = {};
         memoryPeak = 0;
@@ -142,6 +170,8 @@ int main( int argc, char ** argv )
         h3::present( out, band, h3::SCALED, 0, 0, nullptr, nullptr, 0 );
         save( name + "-scaled.ppm", out, h3::OUT_W, h3::OUT_H );
         bad += !keeps( a );
+        if ( walk )
+            break;
         if ( s == h3::ADVENTURE )
             for ( const uint32_t kb : { 4096, 3072, 2048, 1024, 512 } )
                 for ( const int speed : { 8, 32 } )
