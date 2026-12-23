@@ -163,7 +163,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    the start; one in a prison joins who comes to him (NOT hw-tested). Without a hero on the map only towns
    can be entered. `build-host/h3heroes` checks it on the PC: no creature is lost, two never stand on one tile.
    NOT hw-tested either: scrolling the list of heroes, the next week's offers, the limits of 8 and 16.
-   Not there: levels, secondary skills, artifacts, dismissing a hero, the thieves' guild, the map's own
+   Not there: artifacts, the thieves' guild, the map's own
    rumours; the tavern's film is the house itself.
    The market (`town`): the marketplace's building or B in the town. hw-confirmed 2026-12-23 (DV, 252 MHz): all of
    one resource sold, the slider's arrows, the deal, the tavern and the market by turns (one of the two
@@ -215,12 +215,26 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    town's type is (n - 500) % 9, by nines a castle, a citadel, a fort.
    Garrisons: neutral towns grow weekly by VCMI's rule. Towns of the other colours put the creatures they have for hire into the
    garrison, at the start and weekly: a stand-in until there is a computer player.
-   Not there in sieges: Ballistics and aiming the catapult, hitting the catapult.
+   Not there in sieges: hitting the catapult.
    Not there: the computer casts nothing (nor does it for the player), Bloodlust has no picture, what creatures cast (stone
    gaze, curse, poison, blindness, the phoenix...), heroes' specialities and artifacts in the numbers, war
-   machines but the catapult, tactics, surrender, creatures that join or flee,
-   levels (the experience is only counted), sound.
-4. Spells on the map, blacksmith, shipyard; levels, saves, the AI, sound.
+   machines but the catapult, tactics, surrender, creatures that join or flee, sound.
+   Levels and secondary skills (`world`; the hero's screen and the level's window are `hero`, in the map's palette): the experience of
+   battles and places, the levels by the original's table up to 74, a primary skill and two secondary ones to choose from by the
+   chances of the hero's class (`heroes.inc`), wisdom and a school of magic at the latest after so many levels. The map's own skills,
+   experience and banned skills count. A click on the chosen hero's box shows the screen: skills, specialty, morale, luck, the army, the other heroes
+   (up, down, H), dismissing (D).
+   Skills that work: Pathfinding, Logistics, Mysticism, Estates, Scholar, Learning, Intelligence, Wisdom, the four schools, Sorcery,
+   Offense, Archery, Armorer, Resistance, Leadership, Luck, Necromancy, Ballistics (from it on the player aims the catapult). Those with nothing to
+   work on yet are not offered: Scouting, Diplomacy, Navigation, Eagle Eye, Tactics, Artillery, First Aid.
+   Places: Arena, Marletto Tower, Garden, Library, Schools of Magic and War, Mercenary Camp, Star Axis, Learning Stone, Tree of
+   Knowledge, Witch Hut; a chest asks: gold or experience.
+   hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS): the chest with both answers, the level's window and a skill chosen in it, the hero's screen
+   (opens in 0.45 s) with the new skill, the question about dismissing, the Mercenary Camp, the catapult aimed in a siege that was won.
+   NOT hw-tested: the other places and skills, a hero dismissed, the other heroes on the screen, several levels at once.
+   On the PC `build-host/h3levels` checks the table, the offers, the skills, the places and both pictures (40 maps, nothing wrong).
+   Not there: heroes' specialties in the numbers, artifacts on the hero's screen, moving stacks there, formations, the University.
+4. Spells on the map, war machines and the blacksmith, tactics, artifacts, shipyard; saves, the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

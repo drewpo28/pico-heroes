@@ -203,7 +203,7 @@ int main( int argc, char ** argv )
                 check( !worldBuyBook( visitor ), "a second book" );
                 for ( int l = 0; l < GUILD; ++l )
                     for ( int k = 0; k < SCROLLS; ++k )
-                        if ( const int id = t.spells[l][k]; id < SPELLS && ( worldKnows( h, id ) != ( l < level && l < 2 + h.wisdom && k < worldScrolls( t, l ) ) ) && id != HEROES[h.id].spell )
+                        if ( const int id = t.spells[l][k]; id < SPELLS && ( worldKnows( h, id ) != ( l < level && l < 2 + h.can( WISDOM ) && k < worldScrolls( t, l ) ) ) && id != HEROES[h.id].spell )
                             check( false, "what the hero learnt", l, id );
                 h.mana = 0;
             }

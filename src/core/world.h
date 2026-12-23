@@ -43,14 +43,21 @@ namespace h3
         uint8_t skill[4]; /* attack, defense, power, knowledge */
         int mana, experience;
         bool book;         /* of magic: without it no spell is learnt */
-        uint8_t wisdom;    /* 0..3: spells up to the second level, the third... */
-        uint8_t magic[4];  /* 0..3: the schools: earth, water, fire, air */
-        uint8_t sorcery;   /* 0..3 */
+        uint8_t level;     /* from 1; behind the experience for as long as the player has not chosen a skill */
+        uint8_t noWisdom, noSchool; /* levels since these were offered */
+        Able able[ABLE];   /* in the order they were learnt */
         uint8_t spells[9]; /* a bit for each he knows */
         char name[24], rank[24];
         Force army[ARMY];
         Step path[256];
         int steps, at; /* the path from the tile after the hero's: path[at] is next */
+        int can( const int what ) const /* 0..3 */
+        {
+            for ( const Able & a : able )
+                if ( a.what == what && a.level )
+                    return a.level;
+            return 0;
+        }
     };
     constexpr int WANDERING = 8, MOST_HEROES = 16; /* a player's: on the map, with those in garrisons */
     constexpr int HERO_COST = 2500, OFFERS = 2;
@@ -131,6 +138,32 @@ namespace h3
     void worldDrop();
     const World & world();
     bool worldPlays();
+    constexpr int MOST_LEVELS = 74;
+    int worldExperience( int level ); /* what a level needs */
+    int worldLearnt( const Hero & h, int experience ); /* what he makes of it */
+    int worldManaMost( const Hero & h );
+    /* a hero of the player's comes to the next level, one level at a time; nullptr: nobody does */
+    struct Rise
+    {
+        int hero;
+        uint8_t level, primary; /* primary: 0 attack .. 3 knowledge: he has it already */
+        Able choice[2];         /* as he would have it */
+        int choices;
+    };
+    const Rise * worldRise();
+    void worldRose( int choice );
+    /* about: without the name. false: this version has nothing yet for it to work on */
+    bool worldAbility( int what, int level, char * name, uint32_t size, char * about = nullptr, uint32_t aboutSize = 0 );
+    bool worldDismiss( int hero ); /* for good; false: he is the last thing the player has */
+    /* a place on the map has something to say, or to choose from */
+    struct Ask
+    {
+        char title[40], text[480];
+        char option[3][28];
+        int options; /* 0: only to be read */
+    };
+    bool worldAsks( const Lod & texts, Ask & to ); /* once */
+    void worldAnswer( int option );
     void worldStep( uint32_t ms );
     void worldClick( int x, int y, int z ); /* a tile of the hero's level: a path there; the same again: go */
     /* what a click there would do, for the pointer */

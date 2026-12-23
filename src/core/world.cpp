@@ -24,12 +24,19 @@ namespace h3
         enum Id : uint8_t
         {
             ARTIFACT = 5,
+            ARENA = 4,
             CAMPFIRE = 12,
+            TOWER_OF_DEFENSE = 23,
             EVENT = 26,
+            GARDEN = 32,
             HERO = 34,
+            LIBRARY = 41,
             MONOLITH = 45,
+            SCHOOL_OF_MAGIC = 47,
+            CAMP = 51,
             MINE = 53,
             MONSTER = 54,
+            STAR_AXIS = 61,
             PRISON = 62,
             ANY_ARTIFACT = 65,
             RELIC = 69,
@@ -40,8 +47,12 @@ namespace h3
             ANY_TOWN = 77,
             RESOURCE = 79,
             TOWN = 98,
+            LEARNING_STONE = 100,
             CHEST = 101,
+            TREE = 102,
             GATE = 103,
+            SCHOOL_OF_WAR = 107,
+            WITCH = 113,
             MONSTER_5 = 162,
             MONSTER_7 = 164
         };
@@ -79,7 +90,7 @@ namespace h3
         {
             bool good;
             uint8_t x, y, z;
-            int points, most;
+            int points, most, path;
         } field;
         uint32_t changes; /* another number: what lies on the map, or the hero, is not as it was */
 
@@ -129,7 +140,7 @@ namespace h3
                 to[k] = 0;
             }
         };
-        Text names, artifacts, resources, mines, common, special, dwellings, people, ranks;
+        Text names, artifacts, resources, mines, common, special, dwellings, people, ranks, abilities, grades;
         Creature * creature; /* CREATURES */
         Spell * spell;       /* SPELLS */
         uint16_t ( *cost )[BUILDINGS][RESOURCES]; /* by the town's type */
@@ -139,7 +150,26 @@ namespace h3
         int comeX, comeY; /* where he goes on after it */
         bool fights, arrived; /* a battle waits for the player; it is for the tile he came to, not for the one beside */
         int beaten; /* the hero's side was: slots of the tavern filled so far */
-        uint32_t tavernSeed, spellSeed, herdSeed; /* their own, so that the rest does not depend on them */
+        uint32_t tavernSeed, spellSeed, herdSeed, riseSeed; /* their own, so that the rest does not depend on them */
+
+        Rise rise;
+        bool rising;
+        struct /* what a place on the map wants to be answered, or only says */
+        {
+            bool tells;
+            uint8_t kind;
+            int thing, line, sum;
+            char about[32]; /* for the %s of the text */
+            Ask ask;
+        } place H3_COLD;
+        struct Been /* a hero learnt here all he can */
+        {
+            uint16_t thing;
+            uint8_t hero;
+        };
+        constexpr int BEEN = 1024;
+        Been been[BEEN] H3_COLD;
+        int beens;
 
         int random( const int n )
         {
@@ -274,7 +304,7 @@ namespace h3
             static const uint8_t terrain[10] = { 100, 150, 100, 150, 175, 125, 100, 100, 100, 100 };
             static const uint8_t road[4] = { 100, 75, 65, 50 };
             const Tile & a = m->tile[from];
-            return a.road && m->tile[to].road ? road[a.road & 3] : terrain[a.terrain % 10];
+            return a.road && m->tile[to].road ? road[a.road & 3] : std::max( 100, terrain[a.terrain % 10] - 25 * me().can( PATHFINDING ) );
         }
 
         /* the movement spent after this step; days that end before it are spent whole */
@@ -302,9 +332,9 @@ namespace h3
         void fieldBegin()
         {
             const Hero & h = me();
-            if ( field.good && field.x == h.x && field.y == h.y && field.z == h.z && field.points == h.points && field.most == h.most )
+            if ( field.good && field.x == h.x && field.y == h.y && field.z == h.z && field.points == h.points && field.most == h.most && field.path == h.can( PATHFINDING ) )
                 return;
-            field = { true, h.x, h.y, h.z, h.points, h.most };
+            field = { true, h.x, h.y, h.z, h.points, h.most, h.can( PATHFINDING ) };
             ++changes;
             memset( reach, 0xFF, m->size * m->size * sizeof( uint32_t ) );
             heapCount = 0;
@@ -531,7 +561,7 @@ namespace h3
             for ( const Force & f : h.army )
                 if ( f.who < CREATURES )
                     slowest = std::min<int>( slowest, creature[f.who].speed );
-            return by[std::max( slowest, 3 ) - 3];
+            return by[std::max( slowest, 3 ) - 3] * ( 10 + h.can( LOGISTICS ) ) / 10;
         }
 
         /* the numbers of a line, from its first column on */
@@ -743,7 +773,7 @@ namespace h3
                 if ( !level )
                     continue;
                 for ( const int who : { worldVisitor( t ), worldKeeper( t ) } )
-                    for ( int l = 0; who >= 0 && w.list[who].book && l < std::min( level, 2 + w.list[who].wisdom ); ++l )
+                    for ( int l = 0; who >= 0 && w.list[who].book && l < std::min( level, 2 + w.list[who].can( WISDOM ) ); ++l )
                         for ( int k = 0; k < worldScrolls( t, l ); ++k )
                             if ( const int id = t.spells[l][k]; id < SPELLS )
                                 w.list[who].spells[id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
@@ -942,6 +972,93 @@ namespace h3
                 }
         }
 
+        int levelOf( const int experience )
+        {
+            int n = 1;
+            while ( n < MOST_LEVELS && worldExperience( n + 1 ) <= experience )
+                ++n;
+            return n;
+        }
+
+        void learn( Hero & h, const Able & a )
+        {
+            for ( Able & k : h.able )
+                if ( !k.level || k.what == a.what ) {
+                    k = a;
+                    return;
+                }
+        }
+        int ables( const Hero & h )
+        {
+            int n = 0;
+            for ( const Able & a : h.able )
+                n += a.level != 0;
+            return n;
+        }
+
+        /* To the next level: a primary skill by the class' chances, and up to two secondary ones to choose from: a better
+         * one of his, then a new one. Wisdom and the schools of magic do not stay away for long. As VCMI has it */
+        void grow( Hero & h, Rise & to )
+        {
+            const auto share = [&]( const int column ) {
+                char c[8];
+                ranks.cell( 2 + h.type, column, c, sizeof c );
+                return atoi( c );
+            };
+            std::swap( seed, riseSeed );
+            to = {};
+            to.level = ++h.level;
+            int part[4], sum = 0;
+            for ( int i = 0; i < 4; ++i )
+                sum += part[i] = share( ( h.level < 10 ? 6 : 10 ) + i );
+            int at = random( std::max( sum, 1 ) );
+            while ( to.primary < 3 && at >= part[to.primary] )
+                at -= part[to.primary++];
+
+            const bool mage = h.type & 1;
+            constexpr uint32_t WISE = 1u << WISDOM, SCHOOLS = 1u << FIRE_MAGIC | 1u << AIR_MAGIC | 1u << WATER_MAGIC | 1u << EARTH_MAGIC;
+            const bool wise = ++h.noWisdom >= ( mage ? 3 : 6 ), school = ++h.noSchool >= ( mage ? 3 : 4 );
+            uint32_t own = 0, fresh = 0;
+            int weight[ABILITIES];
+            for ( int i = 0; i < ABILITIES; ++i ) {
+                const int has = h.can( i );
+                weight[i] = share( 14 + i );
+                if ( has )
+                    own |= static_cast<uint32_t>( has < 3 ) << i;
+                else if ( weight[i] && !( m->noAble >> i & 1 ) )
+                    fresh |= 1u << i;
+            }
+            if ( ables( h ) == ABLE )
+                fresh = 0;
+            const auto pick = [&]( uint32_t & from ) {
+                if ( !from || to.choices == 2 )
+                    return;
+                const uint32_t few = wise && from & WISE ? from & WISE : school && from & SCHOOLS ? from & SCHOOLS : from;
+                int all = 0, id = 0;
+                for ( int i = 0; i < ABILITIES; ++i )
+                    all += few >> i & 1 ? std::max( weight[i], 1 ) : 0;
+                for ( int n = random( all );; ++id ) {
+                    const int one = few >> id & 1 ? std::max( weight[id], 1 ) : 0;
+                    if ( n < one )
+                        break;
+                    n -= one;
+                }
+                from &= ~( 1u << id );
+                to.choice[to.choices++] = { static_cast<uint8_t>( id ), static_cast<uint8_t>( h.can( id ) + 1 ) };
+            };
+            pick( own );
+            pick( fresh );
+            pick( own );
+            pick( fresh );
+            for ( int i = 0; i < to.choices; ++i ) {
+                if ( 1u << to.choice[i].what & WISE )
+                    h.noWisdom = 0;
+                if ( 1u << to.choice[i].what & SCHOOLS )
+                    h.noSchool = 0;
+            }
+            std::swap( seed, riseSeed );
+        }
+
         /* its name, skills and army; whole: all of the stacks one of its kind begins with */
         void makeHero( Hero & h, const Extra * e, const bool whole )
         {
@@ -956,12 +1073,24 @@ namespace h3
                 ranks.cell( 2 + h.type, 2 + i, s, sizeof s );
                 h.skill[i] = static_cast<uint8_t>( atoi( s ) );
             }
-            h.mana = h.skill[3] * 10;
             const HeroFacts & f = HEROES[h.id < 156 ? h.id : 0];
             const bool own = e && e->ownSkills;
-            h.wisdom = own ? e->wisdom : f.wisdom;
-            memcpy( h.magic, own ? e->magic : f.magic, sizeof h.magic );
-            h.sorcery = own ? e->sorcery : f.sorcery;
+            memset( h.able, 0, sizeof h.able );
+            memcpy( h.able, own ? e->able : f.able, own ? sizeof e->able : sizeof f.able );
+            if ( e && e->ownPrimary )
+                memcpy( h.skill, e->primary, sizeof h.skill );
+            h.level = 1;
+            h.noWisdom = h.noSchool = 0;
+            h.experience = e && e->experience ? e->experience : 40 + random( 50 );
+            while ( h.level < levelOf( h.experience ) ) { /* what the map says of him holds for this level */
+                Rise next;
+                grow( h, next );
+                if ( !( e && e->ownPrimary ) )
+                    ++h.skill[next.primary];
+                if ( next.choices && !own )
+                    learn( h, next.choice[random( next.choices )] );
+            }
+            h.mana = worldManaMost( h );
             h.book = f.spell < SPELLS;
             memset( h.spells, 0, sizeof h.spells );
             if ( e && e->ownSpells ) {
@@ -1173,9 +1302,138 @@ namespace h3
             remove( i );
         }
 
+        /* two of them meet: who knows the art shows the other what he has in his book, and learns from him */
+        void scholars( Hero & a, Hero & b )
+        {
+            const int most = std::max( a.can( SCHOLAR ), b.can( SCHOLAR ) );
+            if ( !most || !a.book || !b.book )
+                return;
+            int n = 0;
+            for ( int id = 0; id < SPELLS; ++id )
+                if ( in( a.spells, id ) != in( b.spells, id ) ) {
+                    Hero & to = in( a.spells, id ) ? b : a;
+                    if ( spell[id].level > std::min( most + 1, 2 + to.can( WISDOM ) ) )
+                        continue;
+                    to.spells[id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
+                    ++n;
+                }
+            if ( n )
+                tell( "%s and %s teach each other %d spell%s", a.name, b.name, n, n == 1 ? "" : "s" );
+        }
+
+        /* a place on the map speaks: a line of the game's advevent.txt */
+        void says( const int thing, const int line, const uint8_t kind = 0 )
+        {
+            memset( &place, 0, sizeof place );
+            place.tells = true;
+            place.thing = thing;
+            place.line = line;
+            place.kind = kind;
+        }
+        void option( const char * fmt, const int n = 0 )
+        {
+            snprintf( place.ask.option[place.ask.options++], sizeof place.ask.option[0], fmt, n );
+        }
+
+        void learnt( const int thing )
+        {
+            if ( beens < BEEN )
+                been[beens++] = { static_cast<uint16_t>( thing ), me().id };
+            ++changes;
+        }
+
+        /* the places where a hero learns something, each once */
+        void lesson( const int i )
+        {
+            Hero & h = me();
+            Thing & t = m->thing[i];
+            const uint8_t id = m->kind[t.kind].id;
+            bool was = false;
+            for ( int k = 0; k < beens; ++k )
+                was |= been[k].thing == i && been[k].hero == h.id;
+            const int gold = w.have[GOLD];
+            switch ( id ) {
+            case ARENA:
+                says( i, was, was ? 0 : id );
+                if ( !was ) {
+                    option( "+2 Attack" );
+                    option( "+2 Defense" );
+                }
+                break;
+            case SCHOOL_OF_MAGIC:
+            case SCHOOL_OF_WAR: {
+                const bool magic = id == SCHOOL_OF_MAGIC, can = !was && gold >= 1000;
+                says( i, ( magic ? 71 : 158 ) + ( was ? 1 : can ? 0 : 2 ), can ? id : 0 );
+                if ( can ) {
+                    option( magic ? "+1 Power" : "+1 Attack" );
+                    option( magic ? "+1 Knowledge" : "+1 Defense" );
+                    option( "Not now" );
+                }
+                break;
+            }
+            case TREE: {
+                const int price = t.amount % 3; /* nothing, gold, gems */
+                const bool can = !price || w.have[price == 1 ? GOLD : GEMS] >= ( price == 1 ? 2000 : 10 );
+                says( i, was ? 147 : !price ? 148 : price == 1 ? ( can ? 149 : 150 ) : can ? 151 : 152, was || !can ? 0 : id );
+                if ( !was && !price )
+                    worldAnswer( 0 );
+                else if ( !was && can ) {
+                    option( price == 1 ? "2000 gold" : "10 gems" );
+                    option( "Not now" );
+                }
+                break;
+            }
+            case LIBRARY:
+                if ( !was && h.level + 2 * h.can( DIPLOMACY ) < 10 ) {
+                    says( i, 68 );
+                    break;
+                }
+                says( i, 66 + was );
+                if ( !was )
+                    for ( uint8_t & s : h.skill )
+                        s = static_cast<uint8_t>( std::min( s + 2, 99 ) );
+                break;
+            case WITCH: {
+                if ( !t.amount ) {
+                    says( i, 190 );
+                    break;
+                }
+                const int what = t.amount - 1, has = h.can( what );
+                const bool full = !has && ables( h ) == ABLE;
+                says( i, has ? 172 : full ? 173 : 171 );
+                abilities.cell( 2 + what, 0, place.about, sizeof place.about );
+                was = has || full;
+                if ( !was )
+                    learn( h, { static_cast<uint8_t>( what ), 1 } );
+                break;
+            }
+            case LEARNING_STONE:
+                says( i, 143 + was );
+                if ( !was )
+                    h.experience += worldLearnt( h, 1000 );
+                break;
+            default: {
+                static const struct
+                {
+                    uint8_t id, line, skill;
+                } one[4] = { { CAMP, 80, 0 }, { TOWER_OF_DEFENSE, 39, 1 }, { STAR_AXIS, 100, 2 }, { GARDEN, 59, 3 } };
+                for ( const auto & o : one )
+                    if ( o.id == id ) {
+                        says( i, o.line + was );
+                        if ( !was )
+                            h.skill[o.skill] = static_cast<uint8_t>( std::min( h.skill[o.skill] + 1, 99 ) );
+                    }
+            }
+            }
+            if ( !was && !place.kind && id != TREE && id != WITCH && place.line != 68 && place.line != 73 && place.line != 160 )
+                learnt( i );
+        }
+
         void visit( const int x, const int y )
         {
             met = heroAt( x, y, me().z, w.now );
+            if ( met >= 0 )
+                scholars( me(), w.list[met] );
             const int i = met < 0 ? thingAt( x, y, me().z ) : -1;
             if ( i < 0 )
                 return;
@@ -1203,9 +1461,26 @@ namespace h3
                 remove( i );
                 break;
             }
-            case CHEST:
-                gain( GOLD, 1000 + 500 * random( 3 ) );
-                remove( i );
+            case CHEST: {
+                const int n = 1000 + 500 * random( 3 );
+                says( i, 146, k.id );
+                place.sum = n;
+                option( "%d gold", n );
+                option( "%d experience", worldLearnt( me(), n - 500 ) );
+                break;
+            }
+            case ARENA:
+            case SCHOOL_OF_MAGIC:
+            case SCHOOL_OF_WAR:
+            case TREE:
+            case LIBRARY:
+            case WITCH:
+            case TOWER_OF_DEFENSE:
+            case CAMP:
+            case STAR_AXIS:
+            case GARDEN:
+            case LEARNING_STONE:
+                lesson( i );
                 break;
             case ARTIFACT:
                 tell( "%s", nameOf( t ) );
@@ -1370,6 +1645,8 @@ namespace h3
         dwellings.drop();
         people.drop();
         ranks.drop();
+        abilities.drop();
+        grades.drop();
         bigFree( creature );
         bigFree( spell );
         bigFree( cost );
@@ -1380,8 +1657,8 @@ namespace h3
         town = nullptr;
         towns = 0;
         entered = met = -1;
-        fights = arrived = false;
-        beaten = 0;
+        fights = arrived = rising = place.tells = false;
+        beaten = beens = 0;
         plays = false;
         m = nullptr;
         memset( &w, 0, sizeof w );
@@ -1404,6 +1681,7 @@ namespace h3
         tavernSeed = from ^ 0x5bd1e995;
         spellSeed = from ^ 0x1b873593;
         herdSeed = from ^ 0x2545f491;
+        riseSeed = from ^ 0x9e3779b9;
         names.load( lod, "objnames.txt" );
         artifacts.load( lod, "artraits.txt" );
         resources.load( lod, "restypes.txt" );
@@ -1413,6 +1691,8 @@ namespace h3
         dwellings.load( lod, "dwelling.txt" );
         people.load( lod, "hotraits.txt" );
         ranks.load( lod, "hctraits.txt" );
+        abilities.load( lod, "sstraits.txt" );
+        grades.load( lod, "skilllev.txt" );
 
         Templates all = {};
         all.list.load( lod, "objects.txt" );
@@ -1475,6 +1755,21 @@ namespace h3
                     plays = true;
                 }
         herds( false );
+        std::swap( seed, riseSeed );
+        for ( int i = 0; i < map.things; ++i ) {
+            Thing & t = map.thing[i];
+            const uint8_t id = map.kind[t.kind].id;
+            if ( id == TREE )
+                t.amount = static_cast<uint16_t>( random( 3 ) );
+            else if ( id == WITCH ) { /* what she teaches; 0: nothing */
+                const uint32_t may = ( t.extra == NO_EXTRA ? 0 : map.extra[t.extra].teaches ) & ~map.noAble & ( ( 1u << ABILITIES ) - 1 );
+                int n = may ? random( __builtin_popcount( may ) ) : 0, what = 0;
+                while ( may && ( !( may >> what & 1 ) || n-- ) )
+                    ++what;
+                t.amount = static_cast<uint16_t>( may ? what + 1 : 0 );
+            }
+        }
+        std::swap( seed, riseSeed );
         if ( plays ) {
             w.now = 0;
             newWeek();
@@ -1599,12 +1894,12 @@ namespace h3
         for ( int i = 0; i < w.heroes; ++i ) {
             Hero & h = w.list[i];
             h.most = h.points = dayPoints( h );
-            h.mana = std::max( h.mana, std::min( h.mana + 1, h.skill[3] * 10 ) );
+            h.mana = std::max( h.mana, std::min( h.mana + 1 + h.can( MYSTICISM ), worldManaMost( h ) ) );
         }
         for ( int i = 0; i < towns; ++i ) /* a night in a town with a guild */
             for ( const int who : { worldVisitor( town[i] ), worldKeeper( town[i] ) } )
                 if ( who >= 0 && worldGuild( town[i] ) )
-                    w.list[who].mana = std::max( w.list[who].mana, w.list[who].skill[3] * 10 );
+                    w.list[who].mana = std::max( w.list[who].mana, worldManaMost( w.list[who] ) );
         if ( w.day % 7 == 0 ) {
             newWeek();
             herds( true );
@@ -1714,6 +2009,164 @@ namespace h3
         h.walking = false;
         clearPath();
         arrive( h.x, h.y );
+    }
+
+    int worldExperience( const int level )
+    {
+        static const int first[15] = { 0, 1000, 2000, 3200, 4600, 6200, 8000, 10000, 12200, 14700, 17500, 20600, 24320, 28784, 34140 };
+        if ( level <= 15 )
+            return first[std::max( level, 1 ) - 1];
+        static int all[MOST_LEVELS + 1] H3_COLD;
+        if ( !all[15] ) {
+            memcpy( all + 1, first, sizeof first );
+            for ( int i = 16; i <= MOST_LEVELS; ++i ) /* a fifth more each time */
+                all[i] = all[i - 1] + static_cast<int>( ( all[i - 1] - all[i - 2] ) * 6ll / 5 );
+        }
+        return all[std::min( level, MOST_LEVELS )];
+    }
+
+    int worldLearnt( const Hero & h, const int experience )
+    {
+        return experience + experience * h.can( LEARNING ) / 20;
+    }
+
+    int worldManaMost( const Hero & h )
+    {
+        static const uint8_t percent[4] = { 100, 125, 150, 200 };
+        return h.skill[3] * percent[h.can( INTELLIGENCE )] / 10;
+    }
+
+    const Rise * worldRise()
+    {
+        for ( int i = 0; i < w.heroes && !rising && plays; ++i ) {
+            Hero & h = w.list[i];
+            if ( h.level >= MOST_LEVELS || h.experience < worldExperience( h.level + 1 ) )
+                continue;
+            grow( h, rise );
+            rise.hero = i;
+            h.skill[rise.primary] = static_cast<uint8_t>( std::min( h.skill[rise.primary] + 1, 99 ) );
+            rising = true;
+        }
+        return rising ? &rise : nullptr;
+    }
+
+    void worldRose( const int choice )
+    {
+        if ( !rising )
+            return;
+        rising = false;
+        if ( choice >= 0 && choice < rise.choices )
+            learn( w.list[rise.hero], rise.choice[choice] );
+        if ( rise.hero == w.now )
+            sameWay();
+        teach();
+        ++changes;
+    }
+
+    bool worldAbility( const int what, const int level, char * name, const uint32_t size, char * about, const uint32_t aboutSize )
+    {
+        char grade[16] = "", s[32];
+        if ( level )
+            grades.cell( level - 1, 0, grade, sizeof grade );
+        abilities.cell( 2 + what, 0, s, sizeof s );
+        snprintf( name, size, level ? "%s %s" : "%s%s", grade, s );
+        if ( about ) {
+            abilities.cell( 2 + what, std::max( level, 1 ), about, aboutSize );
+            const char * from = strchr( about, '}' );
+            from = about[0] == '{' && from ? from + 1 : about;
+            while ( *from == ' ' )
+                ++from;
+            memmove( about, from, strlen( from ) + 1 );
+        }
+        constexpr uint32_t IDLE = 1u << SCOUTING | 1u << DIPLOMACY | 1u << NAVIGATION | 1u << EAGLE_EYE | 1u << TACTICS | 1u << ARTILLERY | 1u << FIRST_AID;
+        return !( IDLE >> what & 1 );
+    }
+
+    bool worldDismiss( const int i )
+    {
+        if ( i != w.now || !someone() || me().walking || rising )
+            return false;
+        bool more = w.heroes > 1;
+        for ( int k = 0; k < towns; ++k )
+            more |= town[k].owner == w.player;
+        if ( !more )
+            return false;
+        tell( "%s is dismissed", me().name );
+        dismiss( i );
+        return true;
+    }
+
+    bool worldAsks( const Lod & lod, Ask & to )
+    {
+        if ( !place.tells )
+            return false;
+        place.tells = false;
+        to = place.ask;
+        Text list = {};
+        list.load( lod, "advevent.txt" );
+        char s[sizeof to.text];
+        list.cell( place.line, 0, s, sizeof s );
+        list.drop();
+        const char * from = s;
+        if ( char * const end = s[0] == '{' ? strchr( s, '}' ) : nullptr ) {
+            *end = 0;
+            snprintf( to.title, sizeof to.title, "%.39s", s + 1 );
+            from = end + 1;
+            while ( *from == ' ' )
+                ++from;
+        }
+        else
+            snprintf( to.title, sizeof to.title, "%.39s", nameOf( m->thing[place.thing] ) );
+        const char * const hole = strstr( from, "%s" );
+        if ( hole )
+            snprintf( to.text, sizeof to.text, "%.*s%s%s", static_cast<int>( hole - from ), from, place.about, hole + 2 );
+        else
+            snprintf( to.text, sizeof to.text, "%s", from );
+        return true;
+    }
+
+    void worldAnswer( const int n )
+    {
+        if ( !plays || !someone() )
+            return;
+        Hero & h = me();
+        const int i = place.thing;
+        const auto add = [&]( const int what, const int many ) { h.skill[what] = static_cast<uint8_t>( std::min( h.skill[what] + many, 99 ) ); };
+        const uint8_t kind = place.kind;
+        place.kind = 0;
+        switch ( kind ) {
+        case CHEST:
+            if ( n )
+                h.experience += worldLearnt( h, place.sum - 500 );
+            else
+                gain( GOLD, place.sum );
+            remove( i );
+            ++changes;
+            return;
+        case ARENA:
+            add( n ? 1 : 0, 2 );
+            break;
+        case SCHOOL_OF_MAGIC:
+        case SCHOOL_OF_WAR:
+            if ( n > 1 || w.have[GOLD] < 1000 )
+                return;
+            w.have[GOLD] -= 1000;
+            add( ( kind == SCHOOL_OF_MAGIC ? 2 : 0 ) + n, 1 );
+            break;
+        case TREE: {
+            const int price = m->thing[i].amount % 3;
+            if ( n )
+                return;
+            if ( price )
+                w.have[price == 1 ? GOLD : GEMS] -= price == 1 ? 2000 : 10;
+            if ( h.level < MOST_LEVELS )
+                h.experience += worldExperience( h.level + 1 ) - worldExperience( h.level );
+            break;
+        }
+        default:
+            return;
+        }
+        learnt( i );
     }
 
     const Battle * worldBattle()
@@ -1994,10 +2447,11 @@ namespace h3
 
     int worldMastery( const Hero & h, const int id )
     {
+        static const uint8_t SCHOOL[4] = { EARTH_MAGIC, WATER_MAGIC, FIRE_MAGIC, AIR_MAGIC }; /* School's bits */
         int n = 0;
         for ( int i = 0; i < 4; ++i )
             if ( spell[id].schools >> i & 1 )
-                n = std::max<int>( n, h.magic[i] );
+                n = std::max( n, h.can( SCHOOL[i] ) );
         return n;
     }
 
@@ -2242,6 +2696,9 @@ namespace h3
                 sum[ORE] += !what;
             }
         }
+        for ( int i = 0; i < w.heroes; ++i )
+            if ( const int level = w.list[i].can( ESTATES ) )
+                sum[GOLD] += 125 << ( level - 1 );
     }
 
     void worldSleep( const bool yes )

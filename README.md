@@ -68,7 +68,8 @@ On the PC: `host/build.sh`, then `build-host/h3maps FILE.h3m...` and
 `build-host/h3host DATA-DIR FILE.h3m OUT-DIR`; the list of scenarios: `build-host/h3choose DATA-DIR MAPS-DIR OUT-DIR`;
 heroes, tavern and garrison: `build-host/h3heroes DATA-DIR FILE.h3m OUT-DIR`;
 guilds of magic and the book: `build-host/h3magic DATA-DIR FILE.h3m OUT-DIR`;
-battles: `build-host/h3battle DATA-DIR FILE.h3m OUT-DIR [FROM TO]`.
+battles: `build-host/h3battle DATA-DIR FILE.h3m OUT-DIR [FROM TO]`;
+levels, skills and the hero's screen: `build-host/h3levels DATA-DIR FILE.h3m OUT-DIR`.
 
 ## Licence
 

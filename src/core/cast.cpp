@@ -112,10 +112,11 @@ namespace h3
 
     int Fight::grade( const int s, const int id ) const
     {
+        static const uint8_t school[4] = { EARTH_MAGIC, WATER_MAGIC, FIRE_MAGIC, AIR_MAGIC };
         int n = 0;
         for ( int k = 0; k < 4; ++k )
             if ( worldSpell( id ).schools >> k & 1 )
-                n = std::max<int>( n, side[s].magic[k] );
+                n = std::max<int>( n, side[s].can[school[k]] );
         return std::min( n, 3 );
     }
 
@@ -358,7 +359,7 @@ namespace h3
         const Nature & n = nature( j );
         if ( g == TOWN_MINE )
             return SIEGES[siege.type].hurts;
-        double sum = ( side[s].power * p.power + p.effect[g] ) * ( 100 + 5 * side[s].sorcery ) / 100.0;
+        double sum = ( side[s].power * p.power + p.effect[g] ) * ( 100 + 5 * side[s].can[SORCERY] ) / 100.0;
         static const uint8_t from[4] = { FROM_EARTH, FROM_WATER, FROM_FIRE, FROM_AIR };
         int part = 100;
         for ( int k = 0; k < 4; ++k )
@@ -373,7 +374,8 @@ namespace h3
 
     bool Fight::resists( const int j )
     {
-        int n = nature( j ).resist, aura = 0;
+        static const uint8_t percent[4] = { 0, 5, 10, 20 };
+        int n = nature( j ).resist + percent[side[f[j].side].can[RESISTANCE]], aura = 0;
         for ( int k = 0; k < count; ++k )
             if ( k != j && f[k].many && f[k].side == f[j].side && nature( k ).ward & AURA )
                 for ( const int a : { static_cast<int>( f[j].at ), tail( j ) } )

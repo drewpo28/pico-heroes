@@ -178,22 +178,17 @@ namespace h3
                 if ( flag() )
                     text( extra.name, sizeof extra.name );
                 if ( !sod || flag() )
-                    skip( 4 );
+                    extra.experience = static_cast<int>( std::min<uint32_t>( u32(), 2000000000 ) );
                 if ( flag() )
                     skip( 1 );
                 if ( flag() ) {
                     extra.ownSkills = true;
+                    int k = 0;
                     for ( uint32_t n = u32(); n && !bad; --n ) {
                         const uint32_t skill = u8();
                         const uint8_t level = static_cast<uint8_t>( std::min<uint32_t>( u8(), 3 ) );
-                        if ( skill == 7 )
-                            extra.wisdom = level;
-                        else if ( skill == 14 || skill == 15 ) /* fire, air */
-                            extra.magic[skill - 12] = level;
-                        else if ( skill == 16 || skill == 17 ) /* water, earth */
-                            extra.magic[17 - skill] = level;
-                        else if ( skill == 25 )
-                            extra.sorcery = level;
+                        if ( skill < ABILITIES && level && k < ABLE )
+                            extra.able[k++] = { static_cast<uint8_t>( skill ), level };
                     }
                 }
                 if ( flag() )
@@ -211,8 +206,11 @@ namespace h3
                         extra.ownSpells = true;
                         bits( extra.spells );
                     }
-                    if ( flag() )
-                        skip( 4 );
+                    if ( flag() ) {
+                        extra.ownPrimary = true;
+                        for ( uint8_t & v : extra.primary )
+                            v = static_cast<uint8_t>( u8() );
+                    }
                 }
                 else if ( ab ) {
                     const uint32_t spell = u8(); /* 254: his usual one, 255: none */
@@ -355,7 +353,7 @@ namespace h3
                 skip( sod ? 18 : 17 );
             if ( sod ) {
                 bits( map.noSpells );
-                skip( 4 );
+                map.noAble = u32();
             }
             for ( uint32_t k = u32(); k && !bad; --k ) {
                 text();
@@ -427,8 +425,7 @@ namespace h3
                 seer();
                 break;
             case 113: /* witch hut */
-                if ( ab )
-                    skip( 4 );
+                extra.teaches = ab ? u32() : ~( 1u << LEADERSHIP | 1u << NECROMANCY );
                 break;
             case 81: /* scholar */
                 skip( 8 );
@@ -693,7 +690,7 @@ namespace h3
             t.amount = static_cast<uint16_t>( std::min<uint32_t>( r.amount, 65535 ) );
             t.owner = static_cast<uint8_t>( owner < 8 ? owner : 255 );
             const uint8_t id = kind[k].id;
-            const bool more = id == 34 || id == 62 || id == 70 || id == 77 || id == 98; /* heroes and towns */
+            const bool more = id == 34 || id == 62 || id == 70 || id == 77 || id == 98 || id == 113; /* heroes, towns and witches */
             t.extra = more && addExtra( r.extra ) ? static_cast<uint16_t>( extras - 1 ) : NO_EXTRA;
             things = static_cast<int>( i + 1 );
         }

@@ -53,10 +53,15 @@ namespace
         s.book = true;
         s.power = roll( 16 );
         s.mana = 200;
-        s.sorcery = roll( 4 );
-        for ( uint8_t & m : s.magic )
-            m = static_cast<uint8_t>( roll( 4 ) );
+        for ( uint8_t & k : s.can )
+            k = static_cast<uint8_t>( roll( 4 ) );
         memset( s.spells, 255, sizeof s.spells );
+    }
+
+    void schools( uint8_t * can, const int grade )
+    {
+        for ( int i = FIRE_MAGIC; i <= EARTH_MAGIC; ++i )
+            can[i] = static_cast<uint8_t>( grade );
     }
 
     int casts[SPELLS];
@@ -114,7 +119,7 @@ namespace
     {
         static Fight f;
         long rounds = 0, acts = 0, tells = 0;
-        int broken = 0, soaked = 0, towers = 0, walls = 0;
+        int aimed = 0, broken = 0, soaked = 0, towers = 0, walls = 0;
         int wins = 0, longest = 0, most = 0, strikes = 0, shots = 0, waits = 0;
         for ( int n = 0; n < battles; ++n ) {
             FightSide a = {}, b = {};
@@ -127,6 +132,27 @@ namespace
             int k = 0;
             for ( ; f.winner < 0 && k < 5000; ++k ) {
                 f.tells = 0;
+                if ( f.aiming() ) { /* the catapult is the hero's */
+                    int sum = 0, left = 0;
+                    for ( const uint8_t w : f.wall )
+                        sum += w;
+                    Order o = f.think();
+                    if ( roll( 2 ) )
+                        o.target = PART_HEX[roll( PARTS )];
+                    const bool there = [&] {
+                        for ( int p = 0; p < PARTS; ++p )
+                            if ( PART_HEX[p] == o.target && f.wall[p] )
+                                return true;
+                        return false;
+                    }();
+                    check( f.now < 0 && !f.act( { DO_DEFEND, 0, 0 } ) && f.act( o ) == there, "the catapult is aimed", n, o.target );
+                    for ( const uint8_t w : f.wall )
+                        left += w;
+                    check( there ? left == sum - 1 || left == sum - 2 : left == sum, "what it broke", sum, left );
+                    aimed += there;
+                    whole( f, n );
+                    continue;
+                }
                 if ( n % 2 && !roll( 3 ) ) {
                     someSpell( f, n );
                     whole( f, n );
@@ -134,6 +160,8 @@ namespace
                     if ( f.winner >= 0 )
                         break;
                     f.tells = 0;
+                    if ( f.aiming() )
+                        continue;
                 }
                 Order o = f.think();
                 if ( f.canBreak( f.now ) && roll( 2 ) ) {
@@ -177,7 +205,7 @@ namespace
         printf( "%d battles: the left side won %d; %.1f rounds, %d at most; %.1f turns, %d blows, %d shots, %d waits; told %.1f a turn, %d at most\n", battles, wins,
                 double( rounds ) / battles, longest, double( acts ) / battles, strikes, shots, waits, double( tells ) / std::max( acts, 1L ), most );
         if ( sieges )
-            printf( "  sieges: %d walls broken, %d times into the moat, %d shots of the towers, %d tellings of the cyclopes\n", broken, soaked, towers, walls );
+            printf( "  sieges: %d walls broken, %d times into the moat, %d shots of the towers, %d tellings of the cyclopes, %d aimed stones\n", broken, soaked, towers, walls, aimed );
     }
 
     /* each spell, by the numbers of the game's table */
@@ -193,7 +221,7 @@ namespace
             a.hero = a.book = true;
             a.power = 5;
             a.mana = 100;
-            memset( a.magic, grade, sizeof a.magic );
+            schools( a.can, grade );
             memset( a.spells, 255, sizeof a.spells );
             f.begin( a, b, 5, false, 5 );
             f.stones = 0;
@@ -310,6 +338,53 @@ namespace
         check( !f.outside( 100 ) && f.cannot( EARTHQUAKE ), "no walls" );
     }
 
+    /* the secondary skills */
+    void abilities()
+    {
+        static Fight f;
+        const auto duel = [&]( const int mine, const int level, const int theirs, const int other, const bool shot, const int want ) {
+            FightSide a = {}, b = {};
+            for ( int i = 0; i < ARMY; ++i )
+                a.army[i] = b.army[i] = { NOBODY, 0 };
+            a.army[0] = { static_cast<uint16_t>( shot ? 28 : 0 ), 100 };
+            b.army[0] = { 56, 100 };
+            a.can[mine] = static_cast<uint8_t>( level );
+            b.can[theirs] = static_cast<uint8_t>( other );
+            int low, high, l0, h0;
+            FightSide c = a, d = b;
+            c.can[mine] = d.can[theirs] = 0;
+            f.begin( c, d, 5, false, 5 );
+            f.guess( 0, 1, shot, 0, l0, h0 );
+            f.begin( a, b, 5, false, 5 );
+            f.guess( 0, 1, shot, 0, low, high );
+            check( std::abs( high * 100 - h0 * want ) <= 200, "a skill in the battle", mine * 100 + theirs, high * 100 / h0 );
+        };
+        duel( OFFENSE, 3, LUCK, 0, false, 130 );
+        duel( OFFENSE, 3, ARMORER, 3, false, 110 );
+        duel( ARCHERY, 3, LUCK, 0, false, 100 );
+        FightSide a = {}, b = {};
+        for ( int i = 0; i < ARMY; ++i )
+            a.army[i] = b.army[i] = { NOBODY, 0 };
+        a.army[0] = b.army[0] = { 0, 100 };
+        a.can[LEADERSHIP] = 2;
+        f.begin( a, b, 5, false, 5 );
+        check( f.spirits( 0 ) == 3 && f.spirits( 1 ) == 1, "leadership", f.spirits( 0 ), f.spirits( 1 ) );
+        a.can[BALLISTICS] = 3;
+        a.can[OFFENSE] = 0;
+        f.begin( a, b, 5, false, 5, { 1, 0, 10 } );
+        int sum = 0;
+        for ( const uint8_t w : f.wall )
+            sum += w;
+        check( f.aiming() && f.now < 0, "ballistics" );
+        const Order o = f.think();
+        f.act( o );
+        check( f.aiming(), "two stones" );
+        f.act( f.think() );
+        for ( const uint8_t w : f.wall )
+            sum -= w;
+        check( !f.aiming() && f.now >= 0 && sum == 4, "both of them hit", sum );
+    }
+
     /* the numbers of the original's texts */
     void numbers()
     {
@@ -388,7 +463,10 @@ namespace
         h.book = true;
         h.mana = 990;
         h.skill[2] = static_cast<uint8_t>( power );
-        memset( h.magic, grade, sizeof h.magic );
+        for ( Able & k : h.able )
+            k = {};
+        for ( int i = 0; i < 4 && grade; ++i )
+            h.able[i] = { static_cast<uint8_t>( FIRE_MAGIC + i ), static_cast<uint8_t>( grade ) };
         memset( h.spells, 255, sizeof h.spells );
     }
 
@@ -516,6 +594,8 @@ namespace
         const bool magic = number % 2 && ( number < 200 || siege );
         if ( magic )
             wizard( 5, number % 4 );
+        const_cast<World &>( world() ).list[world().now].able[5] = { BALLISTICS, static_cast<uint8_t>( siege ? number % 4 : 0 ) };
+        const_cast<World &>( world() ).list[world().now].able[6] = { NECROMANCY, static_cast<uint8_t>( number % 3 ) };
         const size_t memory = memoryNow;
         static uint8_t map[sizeof out];
         touchAll();
@@ -598,6 +678,14 @@ namespace
         int left[2] = {};
         for ( int i = 0; i < ARMY; ++i )
             left[0] += mine[i].who != NOBODY, left[1] += theirs[i].who != NOBODY;
+        if ( how == BATTLE_WON && number % 3 ) {
+            int dead = 0, had = 0;
+            for ( const Force & f : mine )
+                dead += f.who == 56 || f.who == 57 ? f.many : 0;
+            for ( int i = 0; i < battleFight().count; ++i )
+                had += battleFight().f[i].side == 0 && ( battleFight().f[i].who == 56 || battleFight().f[i].who == 57 ) ? battleFight().f[i].many : 0;
+            check( dead > had || left[0] == ARMY, "necromancy", dead, had );
+        }
         check( how == BATTLE_WON ? left[0] && !left[1] && experience > 0 : !left[0] && ( left[1] || magic ), "what is left", left[0], left[1] );
         printf( "battle %d on %d%s: %s, %d stacks, %d rounds, %d steps, %d clicks, %d spells, %.0f%% of the picture a step, palette %.1f dB, memory %zu KB at most; aims", number, w.ground,
                 w.shore ? " (shore)" : "", how == BATTLE_WON ? "won" : "lost", battleFight().count, battleFight().round, steps, clicks, spells, part * 100, palettePsnr(), peak / 1024 );
@@ -697,6 +785,7 @@ int main( int argc, char ** argv )
     cacheSize( 3072 * 1024 );
     if ( !from ) {
         numbers();
+        abilities();
         spells();
         walls();
         rules( 3000 );

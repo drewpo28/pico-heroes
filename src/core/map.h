@@ -21,6 +21,45 @@ namespace h3
     constexpr uint16_t NOBODY = 0xFFFF, ANY_CREATURE = 0x8000; /* + level * 2 (+ 1: the better one) */
     constexpr int ARMY = 7;
 
+    /* the heroes' secondary skills, by the game's numbers */
+    enum Ability : uint8_t
+    {
+        PATHFINDING,
+        ARCHERY,
+        LOGISTICS,
+        SCOUTING,
+        DIPLOMACY,
+        NAVIGATION,
+        LEADERSHIP,
+        WISDOM,
+        MYSTICISM,
+        LUCK,
+        BALLISTICS,
+        EAGLE_EYE,
+        NECROMANCY,
+        ESTATES,
+        FIRE_MAGIC,
+        AIR_MAGIC,
+        WATER_MAGIC,
+        EARTH_MAGIC,
+        SCHOLAR,
+        TACTICS,
+        ARTILLERY,
+        LEARNING,
+        OFFENSE,
+        ARMORER,
+        INTELLIGENCE,
+        SORCERY,
+        RESISTANCE,
+        FIRST_AID,
+        ABILITIES
+    };
+    struct Able
+    {
+        uint8_t what, level; /* 1 basic, 2 advanced, 3 expert; 0: an empty place */
+    };
+    constexpr int ABLE = 8; /* a hero has no more */
+
     struct Extra /* a town's or a hero's, one in a prison too */
     {
         char name[24]; /* "": to be made up */
@@ -30,8 +69,11 @@ namespace h3
         uint8_t bits[6];
         uint8_t hero; /* its number, 255: any */
         bool ownSpells, ownSkills; /* a hero's are the map's, not his usual ones */
-        uint8_t wisdom;            /* 0..3, with ownSkills; so are the next ones */
-        uint8_t magic[4], sorcery; /* the schools: earth, water, fire, air */
+        Able able[ABLE];           /* with ownSkills */
+        bool ownPrimary;
+        uint8_t primary[4];
+        int experience;            /* 0: the map does not say */
+        uint32_t teaches;          /* a witch: bits of what she may */
         uint8_t spells[9];         /* bits: a hero's, or what a town's guild must have */
         uint8_t never[9];          /* and what it must not */
     };
@@ -67,6 +109,7 @@ namespace h3
         uint8_t team[8] = {};   /* 255: nobody's friend */
         uint8_t heroes[20] = {}; /* a bit for each that may be hired */
         uint8_t noSpells[9] = {}; /* a bit for each that is not in this game */
+        uint32_t noAble = 0;      /* and for each secondary skill */
         char name[64] = "";
         Tile * tile = nullptr;
         Kind * kind = nullptr;

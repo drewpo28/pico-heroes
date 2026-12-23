@@ -159,10 +159,19 @@ namespace h3
         finish( out );
     }
 
+    /* as wide as the longer text needs, both the same */
+    int Dialog::buttonW( const DialogLook & l ) const
+    {
+        int w = BUTTON_W;
+        for ( int i = 0; i < l.buttonCount(); ++i )
+            w = std::max( w, skin.small.width( l.buttons[i] ) + 24 );
+        return std::min( w, ( _w - 2 * SIDE - 8 ) / 2 );
+    }
+
     int Dialog::buttonX( const DialogLook & l, const int i ) const
     {
-        const int n = l.buttonCount();
-        return n == 1 ? _x + ( _w - BUTTON_W ) / 2 : i ? _x + _w - SIDE - BUTTON_W : _x + SIDE;
+        const int n = l.buttonCount(), w = buttonW( l );
+        return n == 1 ? _x + ( _w - w ) / 2 : i ? _x + _w - SIDE - w : _x + SIDE;
     }
 
     void Dialog::draw( const DialogLook & l, uint8_t * out )
@@ -217,7 +226,7 @@ namespace h3
         if ( count )
             piece( MOST + 2, hash( hash( 3u + l.focus - std::min( l.focus, l.rows - 1 ), l.buttons[0] ), l.buttons[1] ), _buttonsY, BUTTON_H, out, [&]( const int y ) {
                 for ( int i = 0; i < count; ++i ) {
-                    const Rect r = rect( buttonX( l, i ), y, BUTTON_W, BUTTON_H );
+                    const Rect r = rect( buttonX( l, i ), y, buttonW( l ), BUTTON_H );
                     const bool lit = l.focus == l.rows + i;
                     dim( r, lit ? 70 : 130 );
                     frame( r );
@@ -250,7 +259,7 @@ namespace h3
             return i < l.rows ? i : NOTHING;
         }
         for ( int i = 0; i < l.buttonCount(); ++i )
-            if ( v >= _buttonsY && v < _buttonsY + BUTTON_H && x >= buttonX( l, i ) && x < buttonX( l, i ) + BUTTON_W )
+            if ( v >= _buttonsY && v < _buttonsY + BUTTON_H && x >= buttonX( l, i ) && x < buttonX( l, i ) + buttonW( l ) )
                 return l.rows + i;
         return NOTHING;
     }

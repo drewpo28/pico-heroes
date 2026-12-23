@@ -15,4 +15,5 @@ $CXX host/choose.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-
 $CXX host/heroes.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3heroes &
 $CXX host/magic.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3magic &
 $CXX host/battle.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3battle &
-for i in 1 2 3 4 5 6 7 8; do wait -n; done
+$CXX host/levels.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3levels &
+for i in 1 2 3 4 5 6 7 8 9; do wait -n; done

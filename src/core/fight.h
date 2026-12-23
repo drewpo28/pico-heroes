@@ -221,10 +221,11 @@ namespace h3
         Force army[ARMY];
         bool hero;
         int attack, defense;
+        uint8_t can[ABILITIES]; /* 0..3 */
         /* his magic */
         bool book;
-        int power, mana, sorcery;
-        uint8_t magic[4], spells[9];
+        int power, mana;
+        uint8_t spells[9];
     };
     enum Wants : uint8_t /* what a spell is to be aimed at */
     {
@@ -263,6 +264,7 @@ namespace h3
 
         Siege siege;
         uint8_t wall[PARTS]; /* what is left of them */
+        uint8_t stonesLeft;       /* the attacker's hero aims the catapult: stones to go; nobody's turn yet */
 
         Tell tell[160]; /* what happened since tells was put to 0 */
         int tells;
@@ -293,6 +295,7 @@ namespace h3
         bool gateHolds( int side ) const;   /* and lets nobody of this side through */
         bool wet( int i, int hex ) const;   /* the moat would hurt it there */
         bool canBreak( int i ) const;       /* walls */
+        bool aiming() const { return stonesLeft && winner < 0; } /* the catapult waits for a DO_BREAK */
         uint8_t wallFull( int part ) const  /* unbroken; 0: a tower without a shooter */
         {
             return !siege.fort ? 0 : part <= WALL_LOWER ? ( siege.fort == 3 ? 3 : 2 ) : part == THE_GATE || siege.fort == 3 || ( siege.fort == 2 && part == TOWER_KEEP ) ? 2 : 0;
@@ -371,4 +374,5 @@ namespace h3
     /* the places of the stacks that wild creatures make, by how strong the hero is against them */
     void fightSplit( int who, int many, double ratio, Force * to );
     double armyStrength( const Force * army );
+    int armyMorale( const Force * army ); /* by how its creatures get on */
 }

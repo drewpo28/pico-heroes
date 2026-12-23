@@ -6,6 +6,8 @@
 
 #include <cstdint>
 
+#include "map.h"
+
 namespace h3
 {
     /* buildings; the number is also the frame in the hall's icons */
@@ -68,9 +70,7 @@ namespace h3
     struct HeroFacts
     {
         uint8_t spell; /* he has a book with it at the start; 255: no book */
-        uint8_t wisdom; /* 0..3 */
-        uint8_t magic[4]; /* the schools: earth, water, fire, air; 0..3 */
-        uint8_t sorcery;
+        Able able[2]; /* his secondary skills then */
     };
     extern const HeroFacts HEROES[156];
 }

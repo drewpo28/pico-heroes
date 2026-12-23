@@ -53,6 +53,7 @@ namespace h3
         int _textY = 0, _textH = 0, _rowsY = 0, _helpY = 0, _helpH = 0, _buttonsY = 0;
         uint32_t _sum[MOST + 3];
 
+        int buttonW( const DialogLook & l ) const;
         int buttonX( const DialogLook & l, int i ) const;
         template <class F>
         void piece( int i, uint32_t sum, int y, int h, uint8_t * out, F paint );

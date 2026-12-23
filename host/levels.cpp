@@ -1,0 +1,363 @@
+/*
+ * pico-heroes3 - levels and secondary skills on the PC: h3levels DATA-DIR MAP OUT-DIR. The table of experience, what is
+ * offered at each level, the places of the map where a hero learns, the hero's screen and the window of a new level.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include "../src/core/hero.h"
+#include "../src/core/towns.h"
+#include "platform.h"
+
+using namespace h3;
+
+namespace
+{
+    uint8_t out[OUT_W * OUT_H], before[sizeof out], band[GAME_W * BAND_H];
+    std::string where;
+    int bad;
+    uint32_t r = 1;
+    int roll( const int m )
+    {
+        return int( ( r = r * 1664525 + 1013904223 ) >> 8 ) % m;
+    }
+    void check( const bool good, const char * what, const int a = 0, const int b = 0 )
+    {
+        if ( !good && ++bad < 40 )
+            printf( "WRONG: %s (%d, %d)\n", what, a, b );
+    }
+    void show()
+    {
+        present( out, band, SCALED, 0, 0, nullptr, nullptr, 0 );
+    }
+    void save( const char * name )
+    {
+        FILE * f = fopen( ( where + "/" + name + ".ppm" ).c_str(), "wb" );
+        fprintf( f, "P6\n%d %d\n255\n", OUT_W, OUT_H );
+        for ( const uint8_t p : out )
+            fwrite( palette[p], 1, 3, f );
+        fclose( f );
+    }
+    void same( const char * what )
+    {
+        show();
+        memcpy( before, out, sizeof out );
+        touchAll();
+        show();
+        for ( size_t i = 0; i < sizeof out; ++i )
+            if ( out[i] != before[i] )
+                return check( false, what, static_cast<int>( i % OUT_W ), static_cast<int>( i / OUT_W ) );
+    }
+    Hero & me()
+    {
+        return const_cast<World &>( world() ).list[world().now];
+    }
+    int ables( const Hero & h )
+    {
+        int n = 0;
+        for ( const Able & a : h.able )
+            n += a.level != 0;
+        return n;
+    }
+
+    /* every class to the highest level, choosing at random */
+    void classes()
+    {
+        const Hero kept = me();
+        long offered[ABILITIES] = {};
+        int full = 0;
+        for ( int type = 0; type < 18; ++type )
+            for ( int round = 0; round < 30; ++round ) {
+                Hero & h = me();
+                h.type = static_cast<uint8_t>( type );
+                h.level = 1;
+                h.noWisdom = h.noSchool = 0;
+                memset( h.able, 0, sizeof h.able );
+                memset( h.skill, 0, sizeof h.skill );
+                h.experience = worldExperience( MOST_LEVELS );
+                const int slow = type & 1 ? 3 : 6;
+                int since = 0;
+                for ( int level = 2; level <= MOST_LEVELS; ++level ) {
+                    const Rise * const n = worldRise();
+                    if ( !n || n->hero != world().now || n->level != level || h.level != level ) {
+                        check( false, "the next level", type, level );
+                        break;
+                    }
+                    int sum = 0, better = 0;
+                    for ( const uint8_t s : h.skill )
+                        sum += s;
+                    check( sum == level - 1, "a primary skill a level", type, level );
+                    for ( const Able & a : h.able )
+                        better += a.level && a.level < 3;
+                    const int most = ables( h ) < ABLE ? 2 : std::min( better, 2 );
+                    check( n->choices == most, "how many are offered", n->choices, most );
+                    bool wise = false;
+                    for ( int i = 0; i < n->choices; ++i ) {
+                        const Able & a = n->choice[i];
+                        check( a.what < ABILITIES && a.level == h.can( a.what ) + 1 && a.level <= 3, "what is offered", a.what, a.level );
+                        check( !i || a.what != n->choice[0].what, "the same twice", a.what );
+                        check( a.what != NECROMANCY || type == 8 || type == 9, "necromancy is for the dead", type );
+                        ++offered[a.what];
+                        wise |= a.what == WISDOM;
+                    }
+                    since = wise ? 0 : since + 1;
+                    check( since < slow || h.can( WISDOM ) == 3 || map().noAble >> WISDOM & 1 || !n->choices || ( ables( h ) == ABLE && !h.can( WISDOM ) ), "wisdom does not come", type, since );
+                    const Able want = n->choices ? n->choice[level % n->choices] : Able{};
+                    worldRose( n->choices ? level % n->choices : -1 );
+                    check( !n->choices || h.can( want.what ) == want.level, "it is learnt", want.what, want.level );
+                }
+                check( !worldRise() && ables( h ) == ABLE, "at the top", type, ables( h ) );
+                full += ables( h ) == ABLE;
+            }
+        printf( "18 classes to level %d, 30 times each; offered", MOST_LEVELS );
+        for ( const long n : offered )
+            printf( " %ld", n );
+        printf( "\n" );
+        me() = kept;
+    }
+
+    /* what the skills do on the map */
+    void effects()
+    {
+        const Hero kept = me();
+        Hero & h = me();
+        memset( h.able, 0, sizeof h.able );
+        h.skill[3] = 10;
+        check( worldManaMost( h ) == 100 && worldLearnt( h, 1000 ) == 1000, "without skills" );
+        h.able[0] = { INTELLIGENCE, 3 };
+        h.able[1] = { LEARNING, 2 };
+        check( worldManaMost( h ) == 200 && worldLearnt( h, 1000 ) == 1100, "intelligence, learning", worldManaMost( h ), worldLearnt( h, 1000 ) );
+        int sum[RESOURCES], more[RESOURCES];
+        worldIncome( sum );
+        h.able[2] = { ESTATES, 3 };
+        worldIncome( more );
+        check( more[GOLD] - sum[GOLD] == 500, "estates", more[GOLD] - sum[GOLD] );
+        worldEndTurn();
+        const int day = h.most;
+        h.able[3] = { LOGISTICS, 3 };
+        h.able[4] = { MYSTICISM, 3 };
+        h.mana = 10;
+        worldEndTurn();
+        check( h.most == day * 13 / 10 && h.points == h.most, "logistics", day, h.most );
+        check( h.mana == 14 || h.mana == 200, "mysticism", h.mana );
+        me() = kept;
+        for ( int l = 1; l < MOST_LEVELS; ++l )
+            check( worldExperience( l + 1 ) > worldExperience( l ), "the table", l, worldExperience( l ) );
+        check( worldExperience( 12 ) == 20600 && worldExperience( 16 ) == 40567, "the table's numbers", worldExperience( 12 ), worldExperience( 16 ) );
+    }
+
+    /* the hero is put before each place where one learns, twice */
+    void places( const Archives & a )
+    {
+        int seen[256] = {}, asked = 0;
+        const Map & m = map();
+        for ( int i = 0; i < m.things; ++i ) {
+            const Thing & t = m.thing[i];
+            const Kind & k = m.kind[t.kind];
+            const int id = k.id;
+            if ( t.z == NOWHERE || ( id != 4 && id != 23 && id != 32 && id != 41 && id != 47 && id != 51 && id != 61 && id != 100 && id != 101 && id != 102 && id != 107 && id != 113 ) )
+                continue;
+            int x = -1, y = -1;
+            for ( int row = 0; row < 6; ++row )
+                for ( int c = 0; c < 8; ++c )
+                    if ( k.visit[row] >> c & 1 )
+                        x = t.x - c, y = t.y - row;
+            for ( int time = 0; time < 2 && x >= 0 && y >= 0 && y + 1 < m.size; ++time ) {
+                const Hero kept = me();
+                me().x = static_cast<uint8_t>( x );
+                me().y = static_cast<uint8_t>( y + 1 );
+                me().z = t.z;
+                me().points = me().most = 3000;
+                me().steps = me().at = 0;
+                const_cast<World &>( world() ).have[GOLD] = 5000;
+                const_cast<World &>( world() ).have[GEMS] = 50;
+                worldSleep( false );
+                const Hero was = me();
+                const int gold = world().have[GOLD];
+                worldClick( x, y, t.z );
+                if ( me().steps != 1 ) { /* something is in the way */
+                    me() = kept;
+                    break;
+                }
+                worldGo();
+                for ( int s = 0; s < 40 && me().walking; ++s )
+                    worldStep( 50 );
+                static Ask q;
+                if ( worldBattle() || !worldAsks( a.pictures, q ) ) { /* guarded */
+                    me() = kept;
+                    break;
+                }
+                check( q.title[0] && strlen( q.text ) > 40 && !strchr( q.text, '%' ) && !strchr( q.text, '{' ) && strlen( q.text ) + 1 < sizeof q.text, "what it says", id, time );
+                if ( !seen[id] )
+                    printf( "  %d: %s: %.90s... [%s|%s|%s]\n", id, q.title, q.text, q.options > 0 ? q.option[0] : "", q.options > 1 ? q.option[1] : "", q.options > 2 ? q.option[2] : "" );
+                ++seen[id];
+                if ( q.options ) {
+                    ++asked;
+                    worldAnswer( id == 101 ? time | roll( 2 ) : 0 );
+                }
+                const Hero & h = me();
+                int primary = 0;
+                for ( int s = 0; s < 4; ++s )
+                    primary += h.skill[s] - was.skill[s];
+                const int learnt = ables( h ) - ables( was ), more = h.experience - was.experience, paid = gold - world().have[GOLD];
+                const bool first = time == 0;
+                switch ( id ) {
+                case 4:
+                    check( primary == ( first ? 2 : 0 ), "the arena", time, primary );
+                    break;
+                case 23:
+                case 32:
+                case 51:
+                case 61:
+                    check( primary == first, "one more", id, primary );
+                    break;
+                case 41:
+                    check( primary == ( first && was.level + 2 * was.can( DIPLOMACY ) >= 10 ? 8 : 0 ), "the library", was.level, primary );
+                    break;
+                case 47:
+                case 107:
+                    check( primary == first && paid == ( first ? 1000 : 0 ), "a school", primary, paid );
+                    break;
+                case 100:
+                    check( more == ( first ? worldLearnt( was, 1000 ) : 0 ), "a stone", time, more );
+                    break;
+                case 101:
+                    check( t.z == NOWHERE && ( paid < 0 ) != ( more > 0 ), "a chest", paid, more );
+                    break;
+                case 102:
+                    check( first ? more == worldExperience( was.level + 1 ) - worldExperience( was.level ) : !more, "the tree", time, more );
+                    break;
+                default:
+                    check( learnt == ( first && t.amount && !was.can( t.amount - 1 ) && ables( was ) < ABLE ), "the witch", learnt, t.amount );
+                }
+                while ( const Rise * const n = worldRise() )
+                    worldRose( n->choices ? 0 : -1 );
+                if ( t.z == NOWHERE )
+                    break;
+            }
+            if ( ables( me() ) > 5 )
+                memset( me().able, 0, sizeof me().able );
+        }
+        printf( "places visited:" );
+        for ( int i = 0; i < 256; ++i )
+            if ( seen[i] )
+                printf( " %d:%d", i, seen[i] );
+        printf( "; %d questions\n", asked );
+    }
+
+    void screens( const Archives & a )
+    {
+        Hero & h = me();
+        h.x = static_cast<uint8_t>( map().size / 2 );
+        viewHero();
+        static const Able some[ABLE] = { { WISDOM, 1 }, { EARTH_MAGIC, 3 }, { LOGISTICS, 2 }, { SCOUTING, 1 }, { BALLISTICS, 2 }, { INTELLIGENCE, 1 }, { LEADERSHIP, 3 }, {} };
+        memcpy( h.able, some, sizeof some );
+        touchAll();
+        show();
+        static uint8_t map0[sizeof out];
+        memcpy( map0, out, sizeof out );
+        size_t memory = memoryNow;
+        memoryPeak = 0;
+        if ( !heroOpen( a, world().now ) )
+            return check( false, lastError );
+        touchAll();
+        same( "the hero's screen" );
+        save( "hero" );
+        const char *title, *text;
+        int said = 0;
+        for ( int i = 0; i < 1500; ++i ) {
+            const int x = roll( GAME_W ), y = roll( GAME_H );
+            heroMouse( x, y, false, false );
+            if ( i % 3 == 0 )
+                heroMouse( x, y, true, true );
+            if ( i % 9 == 0 )
+                same( "the hero's screen, a button held" );
+            heroMouse( roll( 2 ) ? x : 0, y, false, false );
+            if ( heroSays( title, text ) )
+                ++said, check( title[0] && strlen( text ) > 1 && strlen( text ) < 690, "what is said of it", i, static_cast<int>( strlen( text ) ) );
+            if ( i % 9 == 1 )
+                same( "the hero's screen" );
+            if ( i % 200 == 199 )
+                heroNext( 1 );
+        }
+        heroDismissed();
+        heroClose();
+        touchAll();
+        show();
+        check( !memcmp( map0, out, sizeof out ) && memoryNow == memory, "the map after the hero's screen", int( memoryNow - memory ) );
+        printf( "the hero's screen: %d things told, %zu KB at most\n", said, memoryPeak / 1024 );
+
+        for ( int turn = 0; turn < 3; ++turn ) {
+            h.level = static_cast<uint8_t>( 4 + turn );
+            h.experience = worldExperience( h.level + 1 );
+            for ( Able & k : h.able )
+                k = turn == 2 ? Able{ static_cast<uint8_t>( &k - h.able ), 3 } : turn ? Able{ static_cast<uint8_t>( &k - h.able ), static_cast<uint8_t>( &k == h.able ? 2 : 3 ) } : k;
+            const Rise * const n = worldRise();
+            check( n && n->choices == 2 - turn, "the choices of a full hero", n ? n->choices : -1, turn );
+            memory = memoryNow;
+            if ( !n || !levelOpen( a, *n ) )
+                return check( false, lastError ? lastError : "no level" );
+            touchAll();
+            same( "the new level" );
+            int choice;
+            levelKey( '\r' );
+            check( levelDone( choice ) == ( turn > 0 ), "Enter before the choice", turn );
+            if ( !turn ) {
+                levelMouse( 207 + 297 + 20, 65 + 413 + 10, true, true );
+                levelMouse( 207 + 297 + 20, 65 + 413 + 10, false, false );
+                check( !levelDone( choice ), "Okay before the choice" );
+                levelMouse( 207 + 192 + 75, 65 + 340, true, true );
+                same( "the right one" );
+                save( "level" );
+                levelKey( 'l' );
+                same( "the left one" );
+                levelMouse( 207 + 297 + 20, 65 + 413 + 10, true, true );
+                same( "Okay held" );
+                levelMouse( 207 + 297 + 20, 65 + 413 + 10, false, false );
+                check( levelDone( choice ) && choice == 0, "Okay", choice );
+            }
+            else
+                save( turn == 1 ? "level1" : "level0" );
+            levelClose();
+            worldRose( choice );
+            check( memoryNow == memory && !worldRise(), "after the level", int( memoryNow - memory ) );
+            touchAll();
+            show();
+        }
+        const int heroes = world().heroes, now = world().now;
+        const bool went = worldDismiss( now );
+        check( world().heroes == heroes - went, "dismissed" );
+        touchAll();
+        show();
+    }
+}
+
+int main( int argc, char ** argv )
+{
+    if ( argc < 4 )
+        return printf( "h3levels DATA-DIR MAP OUT-DIR\n" ), 1;
+    where = argv[3];
+    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    static Archives a;
+    if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !screenLoad( a, ADVENTURE, argv[2], true )
+         || !cacheSize( 2048 * 1024 ) )
+        return printf( "%s\n", lastError ), 1;
+    if ( !worldPlays() )
+        return printf( "nobody to play for\n0 wrong\n" ), 0;
+    for ( int i = 0; i < world().heroes; ++i ) {
+        const Hero & h = world().list[i];
+        printf( "%s, %s, level %u, %d experience:", h.name, h.rank, h.level, h.experience );
+        for ( const Able & k : h.able )
+            if ( char s[40]; k.level )
+                worldAbility( k.what, k.level, s, sizeof s ), printf( " %s", s );
+        printf( "\n" );
+    }
+    classes();
+    effects();
+    places( a );
+    screens( a );
+    printf( "%d wrong\n", bad );
+    return bad != 0;
+}
