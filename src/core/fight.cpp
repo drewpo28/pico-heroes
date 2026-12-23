@@ -11,6 +11,7 @@
 namespace h3
 {
 #include "battle.inc"
+#include "siege.inc"
 
     namespace
     {
@@ -116,6 +117,8 @@ namespace h3
             const int is = at( h );
             if ( is >= 0 && is != i )
                 return false;
+            if ( siege.fort && ( h == GATE_OUT || h == GATE_IN ) && gateHolds( f[i].side ) )
+                return false;
         }
         return true;
     }
@@ -186,6 +189,142 @@ namespace h3
         return !( nature( i ).does & FAR_SHOT ) && hexFar( f[i].at, f[j].at ) > 10 && ( t < 0 || hexFar( f[i].at, t ) > 10 );
     }
 
+    /* ---- sieges ---- */
+    constexpr uint8_t WALL_LINE[HEX_ROWS] = { 12, 29, 45, 62, 78, 96, 112, 130, 147, 165, 182 };
+
+    bool Fight::outside( const int hex ) const
+    {
+        return hex < WALL_LINE[hex / HEX_COLS];
+    }
+    bool Fight::gateOpen() const
+    {
+        return at( GATE_OUT ) >= 0 || at( GATE_IN ) >= 0;
+    }
+    /* it opens for the defenders only, and not when something stands where the bridge comes down */
+    bool Fight::gateHolds( const int s ) const
+    {
+        return wall[THE_GATE] && !gateOpen() && ( !s || at( GATE_BRIDGE ) >= 0 || blocked[GATE_BRIDGE] );
+    }
+    bool Fight::wet( const int i, const int hex ) const
+    {
+        static const uint8_t moat[] = { 11, 28, 44, 61, 77, 111, 129, 146, 164, 181 }, more[] = { 10, 27, 43, 60, 76, 110, 128, 145, 163, 180 };
+        const SiegeFacts & s = SIEGES[siege.type];
+        if ( siege.fort < 2 || s.mines )
+            return false;
+        if ( hex == GATE_BRIDGE )
+            return s.broad && !f[i].side && wall[THE_GATE] && !gateOpen();
+        for ( int k = 0; k < 10; ++k )
+            if ( hex == moat[k] || ( s.broad && hex == more[k] ) )
+                return true;
+        return false;
+    }
+
+    /* the shortest way from one to the other is looked at, as VCMI does */
+    bool Fight::walled( const int i, const int j ) const
+    {
+        if ( !siege.fort || nature( i ).does & OVER_WALLS || !outside( f[i].at ) || outside( f[j].at ) )
+            return false;
+        const int to = f[j].at;
+        for ( int h = f[i].at, steps = 0; h != to && steps < HEXES; ++steps ) {
+            int best = -1;
+            for ( int d = 0; d < 6; ++d ) {
+                const int n = hexNear( h, d );
+                if ( n >= 0 && ( best < 0 || hexFar( n, to ) < hexFar( best, to ) || ( hexFar( n, to ) == hexFar( best, to ) && n % HEX_COLS > best % HEX_COLS ) ) )
+                    best = n;
+            }
+            h = best;
+            if ( h == to )
+                break;
+            if ( h == 45 || h == 62 || h == 112 || h == 147 || h == 165 )
+                return true;
+            for ( int p = 0; p < PARTS; ++p )
+                if ( PART_HEX[p] == h && wall[p] )
+                    return true;
+        }
+        return false;
+    }
+
+    bool Fight::canBreak( const int i ) const
+    {
+        if ( !siege.fort || f[i].side || team( i ) || !( nature( i ).does & BREAKS ) || !canShoot( i ) )
+            return false;
+        for ( const uint8_t w : wall )
+            if ( w )
+                return true;
+        return false;
+    }
+
+    void Fight::breakWall( const Told how, const int who, const int part, const int much )
+    {
+        wall[part] = static_cast<uint8_t>( std::max( 0, wall[part] - much ) );
+        if ( !wall[part] && part <= WALL_LOWER )
+            blocked[PART_HEX[part]] = false;
+        add( how, who, -1, part, PART_HEX[part], much, wall[part] );
+    }
+
+    bool Fight::throwAt( const int who, const int part )
+    {
+        static const uint8_t chance[PARTS] = { 60, 60, 60, 60, 30, 15, 15, 7 }; /* of the cyclopes; nobody aims the catapult */
+        int pick = part;
+        if ( part < 0 || !wall[part] || roll( 100 ) >= chance[part] ) {
+            uint8_t all[PARTS];
+            int n = 0;
+            for ( int p = 0; p < PARTS; ++p ) { /* the walls, then the gate, then the towers */
+                if ( n && ( p == THE_GATE || p == TOWER_UPPER ) )
+                    break;
+                if ( wall[p] )
+                    all[n++] = static_cast<uint8_t>( p );
+            }
+            if ( !n )
+                return false;
+            pick = all[roll( n )];
+        }
+        const int luck = roll( 100 );
+        breakWall( TOLD_WALL, who, pick, who < 0 ? luck < 10 ? 0 : luck < 70 ? 1 : 2 : luck < 50 ? 1 : 2 );
+        return true;
+    }
+
+    void Fight::machines()
+    {
+        if ( !siege.fort )
+            return;
+        for ( const int p : { static_cast<int>( TOWER_KEEP ), static_cast<int>( TOWER_UPPER ), static_cast<int>( TOWER_LOWER ) } ) {
+            int j = -1;
+            if ( !wall[p] )
+                continue;
+            const auto before = [&]( const int a, const int b ) { /* those within the walls, then the shooters, then the worthiest */
+                if ( outside( f[a].at ) != outside( f[b].at ) )
+                    return !outside( f[a].at );
+                if ( canShoot( a ) != canShoot( b ) )
+                    return canShoot( a );
+                return worldCreature( f[a].who ).value * f[a].many > worldCreature( f[b].who ).value * f[b].many;
+            };
+            for ( int i = 0; i < count; ++i )
+                if ( f[i].many && !team( i ) && ( j < 0 || before( i, j ) ) )
+                    j = i;
+            if ( j < 0 )
+                return;
+            const int low = p == TOWER_KEEP ? 10 + 2 * siege.built : 6 + siege.built;
+            int sum = ( low + roll( low + 1 ) ) * 3 / 2; /* its attack is 10, and no defense helps */
+            if ( under( j, AIR_SHIELD ) )
+                sum = std::max( 1, sum * effect( j, AIR_SHIELD ) / 100 );
+            add( TOLD_TOWER, -1, j, p, f[j].at );
+            const int killed = hurt( j, sum );
+            add( TOLD_HURT, BY_TOWER, j, f[j].at, f[j].at, sum, killed );
+            if ( over() )
+                return;
+        }
+        throwAt( -1, -1 );
+    }
+
+    /* it is in the moat */
+    void Fight::soak( const int i )
+    {
+        add( TOLD_TRAP, i, -1, 0, f[i].at, 0 );
+        const int sum = SIEGES[siege.type].hurts, killed = hurt( i, sum );
+        add( TOLD_HURT, BY_MOAT, i, f[i].at, f[i].at, sum, killed );
+    }
+
     /* the hexes the one whose turn it is could come to, as far as the field goes */
     void Fight::reach()
     {
@@ -208,6 +347,11 @@ namespace h3
         queue[end++] = static_cast<uint8_t>( from );
         while ( head < end ) {
             const int h = queue[head++];
+            if ( siege.fort > 1 && h != from ) { /* who comes into the moat stops there */
+                const int t = tail( now, h ), was = tail( now );
+                if ( ( h != was && wet( now, h ) ) || ( t >= 0 && t != from && t != was && wet( now, t ) ) )
+                    continue;
+            }
             for ( int d = 0; d < 6; ++d ) {
                 const int to = hexNear( h, d );
                 if ( to < 0 || far[to] != FAR || !stands( now, to ) )
@@ -219,7 +363,7 @@ namespace h3
         }
     }
 
-    void Fight::begin( const FightSide & l, const FightSide & r, const uint8_t what, const bool beach, const uint32_t from )
+    void Fight::begin( const FightSide & l, const FightSide & r, const uint8_t what, const bool beach, const uint32_t from, const Siege & town )
     {
         memset( this, 0, sizeof *this );
         side[0] = l;
@@ -259,6 +403,20 @@ namespace h3
             morale[s] = static_cast<int8_t>( kinds == 1 ? 1 : kinds > 2 ? 2 - kinds : 0 );
             if ( dead && alive )
                 --morale[s];
+        }
+        siege = town;
+        if ( siege.fort ) {
+            for ( int p = 0; p < PARTS; ++p )
+                wall[p] = wallFull( p );
+            for ( const int h : { 12, 45, 62, 112, 147, 165, 29, 78, 130, 182, CATAPULT_HEX } )
+                blocked[h] = true;
+            if ( siege.fort > 1 && SIEGES[siege.type].mines )
+                for ( const uint8_t h : { 11, 28, 44, 61, 77, 111, 129, 146, 164, 181 } )
+                    spot[spots++] = { LAND_MINE, h, 1, { h }, 255, TOWN_MINE, 1 };
+            newRound();
+            if ( !over() )
+                advance();
+            return;
         }
         /* a cliff now and then, then stones till enough of the field is taken */
         int want = 5 + roll( 8 );
@@ -330,6 +488,7 @@ namespace h3
             f[i].answers = static_cast<uint8_t>( does & ANSWERS_ALL ? HERE_ALL : ( does & ANSWERS_TWICE ? 2 : 1 ) + effect( i, COUNTERSTRIKE ) );
         }
         add( TOLD_ROUND, -1, -1, 0, 0, round );
+        machines();
     }
 
     int Fight::next( const bool * acted, const bool * waited, const uint8_t before ) const
@@ -467,6 +626,8 @@ namespace h3
         if ( hates( f[i].who, f[j].who, hate ) )
             up += hate / 100.0;
         if ( shot ? farAway( i, j ) : ( a.does & SHOOTS ) && !( a.does & GOOD_HANDS ) )
+            down /= 2;
+        if ( shot && walled( i, j ) )
             down /= 2;
         if ( const int wall = shot ? AIR_SHIELD : SHIELD; under( j, wall ) )
             down *= effect( j, wall ) / 100.0;
@@ -641,11 +802,27 @@ namespace h3
                 return false;
             t.waited = still = true;
             add( TOLD_WAIT, i, -1, 0, 0 );
+            if ( wet( i, t.at ) || ( tail( i ) >= 0 && wet( i, tail( i ) ) ) )
+                soak( i );
             break;
         case DO_DEFEND:
             t.defends = t.acted = still = true;
             add( TOLD_DEFEND, i, -1, 0, 0 );
+            if ( wet( i, t.at ) || ( tail( i ) >= 0 && wet( i, tail( i ) ) ) )
+                soak( i );
             break;
+        case DO_BREAK: {
+            int part = -1;
+            for ( int p = 0; p < PARTS; ++p )
+                if ( PART_HEX[p] == o.target && wall[p] )
+                    part = p;
+            if ( part < 0 || !canBreak( i ) )
+                return false;
+            t.acted = true;
+            for ( int n = 0; n < ( does & BREAKS_MORE ? 2 : 1 ); ++n )
+                throwAt( i, part );
+            break;
+        }
         case DO_MOVE:
             if ( !hexField( o.to ) || o.to == t.at || !canGo( o.to ) )
                 return false;
@@ -774,6 +951,8 @@ namespace h3
                         v -= worth( j, now, false, 0, alive ) * 0.6;
                 }
                 v -= far[h] * 0.01; /* the nearest of equal ones */
+                if ( h != t.at && ( wet( now, h ) || ( tail( now, h ) >= 0 && wet( now, tail( now, h ) ) ) ) )
+                    v -= std::min<double>( t.many, double( SIEGES[siege.type].hurts ) / worldCreature( t.who ).hp ) * worldCreature( t.who ).value;
                 if ( mad )
                     v = -hexFar( t.at, f[j].at ) - far[h] * 0.01;
                 if ( v > most ) {
@@ -784,6 +963,8 @@ namespace h3
         }
         if ( best.what == DO_STRIKE )
             return best;
+        if ( siege.fort && !mad )
+            return march( best );
         /* nobody is near enough: towards the nearest one */
         int to = -1, way = 1000;
         const bool flies = ( does & FLIES ) != 0;
@@ -805,5 +986,63 @@ namespace h3
         if ( to >= 0 && to != t.at )
             return { DO_MOVE, static_cast<uint8_t>( to ), NO_HEX };
         return best;
+    }
+
+    /* in a siege, when there is nobody to strike: the defenders wait within, the others look for the whole way, through the
+     * moat too; without one they come near the walls, but not into the water */
+    Order Fight::march( const Order & otherwise ) const
+    {
+        const Fighter & t = f[now];
+        const bool flies = ( nature( now ).does & FLIES ) != 0;
+        if ( t.side && !outside( t.at ) )
+            return otherwise;
+        const auto water = [&]( const int h ) {
+            const int b = tail( now, h );
+            return wet( now, h ) || ( b >= 0 && wet( now, b ) );
+        };
+        const auto near = [&]( const int h ) {
+            for ( int j = 0; j < count; ++j )
+                if ( f[j].many && foe( now, j ) && beside( *this, now, h, j ) )
+                    return true;
+            return false;
+        };
+        int to = -1;
+        uint8_t from[HEXES];
+        if ( !flies ) {
+            uint8_t queue[HEXES];
+            int head = 0, end = 0;
+            memset( from, NO_HEX, sizeof from );
+            from[t.at] = t.at;
+            queue[end++] = t.at;
+            while ( head < end && to < 0 ) {
+                const int h = queue[head++];
+                if ( near( h ) )
+                    to = h;
+                for ( int d = 0; d < 6; ++d ) {
+                    const int n = hexNear( h, d );
+                    if ( n < 0 || from[n] != NO_HEX || !stands( now, n ) )
+                        continue;
+                    from[n] = static_cast<uint8_t>( h );
+                    queue[end++] = static_cast<uint8_t>( n );
+                }
+            }
+            /* the last hex of the way that it can come to today */
+            while ( to >= 0 && to != t.at && !canGo( to ) )
+                to = from[to];
+        }
+        if ( to < 0 ) {
+            int way = 100000;
+            for ( int h = 0; h < HEXES; ++h )
+                if ( hexField( h ) && far[h] != FAR && canGo( h ) && !water( h ) )
+                    for ( int j = 0; j < count; ++j )
+                        if ( f[j].many && foe( now, j ) )
+                            if ( const int d = hexFar( h, f[j].at ) * 20 + far[h]; d < way ) {
+                                way = d;
+                                to = h;
+                            }
+        }
+        if ( to < 0 || to == t.at )
+            return otherwise;
+        return { DO_MOVE, static_cast<uint8_t>( to ), NO_HEX };
     }
 }

@@ -1,6 +1,6 @@
 /*
  * pico-heroes3 - battles on the PC: h3battle DATA-DIR MAP OUT-DIR [FROM TO]; FROM -1: the map's part,
- * from 200 on: each three of the creatures, from 300 on: each spell. Many battles that the computer fights with
+ * from 200 on: each three of the creatures, from 300 on: each spell, from 500 on: sieges. Many battles that the computer fights with
  * itself, by the rules alone; then some on the screen, with a look at the picture after every step.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -78,9 +78,9 @@ namespace
         }
         if ( w != WANTS_NOTHING && first == NO_HEX )
             return;
-        const int mana = f.side[me].mana, price = f.price( me, id );
+        const int round = f.round, mana = f.side[me].mana, price = f.price( me, id );
         const bool done = f.castSpell( id, first, second );
-        check( done && f.cast[me] == ( f.cast[me] || f.winner >= 0 ) && f.side[me].mana == mana - price, "a spell is cast", number, id );
+        check( done && ( f.cast[me] || f.winner >= 0 || f.round > round ) && f.side[me].mana == mana - price, "a spell is cast", number, id );
         check( f.tells > 0 && f.tell[0].what == TOLD_CAST && f.tell[0].sum == id, "a spell is told", number, id );
         ++casts[id];
     }
@@ -109,17 +109,20 @@ namespace
         check( f.tells < 160, "too much to tell", number, f.tells );
     }
 
-    void rules( const int battles )
+    /* sieges: every battle is one for a town of the next type */
+    void rules( const int battles, const bool sieges = false )
     {
         static Fight f;
         long rounds = 0, acts = 0, tells = 0;
+        int broken = 0, soaked = 0, towers = 0, walls = 0;
         int wins = 0, longest = 0, most = 0, strikes = 0, shots = 0, waits = 0;
         for ( int n = 0; n < battles; ++n ) {
             FightSide a = {}, b = {};
             const double value = 500.0 * ( 1 + roll( 200 ) );
             someArmy( a, value );
             someArmy( b, value );
-            f.begin( a, b, static_cast<uint8_t>( roll( 9 ) ), !roll( 8 ), static_cast<uint32_t>( n * 7919 + 1 ) );
+            f.begin( a, b, static_cast<uint8_t>( roll( 9 ) ), !roll( 8 ), static_cast<uint32_t>( n * 7919 + 1 ),
+                     sieges ? Siege{ static_cast<uint8_t>( 1 + n / 9 % 3 ), static_cast<uint8_t>( n % 9 ), static_cast<uint8_t>( 5 + roll( 20 ) ) } : Siege{} );
             whole( f, n );
             int k = 0;
             for ( ; f.winner < 0 && k < 5000; ++k ) {
@@ -133,6 +136,14 @@ namespace
                     f.tells = 0;
                 }
                 Order o = f.think();
+                if ( f.canBreak( f.now ) && roll( 2 ) ) {
+                    const Order at = { DO_BREAK, 0, PART_HEX[roll( PARTS )] };
+                    bool there = false;
+                    for ( int p = 0; p < PARTS; ++p )
+                        there |= PART_HEX[p] == at.target && f.wall[p];
+                    if ( there )
+                        o = at;
+                }
                 if ( !roll( 20 ) && !f.f[f.now].waited )
                     o = { DO_WAIT, 0, 0 }, ++waits;
                 uint8_t next[15];
@@ -144,6 +155,12 @@ namespace
                 whole( f, n );
                 most = std::max( most, f.tells );
                 tells += f.tells;
+                for ( int i = 0; i < f.tells; ++i ) {
+                    broken += f.tell[i].what == TOLD_WALL && f.tell[i].sum && !f.tell[i].killed;
+                    soaked += f.tell[i].what == TOLD_HURT && f.tell[i].who == BY_MOAT;
+                    towers += f.tell[i].what == TOLD_TOWER;
+                    walls += o.what == DO_BREAK;
+                }
                 if ( !done )
                     break;
             }
@@ -156,9 +173,11 @@ namespace
             longest = std::max( longest, f.round );
         }
         for ( int id = QUICKSAND; id < SPELLS; ++id )
-            check( casts[id] > ( id == EARTHQUAKE ? -1 : 5 ), "each spell is cast", id, casts[id] );
+            check( casts[id] > ( id == EARTHQUAKE && !sieges ? -1 : 5 ), "each spell is cast", id, casts[id] );
         printf( "%d battles: the left side won %d; %.1f rounds, %d at most; %.1f turns, %d blows, %d shots, %d waits; told %.1f a turn, %d at most\n", battles, wins,
                 double( rounds ) / battles, longest, double( acts ) / battles, strikes, shots, waits, double( tells ) / std::max( acts, 1L ), most );
+        if ( sieges )
+            printf( "  sieges: %d walls broken, %d times into the moat, %d shots of the towers, %d tellings of the cyclopes\n", broken, soaked, towers, walls );
     }
 
     /* each spell, by the numbers of the game's table */
@@ -240,6 +259,55 @@ namespace
         for ( int i = 0; i < 6; ++i )
             f.act( { DO_DEFEND, 0, 0 } );
         check( !f.blocked[93] && !f.spots, "it passes", f.spots );
+    }
+
+    void walls()
+    {
+        static Fight f;
+        const auto begin = [&]( const int who, const int whom, const uint8_t fort, const uint8_t type ) {
+            FightSide a = {}, b = {};
+            for ( int i = 0; i < ARMY; ++i )
+                a.army[i] = b.army[i] = { NOBODY, 0 };
+            a.army[0] = { static_cast<uint16_t>( who ), 1000 };
+            b.army[0] = { static_cast<uint16_t>( whom ), 1000 };
+            a.hero = a.book = true;
+            a.mana = 100;
+            memset( a.spells, 255, sizeof a.spells );
+            f.begin( a, b, 5, false, 5, { fort, type, 10 } );
+            f.cast[0] = false;
+        };
+        int low, high, l2, h2, sum = 0;
+        begin( 2, 0, 3, 0 ); /* archers before a castle */
+        for ( const int p : { WALL_UPPER, WALL_LOWER } )
+            sum += f.wall[p];
+        check( sum == 5 || sum == 6 || sum == 4 || sum == 3, "a castle's walls", sum );
+        check( f.wall[TOWER_KEEP] == 2 && f.wall[TOWER_UPPER] == 2 && f.f[0].many < 1000, "the towers shoot first", f.f[0].many );
+        check( f.walled( 0, 1 ) && !f.walled( 1, 0 ), "the walls hide" );
+        f.guess( 0, 1, true, 0, low, high );
+        memset( f.wall, 0, sizeof f.wall );
+        f.f[0].at = 86, f.f[1].at = 100; /* through the gate that is no more */
+        f.guess( 0, 1, true, 0, l2, h2 );
+        check( !f.walled( 0, 1 ) && ( l2 == low * 2 || l2 == low * 2 + 1 ), "no walls, no loss", low, l2 );
+        begin( 0, 0, 2, 0 );
+        check( !f.wall[TOWER_UPPER] && f.wall[TOWER_KEEP] && f.wall[THE_GATE] == 2 && f.wet( 0, 11 ), "a citadel" );
+        check( !f.stands( 0, GATE_IN ) && !f.stands( 0, GATE_OUT ) && f.stands( 1, GATE_IN ), "the gate knows its own" );
+        f.f[0].at = GATE_BRIDGE;
+        check( !f.stands( 1, GATE_IN ), "somebody is on the bridge" );
+        f.f[0].at = 90;
+        f.f[1].at = GATE_IN;
+        check( f.stands( 0, GATE_OUT ), "the gate is open" );
+        f.f[1].at = 100;
+        f.wall[THE_GATE] = 0;
+        check( f.stands( 0, GATE_IN ), "the gate is broken" );
+        check( f.price( 0, EARTHQUAKE ) > 0 && ( f.now != 0 || !f.cannot( EARTHQUAKE ) ), "an earthquake" );
+        begin( 0, 0, 1, 7 );
+        check( !f.wall[TOWER_KEEP] && !f.wet( 0, 11 ) && f.f[0].many == 1000, "a fort: neither towers nor a moat", f.f[0].many );
+        begin( 0, 0, 2, 7 );
+        check( f.wet( 0, 10 ) && f.wet( 0, GATE_BRIDGE ) && !f.wet( 1, GATE_BRIDGE ), "a broad moat" );
+        begin( 0, 0, 2, 2 );
+        check( f.spots == 10 && f.spot[0].grade == TOWN_MINE && f.spellDamage( LAND_MINE, TOWN_MINE, 1, 0 ) == 150, "the mines" );
+        begin( 0, 0, 0, 0 );
+        check( !f.outside( 100 ) && f.cannot( EARTHQUAKE ), "no walls" );
     }
 
     /* the numbers of the original's texts */
@@ -364,6 +432,8 @@ namespace
             w.army[0][1] = { static_cast<uint16_t>( id == ANIMATE_DEAD ? 56 : 0 ), 3 };
         w.ground = static_cast<uint8_t>( id % 8 );
         w.seed = static_cast<uint32_t>( id * 7919 + 13 );
+        if ( id == EARTHQUAKE )
+            w.siege = { 3, static_cast<uint8_t>( grade ), 10 };
         snprintf( w.name, sizeof w.name, "somebody" );
         wizard( id == HYPNOTIZE ? 30 : 6, grade );
         const size_t memory = memoryNow;
@@ -375,11 +445,6 @@ namespace
         for ( int i = 0; i < 4000 && !battleWaits(); ++i )
             battleStep( 16 );
         const std::string name = "spell" + std::to_string( id );
-        if ( id == EARTHQUAKE ) {
-            check( f.cannot( id ) != nullptr, "an earthquake in the field" );
-            battleClose();
-            return;
-        }
         if ( id == DISPEL || id == CURE )
             open.f[1].turns[WEAKNESS - SHIELD] = 3;
         if ( id == RESURRECTION || id == SACRIFICE || id == ANIMATE_DEAD ) /* most of them fell */
@@ -428,7 +493,14 @@ namespace
         const double value = 2000.0 * ( 1 + roll( 30 ) );
         someArmy( l, value * 1.3 );
         someArmy( r, value );
-        if ( number >= 200 ) { /* each creature in its turn, against its neighbours */
+        const bool siege = number >= 500;
+        if ( siege ) {
+            w.siege = { static_cast<uint8_t>( 3 - ( number - 500 ) / 9 % 3 ), static_cast<uint8_t>( number % 9 ), 12 };
+            w.siege.type = static_cast<uint8_t>( ( number - 500 ) % 9 );
+            l.army[2] = { static_cast<uint16_t>( 94 + number % 2 ), 12 };
+            r.army[1] = { 0, 60 };
+        }
+        if ( number >= 200 && !siege ) { /* each creature in its turn, against its neighbours */
             for ( int i = 0; i < ARMY; ++i )
                 l.army[i] = r.army[i] = { NOBODY, 0 };
             for ( int i = 0; i < 6; ++i )
@@ -441,7 +513,7 @@ namespace
         w.shore = number % 10 == 9;
         w.seed = static_cast<uint32_t>( number * 7919 + 13 );
         snprintf( w.name, sizeof w.name, "somebody" );
-        const bool magic = number % 2 && number < 200;
+        const bool magic = number % 2 && ( number < 200 || siege );
         if ( magic )
             wizard( 5, number % 4 );
         const size_t memory = memoryNow;
@@ -466,7 +538,7 @@ namespace
             battleKey( 'a' );
         const char *title, *text;
         for ( ; battleFight().winner < 0 && steps < 60000; ++steps ) {
-            battleStep( number >= 200 ? 8 : 16 );
+            battleStep( number >= 200 && !siege ? 8 : 16 );
             if ( battleWaits() && magic && !battleFight().cast[0] && !roll( 30 ) ) {
                 const int id = fromBook( a, number, !spells );
                 if ( id >= 0 ) {
@@ -503,9 +575,11 @@ namespace
                     check( strlen( text ) > 40, "a stack's text", number );
             }
             show();
-            if ( steps % ( number >= 200 ? 3 : 7 ) == 0 )
+            if ( siege && ( steps == 60 || steps == 110 || steps == 150 || steps == 400 ) )
+                save( name + "_s" + std::to_string( steps ) );
+            if ( steps % ( number >= 200 && !siege ? 3 : 7 ) == 0 )
                 same( "the picture of the battle", steps, number );
-            if ( steps % 500 == 250 && shots < 7 && !battleWaits() )
+            if ( steps % 500 == 250 && shots < 9 && !battleWaits() )
                 save( name + "_" + std::to_string( ++shots ) );
         }
         const double part = double( stats.drawnPx - drawn ) / std::max( steps, 1 ) / ( GAME_W * GAME_H ) / ( 1 + 1.0 / 7 );
@@ -541,7 +615,7 @@ namespace
     /* ---- the map's part ---- */
     void onMap( const Archives & a, const char * file )
     {
-        int fought[3] = {}, guards = 0, towns = 0;
+        int fought[3] = {}, guards = 0, towns = 0, forts = 0;
         for ( int round = 0; round < 6; ++round ) {
             if ( !screenLoad( a, ADVENTURE, file, true ) || !worldPlays() )
                 return check( false, "the map is loaded again", round );
@@ -568,6 +642,8 @@ namespace
                     if ( f.who != NOBODY )
                         sum += f.many, check( f.many > 0, "an empty stack" );
                 check( town || sum == ( t.amount & ~SAME_AMOUNT ), "how many attack", sum, t.amount );
+                forts += b->siege.fort != 0;
+                check( town ? b->siege.type < 9 && b->siege.fort < 4 && b->siege.built < 40 : !b->siege.fort, "the walls", b->siege.fort, b->siege.built );
                 check( b->ground < 8 && b->name[0], "where it is", b->ground );
                 static Force half[ARMY], none[ARMY];
                 for ( int i = 0; i < ARMY; ++i ) {
@@ -602,7 +678,7 @@ namespace
                 }
             }
         }
-        printf( "on the map: %d battles with creatures, %d for towns; won %d, lost %d, fled %d\n", guards, towns, fought[0], fought[1], fought[2] );
+        printf( "on the map: %d battles with creatures, %d for towns (%d with walls); won %d, lost %d, fled %d\n", guards, towns, forts, fought[0], fought[1], fought[2] );
         check( fought[0] + fought[1] + fought[2], "battles" );
     }
 }
@@ -622,13 +698,16 @@ int main( int argc, char ** argv )
     if ( !from ) {
         numbers();
         spells();
+        walls();
         rules( 3000 );
+        memset( casts, 0, sizeof casts );
+        rules( 3000, true );
     }
     dice = static_cast<uint32_t>( from * 77 + 1000 );
     if ( from < 0 )
         onMap( a, argv[2] );
     for ( int i = from; i >= 0 && i < to; ++i )
-        if ( i >= 300 )
+        if ( i >= 300 && i < 500 )
             oneSpell( a, QUICKSAND + ( i - 300 ) % 60, i < 360 ? 1 : 3 );
         else
             screen( a, i );

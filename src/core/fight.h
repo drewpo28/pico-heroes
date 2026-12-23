@@ -37,7 +37,10 @@ namespace h3
         LIFELESS = 1 << 18,
         CLOUD = 1 << 19, /* its shot hurts those beside too */
         DRAINS = 1 << 20,
-        STARES = 1 << 21
+        STARES = 1 << 21,
+        OVER_WALLS = 1 << 22, /* shoots over them as well */
+        BREAKS = 1 << 23,     /* walls, by its shots */
+        BREAKS_MORE = 1 << 24 /* two at once */
     };
     enum Ward : uint16_t /* against magic: bits */
     {
@@ -82,6 +85,47 @@ namespace h3
     extern const Obstacle OBSTACLES[];
     extern const int OBSTACLE_KINDS;
     extern const int16_t OBSTACLE_TILES[];
+
+    /* ---- sieges ---- */
+    enum Part : uint8_t /* what the catapult can break */
+    {
+        WALL_UPPER,
+        WALL_OVER, /* the gate */
+        WALL_BELOW,
+        WALL_LOWER,
+        THE_GATE,
+        TOWER_UPPER,
+        TOWER_LOWER,
+        TOWER_KEEP,
+        PARTS
+    };
+    constexpr uint8_t PART_HEX[PARTS] = { 29, 78, 130, 182, 96, 12, 183, 50 };
+    constexpr int GATE_OUT = 95, GATE_IN = 96, GATE_BRIDGE = 94, CATAPULT_HEX = 120;
+    enum Piece : uint8_t /* the pictures: the parts first */
+    {
+        BACK_WALL = PARTS,
+        UPPER_STILL,
+        LOWER_STILL,
+        ARCH,
+        MOAT,
+        BANK,
+        BATTLEMENT, /* of the three towers, before their shooters */
+        SHOOTER = BATTLEMENT + 3,
+        PIECES = SHOOTER + 3
+    };
+    struct SiegeFacts
+    {
+        char name[3];
+        uint8_t shooter; /* the creature in the towers */
+        uint8_t hurts;   /* the moat */
+        bool mines;      /* instead of it */
+        bool broad;      /* it is under the bridge too */
+        int16_t at[PIECES][2];
+    };
+    extern const SiegeFacts SIEGES[];
+    /* who hurts, when it is no stack */
+    constexpr uint8_t BY_MAGIC = 255, BY_TOWER = 254, BY_MOAT = 253;
+    constexpr int TOWN_MINE = 4; /* a grade of land mines */
 
     enum Charm : uint8_t /* the spells that matter by name, by their numbers */
     {
@@ -142,7 +186,10 @@ namespace h3
         TOLD_GO,     /* who: a clone is no more */
         TOLD_FADE,   /* who: the spell sum is over */
         TOLD_SPOTS,  /* what lies on the field is another */
-        TOLD_TRAP,   /* who, to, sum: which spell's */
+        TOLD_TRAP,   /* who, to, sum: which spell's, 0: the moat */
+        TOLD_TOWER,  /* from: the tower, whom, to */
+        TOLD_WALL,   /* who: the cyclopes, else the catapult; from: the part, to: its hex, sum: how much, killed: what is left of it */
+        TOLD_QUAKE,  /* the same, by magic */
         TOLD_OVER
     };
     struct Tell
@@ -159,7 +206,8 @@ namespace h3
         DO_STRIKE, /* from the hex to: may be where it stands */
         DO_SHOOT,
         DO_WAIT,
-        DO_DEFEND
+        DO_DEFEND,
+        DO_BREAK /* target: a hex of the walls */
     };
     struct Order
     {
@@ -213,10 +261,13 @@ namespace h3
         uint8_t summons; /* the only spell of the elementals for this battle, 0 */
         uint8_t far[HEXES], by[HEXES]; /* for the one whose turn it is: hexes to go, the hex before */
 
+        Siege siege;
+        uint8_t wall[PARTS]; /* what is left of them */
+
         Tell tell[160]; /* what happened since tells was put to 0 */
         int tells;
 
-        void begin( const FightSide & left, const FightSide & right, uint8_t ground, bool shore, uint32_t seed );
+        void begin( const FightSide & left, const FightSide & right, uint8_t ground, bool shore, uint32_t seed, const Siege & siege = {} );
         bool act( const Order & o ); /* false: it cannot be done, nothing happened */
         Order think() const;         /* what the computer would do */
         void flee();                 /* the attacker leaves the field */
@@ -237,6 +288,16 @@ namespace h3
         bool canShoot( int i ) const; /* has shots, and nobody is beside */
         bool canStrike( int from, int target ) const; /* the one whose turn it is, its head on from */
         bool farAway( int i, int j ) const; /* half the damage for the distance */
+        bool walled( int i, int j ) const;  /* and for the walls */
+        bool gateOpen() const;              /* somebody stands in it */
+        bool gateHolds( int side ) const;   /* and lets nobody of this side through */
+        bool wet( int i, int hex ) const;   /* the moat would hurt it there */
+        bool canBreak( int i ) const;       /* walls */
+        uint8_t wallFull( int part ) const  /* unbroken; 0: a tower without a shooter */
+        {
+            return !siege.fort ? 0 : part <= WALL_LOWER ? ( siege.fort == 3 ? 3 : 2 ) : part == THE_GATE || siege.fort == 3 || ( siege.fort == 2 && part == TOWER_KEEP ) ? 2 : 0;
+        }
+        bool outside( int hex ) const;      /* of the walls' line */
         int order( uint8_t * to, int most ) const; /* those who go next */
         /* the damage of i to j: the least and the most */
         void guess( int i, int j, bool shot, int walked, int & low, int & high ) const;
@@ -266,6 +327,11 @@ namespace h3
         int spotAt( int hex ) const;
 
     private:
+        void machines(); /* the towers and the catapult, before all others */
+        bool throwAt( int who, int part ); /* false: nothing is left to break */
+        void breakWall( Told how, int who, int part, int much );
+        void soak( int i );
+        Order march( const Order & otherwise ) const;
         uint32_t dice();
         int roll( int n );
         void add( Told what, int who, int whom, int from, int to, int sum = 0, int killed = 0 );

@@ -185,7 +185,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS, 1.4 ms a frame, worst 7): opens in 2.5 s with 3.0 MB left; a stack's
    move, a blow, the computer playing for both, the result with a victory and with a retreat, the losses on the map, the
    hero who fled in the tavern. A screenshot through the probe takes about a second: what flies is smeared in it, not on
-   the screen. NOT hw-tested: shots, a defeat to the end, fourteen kinds of creatures at once, a town's garrison,
+   the screen. NOT hw-tested: shots, a defeat to the end, fourteen kinds of creatures at once,
    more than one hero.
    There are: the order by speed, waiting and defending, answers, wide and flying ones, shots and what the distance takes,
    morale and luck of the creatures, home ground, stones and cliffs, 22 of the creatures' abilities (`tools/battle.py`
@@ -194,7 +194,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    2026-12-23 the way ended beside them). `build-host/h3battle`: 3000 battles by the rules, the screen after steps, all
    creatures in turn, the map's part.
    Spells in battles (`cast` the rules, the field's part in `battle`): C or the book's button, then a target; Esc: not
-   now. All the spells of battle but Earthquake, which wants walls. Once a round; the price, the strength and whether one
+   now. All the spells of battle, Earthquake in a siege only. Once a round; the price, the strength and whether one
    or all are touched go by the hero's school of magic; sorcery, resistance, immunities, protections, the mirror. What
    lies on a stack shows by the colour of its number and in its window. The risen (but by those spells that raise for
    good), the clones and the elementals are not in the army afterwards. hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS): the
@@ -202,11 +202,25 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    the spell points on the map afterwards. The worst frame while Fortune was cast was 63 ms (probably its pictures read
    from the card). All other spells NOT hw-tested; on the PC `h3battle` does each of the 60 at the basic and the expert
    level, compares numbers, and mixes them into every other of the 3000 battles.
+   Sieges (`fight` and `battle` too; `tools/siege.py` makes `siege.inc` out of VCMI's files): a town with a fort is stormed.
+   Walls in four parts, the gate, two towers and the keep, each whole, damaged or broken; a citadel adds the keep's shooter
+   and the moat, a castle both towers and stronger walls. The towers and then the catapult act at the start of a round. The moat
+   stops, hurts and takes 3 of defense; the Tower has mines in its place. The gate opens for the defenders only. Shots over
+   the walls do half (not those of mages, enchanters and sharpshooters); cyclopes throw at the walls by a click on them.
+   hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS, 1.5 ms a frame, once 53 ms): opens in 1.7-2.4 s with 3.0 MB left; the forts of the Fortress and
+   the Stronghold, the catapult, a breach and the way through it, the victory, the town taken. The towers' shots, the moat's picture and
+   the cyclopes were seen in a build where each fort was a castle and the hero had cyclopes: no map has such a town near
+   the start. NOT hw-tested: the harm of the moat, mines, the gate opening, Earthquake, the other seven towns' walls, a defeat.
+   On the PC `h3battle` plays 3000 sieges by the rules besides the battles; its numbers from 500 are sieges on the screen: the
+   town's type is (n - 500) % 9, by nines a castle, a citadel, a fort.
+   Garrisons: neutral towns grow weekly by VCMI's rule. Towns of the other colours put the creatures they have for hire into the
+   garrison, at the start and weekly: a stand-in until there is a computer player.
+   Not there in sieges: Ballistics and aiming the catapult, hitting the catapult.
    Not there: the computer casts nothing (nor does it for the player), Bloodlust has no picture, what creatures cast (stone
    gaze, curse, poison, blindness, the phoenix...), heroes' specialities and artifacts in the numbers, war
-   machines, sieges (a town's garrison fights in the open field), tactics, surrender, creatures that join or flee,
+   machines but the catapult, tactics, surrender, creatures that join or flee,
    levels (the experience is only counted), sound.
-4. Spells on the map, sieges, blacksmith, shipyard; levels, saves, the AI, sound.
+4. Spells on the map, blacksmith, shipyard; levels, saves, the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

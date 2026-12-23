@@ -150,6 +150,12 @@ namespace h3
     int worldWanderers( int * to = nullptr ); /* those on the map; to: room for WANDERING */
     void worldSelect( int hero );
     /* ---- battles ---- */
+    struct Siege
+    {
+        uint8_t fort;  /* 0: there are no walls, 1 fort, 2 citadel, 3 castle */
+        uint8_t type;  /* the town's */
+        uint8_t built; /* how many buildings, without the improved ones: the towers' strength */
+    };
     struct Battle
     {
         Force army[2][ARMY]; /* the chosen hero's and the other side's */
@@ -157,6 +163,7 @@ namespace h3
         uint8_t ground;      /* where it is */
         bool shore;
         uint32_t seed;
+        Siege siege;
         char name[64]; /* of the other side */
     };
     enum Outcome

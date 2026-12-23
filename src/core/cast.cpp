@@ -95,7 +95,7 @@ namespace h3
 
     int Fight::guard( const int i ) const
     {
-        return std::max( 0, worldCreature( f[i].who ).defense + side[f[i].side].defense + effect( i, STONE_SKIN ) + effect( i, PRAYER ) - f[i].rays );
+        return std::max( 0, worldCreature( f[i].who ).defense + side[f[i].side].defense + effect( i, STONE_SKIN ) + effect( i, PRAYER ) - f[i].rays - ( siege.fort > 1 && ( wet( i, f[i].at ) || ( tail( i ) >= 0 && wet( i, tail( i ) ) ) ) ? 3 : 0 ) );
     }
 
     int Fight::strength( const int i, const int j, const bool shot ) const
@@ -141,13 +141,17 @@ namespace h3
             return "The hero has cast a spell in this round already";
         if ( s.mana < price( mine(), id ) )
             return "There are not enough spell points";
-        if ( id == EARTHQUAKE )
+        if ( id == EARTHQUAKE ) {
+            for ( const uint8_t w : wall )
+                if ( w )
+                    return mine() ? "These are the hero's own walls" : nullptr;
             return "There are no walls here to be broken";
+        }
         if ( magic( id ).way == SUMMON && summons && summons != id )
             return "Elementals of another kind are here already";
         if ( ( magic( id ).way == SUMMON || id == CLONE ) && count == FIGHTERS )
             return "There is no place for more of them";
-        if ( wants( id ) != WANTS_NOTHING || magic( id ).way == SCATTER || magic( id ).way == SUMMON )
+        if ( wants( id ) != WANTS_NOTHING || id == EARTHQUAKE || magic( id ).way == SCATTER || magic( id ).way == SUMMON )
             return nullptr;
         for ( int i = 0; i < count; ++i )
             if ( f[i].many && takes( id, grade( mine(), id ), i )
@@ -320,14 +324,14 @@ namespace h3
         case CLEAR: {
             int n;
             const int s = spotAt( hex );
-            return stoneAt( hex, all, n ) >= 0 || ( s >= 0 && ( g == 3 || ( g == 2 && spot[s].id == FIRE_WALL ) ) );
+            return stoneAt( hex, all, n ) >= 0 || ( s >= 0 && spot[s].grade != TOWN_MINE && ( g == 3 || ( g == 2 && spot[s].id == FIRE_WALL ) ) );
         }
         case BURST:
             return true;
         case WALL: {
             const int n = area( id, g, hex, all );
             for ( int i = 0; i < n; ++i )
-                if ( !hexField( all[i] ) || blocked[all[i]] || at( all[i] ) >= 0 || spotAt( all[i] ) >= 0 )
+                if ( !hexField( all[i] ) || blocked[all[i]] || ( siege.fort && ( all[i] == GATE_OUT || all[i] == GATE_IN ) ) || at( all[i] ) >= 0 || spotAt( all[i] ) >= 0 )
                     return false;
             return n == ( g > 1 ? 3 : 2 ) && spots < SPOTS;
         }
@@ -341,7 +345,7 @@ namespace h3
         if ( !aims( id, hex ) || !hexField( to ) )
             return false;
         if ( id == TELEPORT )
-            return to != f[at( hex )].at && stands( at( hex ), to );
+            return to != f[at( hex )].at && stands( at( hex ), to ) && ( !siege.fort || grade( mine(), id ) == 3 || outside( to ) == outside( hex ) );
         const int j = at( to ), d = lying( hex, mine() );
         return j >= 0 && j != d && team( j ) == mine() && takes( id, grade( mine(), id ), j );
     }
@@ -352,6 +356,8 @@ namespace h3
     {
         const Spell & p = worldSpell( id );
         const Nature & n = nature( j );
+        if ( g == TOWN_MINE )
+            return SIEGES[siege.type].hurts;
         double sum = ( side[s].power * p.power + p.effect[g] ) * ( 100 + 5 * side[s].sorcery ) / 100.0;
         static const uint8_t from[4] = { FROM_EARTH, FROM_WATER, FROM_FIRE, FROM_AIR };
         int part = 100;
@@ -482,7 +488,13 @@ namespace h3
             if ( s.id == LAND_MINE )
                 add( TOLD_SPOTS, -1, -1, 0, 0 );
         }
-        return stop || !f[i].many;
+        bool in = false;
+        if ( siege.fort > 1 && f[i].many )
+            for ( const int h : { static_cast<int>( f[i].at ), tail( i ) } )
+                in |= h >= 0 && h != from && h != tail( i, from ) && wet( i, h );
+        if ( in )
+            soak( i );
+        return stop || in || !f[i].many;
     }
 
     void Fight::fade()
@@ -668,7 +680,7 @@ namespace h3
         case SCATTER:
             for ( int left = g < 2 ? 4 : g == 2 ? 6 : 8, tries = 0; left && tries < 500 && spots < SPOTS; ++tries ) {
                 const int h = roll( HEXES );
-                if ( !hexField( h ) || blocked[h] || at( h ) >= 0 || spotAt( h ) >= 0 )
+                if ( !hexField( h ) || blocked[h] || at( h ) >= 0 || spotAt( h ) >= 0 || ( siege.fort && ( h == GATE_OUT || h == GATE_IN ) ) )
                     continue;
                 spot[spots++] = { static_cast<uint8_t>( id ), static_cast<uint8_t>( h ), 1, { static_cast<uint8_t>( h ) }, 255, static_cast<uint8_t>( g ), static_cast<uint8_t>( me ) };
                 --left;
@@ -684,7 +696,20 @@ namespace h3
             add( TOLD_SPOTS, -1, -1, 0, 0 );
             break;
         }
-        case WITHOUT:
+        case WITHOUT: /* the earthquake */
+            for ( int n = g < 2 ? 2 : g + 1; n; --n ) {
+                int have = 0, pick;
+                for ( const uint8_t w : wall )
+                    have += w != 0;
+                if ( !have )
+                    break;
+                pick = roll( have );
+                for ( int p = 0; p < PARTS; ++p )
+                    if ( wall[p] && !pick-- ) {
+                        breakWall( TOLD_QUAKE, -1, p, 1 );
+                        break;
+                    }
+            }
             break;
         }
         if ( over() )

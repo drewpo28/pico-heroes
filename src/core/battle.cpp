@@ -21,6 +21,7 @@ namespace h3
         constexpr int FIELD_H = 556, HEX_W = 45, HEX_H = 52;
         constexpr int RESULT_X = 165, RESULT_Y = 19, OKAY_X = RESULT_X + 384, OKAY_Y = RESULT_Y + 505;
         constexpr int FRAME_MS = 75, IDLE_MS = 160;
+        constexpr int ROCK_X = 233, ROCK_Y = 167; /* in the catapult's picture, when it throws */
 
         enum Move : uint8_t /* the groups of a creature's DEF */
         {
@@ -197,6 +198,13 @@ namespace h3
             Sprite *sight[2], *flies;
             Sprite *laid[4], *blast; /* what lies on the field, and a mine's */
             Sprite * wand;
+            Image piece[PIECES], worn[PARTS][2]; /* a siege: whole, then broken a little and wholly; the gate: open and broken */
+            uint8_t wall[PARTS];                 /* as they are to be seen now */
+            uint8_t stood[FIGHTERS], goes;       /* the hexes where they are seen, and where one goes to */
+            bool open_;                          /* the gate */
+            Actor tower[3], engine;              /* the shooters, by TOWER_UPPER.., and the catapult */
+            Sprite *arrow, *rock, *boom, *dust;
+            bool arc;                            /* what flies is a stone */
             Spot spot[SPOTS];     /* as they are to be seen now */
             int spots;
             uint32_t pause; /* before the next one goes */
@@ -331,6 +339,7 @@ namespace h3
         void put( const int i, const int hex )
         {
             Actor & a = t.actor[i];
+            t.stood[i] = static_cast<uint8_t>( hex );
             int x, y;
             place( i, hex, a.left, x, y );
             a.is.x = static_cast<int16_t>( x );
@@ -518,7 +527,7 @@ namespace h3
         /* ---- what lies on the field ---- */
         void spotPlace( const Spot & p, const int k, Sprite *& s, int & x, int & y )
         {
-            s = t.laid[p.id - QUICKSAND];
+            s = p.grade == TOWN_MINE ? nullptr : t.laid[p.id - QUICKSAND]; /* nobody shows him the town's mines */
             corner( p.hex[k], x, y );
             if ( s ) {
                 x += HEX_W / 2 - s->fullW / 2;
@@ -568,6 +577,62 @@ namespace h3
             }
         }
 
+        /* ---- the walls ---- */
+        const Image * wallNow( const int p )
+        {
+            const uint8_t full = t.fight.wallFull( p );
+            if ( p == THE_GATE )
+                return !t.wall[p] ? &t.worn[p][1] : t.open_ ? &t.worn[p][0] : nullptr;
+            return t.wall[p] >= full ? &t.piece[p] : t.wall[p] && p <= WALL_LOWER ? &t.worn[p][0] : t.wall[p] ? &t.piece[p] : &t.worn[p][1];
+        }
+        void drawWall( const Band & b, const int p )
+        {
+            const auto & at = SIEGES[t.fight.siege.type].at;
+            if ( const Image * const i = p < PARTS ? wallNow( p ) : &t.piece[p]; i && i->px )
+                i->draw( b, at[p][0], at[p][1] );
+            const int k = p - TOWER_UPPER;
+            if ( k < 0 || k > 2 || !t.wall[p] )
+                return;
+            const Actor & a = t.tower[k]; /* his feet are behind the battlement, and it hides no more than these */
+            drawActor( b.cut( a.is.x, a.is.y, 450, 232 ), a );
+            t.piece[BATTLEMENT + k].draw( b, at[BATTLEMENT + k][0], at[BATTLEMENT + k][1] );
+        }
+        void touchWall( const int p )
+        {
+            const Image & i = p == THE_GATE ? t.worn[p][0] : t.piece[p];
+            touch( SIEGES[t.fight.siege.type].at[p][0], SIEGES[t.fight.siege.type].at[p][1], i.w, i.h );
+            if ( p >= TOWER_UPPER )
+                touch( t.tower[p - TOWER_UPPER].is.x, t.tower[p - TOWER_UPPER].is.y, 450, 232 );
+        }
+        /* the part that is seen at a point, -1 */
+        int wallAt( const int x, const int y )
+        {
+            for ( int p = 0; p < PARTS && t.fight.siege.fort; ++p ) {
+                const Image * i = p == THE_GATE ? &t.piece[ARCH] : wallNow( p );
+                const auto & at = SIEGES[t.fight.siege.type].at[p == THE_GATE ? static_cast<int>( ARCH ) : p];
+                const int u = x - at[0], v = y - at[1];
+                if ( t.wall[p] && i && i->px && u >= 0 && v >= 0 && u < i->w && v < i->h && i->px[v * i->w + u] != PAL_BLACK )
+                    return p;
+            }
+            return -1;
+        }
+        void gateLook()
+        {
+            const Fight & f = t.fight;
+            bool open = false;
+            if ( !f.siege.fort )
+                return;
+            for ( int i = 0; i < f.count; ++i )
+                if ( !t.actor[i].dead && !t.actor[i].hidden )
+                    for ( const int h : { static_cast<int>( t.stood[i] ), f.tail( i, t.stood[i] ) } )
+                        open |= h == GATE_OUT || h == GATE_IN;
+            open |= t.goes == GATE_OUT || t.goes == GATE_IN;
+            if ( open == t.open_ )
+                return;
+            t.open_ = open;
+            touchWall( THE_GATE );
+        }
+
         void drawBattle( const Band & b )
         {
             const Fight & f = t.fight;
@@ -589,6 +654,10 @@ namespace h3
                 for ( int i = 0; i < f.count; ++i ) /* those who lie are under those who stand */
                     if ( t.actor[i].dead )
                         drawActor( b, t.actor[i] );
+                const bool walls = f.siege.fort != 0;
+                if ( walls )
+                    for ( const int p : { static_cast<int>( THE_GATE ), static_cast<int>( TOWER_UPPER ) } )
+                        drawWall( b, p );
                 for ( int r = 0; r < HEX_ROWS; ++r ) {
                     const int low = -139 + 42 * r;
                     for ( int i = 0; i < f.stones; ++i )
@@ -598,12 +667,29 @@ namespace h3
                             draw( b, *t.stones[i], 0, x, y + 42 - 42 * OBSTACLES[f.stone[i].kind].h );
                         }
                     drawSpots( b, false, r );
-                    for ( int i = 0; i < f.count; ++i ) {
-                        const Actor & a = t.actor[i];
-                        if ( !a.dead && !a.hidden && ( a.is.y > low - 42 || !r ) && ( a.is.y <= low || r == HEX_ROWS - 1 ) )
-                            drawActor( b, a );
+                    /* those before the wall, the wall, those behind it */
+                    static const uint8_t pieces[HEX_ROWS] = { WALL_UPPER, 255, UPPER_STILL, WALL_OVER, 255, 255, ARCH, WALL_BELOW, 255, LOWER_STILL, WALL_LOWER };
+                    static const uint8_t hexes[HEX_ROWS] = { 12, 0, 45, 62, 0, 0, 112, 130, 0, 165, 182 };
+                    const bool wall = walls && pieces[r] != 255;
+                    int from = 0, y;
+                    if ( wall )
+                        corner( hexes[r], from, y );
+                    if ( walls && r == CATAPULT_HEX / HEX_COLS )
+                        drawActor( b, t.engine );
+                    for ( int part = 0; part < 1 + wall; ++part ) {
+                        for ( int i = 0; i < f.count; ++i ) {
+                            const Actor & a = t.actor[i];
+                            if ( !a.dead && !a.hidden && ( a.is.y > low - 42 || !r ) && ( a.is.y <= low || r == HEX_ROWS - 1 ) && ( !wall || ( a.is.x + 225 > from + HEX_W / 2 ) == ( part == 1 ) ) )
+                                drawActor( b, a );
+                        }
+                        if ( wall && !part )
+                            drawWall( b, pieces[r] );
                     }
+                    if ( walls && r == 7 )
+                        drawWall( b, TOWER_KEEP );
                 }
+                if ( walls )
+                    drawWall( b, TOWER_LOWER );
                 for ( int i = 0; i < f.count; ++i )
                     drawPlate( b, t.actor[i] );
                 drawFlashes( b );
@@ -691,7 +777,9 @@ namespace h3
                         snprintf( dead, sizeof dead, " %d %s perish%s.", l.killed, nameOf( l.whom, l.killed ), l.killed == 1 ? "es" : "" );
                     const int many = l.who < t.fight.count ? t.actor[l.who].is.many : 0;
                     if ( l.who >= t.fight.count ) {
-                        if ( l.sum )
+                        if ( l.who == BY_TOWER || l.who == BY_MOAT )
+                            say( "%s does %d damage to the %s.%s", l.who == BY_TOWER ? "The tower" : "The moat", l.sum, nameOf( l.whom, 2 ), dead );
+                        else if ( l.sum )
                             say( "The magic does %d damage to the %s.%s", l.sum, nameOf( l.whom, 2 ), dead );
                         else
                             say( "%d %s are sacrificed", l.killed, nameOf( l.whom, l.killed ) );
@@ -705,7 +793,9 @@ namespace h3
 
         void shoot( const Tell & l, const int kind )
         {
-            Actor & a = t.actor[l.who];
+            const bool tower = l.what == TOLD_TOWER;
+            Actor & a = tower ? t.tower[l.from - TOWER_UPPER] : t.actor[l.who];
+            t.arc = false;
             const int sign = a.left ? -1 : 1;
             int x, y;
             t.shot.x0 = a.is.x + ( a.left ? 228 : 222 ) + sign * ( ( kind == 1 ? 0 : -25 ) + a.offset[kind][0] );
@@ -714,7 +804,7 @@ namespace h3
             t.shot.x1 = x + 225;
             t.shot.y1 = y + 225;
             const double dx = t.shot.x1 - t.shot.x0, dy = t.shot.y1 - t.shot.y0;
-            t.shot.s = t.shots[l.who];
+            t.shot.s = tower ? t.arrow : t.shots[l.who];
             t.shot.ray = !t.shot.s;
             t.shot.left = dx < 0;
             const uint32_t took = t.shot.ray ? 200 : static_cast<uint32_t>( std::sqrt( dx * dx + dy * dy ) / 2.0 );
@@ -811,10 +901,26 @@ namespace h3
                 }
         }
 
+        const char * partName( const int p )
+        {
+            return p == THE_GATE ? "The gate" : p == TOWER_KEEP ? "The keep" : p > THE_GATE ? "A tower" : "A wall";
+        }
+        /* where a stone hits; the part looks as it does then at once */
+        void boom( const Tell & l, const uint32_t from )
+        {
+            Sprite * const s = l.sum ? t.boom : t.dust;
+            int x, y;
+            corner( l.to, x, y );
+            flash( s, x + HEX_W / 2 - s->fullW / 2, l.sum ? y + HEX_H / 2 - s->fullH / 2 : y + HEX_H - s->fullH, from );
+            t.flash[t.flashes - 1].each = 60;
+            t.wall[l.from] = static_cast<uint8_t>( l.killed );
+            touchWall( l.from );
+        }
+
         /* false: it takes longer yet */
         bool show( const Tell & l )
         {
-            Actor * const a = l.who < t.fight.count ? &t.actor[l.who] : nullptr;
+            Actor * const a = l.what == TOLD_TOWER ? &t.tower[l.from - TOWER_UPPER] : l.what == TOLD_WALL && l.who >= t.fight.count ? &t.engine : l.who < t.fight.count ? &t.actor[l.who] : nullptr;
             const bool begins = !t.begun;
             t.begun = true;
             const auto next = [&]() -> const Tell * { return t.event + 1 < t.fight.tells ? &t.fight.tell[t.event + 1] : nullptr; };
@@ -825,6 +931,7 @@ namespace h3
                 corner( l.from, x0, y0 );
                 corner( l.to, x1, y1 );
                 const bool fly = l.what == TOLD_FLY;
+                t.goes = l.to;
                 if ( begins ) {
                     if ( x1 != x0 )
                         a->left = x1 < x0;
@@ -844,6 +951,7 @@ namespace h3
                 if ( t.at < took )
                     return false;
                 t.at -= took;
+                t.goes = NO_HEX;
                 a->is.many = l.many;
                 const Tell * const n = next();
                 if ( !n || n->who != l.who || n->what != l.what ) {
@@ -855,12 +963,14 @@ namespace h3
                 return true;
             }
             case TOLD_STRIKE:
+            case TOLD_TOWER:
             case TOLD_SHOOT: {
-                const bool shot = l.what == TOLD_SHOOT;
+                const bool tower = l.what == TOLD_TOWER, shot = l.what == TOLD_SHOOT || tower;
                 if ( begins ) {
-                    const int dx = middle( l.whom ) - middle( l.who ), up = row( l.to ) - row( l.from );
-                    const Fighter & f = t.fight.f[l.who];
-                    if ( dx )
+                    const int dx = middle( l.whom ) - ( tower ? a->is.x + 225 : middle( l.who ) ),
+                              up = tower ? ( 86 + 42 * row( l.to ) - ( a->is.y + 225 ) ) / 42 : row( l.to ) - row( l.from );
+                    const Fighter & f = t.fight.f[tower ? l.whom : l.who];
+                    if ( dx && !tower )
                         face( l.who, f.at, dx < 0 );
                     if ( !shot && dx )
                         face( l.whom, t.fight.f[l.whom].at, dx > 0 );
@@ -911,6 +1021,62 @@ namespace h3
                         put( i, n && n->what == TOLD_FLY && n->who == i ? n->from : t.fight.f[i].at );
                     }
                 return true;
+            }
+            case TOLD_WALL: {
+                const bool engine = a == &t.engine;
+                int x, y;
+                corner( l.to, x, y );
+                if ( begins ) {
+                    const Group * const g = groupOf( *a, SHOT + 1 );
+                    play( *a, SHOT + 1, engine ? 80 : std::max( 40, FRAME_MS * a->attack / 100 ) );
+                    const int n = g ? g->count : 1;
+                    t.hitAt = static_cast<uint32_t>( a->each * ( engine ? 3 : std::min<int>( a->climax ? a->climax : n / 2, n - 1 ) ) );
+                    t.end = static_cast<uint32_t>( a->each * n );
+                    t.hit = false;
+                }
+                Sprite * const s = engine ? t.rock : t.shots[l.who];
+                if ( !t.hit && t.at >= t.hitAt ) {
+                    if ( !t.shot.on ) {
+                        t.shot = { true, false, a->is.x + ( engine ? ROCK_X : 247 + a->offset[1][0] ), a->is.y + ( engine ? ROCK_Y : 265 + a->offset[1][1] ), x + HEX_W / 2, y + HEX_H / 2, 0, t.at, t.at + 900, false, s, -1000, 0 };
+                        t.arc = true;
+                    }
+                    touchShot();
+                    if ( t.at < t.shot.till ) {
+                        /* the original's curve: 0.005 x^2 + b x + c through both ends */
+                        const double k = double( t.at - t.shot.from ) / ( t.shot.till - t.shot.from ), w = t.shot.x1 - t.shot.x0, u = w * k;
+                        t.shot.x = static_cast<int>( t.shot.x0 + u ) - s->fullW / 2;
+                        t.shot.y = static_cast<int>( t.shot.y0 + 0.005 * u * ( u - w ) + ( t.shot.y1 - t.shot.y0 ) * k ) - s->fullH / 2;
+                        t.shot.frame = static_cast<int>( t.at / 60 ) % s->frames;
+                        touchShot();
+                        return false;
+                    }
+                    t.shot.on = false;
+                    t.hit = true;
+                    boom( l, t.at );
+                    t.end = std::max<uint32_t>( t.end, t.at + 60 * ( l.sum ? t.boom : t.dust )->frames );
+                    say( !l.sum ? "The shot does no harm to the walls" : l.killed ? "%s is damaged" : "%s is destroyed!", partName( l.from ) );
+                }
+                if ( t.hit )
+                    flashStep();
+                if ( !t.hit || t.at < t.end )
+                    return false;
+                t.flashes = 0;
+                break;
+            }
+            case TOLD_QUAKE: {
+                if ( begins ) {
+                    t.end = 60 * t.boom->frames;
+                    for ( int e = t.event; e < t.fight.tells && t.fight.tell[e].what == TOLD_QUAKE; ++e )
+                        boom( t.fight.tell[e], 0 );
+                    say( "The walls tremble" );
+                }
+                flashStep();
+                if ( t.at < t.end )
+                    return false;
+                while ( next() && next()->what == TOLD_QUAKE )
+                    ++t.event;
+                t.flashes = 0;
+                break;
             }
             case TOLD_DRAIN:
                 if ( begins ) {
@@ -1003,7 +1169,7 @@ namespace h3
             }
             case TOLD_TRAP: {
                 if ( begins ) {
-                    say( l.sum == QUICKSAND ? "The %s sink into the quicksand" : l.sum == LAND_MINE ? "The %s step on a land mine!" : "The %s are burnt by the wall of fire", nameOf( l.who, 2 ) );
+                    say( !l.sum ? t.fight.siege.type == 3 ? "The %s come into the lava" : "The %s come into the moat" : l.sum == QUICKSAND ? "The %s sink into the quicksand" : l.sum == LAND_MINE ? "The %s step on a land mine!" : "The %s are burnt by the wall of fire", nameOf( l.who, 2 ) );
                     put( l.who, l.to );
                     if ( l.sum == LAND_MINE )
                         flashAt( t.blast, l.to, 0, true, 0 );
@@ -1142,9 +1308,15 @@ namespace h3
             a.frame = 0;
             const int hex = hexAt( x, y ), at = hex < 0 ? -1 : f.at( hex );
             a.about = at;
-            if ( !battleWaits() || hex < 0 )
+            if ( !battleWaits() )
                 return;
             const int now = f.now;
+            if ( const int p = t.spell || at >= 0 || !f.canBreak( now ) ? -1 : wallAt( x, y ); p >= 0 ) {
+                a = { 16, true, { DO_BREAK, 0, PART_HEX[p] }, -1, -1, -1, 0, {} };
+                return;
+            }
+            if ( hex < 0 )
+                return;
             if ( t.spell ) {
                 const bool second = t.first != NO_HEX;
                 if ( at < 0 && ( t.spell == RESURRECTION || t.spell == ANIMATE_DEAD || t.spell == SACRIFICE ) && !second )
@@ -1165,7 +1337,7 @@ namespace h3
                 return;
             }
             if ( at >= 0 && f.canShoot( now ) ) {
-                a = { static_cast<uint8_t>( f.farAway( now, at ) ? 15 : 3 ), true, { DO_SHOOT, f.f[now].at, static_cast<uint8_t>( hex ) }, at, -1, -1, 0, {} };
+                a = { static_cast<uint8_t>( f.farAway( now, at ) || f.walled( now, at ) ? 15 : 3 ), true, { DO_SHOOT, f.f[now].at, static_cast<uint8_t>( hex ) }, at, -1, -1, 0, {} };
                 return;
             }
             if ( at >= 0 ) { /* from the side the pointer is at, or the nearest to it that can be come to */
@@ -1233,6 +1405,8 @@ namespace h3
             else if ( t.spell && ( t.over_ < 0 || t.over_ >= BUTTONS ) )
                 snprintf( s, sizeof s, "%s: choose %s, Esc: not now", worldSpell( t.spell ).name,
                           t.first != NO_HEX ? t.spell == TELEPORT ? "where to" : "the sacrifice" : f.wants( t.spell ) == WANTS_HEX ? "a place" : f.wants( t.spell ) == WANTS_STONE ? "an obstacle" : "a target" );
+            else if ( a.act && a.order.what == DO_BREAK )
+                snprintf( s, sizeof s, "Shoot at the walls" );
             else if ( a.act && a.order.what == DO_MOVE )
                 snprintf( s, sizeof s, "%s the %s here", f.nature( f.now ).does & FLIES ? "Fly" : "Move", nameOf( f.now, f.f[f.now].many ) );
             else if ( a.act ) {
@@ -1317,6 +1491,7 @@ namespace h3
         void readMoves( const Lod & lod, const int first )
         {
             uint32_t n = 0;
+            const bool towers = !first && t.fight.siege.fort;
             if ( first == t.fight.count )
                 return;
             uint8_t * const p = lod.load( "cranim.txt", n );
@@ -1340,9 +1515,9 @@ namespace h3
                         ++c;
                     c += *c == '\t';
                 }
-                for ( int f = first; f < t.fight.count; ++f )
-                    if ( t.fight.f[f].who == who ) {
-                        Actor & a = t.actor[f];
+                for ( int f = first; f < t.fight.count + 3 * towers; ++f )
+                    if ( ( f < t.fight.count ? static_cast<int>( t.fight.f[f].who ) : static_cast<int>( SIEGES[t.fight.siege.type].shooter ) ) == who ) {
+                        Actor & a = f < t.fight.count ? t.actor[f] : t.tower[f - t.fight.count];
                         a.walk = static_cast<uint16_t>( std::max( 20.0, v[1] * 100 ) );
                         a.attack = static_cast<uint16_t>( std::max( 20.0, v[2] * 100 ) );
                         for ( int o = 0; o < 6; ++o )
@@ -1391,6 +1566,12 @@ namespace h3
         {
             baked = 0;
             Image & k = t.back;
+            if ( t.fight.siege.fort )
+                for ( const int p : { static_cast<int>( MOAT ), static_cast<int>( BANK ), static_cast<int>( BACK_WALL ) } ) {
+                    const auto & at = SIEGES[t.fight.siege.type].at[p];
+                    t.piece[p].draw( { k.px, k.w, 0, 0, k.w, k.h }, at[0], at[1] );
+                    t.piece[p].drop();
+                }
             for ( int h = 0; h < HEXES; ++h ) {
                 int x, y, from, to;
                 if ( !hexField( h ) )
@@ -1481,7 +1662,11 @@ namespace h3
         side[0].sorcery = h.sorcery;
         memcpy( side[0].magic, h.magic, sizeof h.magic );
         memcpy( side[0].spells, h.spells, sizeof h.spells );
-        t.fight.begin( side[0], side[1], what.ground, what.shore, what.seed );
+        t.fight.begin( side[0], side[1], what.ground, what.shore, what.seed, what.siege );
+        const Siege & siege = t.fight.siege;
+        const SiegeFacts & walls = SIEGES[siege.type];
+        memset( t.stood, NO_HEX, sizeof t.stood );
+        t.goes = NO_HEX;
         snprintf( t.left, sizeof t.left, "%s", h.name );
         snprintf( t.right, sizeof t.right, "%.31s", what.name );
 
@@ -1489,10 +1674,34 @@ namespace h3
                                                   { "rgh", "rgh", "rgh" },    { "sub", "sub", "sub" }, { "lava", "lava", "lava" }, { "deck", "deck", "deck" } };
         char name[16];
         snprintf( t.field, sizeof t.field, "cmbk%s.pcx", what.shore ? "bch" : fields[std::min<int>( what.ground, 8 )][what.seed / 7 % 3] );
+        if ( siege.fort )
+            snprintf( t.field, sizeof t.field, "sg%sback.pcx", walls.name );
         lastError = nullptr;
         /* the largest pictures first: they take the most memory while they are unpacked */
         bool ok = paletteBegin() && t.back.load( a.pictures, t.field ) && t.result.load( a.pictures, "cpresult.pcx" ) && t.bar.load( a.pictures, "cbar.pcx" )
                   && t.plate.load( a.pictures, "cmnumwin.pcx" );
+        /* the walls: whole, worn and broken */
+        static const char * const pieces[PIECES] = { "wa6", "wa4", "wa3", "wa1", "drw", "tw2", "tw1", "man", "tpw", "wa5", "wa2", "arch", "moat", "mlip", "tw2c", "tw1c", "manc" };
+        for ( int p = 0; ok && siege.fort && p < SHOOTER; ++p ) {
+            if ( walls.at[p][0] < 0 || ( siege.fort == 1 && ( p == MOAT || p == BANK ) ) )
+                continue;
+            const auto one = [&]( Image & to, const char * end ) {
+                snprintf( name, sizeof name, "sg%s%s%s.pcx", walls.name, pieces[p], end );
+                ok = ok && to.load( a.pictures, name, true );
+            };
+            if ( p == BACK_WALL )
+                one( t.piece[p], siege.type == 1 || ( siege.type >= 4 && siege.type <= 6 ) ? "1" : "l" );
+            else if ( p >= PARTS )
+                one( t.piece[p], "" );
+            else {
+                if ( p != THE_GATE )
+                    one( t.piece[p], "1" );
+                if ( p <= THE_GATE )
+                    one( t.worn[p][0], "2" );
+                one( t.worn[p][1], p <= THE_GATE ? "3" : "2" );
+            }
+            alive();
+        }
         portraitName( h.id, name, sizeof name, true );
         ok = ok && t.face.load( a.pictures, name );
         Image & cliff = t.cliff;
@@ -1513,6 +1722,21 @@ namespace h3
                 ok = ( t.shots[i] = spriteLoad( a.sprites, name ) ) != nullptr;
             }
             alive();
+        }
+        if ( ok && siege.fort ) {
+            const auto one = [&]( Sprite *& to, const char * def ) { ok = ok && ( to = get( def ) ) != nullptr; };
+            one( t.engine.s, "smcata" );
+            one( t.rock, "smcatx" );
+            one( t.boom, "sgexpl" );
+            one( t.dust, "csgrck" );
+            if ( siege.fort > 1 ) {
+                for ( Actor & o : t.tower )
+                    one( o.s, CREATURE_DEF[walls.shooter] );
+                if ( NATURES[walls.shooter].missile != 255 )
+                    one( t.arrow, MISSILES[NATURES[walls.shooter].missile] );
+            }
+            if ( walls.mines && siege.fort > 1 )
+                one( t.blast, "c09spf3" );
         }
         static const uint8_t face[BUTTONS] = { 3, 1, 2, 4, 5, 6, 7 };
         for ( int i = 0; ok && i < BUTTONS; ++i ) {
@@ -1544,6 +1768,11 @@ namespace h3
             lastError = nullptr;
             for ( Image * i : { &t.back, &t.result, &t.bar, &t.plate, &t.face, &cliff } )
                 i->remap();
+            for ( Image & i : t.piece )
+                i.remap();
+            for ( auto & two : t.worn )
+                for ( Image & i : two )
+                    i.remap();
             ok = !lastError && t.back.px;
         }
         if ( !ok ) {
@@ -1575,7 +1804,7 @@ namespace h3
             hold( o );
             o.ms = 97 * i;
             put( i, t.fight.f[i].at );
-            o.is.many = t.fight.f[i].many;
+            o.is.many = t.fight.f[i].was;
             settle( o );
         }
         t.hero.is.x = -43;
@@ -1583,7 +1812,27 @@ namespace h3
         t.hero.rest = 4000;
         play( t.hero, 0, 100, false );
         settle( t.hero );
-        t.fight.tells = 0; /* the first round needs no words */
+        for ( int p = 0; p < PARTS && siege.fort; ++p )
+            t.wall[p] = t.fight.wallFull( p );
+        if ( siege.fort ) {
+            Actor & e = t.engine;
+            e.is.x = -160;
+            e.is.y = 155;
+            hold( e );
+            settle( e );
+            for ( int k = 0; k < 3; ++k ) {
+                Actor & o = t.tower[k];
+                o.left = true;
+                o.rest = 3000 + 900 * k;
+                o.is.x = walls.at[SHOOTER + k][0];
+                o.is.y = walls.at[SHOOTER + k][1];
+                hold( o );
+                if ( o.s )
+                    settle( o );
+            }
+        }
+        else
+            t.fight.tells = 0; /* the first round needs no words */
         say( "%s against %s", t.left, t.right );
         sceneCover( drawBattle );
         return true;
@@ -1597,6 +1846,11 @@ namespace h3
         spellDrop();
         for ( Image * i : { &t.back, &t.result, &t.bar, &t.plate, &t.good, &t.ill, &t.face } )
             i->drop();
+        for ( Image & i : t.piece )
+            i.drop();
+        for ( auto & two : t.worn )
+            for ( Image & i : two )
+                i.drop();
         cacheSize( 0 );
         spritesRelease( t.mark );
         paletteBack( t.palette );
@@ -1631,6 +1885,8 @@ namespace h3
                     play( a, FIDGET, 110 );
             }
         }
+        for ( Actor * const a : { &t.tower[0], &t.tower[1], &t.tower[2], &t.engine } )
+            a->ms += t.fight.siege.fort ? ms : 0;
         t.at += ms;
         while ( t.event < t.fight.tells ) {
             if ( !show( t.fight.tell[t.event] ) )
@@ -1672,6 +1928,12 @@ namespace h3
                 play( t.hero, 0, 100, false );
         }
         settle( t.hero );
+        for ( int k = 0; k < 3; ++k )
+            if ( t.tower[k].s && t.wall[TOWER_UPPER + k] )
+                settle( t.tower[k] );
+        if ( t.engine.s )
+            settle( t.engine );
+        gateLook();
     }
 
     void battleMouse( const int x, const int y, const bool click, const bool held )

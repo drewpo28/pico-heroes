@@ -798,6 +798,47 @@ namespace h3
             return has & f.there;
         }
 
+        void join( Force * a, const int who, const int many )
+        {
+            Force * to = nullptr;
+            for ( int i = ARMY; i-- && many > 0; )
+                if ( a[i].who == NOBODY || a[i].who == who )
+                    to = !to || a[i].who == who || to->who != who ? &a[i] : to;
+            if ( to )
+                *to = { static_cast<uint16_t>( who ), static_cast<uint16_t>( std::min( ( to->who == who ? to->many : 0 ) + many, 9999 ) ) };
+        }
+        /* the towns of the other colours: nobody plays for them yet, so what is for hire there goes into the garrison by itself */
+        void rivalGuard( Town & t )
+        {
+            for ( int l = 0; l < LEVELS; ++l ) {
+                join( t.guard, TOWNS[t.type].creature[l][t.has >> ( DWELLING_UP + l ) & 1], t.pool[l] );
+                t.pool[l] = 0;
+            }
+        }
+        /* nobody's towns, once a week, as VCMI has it: some of one level, the later the higher */
+        void neutralGuard( Town & t, const int week )
+        {
+            static const uint8_t most[LEVELS] = { 2, 5, 9, 14, 18, 21, 27 };
+            if ( random( 100 ) >= ( t.has & bit( FORT ) ? 80 : 40 ) )
+                return;
+            int sum = 0, level = 0;
+            for ( int i = 0; i < 3; ++i )
+                sum += random( std::min( week, 9 ) + 1 );
+            while ( sum > most[level] )
+                ++level;
+            const uint16_t * const kinds = TOWNS[t.type].creature[level];
+            int who = kinds[0];
+            for ( const Force & f : t.guard )
+                if ( f.who == kinds[1] )
+                    who = kinds[1];
+            join( t.guard, who, creature[who].growth );
+            t.pool[level] = static_cast<uint16_t>( std::max( 0, t.pool[level] - creature[who].growth ) );
+            if ( who == kinds[0] && random( 100 ) < 5 )
+                for ( Force & f : t.guard )
+                    if ( f.who == who )
+                        f.who = kinds[1];
+        }
+
         bool makeTowns( const Lod & lod )
         {
             int n = 0;
@@ -987,6 +1028,15 @@ namespace h3
             return false;
         }
 
+        Siege siegeOf( const Town & t )
+        {
+            const auto has = [&]( const int id ) { return t.has >> id & 1; };
+            Siege s = { static_cast<uint8_t>( has( CASTLE ) ? 3 : has( CITADEL ) ? 2 : has( FORT ) ? 1 : 0 ), t.type, 0 };
+            for ( int id = 0; id < BUILDINGS; ++id )
+                s.built = static_cast<uint8_t>( s.built + ( has( id ) && TOWNS[t.type].after[id] == NOTHING ) );
+            return s;
+        }
+
         /* with wild creatures, or for a town; at: the tile it is about */
         void attack( const int i, const int x, const int y, const bool here )
         {
@@ -999,6 +1049,7 @@ namespace h3
             if ( n >= 0 ) {
                 memcpy( battle.army[1], town[n].guard, sizeof battle.army[1] );
                 snprintf( battle.name, sizeof battle.name, "%s", town[n].name );
+                battle.siege = siegeOf( town[n] );
             }
             else {
                 noArmy( battle.army[1] );
@@ -1427,6 +1478,9 @@ namespace h3
         if ( plays ) {
             w.now = 0;
             newWeek();
+            for ( int i = 0; i < towns; ++i )
+                if ( town[i].owner < 8 && town[i].owner != w.player && !guarded( town[i].guard ) )
+                    rivalGuard( town[i] );
         }
         static const int start[5][RESOURCES] = {
             { 30, 15, 30, 15, 15, 15, 30000 }, { 20, 10, 20, 10, 10, 10, 20000 }, { 15, 7, 15, 7, 7, 7, 15000 }, { 10, 4, 10, 4, 4, 4, 10000 }, {} };
@@ -1564,6 +1618,8 @@ namespace h3
             t.built = false;
             for ( int l = 0; l < LEVELS && w.day % 7 == 0; ++l )
                 t.pool[l] = static_cast<uint16_t>( std::min( t.pool[l] + worldGrowth( t, l ), 9999 ) );
+            if ( w.day % 7 == 0 && t.owner != w.player )
+                t.owner < 8 ? rivalGuard( t ) : neutralGuard( t, 1 + w.day / 7 );
         }
         tell( w.day % 7 ? "Day %d" : "Day %d: a new week, creatures wait in the dwellings", w.day + 1 );
         sameWay();
