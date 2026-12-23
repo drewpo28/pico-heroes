@@ -42,6 +42,9 @@ namespace h3
         uint8_t id;       /* 0..155: the portrait */
         uint8_t skill[4]; /* attack, defense, power, knowledge */
         int mana;
+        bool book;         /* of magic: without it no spell is learnt */
+        uint8_t wisdom;    /* 0..3: spells up to the second level, the third... */
+        uint8_t spells[9]; /* a bit for each he knows */
         char name[24], rank[24];
         Force army[ARMY];
         Step path[256];
@@ -58,6 +61,22 @@ namespace h3
     };
     constexpr int CREATURES = 145;
 
+    constexpr int SPELLS = 70, GUILD = 5, SCROLLS = 6, BOOK_COST = 500;
+    enum School /* bits */
+    {
+        EARTH = 1,
+        WATER = 2,
+        FIRE = 4,
+        AIR = 8
+    };
+    struct Spell
+    {
+        char name[28], brief[24];
+        uint8_t level, schools, cost; /* cost: without knowledge of its school */
+        bool battle;                  /* else it is for the map */
+        uint8_t chance[9];            /* in the guilds, by the town's type */
+    };
+
     struct Town
     {
         uint16_t thing;
@@ -67,6 +86,7 @@ namespace h3
         uint64_t has;        /* a bit a Building */
         uint16_t pool[LEVELS]; /* creatures for hire */
         Force guard[ARMY];
+        uint8_t spells[GUILD][SCROLLS]; /* what the guild has or will have, by levels; 255: nothing */
         char name[24];
     };
 
@@ -163,6 +183,13 @@ namespace h3
     bool marketRate( int markets, int give, int want, int & gives, int & gets );
     int worldMarkets(); /* in the player's towns */
     bool worldDeal( int give, int want, int times );
+    /* ---- magic ---- */
+    const Spell & worldSpell( int id );
+    void worldSpellAbout( const Lod & texts, int id, char * to, uint32_t size );
+    int worldGuild( const Town & t );                 /* its level, 0: none */
+    int worldScrolls( const Town & t, int level );    /* how many spells the level (0..4) has */
+    bool worldKnows( const Hero & h, int spell );
+    bool worldBuyBook( int hero ); /* he is in a town with a guild; its spells are learnt at once */
     void worldResource( int r, char * name, uint32_t size );
     void worldLine( const Lod & texts, const int * lines, int count, char * to, uint32_t each ); /* of the game's general texts */
     BuildState worldBuildState( const Town & t, int id );

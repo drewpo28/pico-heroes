@@ -76,6 +76,11 @@ namespace h3
             {
                 return ab ? u16() : u8();
             }
+            void bits( uint8_t ( &to )[9] ) /* a bit a spell */
+            {
+                for ( uint8_t & b : to )
+                    b = static_cast<uint8_t>( u8() );
+            }
             int idSize() const
             {
                 return ab ? 2 : 1;
@@ -176,8 +181,14 @@ namespace h3
                     skip( 4 );
                 if ( flag() )
                     skip( 1 );
-                if ( flag() )
-                    skip( u32() * 2 );
+                if ( flag() ) {
+                    extra.ownSkills = true;
+                    for ( uint32_t n = u32(); n && !bad; --n ) {
+                        const uint32_t skill = u8(), level = u8();
+                        if ( skill == 7 )
+                            extra.wisdom = static_cast<uint8_t>( std::min<uint32_t>( level, 3 ) );
+                    }
+                }
                 if ( flag() )
                     army();
                 skip( 1 );
@@ -189,13 +200,19 @@ namespace h3
                     skip( 1 );
                 }
                 if ( sod ) {
-                    if ( flag() )
-                        skip( 9 );
+                    if ( flag() ) {
+                        extra.ownSpells = true;
+                        bits( extra.spells );
+                    }
                     if ( flag() )
                         skip( 4 );
                 }
-                else if ( ab )
-                    skip( 1 );
+                else if ( ab ) {
+                    const uint32_t spell = u8(); /* 254: his usual one, 255: none */
+                    extra.ownSpells = spell != 254;
+                    if ( spell < 72 )
+                        extra.spells[spell / 8] = static_cast<uint8_t>( 1 << spell % 8 );
+                }
                 skip( 16 );
                 return owner;
             }
@@ -218,8 +235,8 @@ namespace h3
                 else
                     extra.fort = flag();
                 if ( ab )
-                    skip( 9 );
-                skip( 9 );
+                    bits( extra.spells );
+                bits( extra.never );
                 for ( uint32_t n = u32(); n && !bad; --n ) {
                     event();
                     skip( 6 + 14 + 4 );
@@ -329,8 +346,10 @@ namespace h3
             skip( 31 );
             if ( ab )
                 skip( sod ? 18 : 17 );
-            if ( sod )
-                skip( 9 + 4 );
+            if ( sod ) {
+                bits( map.noSpells );
+                skip( 4 );
+            }
             for ( uint32_t k = u32(); k && !bad; --k ) {
                 text();
                 text();

@@ -7,4 +7,5 @@
 namespace h3
 {
 #include "towns.inc"
+#include "heroes.inc"
 }

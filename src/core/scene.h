@@ -49,8 +49,10 @@ namespace h3
     int viewY();
     int viewZ();
     void viewHero(); /* the hero in the middle */
-    /* a screen shown for a while over the map, which stays as it was; nullptr: the map again */
-    void sceneCover( void ( *draw )( const Band & ) );
+    /* a screen shown for a while over the map, which stays as it was; nullptr: the map again. Gives what was there */
+    using Cover = void ( * )( const Band & );
+    Cover sceneCover( Cover draw );
+    void sceneUnder( const Band & b ); /* for a cover that leaves some of the map to be seen */
     void cacheGive( uint32_t bytes ); /* cacheSize() of so much or less, as the memory allows */
     bool tileAt( int x, int y, int & tx, int & ty ); /* under a point of the 800x600 screen; false: not on the map */
     /* the frame of cradvntr.def for a point of the 800x600 screen; its spot is the pixel that points */

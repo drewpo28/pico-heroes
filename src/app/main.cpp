@@ -5,7 +5,7 @@
  * original game; HoMM2 is an image of its own (src/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
  * H the next hero, U the level under, Enter goes, F or F12 figures, Esc the menu; in a town T the
- * tavern, B the market. In the list of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
+ * tavern, B the market, G the guild of magic; C the hero's spells. In the list of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -15,6 +15,8 @@
 
 #include "../board/receive.h"
 #include "../board/screen.h"
+#include "../core/book.h"
+#include "../core/guild.h"
 #include "../core/mainmenu.h"
 #include "../core/meet.h"
 #include "../core/paint.h"
@@ -171,12 +173,14 @@ namespace
     /* ---- the game ---- */
     int inTown = -1; /* its number; -1: on the map */
     bool meeting;    /* two heroes, over the map */
+    bool inGuild;    /* over the town */
+    bool reading;    /* the book of spells, over the map */
     h3::Figure strip[] = { { "FPS", "", 80 }, { "Processor", "", 126 }, { "Picture", "", 110 }, { "Memory", "", 126 }, { "Card", "", 118 }, { "", "", 80 } };
     bool stripNew;
 
     void over( const h3::Band & b )
     {
-        if ( figures && !meeting )
+        if ( figures && !meeting && !inGuild )
             h3::stripDraw( b, inTown >= 0 ? h3::townBar() : h3::sceneBar(), strip, sizeof strip / sizeof strip[0] );
         if ( cursor ) {
             int x, y;
@@ -193,14 +197,14 @@ namespace
         if ( cursor ) {
             static int was;
             int x, y;
-            pointing = inTown >= 0 || meeting ? 0 : h3::pointerFrame( input.x, input.y );
+            pointing = inTown >= 0 || meeting || reading ? 0 : h3::pointerFrame( input.x, input.y );
             h3::pointerSpot( pointing, x, y );
             const h3::Frame & f = cursor->frame[pointing];
             o[n++] = { static_cast<int16_t>( input.x * 4 / 5 + f.x - x ), static_cast<int16_t>( input.y * 4 / 5 + f.y - y ), static_cast<int16_t>( f.w ),
                        static_cast<int16_t>( f.h ), pointing != was };
             was = pointing;
         }
-        const bool strips = figures && !meeting; /* there it would need the other palette's bar */
+        const bool strips = figures && !meeting && !inGuild; /* there it would need the other palette's bar */
         if ( strips || had )
             o[n++] = { 0, 0, SCREEN_W, h3::STRIP_H, stripNew || had != strips };
         had = strips;
@@ -462,6 +466,93 @@ namespace
             say( "Heroes", h3::lastError ? h3::lastError : "The meeting could not be shown." );
     }
 
+    void enterGuild()
+    {
+        const h3::Town & t = h3::worldTown( inTown );
+        const h3::World & w = h3::world();
+        int who = h3::worldVisitor( t );
+        if ( who < 0 || w.list[who].book )
+            who = h3::worldKeeper( t );
+        if ( who >= 0 && !w.list[who].book ) {
+            const int line = w.have[h3::GOLD] < h3::BOOK_COST ? 214 : 215;
+            char text[240];
+            h3::worldLine( archives.pictures, &line, 1, text, sizeof text );
+            bool buys = false;
+            windowed( [&] { buys = !menuAsk( w.list[who].name, text, line == 215 ? "Yes" : "Okay", line == 215 ? "No" : nullptr ) && line == 215; } ); /* 0: the first button */
+            if ( buys )
+                h3::worldBuyBook( who );
+        }
+        cursor = nullptr;
+        show();
+        const uint64_t from = time_us_64();
+        inGuild = h3::guildOpen( archives, inTown );
+        printf( "h3: the guild of magic: %lu ms%s%s\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), inGuild ? "" : ", ", inGuild ? "" : h3::lastError );
+        h3::touchAll();
+        showNew();
+        if ( !inGuild )
+            say( t.name, h3::lastError ? h3::lastError : "The guild could not be shown." );
+    }
+
+    void guildControl()
+    {
+        inputPoll( false );
+        bool done = false;
+        for ( int i = 0; i < input.keyCount; ++i )
+            done |= input.keys[i] == KEY_ESC || input.keys[i] == KEY_ENTER || input.keys[i] == 0x58;
+        h3::guildMouse( input.x, input.y, input.click, input.held );
+        const char *title, *text;
+        if ( h3::guildSays( title, text ) )
+            say( title, text );
+        if ( !done && !h3::guildDone() )
+            return;
+        cursor = nullptr;
+        inGuild = false;
+        h3::guildClose();
+        showNew();
+    }
+
+    void openBook()
+    {
+        const h3::Hero & h = h3::world().hero();
+        if ( !h.book ) {
+            say( h.name, "This hero has no book of magic. One is sold in a town with a guild of magic." );
+            return;
+        }
+        cursor = nullptr;
+        show();
+        const uint64_t from = time_us_64();
+        reading = h3::bookOpen( archives );
+        printf( "h3: the book of spells: %lu ms%s%s\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), reading ? "" : ", ", reading ? "" : h3::lastError );
+        cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+        h3::touchAll();
+        if ( !reading )
+            say( h.name, h3::lastError ? h3::lastError : "The book could not be shown." );
+    }
+
+    void bookControl()
+    {
+        inputPoll( false );
+        bool done = false;
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            done |= k == KEY_ESC || k == KEY_ENTER || k == 0x58 || k == KEY_C;
+            if ( k == KEY_LEFT || k == KEY_RIGHT )
+                h3::bookTurn( k == KEY_LEFT ? -1 : 1 );
+            else if ( k == KEY_UP || k == KEY_DOWN )
+                h3::bookSchool( k == KEY_UP ? -1 : 1 );
+        }
+        h3::bookMouse( input.x, input.y, input.click, input.wheel );
+        const char *title, *text;
+        if ( h3::bookSays( title, text ) )
+            say( title, text );
+        if ( !done && !h3::bookDone() )
+            return;
+        cursor = nullptr;
+        reading = false;
+        h3::bookClose();
+        cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+    }
+
     void meetControl()
     {
         inputPoll( false );
@@ -499,7 +590,7 @@ namespace
             h3::worldGo();
             break;
         case h3::PANEL_SPELLS:
-            say( "Spell book", "The hero knows no spells: this version has none yet." );
+            openBook();
             break;
         case h3::PANEL_SCENARIO:
             scenario();
@@ -535,6 +626,8 @@ namespace
             return press( h3::PANEL_END );
         case KEY_H:
             return press( h3::PANEL_NEXT );
+        case KEY_C:
+            return press( h3::PANEL_SPELLS );
         case KEY_U:
             return press( h3::PANEL_LEVEL );
         case KEY_Z:
@@ -628,6 +721,8 @@ namespace
                 h3::townTavern();
             else if ( k == KEY_B )
                 h3::townMarket();
+            else if ( k == KEY_G )
+                h3::townGuild();
             else if ( k == KEY_F || k == KEY_F12 )
                 figures = !figures;
         }
@@ -638,6 +733,8 @@ namespace
         const int next = h3::townNext();
         if ( next == -2 )
             leaveTown();
+        else if ( next == -3 )
+            enterGuild();
         else if ( next >= 0 )
             enterTown( next );
     }
@@ -731,7 +828,7 @@ namespace
         screenPointer( false );
         figures = settings.figures;
         inTown = armed = -1;
-        meeting = false;
+        meeting = inGuild = reading = false;
         show();
         screenPalette( h3::palette );
         uint64_t last = time_us_64(), second = last;
@@ -747,6 +844,10 @@ namespace
             last += ( now - last ) / 1000 * 1000; /* the rest counts the next time */
             if ( meeting )
                 meetControl();
+            else if ( inGuild )
+                guildControl();
+            else if ( reading )
+                bookControl();
             else if ( inTown >= 0 ) {
                 townControl();
                 h3::townStep( ms );

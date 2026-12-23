@@ -772,10 +772,12 @@ namespace h3
             cacheSize( 512 * 1024 );
     }
 
-    void sceneCover( void ( *draw )( const Band & ) )
+    Cover sceneCover( const Cover draw )
     {
+        const Cover was = cover;
         cover = draw;
         touchAll();
+        return was;
     }
 
     const Image & sceneBar()
@@ -925,6 +927,14 @@ namespace h3
             for ( int y = 0; y < b.h; ++y )
                 memset( b.px + y * b.stride, 0, b.w );
         }
+    }
+
+    void sceneUnder( const Band & b )
+    {
+        const Cover over = cover;
+        cover = nullptr;
+        drawPiece( b );
+        cover = over;
     }
 
     void screenDraw( const Band & b )

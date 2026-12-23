@@ -155,7 +155,18 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    pictures is in the memory at a time). The rates are the original's table, by the player's markets;
    `h3town` checks all nine columns and trades each resource for each. NOT hw-tested: dragging the slider,
    several markets. Not there: giving to other players, artifacts, the trading posts on the map.
-4. Mage guild and spells, blacksmith, shipyard; battles, saves, the AI, sound.
+   The guild of magic (`guild`, with a palette of its own over the town; G in the town), the book of spells
+   (`book`, in the map's palette; C on the map): hw-confirmed 2026-12-23 (DV, 252 MHz): the guild opens in 1.6 s,
+   the book in 0.5; a spell's text, the question about the book with both answers, learning at the gate, the
+   bookmarks. NOT hw-tested: levels above the first, the library, spell points after a night, turning pages.
+   `build-host/h3magic` checks these on the PC.
+   Spells come to the guilds by the chances of `sptraits.txt`, the map's own lists first. Who stands at the
+   gate or in the garrison learns them if he has a book (500 gold) and enough wisdom: levels 1 and 2 without it.
+   A night there gives all spell points. The heroes' first spells and wisdom are `heroes.inc`, made by
+   `tools/heroes.py` out of VCMI's files. The guild's picture is 24-bit: 2 MB while it loads, 7.6 MB in all at
+   most on 42 maps. Not there: casting, schools of magic, the Conflux's Aurora, shrines, the settings a SoD
+   map has for heroes that do not stand on it.
+4. Casting spells, blacksmith, shipyard; battles, saves, the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

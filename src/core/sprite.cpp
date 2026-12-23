@@ -701,9 +701,16 @@ namespace h3
 
     /* ---- pictures ---- */
 
-    bool Image::load( const Lod & lod, const char * name )
+    /* the colour of the holes in the game's pictures */
+    static bool isHole( const uint8_t * rgb )
+    {
+        return !rgb[0] && rgb[1] == 255 && rgb[2] == 255;
+    }
+
+    bool Image::load( const Lod & lod, const char * name, const bool withHoles )
     {
         drop();
+        holes = withHoles;
         uint32_t size = 0;
         raw = lod.load( name, size );
         if ( !raw )
@@ -727,7 +734,7 @@ namespace h3
             for ( uint32_t i = 0; i < n; ++i )
                 ++used[p[i]];
             for ( int i = 0; i < 256; ++i )
-                if ( used[i] )
+                if ( used[i] && !( holes && isHole( p + n + i * 3 ) ) )
                     paletteCount( p[n + i * 3], p[n + i * 3 + 1], p[n + i * 3 + 2], used[i] );
         }
         alive();
@@ -751,7 +758,7 @@ namespace h3
         else if ( px ) {
             uint8_t lut[256];
             for ( int i = 0; i < 256; ++i )
-                lut[i] = paletteQuick( p[n + i * 3], p[n + i * 3 + 1], p[n + i * 3 + 2] );
+                lut[i] = holes && isHole( p + n + i * 3 ) ? PAL_BLACK : paletteQuick( p[n + i * 3], p[n + i * 3 + 1], p[n + i * 3 + 2] ); /* that gives no PAL_BLACK */
             for ( uint32_t i = 0; i < n; ++i )
                 px[i] = lut[p[i]];
         }
@@ -773,7 +780,12 @@ namespace h3
     void Image::draw( const Band & b, const int x, const int y ) const
     {
         const Band c = b.cut( x, y, w, h );
-        if ( px && c.w )
+        if ( px && c.w && holes )
+            for ( int i = 0; i < c.h; ++i )
+                for ( int k = 0; k < c.w; ++k )
+                    if ( const uint8_t v = px[( c.y + i - y ) * w + c.x + k - x]; v != PAL_BLACK )
+                        c.px[i * c.stride + k] = v;
+        if ( px && c.w && !holes )
             for ( int i = 0; i < c.h; ++i )
                 memcpy( c.px + i * c.stride, px + ( c.y + i - y ) * w + ( c.x - x ), c.w );
     }

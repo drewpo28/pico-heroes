@@ -29,6 +29,10 @@ namespace h3
         bool custom, fort; /* a town: bits say what is built; without them, is there a fort */
         uint8_t bits[6];
         uint8_t hero; /* its number, 255: any */
+        bool ownSpells, ownSkills; /* a hero's are the map's, not his usual ones */
+        uint8_t wisdom;            /* 0..3, with ownSkills */
+        uint8_t spells[9];         /* bits: a hero's, or what a town's guild must have */
+        uint8_t never[9];          /* and what it must not */
     };
     constexpr uint16_t NO_EXTRA = 0xFFFF;
 
@@ -60,6 +64,7 @@ namespace h3
         bool alsoUsual = true;  /* all enemies defeated is a victory too */
         uint8_t team[8] = {};   /* 255: nobody's friend */
         uint8_t heroes[20] = {}; /* a bit for each that may be hired */
+        uint8_t noSpells[9] = {}; /* a bit for each that is not in this game */
         char name[64] = "";
         Tile * tile = nullptr;
         Kind * kind = nullptr;

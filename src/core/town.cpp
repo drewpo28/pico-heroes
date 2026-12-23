@@ -702,6 +702,10 @@ namespace h3
                 openShop();
                 return;
             }
+            if ( id < TAVERN ) {
+                t.next = -3;
+                return;
+            }
             if ( id >= VILLAGE_HALL && id <= CAPITOL ) {
                 go( HALL );
                 return;
@@ -717,7 +721,7 @@ namespace h3
             }
             char name[64], about[480];
             worldBuilding( here(), id, name, sizeof name, about, sizeof about );
-            const bool later = id < TAVERN || id == SHIPYARD || id == BLACKSMITH;
+            const bool later = id == SHIPYARD || id == BLACKSMITH;
             snprintf( t.says, sizeof t.says, "%s%s", about, later ? "\n\nIt stands here, but nothing can be done in it yet in this version." : "" );
             tell( name, t.says );
         }
@@ -1478,6 +1482,14 @@ namespace h3
                 go( STREET );
             openShop();
         }
+    }
+
+    void townGuild()
+    {
+        if ( !worldGuild( here() ) )
+            status( "There is no guild of magic in this town" );
+        else if ( t.window == NONE )
+            t.next = -3;
     }
 
     int townNext()

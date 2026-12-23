@@ -154,8 +154,8 @@ namespace h3
         int w = 0, h = 0;
         uint8_t * px = nullptr;
         uint8_t * raw = nullptr;
-        bool deep = false;
-        bool load( const Lod & lod, const char * name );
+        bool deep = false, holes = false; /* holes: its cyan is not drawn */
+        bool load( const Lod & lod, const char * name, bool withHoles = false );
         void remap();
         void drop();
         void draw( const Band & b, int x, int y ) const;

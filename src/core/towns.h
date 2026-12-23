@@ -64,4 +64,11 @@ namespace h3
     extern const TownPlace PLACES[];
     extern const TownFacts TOWNS[];
     extern const char CREATURE_DEF[][9]; /* by the creature's number, "": none */
+
+    struct HeroFacts
+    {
+        uint8_t spell; /* he has a book with it at the start; 255: no book */
+        uint8_t wisdom; /* 0..3 */
+    };
+    extern const HeroFacts HEROES[156];
 }

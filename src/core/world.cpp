@@ -128,10 +128,11 @@ namespace h3
         };
         Text names, artifacts, resources, mines, common, special, dwellings, people, ranks;
         Creature * creature; /* CREATURES */
+        Spell * spell;       /* SPELLS */
         uint16_t ( *cost )[BUILDINGS][RESOURCES]; /* by the town's type */
         Town * town;
         int towns, entered = -1, met = -1;
-        uint32_t tavernSeed; /* its own, so that the rest does not depend on it */
+        uint32_t tavernSeed, spellSeed; /* their own, so that the rest does not depend on them */
 
         int random( const int n )
         {
@@ -606,6 +607,113 @@ namespace h3
             return true;
         }
 
+        /* the lines with a level: first those for the map, then those for battles; then what creatures do */
+        bool readSpells( const Lod & lod )
+        {
+            Text t = {};
+            t.load( lod, "sptraits.txt" );
+            spell = static_cast<Spell *>( bigAlloc( SPELLS * sizeof( Spell ) ) );
+            if ( !t.p || !spell ) {
+                t.drop();
+                return false;
+            }
+            memset( spell, 0, SPELLS * sizeof( Spell ) );
+            int n = 0;
+            for ( uint32_t i = 0; i < t.n && n < SPELLS; ) {
+                Spell s = {};
+                char c[32];
+                uint32_t k = 0;
+                int column = 0;
+                for ( bool quoted = false; i < t.n; ++i ) {
+                    const char ch = static_cast<char>( t.p[i] );
+                    if ( ch == '"' )
+                        quoted = !quoted;
+                    else if ( quoted || ( ch != '\t' && ch != '\n' ) ) {
+                        if ( k + 1 < sizeof c && ch != '\r' )
+                            c[k++] = ch;
+                    }
+                    else {
+                        c[k] = 0;
+                        const int v = atoi( c );
+                        if ( !column )
+                            snprintf( s.name, sizeof s.name, "%.27s", c );
+                        else if ( column == 1 )
+                            snprintf( s.brief, sizeof s.brief, "%.23s", c );
+                        else if ( column == 2 )
+                            s.level = static_cast<uint8_t>( v );
+                        else if ( column < 7 )
+                            s.schools |= static_cast<uint8_t>( ( strchr( c, 'x' ) != nullptr ) << ( column - 3 ) );
+                        else if ( column == 7 )
+                            s.cost = static_cast<uint8_t>( v );
+                        else if ( column >= 16 && column < 25 )
+                            s.chance[column - 16] = static_cast<uint8_t>( v );
+                        k = 0;
+                        ++column;
+                        if ( ch == '\n' )
+                            break;
+                    }
+                }
+                ++i;
+                if ( s.level < 1 || s.level > GUILD )
+                    continue;
+                s.battle = n >= 10;
+                spell[n++] = s;
+            }
+            t.drop();
+            alive();
+            return n == SPELLS;
+        }
+
+        inline bool in( const uint8_t * bits, const int i )
+        {
+            return bits[i / 8] >> i % 8 & 1;
+        }
+
+        /* as VCMI does: first what the map wants, then by chance, each once */
+        void stockGuild( Town & t, const Extra * e )
+        {
+            int n[GUILD] = {}, weight[SPELLS], sum = 0;
+            memset( t.spells, 255, sizeof t.spells );
+            const auto put = [&]( const int id ) {
+                const int l = spell[id].level - 1;
+                if ( n[l] < SCROLLS )
+                    t.spells[l][n[l]++] = static_cast<uint8_t>( id );
+            };
+            for ( int i = 0; i < SPELLS; ++i ) {
+                const bool must = e && in( e->spells, i );
+                if ( must )
+                    put( i );
+                weight[i] = must || in( m->noSpells, i ) || ( e && in( e->never, i ) ) ? 0 : spell[i].chance[t.type];
+                sum += weight[i];
+            }
+            std::swap( seed, spellSeed );
+            while ( sum ) {
+                int at = random( sum ), id = 0;
+                while ( at >= weight[id] )
+                    at -= weight[id++];
+                put( id );
+                sum -= weight[id];
+                weight[id] = 0;
+            }
+            std::swap( seed, spellSeed );
+        }
+
+        /* those at the gate and in the garrison learn what the guild has */
+        void teach()
+        {
+            for ( int i = 0; i < towns; ++i ) {
+                const Town & t = town[i];
+                const int level = t.owner == w.player ? worldGuild( t ) : 0;
+                if ( !level )
+                    continue;
+                for ( const int who : { worldVisitor( t ), worldKeeper( t ) } )
+                    for ( int l = 0; who >= 0 && w.list[who].book && l < std::min( level, 2 + w.list[who].wisdom ); ++l )
+                        for ( int k = 0; k < worldScrolls( t, l ); ++k )
+                            if ( const int id = t.spells[l][k]; id < SPELLS )
+                                w.list[who].spells[id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
+            }
+        }
+
         inline uint64_t bit( const int id )
         {
             return 1ULL << id;
@@ -698,6 +806,7 @@ namespace h3
                     to.has = bit( TAVERN ) | bit( DWELLING ) | ( random( 2 ) ? bit( DWELLING + 1 ) : 0 ) | ( e && e->fort ? bit( FORT ) : 0 );
                 to.has |= bit( VILLAGE_HALL );
                 complete( to );
+                stockGuild( to, e );
                 if ( e && e->hasArmy )
                     takeArmy( to.guard, e->army, to.type );
                 for ( int l = 0; l < LEVELS; ++l )
@@ -771,6 +880,17 @@ namespace h3
                 h.skill[i] = static_cast<uint8_t>( atoi( s ) );
             }
             h.mana = h.skill[3] * 10;
+            const HeroFacts & f = HEROES[h.id < 156 ? h.id : 0];
+            h.wisdom = e && e->ownSkills ? e->wisdom : f.wisdom;
+            h.book = f.spell < SPELLS;
+            memset( h.spells, 0, sizeof h.spells );
+            if ( e && e->ownSpells ) {
+                memcpy( h.spells, e->spells, sizeof h.spells );
+                for ( const uint8_t b : h.spells )
+                    h.book |= b != 0;
+            }
+            else if ( h.book )
+                h.spells[f.spell / 8] = static_cast<uint8_t>( 1 << f.spell % 8 );
             noArmy( h.army );
             const int type = h.type / 2 % TOWN_TYPES;
             if ( e && e->hasArmy )
@@ -926,6 +1046,7 @@ namespace h3
                     noArmy( town[n].guard ); /* there are no battles yet */
                 }
                 entered = n;
+                teach();
                 break;
             }
             case MINE:
@@ -1056,9 +1177,11 @@ namespace h3
         people.drop();
         ranks.drop();
         bigFree( creature );
+        bigFree( spell );
         bigFree( cost );
         bigFree( town );
         creature = nullptr;
+        spell = nullptr;
         cost = nullptr;
         town = nullptr;
         towns = 0;
@@ -1083,6 +1206,7 @@ namespace h3
         m = &map;
         seed = from;
         tavernSeed = from ^ 0x5bd1e995;
+        spellSeed = from ^ 0x1b873593;
         names.load( lod, "objnames.txt" );
         artifacts.load( lod, "artraits.txt" );
         resources.load( lod, "restypes.txt" );
@@ -1122,7 +1246,7 @@ namespace h3
         reach = static_cast<uint32_t *>( bigAlloc( area * sizeof( uint32_t ) ) );
         cameBy = static_cast<uint8_t *>( bigAlloc( area ) );
         heap = static_cast<uint64_t *>( bigAlloc( HEAP * sizeof( uint64_t ) ) );
-        if ( !ground || !reach || !cameBy || !heap || !readCreatures( lod ) || !readCosts( lod ) || !makeTowns( lod ) ) {
+        if ( !ground || !reach || !cameBy || !heap || !readCreatures( lod ) || !readSpells( lod ) || !readCosts( lod ) || !makeTowns( lod ) ) {
             lastError = "no memory for the game";
             worldDrop();
             return false;
@@ -1161,6 +1285,7 @@ namespace h3
             { 30, 15, 30, 15, 15, 15, 30000 }, { 20, 10, 20, 10, 10, 10, 20000 }, { 15, 7, 15, 7, 7, 7, 15000 }, { 10, 4, 10, 4, 4, 4, 10000 }, {} };
         memcpy( w.have, start[difficulty], sizeof w.have );
         makeGround();
+        teach();
         return plays;
     }
 
@@ -1276,6 +1401,10 @@ namespace h3
             h.most = h.points = dayPoints( h );
             h.mana = std::max( h.mana, std::min( h.mana + 1, h.skill[3] * 10 ) );
         }
+        for ( int i = 0; i < towns; ++i ) /* a night in a town with a guild */
+            for ( const int who : { worldVisitor( town[i] ), worldKeeper( town[i] ) } )
+                if ( who >= 0 && worldGuild( town[i] ) )
+                    w.list[who].mana = std::max( w.list[who].mana, w.list[who].skill[3] * 10 );
         if ( w.day % 7 == 0 )
             newWeek();
         int sum[RESOURCES];
@@ -1495,6 +1624,7 @@ namespace h3
         }
         makeGround();
         sameWay();
+        teach();
         return SWAPPED;
     }
 
@@ -1521,6 +1651,7 @@ namespace h3
         const int hero = addHero( h );
         offer( i, false, false );
         worldSelect( hero );
+        teach();
         return true;
     }
 
@@ -1571,6 +1702,58 @@ namespace h3
         w.have[give] -= gives * times;
         w.have[want] += gets * times;
         return true;
+    }
+
+    const Spell & worldSpell( const int id )
+    {
+        return spell[id];
+    }
+
+    /* "{Name}  text": without the name */
+    void worldSpellAbout( const Lod & lod, const int id, char * to, const uint32_t size )
+    {
+        Text list;
+        list.load( lod, "sptraits.txt" );
+        list.cell( id < 10 ? 5 + id : 8 + id, 29, to, size );
+        list.drop();
+        const char * from = strchr( to, '}' );
+        from = to[0] == '{' && from ? from + 1 : to;
+        while ( *from == ' ' )
+            ++from;
+        memmove( to, from, strlen( from ) + 1 );
+    }
+
+    int worldGuild( const Town & t )
+    {
+        int n = 0;
+        while ( n < GUILD && t.has & bit( MAGE_GUILD + n ) )
+            ++n;
+        return n;
+    }
+
+    int worldScrolls( const Town & t, const int level )
+    {
+        const bool library = t.type == 2 && t.has & bit( SPECIAL_3 ); /* the Tower's */
+        return level < TOWNS[t.type].mage ? 5 - level + library : 0;
+    }
+
+    bool worldKnows( const Hero & h, const int id )
+    {
+        return in( h.spells, id );
+    }
+
+    bool worldBuyBook( const int who )
+    {
+        if ( who < 0 || who >= w.heroes || w.list[who].book || w.have[GOLD] < BOOK_COST )
+            return false;
+        for ( int i = 0; i < towns; ++i )
+            if ( town[i].owner == w.player && worldGuild( town[i] ) && ( worldVisitor( town[i] ) == who || worldKeeper( town[i] ) == who ) ) {
+                w.have[GOLD] -= BOOK_COST;
+                w.list[who].book = true;
+                teach();
+                return true;
+            }
+        return false;
     }
 
     void worldResource( const int r, char * name, const uint32_t size )
@@ -1665,6 +1848,7 @@ namespace h3
         t.has |= bit( id );
         complete( t );
         t.built = true;
+        teach();
         if ( id >= DWELLING && id < DWELLING_UP ) /* the first ones come at once; for the rest one waits a week */
             t.pool[id - DWELLING] = static_cast<uint16_t>( t.pool[id - DWELLING] + worldGrowth( t, id - DWELLING ) - before[id - DWELLING] );
         return true;
