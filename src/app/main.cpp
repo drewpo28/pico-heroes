@@ -4,7 +4,8 @@
  * From the card: /heroes3/data/H3sprite.lod, H3bitmap.lod and /heroes3/maps/ *.h3m of the
  * original game; HoMM2 is an image of its own (src/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
- * H the hero, U the level under, Enter goes, F or F12 figures, Esc the menu.
+ * H the hero, U the level under, Enter goes, F or F12 figures, Esc the menu. In the list of
+ * scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -16,7 +17,9 @@
 #include "../board/screen.h"
 #include "../core/mainmenu.h"
 #include "../core/paint.h"
+#include "../core/scenario.h"
 #include "../core/scene.h"
+#include "../core/world.h"
 #include "../core/panel.h"
 #include "../core/start.h"
 #include "../core/town.h"
@@ -53,15 +56,17 @@ namespace
     uint32_t sleptUs;
 
     constexpr int MAX_MAPS = 400;
-    char names[MAX_MAPS][64] FRANK_PSRAM_BSS;
-    int mapCount, chosen;
+    h3::MapHead heads[MAX_MAPS] FRANK_PSRAM_BSS; /* by their files' names; the rest is there after readHeads() */
+    int mapCount;
+    uint32_t mapStamp; /* changes with the files */
+    bool headsRead;
 
     bool there( const char * name )
     {
         return card && f_stat( name, nullptr ) == FR_OK;
     }
 
-    /* each( name ) for the files with one of the two endings */
+    /* each( file, length of its name ) for the files with one of the two endings */
     template <class F>
     void files( const char * dir, const char * end, const char * end2, F each )
     {
@@ -72,7 +77,7 @@ namespace
         while ( f_readdir( &d, &i ) == FR_OK && i.fname[0] ) {
             const size_t len = strlen( i.fname );
             if ( len > 4 && ( !strcasecmp( i.fname + len - 4, end ) || !strcasecmp( i.fname + len - 4, end2 ) ) )
-                each( i.fname, len );
+                each( i, len );
         }
         f_closedir( &d );
     }
@@ -80,14 +85,86 @@ namespace
     void listMaps()
     {
         mapCount = 0;
-        files( MAPS, ".h3m", ".h3m", []( const char * name, const size_t len ) {
-            if ( len < sizeof names[0] && mapCount < MAX_MAPS )
-                strcpy( names[mapCount++], name );
+        mapStamp = 0;
+        headsRead = false;
+        files( MAPS, ".h3m", ".h3m", []( const FILINFO & i, const size_t len ) {
+            if ( len >= sizeof heads[0].file || mapCount == MAX_MAPS )
+                return;
+            strcpy( heads[mapCount++].file, i.fname );
+            uint32_t h = 2166136261u;
+            const auto add = [&h]( const uint32_t v ) { h = ( h ^ v ) * 16777619u; };
+            for ( const char * p = i.fname; *p; ++p )
+                add( static_cast<uint8_t>( *p ) );
+            add( static_cast<uint32_t>( i.fsize ) );
+            add( static_cast<uint32_t>( i.fdate ) << 16 | i.ftime );
+            mapStamp += h; /* in any order */
         } );
-        qsort( names, mapCount, sizeof names[0], []( const void * a, const void * b ) {
-            return strcasecmp( static_cast<const char *>( a ), static_cast<const char *>( b ) );
+        qsort( heads, mapCount, sizeof heads[0], []( const void * a, const void * b ) {
+            return strcasecmp( static_cast<const h3::MapHead *>( a )->file, static_cast<const h3::MapHead *>( b )->file );
         } );
-        chosen = std::max( 0, std::min( chosen, mapCount - 1 ) );
+    }
+
+    /* What the list of scenarios shows of each map: kept in a file, read from the maps when they are others.
+     * told() is called before the long way. Files that are no maps leave the list */
+    template <class F>
+    void readHeads( F told )
+    {
+        if ( headsRead )
+            return;
+        headsRead = true;
+        static FIL f FRANK_PSRAM_BSS;
+        char name[40];
+        snprintf( name, sizeof name, "%s/maps.bin", OWN );
+        const uint32_t magic = 0x324D3348 + ( sizeof heads[0] << 24 ); /* H3M2 */
+        uint32_t top[4] = {}; /* magic, stamp, files, maps */
+        const int count = mapCount;
+        const uint64_t t = time_us_64();
+        UINT n = 0;
+        if ( f_open( &f, name, FA_READ ) == FR_OK ) {
+            bool same = f_read( &f, top, sizeof top, &n ) == FR_OK && n == sizeof top && top[0] == magic && top[1] == mapStamp
+                        && top[2] == static_cast<uint32_t>( count ) && top[3] <= top[2] && f_size( &f ) == sizeof top + top[3] * sizeof heads[0];
+            if ( same ) {
+                const UINT bytes = top[3] * sizeof heads[0];
+                same = f_read( &f, heads, bytes, &n ) == FR_OK && n == bytes;
+                if ( !same ) { /* the names may be spoiled */
+                    f_close( &f );
+                    f_unlink( name );
+                    listMaps();
+                    headsRead = true;
+                }
+            }
+            if ( same ) {
+                f_close( &f );
+                mapCount = static_cast<int>( top[3] );
+                printf( "h3: the heads of %d maps: %lu ms\n", mapCount, static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ) );
+                return;
+            }
+            f_close( &f );
+        }
+        told();
+        int good = 0;
+        for ( int i = 0; i < count; ++i ) {
+            char path[120];
+            snprintf( path, sizeof path, "%s/%s", MAPS, heads[i].file );
+            h3::MapHead h;
+            if ( h3::mapHead( path, h ) )
+                heads[good++] = h;
+            else
+                printf( "h3: %s: %s\n", path, h3::lastError );
+            h3::alive();
+        }
+        mapCount = good;
+        top[0] = magic;
+        top[1] = mapStamp;
+        top[2] = static_cast<uint32_t>( count );
+        top[3] = static_cast<uint32_t>( good );
+        screenCard( true );
+        bool kept = f_open( &f, name, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
+        if ( kept ) {
+            kept = f_write( &f, top, sizeof top, &n ) == FR_OK && n == sizeof top && f_write( &f, heads, good * sizeof heads[0], &n ) == FR_OK;
+            kept = f_close( &f ) == FR_OK && kept;
+        }
+        printf( "h3: the heads of %d maps of %d files read: %lu ms%s\n", good, count, static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ), kept ? "" : ", not kept" );
     }
 
     /* ---- the game ---- */
@@ -581,14 +658,14 @@ namespace
     bool loadMap()
     {
         char file[120];
-        snprintf( file, sizeof file, "%s/%s", MAPS, names[chosen] );
+        snprintf( file, sizeof file, "%s/%s", MAPS, heads[settings.map].file );
         cursor = nullptr;
         h3::cacheSize( 0 ); /* its memory is lent to the loading */
         h3::stats = {};
         const uint64_t t = time_us_64();
         if ( !h3::screenLoad( archives, h3::ADVENTURE, file, true ) )
             return false;
-        printf( "h3: %s: %lu ms, %s\n", names[chosen], static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ), h3::worldPlays() ? "a hero" : "nobody to play for" );
+        printf( "h3: %s: %lu ms, %s\n", heads[settings.map].file, static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ), h3::worldPlays() ? "a hero" : "nobody to play for" );
         /* a megabyte is left for the windows */
         uint32_t kb = 3072;
         while ( kb > 512 && ( frank_psram_free() < ( kb + 1024 ) * 1024 || !h3::cacheSize( kb * 1024 ) ) )
@@ -656,7 +733,7 @@ namespace
     }
 
     /* ---- the start screen ---- */
-    bool again; /* the list of maps at once */
+    bool again; /* the list of scenarios comes, not the main menu */
     char trouble[160]; /* told once the start screen is back */
 
     void refuse( const char * what )
@@ -664,38 +741,96 @@ namespace
         snprintf( trouble, sizeof trouble, "%s", what );
     }
 
-    /* the main menu is on; false: Back */
+    /* the game's own list of scenarios; false: Back, or trouble */
     bool chooseMap()
     {
-        h3::DialogLook l;
-        l.w = 520;
-        l.title = "Choose a map";
-        l.rows = mapCount;
-        l.visible = 14;
-        l.focus = chosen;
-        l.first = std::max( 0, std::min( chosen - 6, mapCount - l.visible ) );
-        l.buttons[0] = "Play";
-        l.buttons[1] = "Back";
-        l.row = []( const int i, h3::DialogRow & to ) { snprintf( to.name, sizeof to.name, "%.*s", static_cast<int>( strlen( names[i] ) ) - 4, names[i] ); };
-        h3::Dialog d;
-        if ( !d.open( l, h3screen ) )
-            return false;
-        const MenuAct a = menuWait( d, l, true );
-        chosen = l.focus;
-        d.close( h3screen );
-        return a.what == MenuAct::PICK && a.item != l.rows + 1;
-    }
-
-    /* the main menu is on. false: it still is */
-    bool newGame()
-    {
-        if ( !mapCount ) {
-            menuAsk( "Heroes III", "There are no maps on the card. Copy Maps/*.h3m of the original game to /heroes3/maps" );
+        const uint64_t t = time_us_64();
+        cursor = nullptr;
+        figures = false;
+        inTown = -1;
+        if ( !h3::scenarioOpen( archives, MAPS, heads, mapCount, std::min( settings.map, mapCount - 1 ), settings.difficulty ) ) {
+            refuse( h3::lastError );
             return false;
         }
-        if ( !chooseMap() )
-            return false;
+        showNew();
+        printf( "h3: the list of scenarios: %lu ms\n", static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ) );
+        h3::ScenarioDo to = h3::SCENARIO_STAY;
+        uint64_t last = time_us_64();
+        while ( to == h3::SCENARIO_STAY ) {
+            frank_crumb( 101, 0 );
+            h3::alive();
+            screenAlive();
+            frank_console_poll( nullptr, nullptr );
+            const uint64_t now = time_us_64();
+            inputPoll( true );
+            for ( int i = 0; i < input.keyCount; ++i ) {
+                const uint8_t k = input.keys[i];
+                switch ( k ) {
+                case KEY_UP:
+                case KEY_DOWN:
+                    h3::scenarioMove( k == KEY_UP ? -1 : 1 );
+                    break;
+                case KEY_PAGE_UP:
+                case KEY_PAGE_DOWN:
+                    h3::scenarioMove( k == KEY_PAGE_UP ? -17 : 17 );
+                    break;
+                case KEY_HOME:
+                case KEY_END:
+                    h3::scenarioMove( k == KEY_HOME ? -MAX_MAPS : MAX_MAPS );
+                    break;
+                case KEY_LEFT:
+                case KEY_RIGHT:
+                    h3::scenarioHarder( k == KEY_LEFT ? -1 : 1 );
+                    break;
+                case KEY_ENTER:
+                case 0x58:
+                    if ( h3::scenarioChosen() >= 0 )
+                        to = h3::SCENARIO_BEGIN;
+                    break;
+                case KEY_ESC:
+                    to = h3::SCENARIO_BACK;
+                    break;
+                default:
+                    if ( k >= KEY_A && k <= KEY_Z )
+                        h3::scenarioLetter( static_cast<char>( 'a' + k - KEY_A ) );
+                    break;
+                }
+            }
+            h3::scenarioMouse( input.x, input.y, input.click, input.held, input.wheel );
+            h3::scenarioStep( static_cast<uint32_t>( ( now - last ) / 1000 ) );
+            last += ( now - last ) / 1000 * 1000;
+            if ( const h3::ScenarioDo next = h3::scenarioNext(); to == h3::SCENARIO_STAY )
+                to = next;
+            show();
+            const uint32_t took = static_cast<uint32_t>( time_us_64() - now );
+            if ( took < 8000 )
+                sleep_us( 8000 - took );
+        }
+        if ( h3::scenarioChosen() >= 0 )
+            settings.map = h3::scenarioChosen();
+        settings.difficulty = h3::scenarioDifficulty();
         settingsSave();
+        cursor = nullptr;
+        show(); /* without the pointer */
+        if ( to == h3::SCENARIO_BEGIN )
+            notice( "Loading the map...\nThe first time takes longer." );
+        h3::scenarioClose();
+        h3::cacheSize( 0 );
+        return to == h3::SCENARIO_BEGIN;
+    }
+
+    /* the main menu is on. false: it still is; true: it is gone, and the list of scenarios comes */
+    bool newGame()
+    {
+        const char * const none = "There are no maps on the card. Copy Maps/*.h3m of the original game to /heroes3/maps";
+        if ( !mapCount ) {
+            menuAsk( "Heroes III", none );
+            return false;
+        }
+        const auto menuBack = [] {
+            h3::menuTouch();
+            h3::menuDraw( h3screen, h3::MENU_NEW, false );
+        };
         if ( !swapReady ) {
             notice( "Preparing the card..." );
             char swap[40];
@@ -703,19 +838,20 @@ namespace
             frank_watchdog_stop();
             swapReady = h3::swapOpen( swap, archives.sprites );
             frank_watchdog_start( 8000 );
-            h3::menuTouch();
-            h3::menuDraw( h3screen, h3::MENU_NEW, false );
+            menuBack();
             if ( !swapReady ) {
                 menuAsk( "Heroes III", h3::lastError ? h3::lastError : "The card has no room: 96 MB are needed." );
                 return false;
             }
         }
-        notice( "Loading the map...\nThe first time takes longer." );
+        readHeads( [] { notice( "Reading the maps...\nThis is done once." ); } );
+        menuBack();
+        if ( !mapCount ) {
+            menuAsk( "Heroes III", none );
+            return false;
+        }
         h3::menuDrop();
-        if ( loadMap() )
-            again = game() == ANOTHER_MAP;
-        else
-            refuse( h3::lastError ? h3::lastError : "The map could not be loaded." );
+        again = true;
         return true;
     }
 
@@ -727,8 +863,18 @@ namespace
         settingsSave();
         h3::startDrop();
         for ( ;; ) {
-            const uint64_t t = time_us_64();
             screenPointer( false );
+            while ( again ) { /* the list of scenarios, and from a game to it again */
+                again = false;
+                if ( !chooseMap() )
+                    break;
+                h3::worldDifficulty( settings.difficulty );
+                if ( loadMap() )
+                    again = game() == ANOTHER_MAP;
+                else
+                    refuse( h3::lastError ? h3::lastError : "The map could not be loaded." );
+            }
+            const uint64_t t = time_us_64();
             if ( !h3::menuLoad( archives.sprites, archives.pictures ) ) {
                 if ( !trouble[0] )
                     refuse( h3::lastError );
@@ -744,14 +890,12 @@ namespace
                 trouble[0] = 0;
             }
             for ( bool gone = false; !gone; ) {
-                bool go = again;
-                again = false;
-                if ( !go )
-                    menuPump();
+                bool go = false;
+                menuPump();
                 const int under = h3::menuAt( input.x * 4 / 5, input.y * 4 / 5 );
                 if ( input.moved && under >= 0 && armed < 0 )
                     item = under;
-                if ( input.click && !go && under >= 0 )
+                if ( input.click && under >= 0 )
                     item = armed = under;
                 else if ( armed >= 0 && !input.held ) { /* let go: on the button it counts */
                     go = under == armed;
@@ -828,7 +972,7 @@ namespace
         const bool two = there( AGG );
         listMaps();
         int maps2 = 0;
-        files( "/heroes2/maps", ".mp2", ".mx2", [&]( const char *, size_t ) { ++maps2; } );
+        files( "/heroes2/maps", ".mp2", ".mx2", [&]( const FILINFO &, size_t ) { ++maps2; } );
         printf( "h3: HoMM2 %s, %d maps; HoMM3 %s, %d maps; SRAM free %u KB\n", two ? "there" : "not there", maps2, opened ? "there" : "not there", mapCount,
                 static_cast<unsigned>( frank_sram_free() / 1024 ) );
         const uint64_t t = time_us_64();

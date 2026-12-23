@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 #include "map.h"
@@ -245,6 +246,7 @@ namespace h3
             }
 
             void header( Map & map );
+            void rules();
             uint32_t body( uint32_t id, uint32_t sub );
         };
 
@@ -268,11 +270,15 @@ namespace h3
                 map.about[size] = 0;
             }
             skip( size );
-            skip( ab ? 2 : 1 );
+            map.difficulty = static_cast<uint8_t>( u8() );
+            skip( ab ? 1 : 0 );
             for ( int i = 0; i < 8; ++i ) {
-                if ( flag() )
+                const bool person = flag(), machine = flag();
+                if ( person )
                     map.humans |= static_cast<uint8_t>( 1 << i );
-                skip( 2 + ( sod ? 1 : 0 ) + ( ab ? 2 : 1 ) + 1 );
+                if ( person || machine )
+                    map.players |= static_cast<uint8_t>( 1 << i );
+                skip( 1 + ( sod ? 1 : 0 ) + ( ab ? 2 : 1 ) + 1 );
                 if ( flag() )
                     skip( ( ab ? 2 : 0 ) + 3 );
                 skip( 1 );
@@ -289,8 +295,10 @@ namespace h3
                 }
             }
             const uint32_t win = u8();
+            map.win = static_cast<uint8_t>( win );
             if ( win != 0xFF ) {
-                skip( 2 );
+                map.alsoUsual = u8();
+                skip( 1 );
                 static const uint8_t more[11] = { 0, 4, 5, 5, 3, 3, 3, 3, 0, 0, 4 };
                 if ( win > 10 )
                     bad = true;
@@ -300,8 +308,14 @@ namespace h3
             const uint32_t loss = u8();
             if ( loss != 0xFF )
                 skip( loss < 2 ? 3 : 2 );
-            if ( u8() )
-                skip( 8 );
+            map.loss = static_cast<uint8_t>( loss );
+            const bool teams = u8();
+            for ( uint8_t & i : map.team )
+                i = teams ? static_cast<uint8_t>( u8() ) : 255;
+        }
+
+        void Reader::rules()
+        {
             skip( ab ? 20 : 16 );
             if ( ab )
                 skip( u32() );
@@ -506,6 +520,67 @@ namespace h3
         return true;
     }
 
+    bool mapHead( const char * path, MapHead & to, char * about, const uint32_t aboutSize )
+    {
+        constexpr uint32_t OUT = 32768;
+        File * f = fileOpen( path, false );
+        if ( !f )
+            return false;
+        const uint32_t size = fileSize( f );
+        uint8_t * out = static_cast<uint8_t *>( bigAlloc( OUT ) );
+        bool good = false;
+        for ( uint32_t n = 6144; out && !good; n *= 4 ) { /* nearly always the first piece is enough */
+            const uint32_t part = std::min( n, size );
+            uint8_t * in = static_cast<uint8_t *>( bigAlloc( part ) );
+            uint32_t got = 0;
+            if ( in && part > 20 && fileRead( f, 0, in, part ) ) {
+                const bool packed = in[0] == 0x1F && in[1] == 0x8B;
+                got = packed ? inflateSome( in, part, out, OUT ) : std::min( part, OUT );
+                if ( !packed )
+                    memcpy( out, in, got );
+            }
+            bigFree( in );
+            if ( got > 20 ) {
+                Reader r{ out, out + got, false, false };
+                Map m;
+                m.version = r.u32();
+                r.ab = m.version >= 0x15;
+                r.sod = m.version >= 0x1C;
+                if ( m.version == 0x0E || m.version == 0x15 || m.version == 0x1C )
+                    r.header( m );
+                else
+                    r.bad = true;
+                if ( !r.bad && m.size >= 36 && m.size <= 144 ) {
+                    good = true;
+                    memset( &to, 0, sizeof to );
+                    const char * const file = strrchr( path, '/' );
+                    snprintf( to.file, sizeof to.file, "%s", file ? file + 1 : path );
+                    snprintf( to.name, sizeof to.name, "%.47s", m.name[0] ? m.name : to.file );
+                    to.version = static_cast<uint8_t>( m.version );
+                    to.size = static_cast<uint8_t>( m.size );
+                    to.levels = static_cast<uint8_t>( m.levels );
+                    to.difficulty = m.difficulty;
+                    to.humans = m.humans;
+                    to.players = m.players;
+                    to.win = m.win;
+                    to.loss = m.loss;
+                    to.alsoUsual = m.alsoUsual;
+                    memcpy( to.team, m.team, sizeof to.team );
+                    if ( about && aboutSize )
+                        snprintf( about, aboutSize, "%s", m.about ? m.about : "" );
+                }
+                m.drop();
+            }
+            if ( part == size || n > 100000 )
+                break;
+        }
+        bigFree( out );
+        fileClose( f );
+        if ( !good )
+            lastError = "not a RoE, AB or SoD map";
+        return good;
+    }
+
     bool Map::parse( const uint8_t * data, const uint32_t n )
     {
         Reader r{ data, data + n, false, false };
@@ -517,6 +592,7 @@ namespace h3
             return false;
         }
         r.header( *this );
+        r.rules();
         if ( r.bad || size < 36 || size > 144 ) {
             lastError = "bad map header";
             return false;

@@ -56,6 +56,21 @@ namespace h3::paint
         }
     }
 
+    void countSkin()
+    {
+    for ( int y = 0; y < 128; ++y )
+        for ( int x = 0; x < 128; ++x ) {
+            uint32_t c[3] = { 74, 46, 26 };
+            if ( skin.wall.raw ) {
+                c[0] = c[1] = c[2] = 0;
+                skin.wall.get( x % skin.wall.w, y % skin.wall.h, c, 1 );
+            }
+            paletteCount( c[0] * 216 / 256, c[1] * 216 / 256, c[2] * 216 / 256, 2 );
+        }
+    for ( int v = 16; v < 256; v += 16 )
+        paletteCount( v * 250 >> 8, v * 200 >> 8, v * 96 >> 8, 300 );
+    }
+
     void dim( const Rect & r, const int alpha )
     {
         for ( int y = r.y; y < r.y + r.h; ++y )

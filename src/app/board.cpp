@@ -35,11 +35,13 @@ namespace
         const char * name;
         int Settings::*value;
         int min, max;
-    } options[5] = { { "fps line", &Settings::figures, 0, 1 },
+    } options[7] = { { "fps line", &Settings::figures, 0, 1 },
                      { "card icon", &Settings::icon, 0, 1 },
                      { "brightness", &Settings::brightness, 1, 9 },
                      { "mouse speed", &Settings::mouse, 1, 9 },
-                     { "last game", &Settings::game, 0, 3 } };
+                     { "last game", &Settings::game, 0, 3 },
+                     { "last map", &Settings::map, -1, 9999 },
+                     { "difficulty", &Settings::difficulty, 0, 4 } };
 
     enum Item
     {

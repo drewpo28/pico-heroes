@@ -54,6 +54,7 @@ namespace h3
 
         World w H3_COLD;
         Map * m;
+        int difficulty = 1;
         bool plays;
         uint32_t seed;
         uint8_t * ground; /* a tile's Ground bits */
@@ -924,6 +925,11 @@ namespace h3
         memset( &w, 0, sizeof w );
     }
 
+    void worldDifficulty( const int level )
+    {
+        difficulty = std::max( 0, std::min( level, 4 ) );
+    }
+
     bool worldStart( Map & map, const Lod & lod, const uint32_t from )
     {
         worldDrop();
@@ -994,8 +1000,9 @@ namespace h3
                     plays = true;
                 }
         h.most = h.points = dayPoints();
-        static const int start[RESOURCES] = { 20, 10, 20, 10, 10, 10, 20000 };
-        memcpy( w.have, start, sizeof start );
+        static const int start[5][RESOURCES] = {
+            { 30, 15, 30, 15, 15, 15, 30000 }, { 20, 10, 20, 10, 10, 10, 20000 }, { 15, 7, 15, 7, 7, 7, 15000 }, { 10, 4, 10, 4, 4, 4, 10000 }, {} };
+        memcpy( w.have, start[difficulty], sizeof w.have );
         makeGround();
         return plays;
     }

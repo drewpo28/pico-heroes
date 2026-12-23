@@ -330,4 +330,5 @@ namespace h3::paint
     extern Skin skin;
     bool skinLoad( const Lod * heroes3, const char * heroes2 ); /* H3bitmap.lod or nullptr, HEROES2.AGG; false: no letters */
     void tile( const Rect & r, const Picture & wall );
+    void countSkin(); /* the colours of the windows that will open over a screen, before its paletteEnd() */
 }

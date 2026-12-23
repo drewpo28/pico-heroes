@@ -65,7 +65,7 @@ a key, the screens follow by turns; with the first input they stop changing.
 | mouse, arrows, pad | the pointer; the map scrolls at the screen's edges |
 
 On the PC: `host/build.sh`, then `build-host/h3maps FILE.h3m...` and
-`build-host/h3host DATA-DIR FILE.h3m OUT-DIR`.
+`build-host/h3host DATA-DIR FILE.h3m OUT-DIR`; the list of scenarios: `build-host/h3choose DATA-DIR MAPS-DIR OUT-DIR`.
 
 ## Licence
 

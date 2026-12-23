@@ -1176,19 +1176,12 @@ namespace h3
             textDraw( b, x - textWidth( s, l ) / 2, y, s, colour, l );
     }
 
-    void textBox( const Band & b, const int x, const int y, const int w, const int h, const char * s, const uint8_t colour, const Letters l )
+    /* each( a line, its letters, its width in f's pixels ); gives how many */
+    template <class F>
+    static int wrap( const uint8_t * f, const int room, const char * s, F each )
     {
-        if ( !font[l] || y >= b.y + b.h || y + h <= b.y )
-            return;
-        const uint8_t * const own = instead( l ), * const f = own ? own : font[l];
-        const int room = own ? w * 4 / 5 : w;
-        struct
-        {
-            const char * s;
-            int n, w;
-        } line[12];
         int lines = 0;
-        while ( *s && lines < 12 ) {
+        while ( *s ) {
             int n = 0, wide = 0, end = 0, endW = 0;
             for ( ;; ++n ) {
                 if ( !s[n] || s[n] == '\n' || s[n] == ' ' ) {
@@ -1206,17 +1199,39 @@ namespace h3
                     break;
                 }
             }
-            line[lines++] = { s, end, own ? endW * 5 / 4 : endW };
+            each( lines++, s, end, endW );
             s += end;
             while ( *s == ' ' )
                 ++s;
             if ( *s == '\n' )
                 ++s;
         }
+        return lines;
+    }
+
+    void textBox( const Band & b, const int x, const int y, const int w, const int h, const char * s, const uint8_t colour, const Letters l )
+    {
+        if ( !font[l] || y >= b.y + b.h || y + h <= b.y )
+            return;
+        const uint8_t * const own = instead( l ), * const f = own ? own : font[l];
+        const int room = own ? w * 4 / 5 : w, step = font[l][5];
+        const int lines = wrap( f, room, s, []( int, const char *, int, int ) {} ), top = y + std::max( 0, ( h - lines * step ) / 2 );
+        wrap( f, room, s, [&]( const int i, const char * from, const int n, const int wide ) {
+            if ( top + ( i + 1 ) * step <= y + h + 2 )
+                drawLetters( b, x + ( w - ( own ? wide * 5 / 4 : wide ) ) / 2, top + i * step, from, n, colour, l );
+        } );
+    }
+
+    int textLines( const Band & b, const int x, const int y, const int w, const int h, const char * s, const uint8_t colour, const Letters l, const int first )
+    {
+        if ( !font[l] )
+            return 0;
+        const uint8_t * const own = instead( l );
         const int step = font[l][5];
-        int top = y + std::max( 0, ( h - lines * step ) / 2 );
-        for ( int i = 0; i < lines && top + step <= y + h + 2; ++i, top += step )
-            drawLetters( b, x + ( w - line[i].w ) / 2, top, line[i].s, line[i].n, colour, l );
+        return wrap( own ? own : font[l], own ? w * 4 / 5 : w, s, [&]( const int i, const char * from, const int n, int ) {
+            if ( i >= first && ( i - first + 1 ) * step <= h )
+                drawLetters( b, x, y + ( i - first ) * step, from, n, colour, l );
+        } );
     }
 
     uint8_t inkYellow = PAL_WHITE, inkGold = PAL_WHITE;

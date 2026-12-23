@@ -91,6 +91,8 @@ namespace h3
     void textDraw( const Band & b, int x, int y, const char * s, uint8_t colour, Letters l = SMALL );
     void textMiddle( const Band & b, int x, int y, const char * s, uint8_t colour, Letters l = SMALL ); /* x: its middle */
     void textBox( const Band & b, int x, int y, int w, int h, const char * s, uint8_t colour, Letters l = SMALL ); /* wrapped, in the middle */
+    /* wrapped, from the left, the first lines left out; gives how many there are */
+    int textLines( const Band & b, int x, int y, int w, int h, const char * s, uint8_t colour, Letters l, int first );
     /* the colours of the game's texts in this screen's palette */
     extern uint8_t inkYellow, inkGold;
     void inksCount(); /* before paletteEnd() */

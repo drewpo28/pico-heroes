@@ -41,6 +41,8 @@ namespace h3
     extern Stats stats;
     extern const char * lastError;
 
+    /* only the beginning: how many bytes came out */
+    uint32_t inflateSome( const uint8_t * in, uint32_t inSize, uint8_t * out, uint32_t outSize );
     bool inflateAll( const uint8_t * in, uint32_t inSize, uint8_t * out, uint32_t outSize, bool gzip );
 
     /* ---- LOD archives ---- */

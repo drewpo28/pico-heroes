@@ -40,6 +40,25 @@ namespace h3
         return true;
     }
 
+    uint32_t inflateSome( const uint8_t * in, const uint32_t inSize, uint8_t * out, const uint32_t outSize )
+    {
+        z_stream z;
+        memset( &z, 0, sizeof z );
+        /* its state only: the window it asks for on stopping half way is not given, all is out by then */
+        z.zalloc = []( void *, const uInt items, const uInt size ) -> void * { return items * size > 16384 ? nullptr : scratch( items * size ); };
+        z.zfree = []( void *, void * ) {};
+        if ( inflateInit2( &z, 31 ) != Z_OK )
+            return 0;
+        z.next_in = const_cast<uint8_t *>( in );
+        z.avail_in = inSize;
+        z.next_out = out;
+        z.avail_out = outSize;
+        inflate( &z, Z_SYNC_FLUSH );
+        const uint32_t n = outSize - z.avail_out;
+        inflateEnd( &z );
+        return n;
+    }
+
     bool Lod::open( const char * name )
     {
         close();

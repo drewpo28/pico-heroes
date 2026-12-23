@@ -53,7 +53,12 @@ namespace h3
     {
         uint32_t version = 0;
         int size = 0, levels = 0, kinds = 0, things = 0;
-        uint8_t humans = 0; /* a bit for each player a person may be */
+        uint8_t humans = 0;     /* a bit for each player a person may be */
+        uint8_t players = 0;    /* and for each there is */
+        uint8_t difficulty = 0; /* 0..4 */
+        uint8_t win = 255, loss = 255; /* the format's special conditions; 255: none */
+        bool alsoUsual = true;  /* all enemies defeated is a victory too */
+        uint8_t team[8] = {};   /* 255: nobody's friend */
         char name[64] = "";
         Tile * tile = nullptr;
         Kind * kind = nullptr;
@@ -80,4 +85,13 @@ namespace h3
         bool addExtra( const Extra & e );
         bool parse( const uint8_t * data, uint32_t n );
     };
+
+    /* what the list of scenarios shows; kept in a file as it is */
+    struct MapHead
+    {
+        char file[64], name[48];
+        uint8_t version, size, levels, difficulty, humans, players, win, loss, alsoUsual, team[8];
+    };
+    /* the beginning of a map's file; about: what the author says of it, may be nullptr. false: not a map */
+    bool mapHead( const char * path, MapHead & to, char * about = nullptr, uint32_t aboutSize = 0 );
 }

@@ -88,6 +88,7 @@ namespace h3
     /* before the sprites are loaded: random things become real ones, the first player gets a hero.
      * false: nobody to play for (the map can still be looked at) */
     bool worldStart( Map & map, const Lod & texts, uint32_t seed );
+    void worldDifficulty( int level ); /* 0 easy .. 4 impossible: what the next worldStart() gives */
     void worldDrop();
     const World & world();
     bool worldPlays();

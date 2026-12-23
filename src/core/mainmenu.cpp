@@ -181,18 +181,7 @@ namespace h3
         for ( int i = 0; i < MENU_ITEMS; ++i )
             for ( int s = 0; s < STATES; ++s )
                 compose( i, s, []( int, int, const int c[3] ) { paletteCount( c[0], c[1], c[2], 1 ); } );
-        /* the windows that open here: their leather, their gold */
-        for ( int y = 0; y < 128; ++y )
-            for ( int x = 0; x < 128; ++x ) {
-                uint32_t c[3] = { 74, 46, 26 };
-                if ( skin.wall.raw ) {
-                    c[0] = c[1] = c[2] = 0;
-                    skin.wall.get( x % skin.wall.w, y % skin.wall.h, c, 1 );
-                }
-                paletteCount( c[0] * 216 / 256, c[1] * 216 / 256, c[2] * 216 / 256, 2 );
-            }
-        for ( int v = 16; v < 256; v += 16 )
-            paletteCount( v * 250 >> 8, v * 200 >> 8, v * 96 >> 8, 300 );
+        countSkin();
         paletteEnd( false );
         alive();
         return true;

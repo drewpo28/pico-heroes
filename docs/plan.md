@@ -128,8 +128,16 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    HoMM3's own main menu (`mainmenu`) and the pointer that shows what a click does, with the days of the
    way (`pointerFrame`): hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS). The way is counted 200 tiles a
    frame while the pointer rests; `h3host` checks it against the click. Load game and high scores only say
-   that there are none yet; the list of maps is still a window of our own.
-4. The game's own screen to choose a scenario; several heroes, tavern, market, mage guild and spells, blacksmith, shipyard; battles, saves, the AI, sound.
+   that there are none yet.
+   The game's own screen to choose a scenario (`scenario`): the list with its sizes and orders, the card,
+   the difficulty, which sets the resources at the start. hw-confirmed 2026-12-23 (DV, 252 MHz): 1.8 s to
+   open. The beginnings of the 159 maps are read once, 2.5 s, and kept in `/pico-heroes3/maps.bin`
+   (11 ms) till the files change. `build-host/h3choose` checks it on the PC. Seen on the board: a size,
+   an order, a difficulty, a letter, End, a row, a double click, the list's slider (its arrow and a click
+   on its way), Begin, Back, and there from a game; dragging the slider NOT hw-tested. Not there: the advanced options (the player is the
+   first a person may be), a random map. The special victory and loss conditions are shown, the game
+   does not know them yet.
+4. Several heroes, tavern, market, mage guild and spells, blacksmith, shipyard; battles, saves, the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),
