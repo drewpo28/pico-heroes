@@ -113,7 +113,9 @@ namespace h3
             {
                 if ( !flag() )
                     return;
-                skip( ( sod ? 19 : 18 ) * idSize() );
+                for ( int slot = 0; slot < ( sod ? 19 : 18 ); ++slot )
+                    if ( const uint32_t what = id(); what >= 4 && what <= 6 )
+                        extra.machines |= what == 4 ? 1 : what == 5 ? 4 : 2;
                 skip( u16() * idSize() );
             }
             void event()

@@ -87,6 +87,10 @@ namespace h3
         const Creature & c = worldCreature( f[i].who );
         low = c.low;
         high = c.high;
+        if ( machine( i ) ) { /* the ballista is as strong as its hero */
+            low *= side[f[i].side].attack + 1;
+            high *= side[f[i].side].attack + 1;
+        }
         if ( under( i, BLESS ) )
             low = high = high + effect( i, BLESS );
         else if ( under( i, CURSE ) )
@@ -135,6 +139,8 @@ namespace h3
     {
         if ( now < 0 || id < QUICKSAND || id >= SPELLS )
             return "It cannot be cast now";
+        if ( arranging )
+            return "The battle has not begun yet";
         const FightSide & s = side[mine()];
         if ( !s.hero || !s.book || !has( s.spells, id ) )
             return "The hero does not know this spell";
@@ -192,6 +198,8 @@ namespace h3
         const Magic & m = magic( id );
         if ( id == DISPEL )
             return true;
+        if ( machine( j ) && ( one( id, { IMPLOSION, DEATH_RIPPLE, RESURRECTION, ANIMATE_DEAD, SACRIFICE, BLOODLUST, HASTE, SLOW, COUNTERSTRIKE, TELEPORT, CLONE } ) ) )
+            return false;
         const int above = std::max<int>( n.above, under( j, ANTI_MAGIC ) ? effect( j, ANTI_MAGIC ) - 1 : 0 );
         if ( s.level <= above )
             return false;

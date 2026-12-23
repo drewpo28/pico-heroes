@@ -11,7 +11,8 @@ namespace h3
 {
     constexpr int HEX_COLS = 17, HEX_ROWS = 11, HEXES = HEX_COLS * HEX_ROWS; /* the first and the last column are not stood on */
     constexpr int GUESTS = 6; /* those that magic makes, in a battle */
-    constexpr int FIGHTERS = 2 * ARMY + GUESTS, NO_HEX = 255, HERE_ALL = 255;
+    constexpr int MACHINES = 4; /* a side's */
+    constexpr int FIGHTERS = 2 * ( ARMY + MACHINES ) + GUESTS, NO_HEX = 255, HERE_ALL = 255;
 
     /* what a creature does beside its numbers: bits */
     enum Does : uint32_t
@@ -69,7 +70,7 @@ namespace h3
         uint8_t less;    /* %: of the spells' damage */
         uint16_t ward;   /* Ward */
     };
-    extern const Nature NATURES[CREATURES];
+    extern const Nature NATURES[FIGHTING];
     extern const char MISSILES[][9];
 
     struct Obstacle
@@ -101,6 +102,7 @@ namespace h3
     };
     constexpr uint8_t PART_HEX[PARTS] = { 29, 78, 130, 182, 96, 12, 183, 50 };
     constexpr int GATE_OUT = 95, GATE_IN = 96, GATE_BRIDGE = 94, CATAPULT_HEX = 120;
+    constexpr uint8_t MACHINE_HEX[2][MACHINES] = { { CATAPULT_HEX, 52, 154, 18 }, { 134, 66, 168, 32 } }; /* from CATAPULT on */
     enum Piece : uint8_t /* the pictures: the parts first */
     {
         BACK_WALL = PARTS,
@@ -148,7 +150,7 @@ namespace h3
         uint8_t turns[CHARMS], grade[CHARMS]; /* rounds to go, and how well it was cast */
         int16_t rays;   /* of the defense, for good */
         uint16_t risen; /* of many: only till the end of the battle */
-        bool guest;     /* made by magic: not of the army */
+        bool guest;     /* made by magic, or a war machine: not of the army */
         uint8_t stays;  /* a clone: rounds to go; 0: no clone */
     };
     struct Spot /* something of magic on the field */
@@ -170,6 +172,7 @@ namespace h3
         TOLD_STARE,  /* killed by a look */
         TOLD_DRAIN,  /* who: sum life, killed: how many rose */
         TOLD_HEAL,
+        TOLD_TENT,   /* who: the tent, whom, sum: life */
         TOLD_WAIT,
         TOLD_DEFEND,
         TOLD_MORALE,
@@ -188,7 +191,7 @@ namespace h3
         TOLD_SPOTS,  /* what lies on the field is another */
         TOLD_TRAP,   /* who, to, sum: which spell's, 0: the moat */
         TOLD_TOWER,  /* from: the tower, whom, to */
-        TOLD_WALL,   /* who: the cyclopes, else the catapult; from: the part, to: its hex, sum: how much, killed: what is left of it */
+        TOLD_WALL,   /* who: the catapult or the cyclopes; from: the part, to: its hex, sum: how much, killed: what is left of it */
         TOLD_QUAKE,  /* the same, by magic */
         TOLD_OVER
     };
@@ -207,7 +210,11 @@ namespace h3
         DO_SHOOT,
         DO_WAIT,
         DO_DEFEND,
-        DO_BREAK /* target: a hex of the walls */
+        DO_BREAK, /* target: a hex of the walls */
+        DO_HEAL,
+        /* before the first round, by who knows more of tactics: DO_MOVE and these */
+        DO_PICK, /* target: another stack is to be moved */
+        DO_START
     };
     struct Order
     {
@@ -222,6 +229,7 @@ namespace h3
         bool hero;
         int attack, defense;
         uint8_t can[ABILITIES]; /* 0..3 */
+        uint8_t machines;       /* machineBit() */
         /* his magic */
         bool book;
         int power, mana;
@@ -262,6 +270,7 @@ namespace h3
         uint8_t summons; /* the only spell of the elementals for this battle, 0 */
         uint8_t far[HEXES], by[HEXES]; /* for the one whose turn it is: hexes to go, the hex before */
 
+        uint8_t arranging; /* the stacks are placed yet: columns from the side's own edge; now: the one that is moved */
         Siege siege;
         uint8_t wall[PARTS]; /* what is left of them */
         uint8_t stonesLeft;       /* the attacker's hero aims the catapult: stones to go; nobody's turn yet */
@@ -286,7 +295,12 @@ namespace h3
         }
         int at( int hex ) const; /* the living one that stands there, -1 */
         bool stands( int i, int hex ) const; /* could it stand there with its head */
-        bool canGo( int hex ) const { return now >= 0 && far[hex] <= speed( now ); }
+        bool canGo( int hex ) const { return now >= 0 && ( arranging ? zone( hex ) : far[hex] <= speed( now ) ); }
+        bool zone( int hex ) const; /* it can be placed there before the battle */
+        bool machine( int i ) const { return f[i].who >= CREATURES; }
+        bool led( int i ) const; /* its hero orders what it does; false: a machine that acts by itself */
+        bool fed( int i ) const; /* the cart has shots for it */
+        bool canHeal( int j ) const; /* the tent whose turn it is */
         bool canShoot( int i ) const; /* has shots, and nobody is beside */
         bool canStrike( int from, int target ) const; /* the one whose turn it is, its head on from */
         bool farAway( int i, int j ) const; /* half the damage for the distance */
@@ -330,6 +344,7 @@ namespace h3
         int spotAt( int hex ) const;
 
     private:
+        void open(); /* the first round */
         void machines(); /* the towers and the catapult, before all others */
         bool throwAt( int who, int part ); /* false: nothing is left to break */
         void breakWall( Told how, int who, int part, int much );
@@ -343,7 +358,7 @@ namespace h3
         void newRound();
         void advance();
         bool over();
-        int percent( int i, int j, bool shot, int walked, bool more ) const;
+        int percent( int i, int j, bool shot, int walked, int more ) const;
         int hurt( int j, int damage );
         void strike( int i, int j, bool shot, int hex, int walked );
         void go( int i, int to );

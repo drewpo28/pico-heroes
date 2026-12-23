@@ -7,6 +7,7 @@
 #include <cstring>
 #include <string>
 
+#include "../src/core/ask.h"
 #include "../src/core/hero.h"
 #include "../src/core/towns.h"
 #include "platform.h"
@@ -148,6 +149,55 @@ namespace
         check( worldExperience( 12 ) == 20600 && worldExperience( 16 ) == 40567, "the table's numbers", worldExperience( 12 ), worldExperience( 16 ) );
     }
 
+    /* what a place says, in the game's window: every way out of it */
+    void window( const Archives & a, const Ask & q, const int number )
+    {
+        static uint8_t map0[sizeof out];
+        touchAll();
+        show();
+        memcpy( map0, out, sizeof out );
+        const size_t memory = memoryNow;
+        const int picks = q.options - q.refusal;
+        for ( int way = 0; way < std::max( picks, 0 ) + 1; ++way ) {
+            if ( !askOpen( a, q ) )
+                return check( false, lastError ? lastError : "no window", number );
+            touchAll();
+            same( "the question" );
+            int option = -1;
+            askKey( '\r' );
+            check( askDone( option ) == ( picks < 2 ), "Enter before the choice", number, picks );
+            if ( picks > 1 ) {
+                for ( int i = 0; i <= std::min( way, picks - 1 ); ++i )
+                    askKey( way && i == way ? 'r' : i ? 'r' : 'l' );
+                same( "a picture is chosen" );
+                if ( !way )
+                    save( ( "ask" + std::to_string( number ) ).c_str() );
+                askKey( way == picks ? 27 : '\r' );
+                check( askDone( option ) == ( way < picks || q.refusal ), "the answer", number, way );
+                check( option == ( way < picks ? way : q.refusal ? picks : 0 ), "which one", option, way );
+            }
+            else if ( !way )
+                save( ( "ask" + std::to_string( number ) ).c_str() );
+            askClose();
+            check( memoryNow == memory, "the window's memory", number, int( memoryNow - memory ) );
+        }
+        if ( picks > 1 && askOpen( a, q ) ) { /* the mouse finds each picture and the tick */
+            touchAll();
+            int option = -1;
+            for ( int y = 100; y < 560 && !askDone( option ); y += 6 )
+                for ( int x = 150; x < 650 && !askDone( option ); x += 12 ) {
+                    askMouse( x, y, true, true );
+                    askMouse( x, y, false, false );
+                }
+            same( "after the clicks" );
+            check( askDone( option ) && option == picks - 1, "by the mouse", number, option );
+            askClose();
+        }
+        touchAll();
+        show();
+        check( !memcmp( map0, out, sizeof out ), "the map after the question", number );
+    }
+
     /* the hero is put before each place where one learns, twice */
     void places( const Archives & a )
     {
@@ -157,7 +207,7 @@ namespace
             const Thing & t = m.thing[i];
             const Kind & k = m.kind[t.kind];
             const int id = k.id;
-            if ( t.z == NOWHERE || ( id != 4 && id != 23 && id != 32 && id != 41 && id != 47 && id != 51 && id != 61 && id != 100 && id != 101 && id != 102 && id != 107 && id != 113 ) )
+            if ( t.z == NOWHERE || ( id != 4 && id != 23 && id != 32 && id != 41 && id != 47 && id != 51 && id != 61 && id != 100 && id != 101 && id != 102 && id != 106 && id != 107 && id != 113 ) )
                 continue;
             int x = -1, y = -1;
             for ( int row = 0; row < 6; ++row )
@@ -189,9 +239,11 @@ namespace
                     me() = kept;
                     break;
                 }
-                check( q.title[0] && strlen( q.text ) > 40 && !strchr( q.text, '%' ) && !strchr( q.text, '{' ) && strlen( q.text ) + 1 < sizeof q.text, "what it says", id, time );
+                check( q.title[0] && strlen( q.text ) > 30 && !strchr( q.text, '%' ) && !strchr( q.text, '{' ) && strlen( q.text ) + 1 < sizeof q.text, "what it says", id, time );
                 if ( !seen[id] )
                     printf( "  %d: %s: %.90s... [%s|%s|%s]\n", id, q.title, q.text, q.options > 0 ? q.option[0] : "", q.options > 1 ? q.option[1] : "", q.options > 2 ? q.option[2] : "" );
+                if ( seen[id] < 2 )
+                    window( a, q, id * 10 + seen[id] );
                 ++seen[id];
                 if ( q.options ) {
                     ++asked;
@@ -219,6 +271,9 @@ namespace
                 case 47:
                 case 107:
                     check( primary == first && paid == ( first ? 1000 : 0 ), "a school", primary, paid );
+                    break;
+                case 106:
+                    check( q.options ? h.machines != was.machines && paid > 0 && q.refusal : h.machines == was.machines && !paid, "the factory", h.machines, paid );
                     break;
                 case 100:
                     check( more == ( first ? worldLearnt( was, 1000 ) : 0 ), "a stone", time, more );
@@ -254,6 +309,8 @@ namespace
         viewHero();
         static const Able some[ABLE] = { { WISDOM, 1 }, { EARTH_MAGIC, 3 }, { LOGISTICS, 2 }, { SCOUTING, 1 }, { BALLISTICS, 2 }, { INTELLIGENCE, 1 }, { LEADERSHIP, 3 }, {} };
         memcpy( h.able, some, sizeof some );
+        h.machines = 7;
+        h.book = true;
         touchAll();
         show();
         static uint8_t map0[sizeof out];

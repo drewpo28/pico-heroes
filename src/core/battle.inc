@@ -1,6 +1,6 @@
 /* Made by tools/battle.py out of VCMI's config files, GPL-2.0-or-later. Do not edit. */
-const char MISSILES[][9] = { "plcbowx", "cprzeax", "pelfx", "cprgre", "pmagex", "cprgtix", "cprgogx", "plich", "pmedusx", "porchx", "pcyclbx", "pplizax", "picee", "phalf" };
-const Nature NATURES[145] = {
+const char MISSILES[][9] = { "plcbowx", "cprzeax", "pelfx", "cprgre", "pmagex", "cprgtix", "cprgogx", "plich", "pmedusx", "porchx", "pcyclbx", "pplizax", "picee", "phalf", "smcatx", "smbalx" };
+const Nature NATURES[149] = {
     { STANDS_CHARGE, 0, 0, 0, 255, 1, 0, 0, 0, 0, 0 },
     { STANDS_CHARGE, 0, 0, 0, 255, 1, 0, 0, 0, 0, 0 },
     { SHOOTS, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0 },
@@ -146,6 +146,10 @@ const Nature NATURES[145] = {
     { WIDE, 0, 0, 0, 255, 3, 0, 0, 0, 0, 0 },
     { 0, 0, 0, 0, 255, 2, 0, 0, 0, 0, 0 },
     { REGENERATES, 0, 0, 0, 255, 5, 0, 0, 0, 0, 0 },
+    { BREAKS | FAR_SHOT | LIFELESS | SHOOTS | WIDE, 0, 0, 0, 14, 1, 0, 0, 0, 0, 0 },
+    { LIFELESS | SHOOTS | WIDE, 0, 0, 0, 15, 5, 0, 0, 0, 0, 0 },
+    { LIFELESS | WIDE, 0, 0, 0, 255, 1, 0, 0, 0, 0, 0 },
+    { LIFELESS, 0, 0, 0, 255, 1, 0, 0, 0, 0, 0 },
 };
 const Obstacle OBSTACLES[] = {
     { "obdino1", 0x001, 0, 0, 2, 1, 0, 2 },

@@ -72,6 +72,7 @@ namespace h3
         Able able[ABLE];           /* with ownSkills */
         bool ownPrimary;
         uint8_t primary[4];
+        uint8_t machines;          /* the war machines he has: bits, the ballista, the tent, the cart */
         int experience;            /* 0: the map does not say */
         uint32_t teaches;          /* a witch: bits of what she may */
         uint8_t spells[9];         /* bits: a hero's, or what a town's guild must have */

@@ -43,6 +43,7 @@ namespace h3
         uint8_t skill[4]; /* attack, defense, power, knowledge */
         int mana, experience;
         bool book;         /* of magic: without it no spell is learnt */
+        uint8_t machines;  /* machineBit() of each he has */
         uint8_t level;     /* from 1; behind the experience for as long as the player has not chosen a skill */
         uint8_t noWisdom, noSchool; /* levels since these were offered */
         Able able[ABLE];   /* in the order they were learnt */
@@ -71,6 +72,19 @@ namespace h3
         int value;          /* in the eyes of the computer */
     };
     constexpr int CREATURES = 145;
+    /* the war machines follow the creatures in the game's tables */
+    enum : uint16_t
+    {
+        CATAPULT = CREATURES,
+        BALLISTA,
+        TENT,
+        CART,
+        FIGHTING /* how many of all that fight */
+    };
+    constexpr int machineBit( const int who ) /* in what a hero has; the catapult is always there */
+    {
+        return 1 << ( who - BALLISTA );
+    }
 
     constexpr int SPELLS = 70, GUILD = 5, SCROLLS = 6, BOOK_COST = 500;
     enum School /* bits */
@@ -156,11 +170,23 @@ namespace h3
     bool worldAbility( int what, int level, char * name, uint32_t size, char * about = nullptr, uint32_t aboutSize = 0 );
     bool worldDismiss( int hero ); /* for good; false: he is the last thing the player has */
     /* a place on the map has something to say, or to choose from */
+    enum AskSet : uint8_t /* where its pictures are */
+    {
+        ASK_RESOURCE, /* by Resource */
+        ASK_SKILL,    /* the primary ones, then experience */
+        ASK_ARMY,     /* a creature + 2 */
+        ASK_SETS
+    };
     struct Ask
     {
         char title[40], text[480];
-        char option[3][28];
-        int options; /* 0: only to be read */
+        char option[4][28];
+        struct
+        {
+            uint8_t set, frame;
+        } picture[4]; /* of each option but the refusal */
+        int options;  /* 0: only to be read */
+        bool refusal; /* the last option is one */
     };
     bool worldAsks( const Lod & texts, Ask & to ); /* once */
     void worldAnswer( int option );
@@ -209,6 +235,7 @@ namespace h3
     /* how it ended: what is left of the two armies, the experience for it */
     void worldFought( Outcome how, const Force * mine, const Force * theirs, int experience );
     void worldMana( int left ); /* the chosen hero's, after a battle */
+    void worldMachines( int left ); /* the same; before worldFought() */
     int worldNext();                          /* the next one that can still go today, -1 */
     int worldMet();                           /* the chosen one came to this one, once; -1 */
     /* stacks between two heroes: cell 0..6 of the first, 7..13 of the second */
@@ -258,6 +285,8 @@ namespace h3
     bool worldKnows( const Hero & h, int spell );
     int worldMastery( const Hero & h, int spell ); /* 0..3: of the best of its schools */
     bool worldBuyBook( int hero ); /* he is in a town with a guild; its spells are learnt at once */
+    int worldSmith( const Town & t, int id ); /* the war machine that is sold in the building, 0: none is */
+    bool worldBuyMachine( int hero, int who );
     void worldResource( int r, char * name, uint32_t size );
     void worldLine( const Lod & texts, const int * lines, int count, char * to, uint32_t each ); /* of the game's general texts */
     BuildState worldBuildState( const Town & t, int id );

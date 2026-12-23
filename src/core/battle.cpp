@@ -43,10 +43,13 @@ namespace h3
             CAST,
             WAIT,
             DEFEND,
+            NEXT, /* these two over the lines of text, before the battle */
+            START,
             BUTTONS
         };
-        constexpr int16_t BUTTON_X[BUTTONS] = { 4, 55, 106, 157, 646, 697, 748 };
-        constexpr int BUTTON_Y = 560, BUTTON_W = 48, BUTTON_H = 36;
+        constexpr int16_t BUTTON_X[BUTTONS] = { 4, 55, 106, 157, 646, 697, 748, 213, 419 };
+        constexpr int16_t BUTTON_W[BUTTONS] = { 48, 48, 48, 48, 48, 48, 48, 198, 198 };
+        constexpr int BUTTON_Y = 560, BUTTON_H = 36;
 
         /* what is seen of a stack or of the hero, and what was drawn of it */
         struct Look2
@@ -61,6 +64,7 @@ namespace h3
             Sprite * s;
             uint8_t group;
             bool hidden; /* a guest that is not here yet, or no more */
+            bool bare; /* without a plate: a war machine */
             bool once, left, dead; /* once: the group is played to its end, then it holds, or lies */
             uint32_t ms;
             uint16_t each;         /* ms a frame */
@@ -202,8 +206,9 @@ namespace h3
             uint8_t wall[PARTS];                 /* as they are to be seen now */
             uint8_t stood[FIGHTERS], goes;       /* the hexes where they are seen, and where one goes to */
             bool open_;                          /* the gate */
-            Actor tower[3], engine;              /* the shooters, by TOWER_UPPER.., and the catapult */
-            Sprite *arrow, *rock, *boom, *dust;
+            Actor tower[3];                      /* the shooters, by TOWER_UPPER.. */
+            Sprite *arrow, *boom, *dust;
+            Sprite * cross;                      /* over those whom the tent heals */
             bool arc;                            /* what flies is a stone */
             Spot spot[SPOTS];     /* as they are to be seen now */
             int spots;
@@ -367,7 +372,7 @@ namespace h3
                 return;
             const Frame & f = a.s->frame[l.frame];
             touch( l.x + ( l.left ? a.s->fullW - f.x - f.w : f.x ), l.y + f.y, f.w, f.h );
-            if ( l.many )
+            if ( l.many && !a.bare )
                 touch( l.plate, l.plateY, 30, 11 );
         }
         int moodOf( const int i ) /* 1 good spells on it, 2 bad ones, 3 both */
@@ -435,7 +440,7 @@ namespace h3
 
         void drawPlate( const Band & b, const Actor & a )
         {
-            if ( !a.is.many || !a.is.there )
+            if ( !a.is.many || !a.is.there || a.bare )
                 return;
             textCover( a.is.plate, a.is.plateY, 30, 11 );
             ( a.is.mood == 1 ? t.good : a.is.mood == 2 ? t.ill : t.plate ).draw( b, a.is.plate, a.is.plateY );
@@ -476,7 +481,7 @@ namespace h3
             if ( view.w && view.h ) {
                 t.back.draw( view, X + 107 - 272, Y + 70 - 230 );
                 for ( int i = 0, n = 0; i < f.count && n < 3; ++i )
-                    if ( f.f[i].many && f.f[i].side == f.winner && t.actor[i].s ) {
+                    if ( f.f[i].many && f.f[i].side == f.winner && t.actor[i].s && !f.machine( i ) ) {
                         const Group * g = groupOf( t.actor[i], HOLDING );
                         Look look;
                         look.mirrorX = f.winner == 1;
@@ -518,9 +523,14 @@ namespace h3
             draw( b, *t.okay, t.armed == BUTTONS && t.over_ == BUTTONS && t.okay->frames > 1, OKAY_X, OKAY_Y );
         }
 
+        bool shown( const int i ) /* a button */
+        {
+            return i < NEXT || ( t.fight.arranging && battleWaits() );
+        }
         int buttonFrame( const int i, const Sprite & s )
         {
-            const bool off = i == SURRENDER || i == OPTIONS || ( i == CAST && ( !t.fight.side[0].book || t.fight.cast[0] ) ) || ( !battleWaits() && i != AUTO && i != RETREAT ) || ( i == WAIT && t.idle && t.fight.now >= 0 && t.fight.f[t.fight.now].waited ) || ( t.fight.aiming() && ( i == WAIT || i == DEFEND || i == CAST ) );
+            const bool early = t.fight.aiming() || t.fight.arranging;
+            const bool off = i == SURRENDER || i == OPTIONS || ( i == CAST && ( !t.fight.side[0].book || t.fight.cast[0] ) ) || ( !battleWaits() && i != AUTO && i != RETREAT ) || ( i == WAIT && t.idle && t.fight.now >= 0 && ( t.fight.f[t.fight.now].waited || t.fight.machine( t.fight.now ) ) ) || ( early && ( i == WAIT || i == DEFEND || i == CAST ) );
             const int f = ( i == AUTO && t.automatic ) || ( i == CAST && t.spell ) || ( t.armed == i && t.over_ == i ) ? 1 : off ? 2 : 0;
             return std::min<int>( f, s.frames - 1 );
         }
@@ -675,8 +685,6 @@ namespace h3
                     int from = 0, y;
                     if ( wall )
                         corner( hexes[r], from, y );
-                    if ( walls && r == CATAPULT_HEX / HEX_COLS )
-                        drawActor( b, t.engine );
                     for ( int part = 0; part < 1 + wall; ++part ) {
                         for ( int i = 0; i < f.count; ++i ) {
                             const Actor & a = t.actor[i];
@@ -705,8 +713,11 @@ namespace h3
             if ( b.y + b.h > FIELD_H ) {
                 t.bar.draw( b, 0, FIELD_H );
                 for ( int i = 0; i < BUTTONS; ++i )
-                    draw( b, *t.buttons[i], buttonFrame( i, *t.buttons[i] ), BUTTON_X[i], BUTTON_Y );
-                if ( t.hover[0] )
+                    if ( shown( i ) )
+                        draw( b, *t.buttons[i], buttonFrame( i, *t.buttons[i] ), BUTTON_X[i], BUTTON_Y );
+                if ( shown( NEXT ) )
+                    ;
+                else if ( t.hover[0] )
                     textMiddle( b, 416, 571, t.hover, PAL_WHITE );
                 else
                     for ( int i = 0; i < 2; ++i )
@@ -921,7 +932,7 @@ namespace h3
         /* false: it takes longer yet */
         bool show( const Tell & l )
         {
-            Actor * const a = l.what == TOLD_TOWER ? &t.tower[l.from - TOWER_UPPER] : l.what == TOLD_WALL && l.who >= t.fight.count ? &t.engine : l.who < t.fight.count ? &t.actor[l.who] : nullptr;
+            Actor * const a = l.what == TOLD_TOWER ? &t.tower[l.from - TOWER_UPPER] : l.who < t.fight.count ? &t.actor[l.who] : nullptr;
             const bool begins = !t.begun;
             t.begun = true;
             const auto next = [&]() -> const Tell * { return t.event + 1 < t.fight.tells ? &t.fight.tell[t.event + 1] : nullptr; };
@@ -1024,7 +1035,7 @@ namespace h3
                 return true;
             }
             case TOLD_WALL: {
-                const bool engine = a == &t.engine;
+                const bool engine = t.fight.f[l.who].who == CATAPULT;
                 int x, y;
                 corner( l.to, x, y );
                 if ( begins ) {
@@ -1035,7 +1046,7 @@ namespace h3
                     t.end = static_cast<uint32_t>( a->each * n );
                     t.hit = false;
                 }
-                Sprite * const s = engine ? t.rock : t.shots[l.who];
+                Sprite * const s = t.shots[l.who];
                 if ( !t.hit && t.at >= t.hitAt ) {
                     if ( !t.shot.on ) {
                         t.shot = { true, false, a->is.x + ( engine ? ROCK_X : 247 + a->offset[1][0] ), a->is.y + ( engine ? ROCK_Y : 265 + a->offset[1][1] ), x + HEX_W / 2, y + HEX_H / 2, 0, t.at, t.at + 900, false, s, -1000, 0 };
@@ -1088,6 +1099,19 @@ namespace h3
             case TOLD_HEAL:
                 if ( begins )
                     say( "%s regenerate %d of life", nameOf( l.who, l.many ), l.sum );
+                break;
+            case TOLD_TENT:
+                if ( begins ) {
+                    say( "The %s heals the %s of %d damage", nameOf( l.who, 1 ), nameOf( l.whom, l.many ), l.sum );
+                    int x, y;
+                    corner( l.to, x, y );
+                    flashAt( t.cross, l.to, middle( l.whom ) - x, false, 0 );
+                    t.end = t.flashes ? t.flash[0].each * t.flash[0].s->frames : 300;
+                }
+                flashStep();
+                if ( t.at < t.end )
+                    return false;
+                t.flashes = 0;
                 break;
             case TOLD_WAIT:
                 if ( begins )
@@ -1319,6 +1343,12 @@ namespace h3
                 return;
             }
             const int now = f.now;
+            if ( f.arranging && at >= 0 ) {
+                a.frame = 5;
+                if ( f.f[at].side == f.f[now].side && at != now && !f.machine( at ) )
+                    a = { 6, true, { DO_PICK, 0, static_cast<uint8_t>( hex ) }, at, -1, -1, 0, {} };
+                return;
+            }
             if ( const int p = t.spell || at >= 0 || !f.canBreak( now ) ? -1 : wallAt( x, y ); p >= 0 ) {
                 a = { 16, true, { DO_BREAK, 0, PART_HEX[p] }, -1, -1, -1, 0, {} };
                 return;
@@ -1338,6 +1368,10 @@ namespace h3
                     a.hexes = static_cast<uint8_t>( f.area( t.spell, f.grade( 0, t.spell ), hex, a.area ) );
                 else if ( at < 0 )
                     a.area[a.hexes++] = static_cast<uint8_t>( hex );
+                return;
+            }
+            if ( at >= 0 && f.canHeal( at ) ) {
+                a = { 17, true, { DO_HEAL, 0, static_cast<uint8_t>( hex ) }, at, -1, -1, 0, {} };
                 return;
             }
             if ( at >= 0 && !f.foe( now, at ) ) {
@@ -1417,6 +1451,10 @@ namespace h3
                 snprintf( s, sizeof s, f.aiming() ? "Aim the catapult here" : "Shoot at the walls" );
             else if ( f.aiming() && battleWaits() && t.over_ < 0 )
                 snprintf( s, sizeof s, "Aim the catapult: choose a part of the walls" );
+            else if ( a.act && a.order.what == DO_HEAL )
+                snprintf( s, sizeof s, "Apply first aid to the %s", nameOf( a.about, 2 ) );
+            else if ( a.act && a.order.what == DO_PICK )
+                snprintf( s, sizeof s, "Place the %s", nameOf( a.about, 2 ) );
             else if ( a.act && a.order.what == DO_MOVE )
                 snprintf( s, sizeof s, "%s the %s here", f.nature( f.now ).does & FLIES ? "Fly" : "Move", nameOf( f.now, f.f[f.now].many ) );
             else if ( a.act ) {
@@ -1424,14 +1462,16 @@ namespace h3
                 const bool shot = a.order.what == DO_SHOOT;
                 f.guess( f.now, a.about, shot, shot ? 0 : f.far[a.order.to], low, high );
                 char left[24] = "";
-                if ( shot )
+                if ( shot && f.fed( f.now ) )
+                    snprintf( left, sizeof left, "ammo cart, " );
+                else if ( shot )
                     snprintf( left, sizeof left, "%d shot%s left, ", f.f[f.now].shots, f.f[f.now].shots == 1 ? "" : "s" );
                 snprintf( s, sizeof s, low == high ? "%s %s (%s%d damage)" : "%s %s (%s%d-%d damage)", shot ? "Shoot" : "Attack", nameOf( a.about, f.f[a.about].many ), left, low, high );
             }
             else if ( a.about >= 0 && battleWaits() )
                 snprintf( s, sizeof s, "View the %s", nameOf( a.about, f.f[a.about].many ) );
             else if ( t.over_ >= 0 && t.over_ < BUTTONS && !t.over ) {
-                static const char * const names[BUTTONS] = { "", "There is nobody to surrender to", "Retreat from the battle", "Let the computer fight", "", "Wait", "Defend" };
+                static const char * const names[BUTTONS] = { "", "There is nobody to surrender to", "Retreat from the battle", "Let the computer fight", "", "Wait", "Defend", "", "" };
                 snprintf( s, sizeof s, "%s", t.over_ != CAST ? names[t.over_] : !t.fight.side[0].book ? "There is no book of magic" : t.fight.cast[0] ? "One spell a round" : "Cast a spell" );
             }
             if ( strcmp( s, t.hover ) ) {
@@ -1462,9 +1502,10 @@ namespace h3
             const Fighter & o = t.fight.f[i];
             const Creature & c = worldCreature( o.who );
             const FightSide & s = t.fight.side[o.side];
+            const int times = t.fight.machine( i ) ? s.attack + 1 : 1; /* the ballista's blows */
             snprintf( t.title, sizeof t.title, "%s", nameOf( i, o.many ) );
             int n = snprintf( t.says, sizeof t.says, "%u of %u, the first has %d of %u life\nAttack %u%+d, defense %u%+d\nDamage %u-%u, speed %d", o.many, o.was, o.hp, c.hp, c.attack,
-                              s.attack, c.defense, s.defense, c.low, c.high, t.fight.speed( i ) );
+                              s.attack, c.defense, s.defense, c.low * times, c.high * times, t.fight.speed( i ) );
             if ( c.shots )
                 n += snprintf( t.says + n, sizeof t.says - n, ", shots %u", o.shots );
             n += snprintf( t.says + n, sizeof t.says - n, "\nMorale %+d%s%s", t.fight.spirits( i ), o.defends ? ", defends" : "", o.waited && !o.acted ? ", waits" : "" );
@@ -1682,6 +1723,7 @@ namespace h3
         side[0].book = h.book;
         side[0].power = h.skill[2];
         side[0].mana = h.mana;
+        side[0].machines = h.machines;
         for ( const Able & k : h.able )
             if ( k.level )
                 side[0].can[k.what] = k.level;
@@ -1749,8 +1791,6 @@ namespace h3
         }
         if ( ok && siege.fort ) {
             const auto one = [&]( Sprite *& to, const char * def ) { ok = ok && ( to = get( def ) ) != nullptr; };
-            one( t.engine.s, "smcata" );
-            one( t.rock, "smcatx" );
             one( t.boom, "sgexpl" );
             one( t.dust, "csgrck" );
             if ( siege.fort > 1 ) {
@@ -1762,7 +1802,10 @@ namespace h3
             if ( walls.mines && siege.fort > 1 )
                 one( t.blast, "c09spf3" );
         }
-        static const uint8_t face[BUTTONS] = { 3, 1, 2, 4, 5, 6, 7 };
+        for ( int i = 0; ok && i < t.fight.count && !t.cross; ++i )
+            if ( t.fight.f[i].who == TENT )
+                ok = ( t.cross = get( "sp12_" ) ) != nullptr;
+        static const uint8_t face[BUTTONS] = { 3, 1, 2, 4, 5, 6, 7, 11, 12 };
         for ( int i = 0; ok && i < BUTTONS; ++i ) {
             snprintf( name, sizeof name, "icm%03d.def", face[i] );
             ok = ( t.buttons[i] = spriteLoad( a.sprites, name ) ) != nullptr;
@@ -1824,6 +1867,7 @@ namespace h3
         for ( int i = 0; i < t.fight.count; ++i ) {
             Actor & o = t.actor[i];
             o.left = t.fight.f[i].side == 1;
+            o.bare = t.fight.machine( i );
             o.rest = 2000 + 700 * i;
             hold( o );
             o.ms = 97 * i;
@@ -1839,11 +1883,6 @@ namespace h3
         for ( int p = 0; p < PARTS && siege.fort; ++p )
             t.wall[p] = t.fight.wallFull( p );
         if ( siege.fort ) {
-            Actor & e = t.engine;
-            e.is.x = -160;
-            e.is.y = 155;
-            hold( e );
-            settle( e );
             for ( int k = 0; k < 3; ++k ) {
                 Actor & o = t.tower[k];
                 o.left = true;
@@ -1909,7 +1948,7 @@ namespace h3
                     play( a, FIDGET, 110 );
             }
         }
-        for ( Actor * const a : { &t.tower[0], &t.tower[1], &t.tower[2], &t.engine } )
+        for ( Actor * const a : { &t.tower[0], &t.tower[1], &t.tower[2] } )
             a->ms += t.fight.siege.fort ? ms : 0;
         t.at += ms;
         while ( t.event < t.fight.tells ) {
@@ -1925,7 +1964,7 @@ namespace h3
                 finish();
         }
         const bool aims = t.fight.aiming();
-        bool idle = quiet && !t.automatic && ( aims || ( t.fight.now >= 0 && t.fight.team( t.fight.now ) == 0 && !t.fight.under( t.fight.now, BERSERK ) ) );
+        bool idle = quiet && !t.automatic && ( aims || ( t.fight.now >= 0 && t.fight.team( t.fight.now ) == 0 && t.fight.led( t.fight.now ) && !t.fight.under( t.fight.now, BERSERK ) ) );
         if ( quiet && ( aims || t.fight.now >= 0 ) && !idle ) {
             t.pause += real;
             if ( t.pause > 120 ) {
@@ -1956,8 +1995,6 @@ namespace h3
         for ( int k = 0; k < 3; ++k )
             if ( t.tower[k].s && t.wall[TOWER_UPPER + k] )
                 settle( t.tower[k] );
-        if ( t.engine.s )
-            settle( t.engine );
         gateLook();
     }
 
@@ -1970,13 +2007,13 @@ namespace h3
             under = x >= OKAY_X && x < OKAY_X + t.okay->fullW && y >= OKAY_Y && y < OKAY_Y + t.okay->fullH ? static_cast<int>( BUTTONS ) : -1;
         else
             for ( int i = 0; i < BUTTONS; ++i )
-                if ( x >= BUTTON_X[i] && x < BUTTON_X[i] + BUTTON_W && y >= BUTTON_Y && y < BUTTON_Y + BUTTON_H )
+                if ( shown( i ) && x >= BUTTON_X[i] && x < BUTTON_X[i] + BUTTON_W[i] && y >= BUTTON_Y && y < BUTTON_Y + BUTTON_H )
                     under = i;
         const auto look = [] {
             if ( t.armed == BUTTONS )
                 touch( OKAY_X, OKAY_Y, t.okay->fullW, t.okay->fullH );
             else if ( t.armed >= 0 )
-                touch( BUTTON_X[t.armed], BUTTON_Y, BUTTON_W, BUTTON_H );
+                touch( BUTTON_X[t.armed], BUTTON_Y, BUTTON_W[t.armed], BUTTON_H );
         };
         const int was = t.over_;
         t.over_ = under;
@@ -2003,7 +2040,7 @@ namespace h3
             const int done = under == t.armed ? t.armed : -1;
             look();
             t.armed = -1;
-            static const char keys[BUTTONS + 2] = { 0, 0, 'r', 'a', 'c', 'w', 'd', '\r', 0 };
+            static const char keys[BUTTONS + 2] = { 0, 0, 'r', 'a', 'c', 'w', 'd', 'n', '\r', '\r', 0 };
             if ( done >= 0 )
                 battleKey( keys[done] );
         }
@@ -2012,15 +2049,23 @@ namespace h3
     void battleKey( const char k )
     {
         if ( t.over ) {
-            t.read |= k == '\r';
+            t.read |= k == '\r' || k == 27;
             return;
+        }
+        if ( t.fight.arranging && battleWaits() && ( k == '\r' || k == 'n' ) ) {
+            if ( k == '\r' )
+                return order( { DO_START, 0, 0 } );
+            const Fight & f = t.fight; /* the next one of his */
+            for ( int i = ( f.now + 1 ) % f.count;; i = ( i + 1 ) % f.count )
+                if ( i == f.now || ( f.f[i].side == f.f[f.now].side && !f.machine( i ) ) )
+                    return order( { DO_PICK, 0, f.f[i].at } );
         }
         if ( k == 27 || ( k == 'c' && t.spell ) || k == 'a' ) {
             spellEnd();
             if ( k != 'a' )
                 return;
         }
-        if ( k == 'c' && battleWaits() && !t.fight.aiming() ) {
+        if ( k == 'c' && battleWaits() && !t.fight.aiming() && !t.fight.arranging ) {
             const FightSide & s = t.fight.side[0];
             t.wantsBook = s.book && !t.fight.cast[0];
             if ( !t.wantsBook ) {
@@ -2038,7 +2083,7 @@ namespace h3
             snprintf( t.ask, sizeof t.ask, "Are you sure you want to retreat? The army is lost, and %s waits in the taverns.", t.left );
             t.asks = true;
         }
-        else if ( ( k == 'w' || k == 'd' ) && battleWaits() && !t.fight.aiming() && !( k == 'w' && t.fight.f[t.fight.now].waited ) ) {
+        else if ( ( k == 'w' || k == 'd' ) && battleWaits() && !t.fight.aiming() && !t.fight.arranging && !( k == 'w' && ( t.fight.f[t.fight.now].waited || t.fight.machine( t.fight.now ) ) ) ) {
             spellEnd();
             order( { k == 'w' ? DO_WAIT : DO_DEFEND, 0, 0 } );
         }
@@ -2152,5 +2197,14 @@ namespace h3
     int battleMana()
     {
         return t.fight.side[0].mana;
+    }
+
+    int battleMachines()
+    {
+        int n = 0;
+        for ( int i = 0; i < t.fight.count; ++i )
+            if ( const Fighter & f = t.fight.f[i]; !f.side && f.many && f.who > CATAPULT )
+                n |= machineBit( f.who );
+        return n;
     }
 }

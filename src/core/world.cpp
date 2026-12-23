@@ -51,6 +51,7 @@ namespace h3
             CHEST = 101,
             TREE = 102,
             GATE = 103,
+            FACTORY = 106, /* of war machines */
             SCHOOL_OF_WAR = 107,
             WITCH = 113,
             MONSTER_5 = 162,
@@ -141,7 +142,7 @@ namespace h3
             }
         };
         Text names, artifacts, resources, mines, common, special, dwellings, people, ranks, abilities, grades;
-        Creature * creature; /* CREATURES */
+        Creature * creature; /* FIGHTING */
         Spell * spell;       /* SPELLS */
         uint16_t ( *cost )[BUILDINGS][RESOURCES]; /* by the town's type */
         Town * town;
@@ -160,6 +161,7 @@ namespace h3
             uint8_t kind;
             int thing, line, sum;
             char about[32]; /* for the %s of the text */
+            const char * more; /* said after it; nullptr */
             Ask ask;
         } place H3_COLD;
         struct Been /* a hero learnt here all he can */
@@ -584,12 +586,12 @@ namespace h3
         {
             Text t = {};
             t.load( lod, "crtraits.txt" );
-            creature = static_cast<Creature *>( bigAlloc( CREATURES * sizeof( Creature ) ) );
+            creature = static_cast<Creature *>( bigAlloc( FIGHTING * sizeof( Creature ) ) );
             if ( !t.p || !creature ) {
                 t.drop();
                 return false;
             }
-            memset( creature, 0, CREATURES * sizeof( Creature ) );
+            memset( creature, 0, FIGHTING * sizeof( Creature ) );
             const uint8_t *p = t.p, *const end = t.p + t.n;
             const auto word = [&]( char * to, const size_t size ) {
                 size_t k = 0;
@@ -609,8 +611,9 @@ namespace h3
                               : line < 161     ? line - 147 + 118
                               : line < 164     ? -1
                               : line < 164 + 13 ? line - 164 + 132
+                              : line >= 180 && line < 180 + FIGHTING - CREATURES ? line - 180 + CREATURES
                                                : -1;
-                if ( c >= 0 && c < CREATURES ) {
+                if ( c >= 0 && c < FIGHTING ) {
                     Creature & to = creature[c];
                     int v[21];
                     word( to.name, sizeof to.name );
@@ -1101,6 +1104,7 @@ namespace h3
             else if ( h.book )
                 h.spells[f.spell / 8] = static_cast<uint8_t>( 1 << f.spell % 8 );
             noArmy( h.army );
+            h.machines = e ? e->machines : 0;
             const int type = h.type / 2 % TOWN_TYPES;
             if ( e && e->hasArmy )
                 takeArmy( h.army, e->army, type );
@@ -1111,8 +1115,14 @@ namespace h3
                     list.cell( 2 + h.id, 1 + 3 * i, s, sizeof s );
                     const int low = atoi( s );
                     list.cell( 2 + h.id, 3 + 3 * i, s, sizeof s );
-                    if ( sameName( s, "Ballista" ) || sameName( s, "FirstAidTent" ) || sameName( s, "AmmoCart" ) || sameName( s, "Catapult" ) )
+                    int engine = CATAPULT;
+                    while ( engine < FIGHTING && !sameName( s, creature[engine].name ) )
+                        ++engine;
+                    if ( engine < FIGHTING ) {
+                        if ( engine != CATAPULT && whole )
+                            h.machines |= static_cast<uint8_t>( machineBit( engine ) );
                         continue;
+                    }
                     int who = TOWNS[type].creature[i][0];
                     for ( int c = 0; c < CREATURES; ++c )
                         if ( sameName( s, creature[c].name ) || sameName( s, creature[c].plural ) )
@@ -1330,9 +1340,16 @@ namespace h3
             place.line = line;
             place.kind = kind;
         }
-        void option( const char * fmt, const int n = 0 )
+        void option( const AskSet set, const int frame, const char * fmt, const int n = 0 )
         {
+            place.ask.picture[place.ask.options] = { set, static_cast<uint8_t>( frame ) };
             snprintf( place.ask.option[place.ask.options++], sizeof place.ask.option[0], fmt, n );
+        }
+
+        void refusal()
+        {
+            place.ask.refusal = true;
+            strcpy( place.ask.option[place.ask.options++], "Not now" );
         }
 
         void learnt( const int thing )
@@ -1340,6 +1357,29 @@ namespace h3
             if ( beens < BEEN )
                 been[beens++] = { static_cast<uint16_t>( thing ), me().id };
             ++changes;
+        }
+
+        /* what of the war machines a hero lacks and can pay for */
+        void factory( const int i )
+        {
+            constexpr int LINE = 157;
+            int lacks = 0;
+            says( i, LINE, FACTORY );
+            for ( int who = BALLISTA; who < FIGHTING; ++who ) {
+                if ( me().machines & machineBit( who ) )
+                    continue;
+                ++lacks;
+                if ( w.have[GOLD] < creature[who].cost[GOLD] )
+                    continue;
+                place.sum |= who << 8 * place.ask.options;
+                option( ASK_ARMY, who + 2, "%d gold", creature[who].cost[GOLD] );
+            }
+            if ( place.ask.options )
+                refusal();
+            else {
+                place.kind = 0;
+                place.more = lacks ? "There is not enough gold for any of them." : "The hero has all of them already.";
+            }
         }
 
         /* the places where a hero learns something, each once */
@@ -1356,8 +1396,8 @@ namespace h3
             case ARENA:
                 says( i, was, was ? 0 : id );
                 if ( !was ) {
-                    option( "+2 Attack" );
-                    option( "+2 Defense" );
+                    option( ASK_SKILL, 0, "+2 Attack" );
+                    option( ASK_SKILL, 1, "+2 Defense" );
                 }
                 break;
             case SCHOOL_OF_MAGIC:
@@ -1365,9 +1405,9 @@ namespace h3
                 const bool magic = id == SCHOOL_OF_MAGIC, can = !was && gold >= 1000;
                 says( i, ( magic ? 71 : 158 ) + ( was ? 1 : can ? 0 : 2 ), can ? id : 0 );
                 if ( can ) {
-                    option( magic ? "+1 Power" : "+1 Attack" );
-                    option( magic ? "+1 Knowledge" : "+1 Defense" );
-                    option( "Not now" );
+                    option( ASK_SKILL, magic ? 2 : 0, magic ? "+1 Power" : "+1 Attack" );
+                    option( ASK_SKILL, magic ? 3 : 1, magic ? "+1 Knowledge" : "+1 Defense" );
+                    refusal();
                 }
                 break;
             }
@@ -1378,8 +1418,8 @@ namespace h3
                 if ( !was && !price )
                     worldAnswer( 0 );
                 else if ( !was && can ) {
-                    option( price == 1 ? "2000 gold" : "10 gems" );
-                    option( "Not now" );
+                    option( ASK_RESOURCE, price == 1 ? GOLD : GEMS, price == 1 ? "2000 gold" : "10 gems" );
+                    refusal();
                 }
                 break;
             }
@@ -1465,10 +1505,13 @@ namespace h3
                 const int n = 1000 + 500 * random( 3 );
                 says( i, 146, k.id );
                 place.sum = n;
-                option( "%d gold", n );
-                option( "%d experience", worldLearnt( me(), n - 500 ) );
+                option( ASK_RESOURCE, GOLD, "%d gold", n );
+                option( ASK_SKILL, 4, "%d experience", worldLearnt( me(), n - 500 ) );
                 break;
             }
+            case FACTORY:
+                factory( i );
+                break;
             case ARENA:
             case SCHOOL_OF_MAGIC:
             case SCHOOL_OF_WAR:
@@ -2078,7 +2121,7 @@ namespace h3
                 ++from;
             memmove( about, from, strlen( from ) + 1 );
         }
-        constexpr uint32_t IDLE = 1u << SCOUTING | 1u << DIPLOMACY | 1u << NAVIGATION | 1u << EAGLE_EYE | 1u << TACTICS | 1u << ARTILLERY | 1u << FIRST_AID;
+        constexpr uint32_t IDLE = 1u << SCOUTING | 1u << DIPLOMACY | 1u << NAVIGATION | 1u << EAGLE_EYE;
         return !( IDLE >> what & 1 );
     }
 
@@ -2122,6 +2165,8 @@ namespace h3
             snprintf( to.text, sizeof to.text, "%.*s%s%s", static_cast<int>( hole - from ), from, place.about, hole + 2 );
         else
             snprintf( to.text, sizeof to.text, "%s", from );
+        if ( place.more )
+            snprintf( to.text + strlen( to.text ), sizeof to.text - strlen( to.text ), "\n%s", place.more );
         return true;
     }
 
@@ -2142,6 +2187,10 @@ namespace h3
                 gain( GOLD, place.sum );
             remove( i );
             ++changes;
+            return;
+        case FACTORY:
+            if ( n < place.ask.options - 1 )
+                worldBuyMachine( w.now, place.sum >> 8 * n & 255 );
             return;
         case ARENA:
             add( n ? 1 : 0, 2 );
@@ -2219,6 +2268,30 @@ namespace h3
         else
             tell( "%s is defeated", h.name );
         dismiss( now );
+    }
+
+    int worldSmith( const Town & t, const int id )
+    {
+        static const uint8_t what[TOWN_TYPES] = { BALLISTA, TENT, CART, CART, TENT, BALLISTA, CART, TENT, BALLISTA };
+        return id == BLACKSMITH ? what[t.type] : id == SPECIAL_3 && t.type == 6 ? static_cast<int>( BALLISTA ) : 0; /* the Stronghold's yard */
+    }
+
+    bool worldBuyMachine( const int i, const int who )
+    {
+        if ( i < 0 || i >= w.heroes || who < BALLISTA || who >= FIGHTING )
+            return false;
+        const int price = creature[who].cost[GOLD], bit = machineBit( who );
+        if ( w.list[i].machines & bit || w.have[GOLD] < price )
+            return false;
+        w.have[GOLD] -= price;
+        w.list[i].machines |= static_cast<uint8_t>( bit );
+        ++changes;
+        return true;
+    }
+
+    void worldMachines( const int left )
+    {
+        me().machines = static_cast<uint8_t>( left );
     }
 
     void worldName( const int x, const int y, const int z, char * to, const uint32_t size )

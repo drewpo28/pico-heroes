@@ -40,6 +40,8 @@ namespace h3
             POINTS,
             ABLE_0 = 16,
             STACK_0 = 32,
+            MACHINE_0 = 40, /* from CATAPULT on, then the book */
+            BOOK_HERE = 44,
             HERO_0 = 48,
             LEAVES = 64,
             GOES
@@ -53,7 +55,7 @@ namespace h3
             uint32_t cache;
             const Archives * a;
             Image back, face, small[WANDERING];
-            Sprite *primary, *abilities, *special, *morale, *luck, *army, *exit, *dismiss, *okay, *crest;
+            Sprite *primary, *abilities, *special, *morale, *luck, *army, *things, *exit, *dismiss, *okay, *crest;
             char specialty[40];
             char title[64], says[700];
             /* the level's */
@@ -135,6 +137,13 @@ namespace h3
             return { static_cast<int16_t>( X + ( i & 1 ? 162 : 18 ) ), static_cast<int16_t>( Y + 276 + 48 * ( i / 2 ) ), 138, ICON };
         }
 
+        /* in the doll's own cells; the frames are the artifacts' numbers */
+        constexpr int16_t CELLS[5][3] = { { 545, 114, 3 }, { 499, 22, 4 }, { 545, 68, 6 }, { 545, 22, 5 }, { 545, 302, 0 } };
+        bool worn( const int i )
+        {
+            return i == 0 || ( i == 4 ? hero().book : hero().machines >> ( i - 1 ) & 1 );
+        }
+
         void readSpecialty()
         {
             /* herospec.txt: a line for each hero after two of titles */
@@ -185,6 +194,9 @@ namespace h3
             for ( int i = 0; i < ARMY; ++i )
                 if ( hero().army[i].who != NOBODY && in( 15 + 66 * i, 485, 58, 64 ) )
                     return STACK_0 + i;
+            for ( int i = 0; i < 5; ++i )
+                if ( worn( i ) && in( CELLS[i][0], CELLS[i][1], ICON, ICON ) )
+                    return MACHINE_0 + i;
             for ( int i = 0; i < t.count; ++i )
                 if ( in( LIST_X + 2, LIST_Y + LIST_STEP * i, 48, 32 ) )
                     return HERO_0 + i;
@@ -202,6 +214,8 @@ namespace h3
                 const Force & f = h.army[item - STACK_0];
                 snprintf( to, size, "%u %s", f.many, f.many == 1 ? worldCreature( f.who ).name : worldCreature( f.who ).plural );
             }
+            else if ( item >= MACHINE_0 && item <= BOOK_HERE )
+                snprintf( to, size, "%s", item == BOOK_HERE ? "Spell Book" : worldCreature( CATAPULT + item - MACHINE_0 ).name );
             else if ( item >= ABLE_0 && item < ABLE_0 + ABLE )
                 worldAbility( h.able[item - ABLE_0].what, h.able[item - ABLE_0].level, to, size );
             else if ( item >= PRIMARY_0 && item < 4 )
@@ -227,6 +241,16 @@ namespace h3
             else if ( item >= STACK_0 && item < STACK_0 + ARMY ) {
                 const Creature & c = worldCreature( h.army[item - STACK_0].who );
                 snprintf( s, N, "Attack %u (+%u), defense %u (+%u)\nDamage %u-%u, health %u, speed %u", c.attack, h.skill[0], c.defense, h.skill[1], c.low, c.high, c.hp, c.speed );
+            }
+            else if ( item >= MACHINE_0 && item <= BOOK_HERE ) {
+                static const char * const what[5] = { "It breaks the walls of a town that is stormed. Every hero has one.", "It shoots at the enemy after the creatures of a round.",
+                                                      "It heals one of the hero's stacks each round.", "As long as it stands the shooters' shots do not come to an end.",
+                                                      "The hero's spells: C opens it on the map and in a battle." };
+                int n = snprintf( s, N, "%s", what[item - MACHINE_0] );
+                if ( const Creature & c = worldCreature( CATAPULT + std::min( item - MACHINE_0, 3 ) ); item != BOOK_HERE )
+                    n += snprintf( s + n, N - n, "\n\nHealth %u, defense %u (+%u)", c.hp, c.defense, h.skill[1] );
+                if ( const Creature & c = worldCreature( BALLISTA ); item == MACHINE_0 + 1 )
+                    snprintf( s + n, N - n, "\nAttack %u (+%u), damage %u-%u, shots %u", c.attack, h.skill[0], c.low * ( h.skill[0] + 1 ), c.high * ( h.skill[0] + 1 ), c.shots );
             }
             else if ( item >= PRIMARY_0 && item < 4 ) {
                 static const char * const what[4] = { "It is added to the attack of all of the hero's creatures.", "It is added to the defense of all of the hero's creatures.",
@@ -304,6 +328,9 @@ namespace h3
                 snprintf( s, sizeof s, "%u", f.many );
                 textDraw( b, X + 15 + 66 * i + 56 - textWidth( s ), Y + 485 + 50, s, PAL_WHITE );
             }
+            for ( int i = 0; i < 5; ++i )
+                if ( worn( i ) )
+                    put( b, t.things, CELLS[i][2], X + CELLS[i][0], Y + CELLS[i][1] );
             for ( int i = 0; i < t.count; ++i ) {
                 t.small[i].draw( b, X + LIST_X + 2, Y + LIST_Y + LIST_STEP * i );
                 if ( t.list[i] == t.who )
@@ -381,7 +408,7 @@ namespace h3
             Sprite ** to;
             const char * name;
         } list[] = { { &t.primary, "pskil42.def" }, { &t.abilities, "secskill.def" }, { &t.special, "un44.def" }, { &t.morale, "imrl42.def" }, { &t.luck, "ilck42.def" },
-                     { &t.army, "twcrport.def" }, { &t.exit, "hsbtns.def" }, { &t.dismiss, "hsbtns2.def" }, { &t.crest, "crest58.def" } };
+                     { &t.army, "twcrport.def" }, { &t.things, "artifact.def" }, { &t.exit, "hsbtns.def" }, { &t.dismiss, "hsbtns2.def" }, { &t.crest, "crest58.def" } };
         for ( const auto & l : list )
             ok = ok && ( *l.to = spriteLoad( a.sprites, l.name ) );
         ok = ok && swapSync();

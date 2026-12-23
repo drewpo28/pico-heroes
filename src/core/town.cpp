@@ -19,6 +19,7 @@ namespace h3
         constexpr int CELLS_X = 305, CELLS_STEP = 62, CELL_W = 58, CELL_H = 64, CELLS_Y[2] = { 387, 483 };
         constexpr int BUILD_X = 202, BUILD_Y = 39, HIRE_X = 157, HIRE_Y = 102, INN_X = 202, INN_Y = 34, FACES_X = 241;
         constexpr int SHOP_X = 100, SHOP_Y = 3; /* the market */
+        constexpr int SMITH_X = 235, SMITH_Y = 90, SMITH_W = 329, SMITH_H = 388;
         constexpr int THUMB = 16;
         constexpr int CARD_W = 100, CARD_H = 130, YARD_CARD_H = 120;
 
@@ -34,7 +35,8 @@ namespace h3
             BUILD,
             HIRE,
             INN,
-            SHOP
+            SHOP,
+            SMITH
         };
         enum Act : uint8_t
         {
@@ -82,13 +84,14 @@ namespace h3
 
             int number;
             const TownFacts * facts;
-            Image back, panel, bar, barHigh, hall, yard, build, hire, card, stats, inn, shop;
+            Image back, panel, bar, barHigh, hall, yard, build, hire, card, stats, inn, shop, smith, forge;
             /* portraits: in the garrison, at the gate, the two in the tavern; whose they are, + 1 */
             Image face[2 + OFFERS];
             int faceOf[2 + OFFERS];
             const Archives * a;
             Sprite *place[MOST_PLACES], *creature[LEVELS][2];
             Sprite *icons, *plates, *marks, *halls, *forts, *towns, *town, *large, *small, *crest, *corner, *up, *down;
+            Sprite * engine; /* the war machine in the smith's window */
             Sprite *okay, *buy30, *no30, *buy32, *no32, *most, *slider, *goods, *hireHero, *guild, *deal, *okay32;
             bool seen[MOST_PLACES];
 
@@ -98,6 +101,7 @@ namespace h3
             int x, y;
             Act armed;
             bool inside, dragging;
+            int machine;
             int building, level, which, many; /* what the windows are about */
             int from;                         /* the chosen cell, -1 */
             int row;                          /* the chosen hero: 0 the garrison's, 1 the one at the gate, -1 */
@@ -284,6 +288,8 @@ namespace h3
                 touch( INN_X, INN_Y, 395 + 8, 504 + 8 );
             else if ( t.window == SHOP )
                 touch( SHOP_X, SHOP_Y, 601 + 8, GAME_H - SHOP_Y );
+            else if ( t.window == SMITH )
+                touch( SMITH_X, SMITH_Y, SMITH_W + 8, SMITH_H + 8 );
         }
         void openWindow( const Window w )
         {
@@ -370,7 +376,7 @@ namespace h3
         {
             if ( to.px )
                 return true;
-            for ( Image * other : { &t.inn, &t.shop } ) /* one at a time */
+            for ( Image * other : { &t.inn, &t.shop, &t.smith } ) /* one at a time */
                 other->drop();
             const uint32_t cache = cacheSize();
             if ( !to.load( t.a->pictures, name ) && cacheSize( 0 ) )
@@ -426,6 +432,37 @@ namespace h3
             openWindow( INN );
         }
 
+        /* the visitor buys a war machine */
+        void openSmith( const int id )
+        {
+            const int who = worldSmith( here(), id );
+            if ( worldVisitor( here() ) < 0 ) {
+                char name[64];
+                nameOf( id, name, sizeof name );
+                snprintf( t.says, sizeof t.says, "Only visiting heroes may use the %s.", name );
+                tell( name, t.says );
+                return;
+            }
+            if ( !loadWindow( t.smith, "tpsmith.pcx" ) ) {
+                tell( here().name, "There is no memory for the smith." );
+                return;
+            }
+            if ( !t.forge.px && t.forge.load( t.a->pictures, "tpsmitbk.pcx" ) )
+                t.forge.remap();
+            char name[16];
+            snprintf( name, sizeof name, "%s.def", CREATURE_DEF[who] );
+            t.engine = spriteLoad( t.a->sprites, name );
+            swapSync();
+            t.machine = who;
+            openWindow( SMITH );
+        }
+        /* why he cannot buy it; "": he can */
+        const char * smithTrouble()
+        {
+            const int hero = worldVisitor( here() );
+            return hero < 0 ? "" : world().list[hero].machines & machineBit( t.machine ) ? "The hero has one already" : world().have[GOLD] < worldCreature( t.machine ).cost[GOLD] ? "Not enough gold" : "";
+        }
+
         /* why nobody can be hired; "": one can */
         const char * innTrouble()
         {
@@ -476,6 +513,10 @@ namespace h3
                 add( GUILD, t.guild, INN_X + 22, INN_Y + 428 );
                 add( BUY, t.hireHero, INN_X + 272, INN_Y + 355, worldHireState( here(), t.guest ) == HIRE_CAN );
                 add( CANCEL, t.no30, INN_X + 310, INN_Y + 428 );
+            }
+            else if ( t.window == SMITH ) {
+                add( BUY, t.buy30, SMITH_X + 42, SMITH_Y + 312, !smithTrouble()[0] );
+                add( CANCEL, t.no30, SMITH_X + 224, SMITH_Y + 312 );
             }
             else if ( t.view == STREET ) {
                 int own[48];
@@ -549,6 +590,15 @@ namespace h3
                 t.many = 0;
                 t.dealt = true;
                 touchAll(); /* the bar with the resources too */
+            }
+            else if ( t.window == SMITH ) {
+                const int hero = worldVisitor( here() );
+                if ( !worldBuyMachine( hero, t.machine ) )
+                    return;
+                openWindow( NONE );
+                touch( 0, PANEL_Y, GAME_W, GAME_H - PANEL_Y );
+                snprintf( s, sizeof s, "%s has got a new %s", world().list[hero].name, worldCreature( t.machine ).name );
+                status( s );
             }
             else if ( t.window == HIRE && t.many ) {
                 if ( !worldRecruit( t.number, t.level, hired(), t.many ) ) {
@@ -714,6 +764,10 @@ namespace h3
                 go( YARD );
                 return;
             }
+            if ( worldSmith( here(), id ) ) {
+                openSmith( id );
+                return;
+            }
             const int level = levelOf( id );
             if ( level >= 0 ) {
                 openHire( level );
@@ -721,7 +775,7 @@ namespace h3
             }
             char name[64], about[480];
             worldBuilding( here(), id, name, sizeof name, about, sizeof about );
-            const bool later = id == SHIPYARD || id == BLACKSMITH;
+            const bool later = id == SHIPYARD;
             snprintf( t.says, sizeof t.says, "%s%s", about, later ? "\n\nIt stands here, but nothing can be done in it yet in this version." : "" );
             tell( name, t.says );
         }
@@ -1231,6 +1285,30 @@ namespace h3
             textMiddle( b, X + 197, Y + 482, innTrouble(), PAL_WHITE );
         }
 
+        void drawSmith( const Band & b )
+        {
+            constexpr int X = SMITH_X, Y = SMITH_Y;
+            textCover( X, Y, SMITH_W + 8, SMITH_H + 8 );
+            t.smith.draw( b, X, Y );
+            shadow( b, X, Y, t.smith.w, t.smith.h );
+            const Creature & c = worldCreature( t.machine );
+            const Band yard = b.cut( X + 64, Y + 50, 200, 150 );
+            if ( yard.w && yard.h ) {
+                t.forge.draw( yard, X + 64, Y + 50 );
+                const Group * const g = t.engine ? t.engine->find( 2 ) : nullptr;
+                if ( g && g->count )
+                    draw( yard, *t.engine, g->first + static_cast<int>( t.ms / 120 ) % g->count, X + 64 - 113, Y + 50 - 125 );
+            }
+            char s[64];
+            snprintf( s, sizeof s, "Build a new %s", c.name );
+            textMiddle( b, X + 165, Y + 20, s, inkYellow, textWidth( s, BIG ) < SMITH_W - 40 ? BIG : MEDIUM );
+            textMiddle( b, X + 165, Y + 210, "Resource cost:", PAL_WHITE, MEDIUM );
+            put( b, t.goods, GOLD, X + 148, Y + 244 );
+            snprintf( s, sizeof s, "%u", c.cost[GOLD] );
+            textMiddle( b, X + 165, Y + 284, s, PAL_WHITE, MEDIUM );
+            textMiddle( b, X + 165, Y + SMITH_H - 25, smithTrouble(), PAL_WHITE );
+        }
+
         void drawTown( const Band & b )
         {
             /* without what a window hides */
@@ -1251,6 +1329,8 @@ namespace h3
                     drawInn( b );
                 else if ( w == SHOP )
                     drawShop( b );
+                else if ( w == SMITH )
+                    drawSmith( b );
                 else
                     drawHire( b );
             }
@@ -1304,7 +1384,7 @@ namespace h3
             return t.icons != nullptr && spriteLoad( spr, "cradvntr.def" ) != nullptr;
         }
 
-        Image * const images[] = { &t.back, &t.panel, &t.bar, &t.barHigh, &t.hall, &t.yard, &t.build, &t.hire, &t.card, &t.stats, &t.inn, &t.shop,
+        Image * const images[] = { &t.back, &t.panel, &t.bar, &t.barHigh, &t.hall, &t.yard, &t.build, &t.hire, &t.card, &t.stats, &t.inn, &t.shop, &t.smith, &t.forge,
                                    &t.face[0], &t.face[1], &t.face[2], &t.face[3] };
     }
 
@@ -1388,6 +1468,8 @@ namespace h3
             return;
         if ( t.window == HIRE )
             touch( HIRE_X + 132, HIRE_Y + 64, 222, 132 );
+        if ( t.window == SMITH )
+            touch( SMITH_X + 64, SMITH_Y + 50, 200, 150 );
         if ( t.view == YARD )
             for ( int i = 0; i < LEVELS; ++i )
                 touch( ( i == 6 ? 206 : i & 1 ? 404 : 10 ) + 159, ( i == 6 ? 421 : 22 + i / 2 * 133 ) + 4, CARD_W, YARD_CARD_H );
@@ -1481,6 +1563,17 @@ namespace h3
             if ( t.view != STREET )
                 go( STREET );
             openShop();
+        }
+    }
+
+    void townSmith()
+    {
+        if ( !has( BLACKSMITH ) )
+            status( "There is no blacksmith in this town" );
+        else if ( t.window == NONE ) {
+            if ( t.view != STREET )
+                go( STREET );
+            openSmith( BLACKSMITH );
         }
     }
 

@@ -19,6 +19,7 @@ namespace h3
     void townEnter(); /* Enter: the window's Okay */
     void townTavern(); /* into the tavern, if there is one */
     void townMarket();
+    void townSmith();
     void townGuild();
     int townNext();   /* -1: stay, -2: out to the map, -3: into the guild of magic, else another town is chosen; once */
     bool townSays( const char *& title, const char *& text ); /* something to tell, once */

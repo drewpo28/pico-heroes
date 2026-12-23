@@ -215,10 +215,9 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    town's type is (n - 500) % 9, by nines a castle, a citadel, a fort.
    Garrisons: neutral towns grow weekly by VCMI's rule. Towns of the other colours put the creatures they have for hire into the
    garrison, at the start and weekly: a stand-in until there is a computer player.
-   Not there in sieges: hitting the catapult.
    Not there: the computer casts nothing (nor does it for the player), Bloodlust has no picture, what creatures cast (stone
-   gaze, curse, poison, blindness, the phoenix...), heroes' specialities and artifacts in the numbers, war
-   machines but the catapult, tactics, surrender, creatures that join or flee, sound.
+   gaze, curse, poison, blindness, the phoenix...), heroes' specialities and artifacts in the numbers,
+   surrender, creatures that join or flee, sound.
    Levels and secondary skills (`world`; the hero's screen and the level's window are `hero`, in the map's palette): the experience of
    battles and places, the levels by the original's table up to 74, a primary skill and two secondary ones to choose from by the
    chances of the hero's class (`heroes.inc`), wisdom and a school of magic at the latest after so many levels. The map's own skills,
@@ -226,15 +225,32 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    (up, down, H), dismissing (D).
    Skills that work: Pathfinding, Logistics, Mysticism, Estates, Scholar, Learning, Intelligence, Wisdom, the four schools, Sorcery,
    Offense, Archery, Armorer, Resistance, Leadership, Luck, Necromancy, Ballistics (from it on the player aims the catapult). Those with nothing to
-   work on yet are not offered: Scouting, Diplomacy, Navigation, Eagle Eye, Tactics, Artillery, First Aid.
+   work on yet are offered as in the original, and the
+   hero's screen says so of them: Scouting, Diplomacy, Navigation, Eagle Eye.
    Places: Arena, Marletto Tower, Garden, Library, Schools of Magic and War, Mercenary Camp, Star Axis, Learning Stone, Tree of
-   Knowledge, Witch Hut; a chest asks: gold or experience.
+   Knowledge, Witch Hut; a chest asks: gold or experience. What a place says and asks is in the
+   game's own window (`ask`): pictures to choose from (left, right), the tick (Enter), the refusal (Esc).
    hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS): the chest with both answers, the level's window and a skill chosen in it, the hero's screen
    (opens in 0.45 s) with the new skill, the question about dismissing, the Mercenary Camp, the catapult aimed in a siege that was won.
    NOT hw-tested: the other places and skills, a hero dismissed, the other heroes on the screen, several levels at once.
    On the PC `build-host/h3levels` checks the table, the offers, the skills, the places and both pictures (40 maps, nothing wrong).
    Not there: heroes' specialties in the numbers, artifacts on the hero's screen, moving stacks there, formations, the University.
-4. Spells on the map, war machines and the blacksmith, tactics, artifacts, shipyard; saves, the AI, sound.
+   War machines (`fight`, `battle`): ballista, first aid tent, ammo cart, and the catapult in a siege are stacks of one that do not move or
+   answer, and can be hit. Those lost in a battle are gone. The ballista (its blow times the hero's attack + 1) and the tent act by
+   themselves until the hero has Artillery or First Aid; the cart keeps the shots of all. Bought in a town's blacksmith (S; a visiting
+   hero only, each town its own machine), in the Stronghold's ballista yard and in the War Machine Factory on the map. Heroes start with
+   those of the original's table. They are seen on the hero's screen beside the doll.
+   Tactics: who has more of it places his stacks before the first round, in 3, 5 or 7 columns by the difference: a click on a stack
+   or N chooses it, a click on a hex places it, Enter or the button begins.
+   The computer's defenders leave the walls after 15 rounds: a cart and a tent could keep a siege going for ever.
+   hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS, 1.5 ms a frame): the blacksmith built and a ballista bought, the hero's screen with it, a
+   siege won with its bolts, the chest's window with a picture chosen by the mouse (opens in 0.18 s). Seen in a build that gave every hero
+   Tactics and all the machines: the stacks placed, both buttons, the battle begun; the machines on the field. NOT hw-tested: the tent
+   healing, a machine lost, the factory, the yard, two bolts, the enemy's tactics.
+   On the PC `h3battle` puts machines and tactics into its battles and sieges, `h3town` buys at the smith's, `h3levels` opens the window of
+   every kind of place and the factory (39 maps, nothing wrong).
+   Not there: machines handed from hero to hero, the ammo cart's and the tent's own sounds.
+4. Spells on the map, artifacts, shipyard; saves, the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

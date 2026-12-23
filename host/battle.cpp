@@ -55,6 +55,7 @@ namespace
         s.mana = 200;
         for ( uint8_t & k : s.can )
             k = static_cast<uint8_t>( roll( 4 ) );
+        s.machines = static_cast<uint8_t>( roll( 8 ) );
         memset( s.spells, 255, sizeof s.spells );
     }
 
@@ -101,13 +102,13 @@ namespace
                 continue;
             for ( const int h : { static_cast<int>( t.at ), f.tail( i ) } )
                 if ( h != -1 ) {
-                    check( hexField( h ) && !f.blocked[h] && !seen[h], "a stack's place", number, h );
-                    if ( hexField( h ) )
+                    check( ( hexField( h ) || ( f.machine( i ) && h >= 0 && h < HEXES ) ) && !f.blocked[h] && !seen[h], "a stack's place", number, h );
+                    if ( h >= 0 && h < HEXES )
                         ++seen[h];
                 }
         }
         if ( f.now >= 0 )
-            check( f.f[f.now].many && !f.under( f.now, BLIND ) && !f.f[f.now].acted == !f.f[f.now].cheered, "whose turn", number, f.now );
+            check( f.f[f.now].many && f.f[f.now].who != CATAPULT && f.f[f.now].who != CART && !f.under( f.now, BLIND ) && !f.f[f.now].acted == !f.f[f.now].cheered, "whose turn", number, f.now );
         for ( int i = 0; i < f.spots; ++i )
             for ( int k = 0; k < f.spot[i].hexes; ++k )
                 check( hexField( f.spot[i].hex[k] ) && f.blocked[f.spot[i].hex[k]] == ( f.spot[i].id == FORCE_FIELD ), "a spot", number, f.spot[i].id );
@@ -120,6 +121,7 @@ namespace
         static Fight f;
         long rounds = 0, acts = 0, tells = 0;
         int aimed = 0, broken = 0, soaked = 0, towers = 0, walls = 0;
+        int healed = 0, bolts = 0, placed = 0;
         int wins = 0, longest = 0, most = 0, strikes = 0, shots = 0, waits = 0;
         for ( int n = 0; n < battles; ++n ) {
             FightSide a = {}, b = {};
@@ -132,6 +134,25 @@ namespace
             int k = 0;
             for ( ; f.winner < 0 && k < 5000; ++k ) {
                 f.tells = 0;
+                if ( f.arranging ) {
+                    const int side = f.f[f.now].side, other = roll( f.count ), hex = roll( HEXES ), col = side ? HEX_COLS - 1 - hex % HEX_COLS : hex % HEX_COLS;
+                    ++placed;
+                    check( f.round == 0 && std::abs( a.can[TACTICS] - b.can[TACTICS] ) * 2 + 1 == f.arranging && ( a.can[TACTICS] > b.can[TACTICS] ) == !side, "who places his stacks", n, f.arranging );
+                    check( f.cannot( MAGIC_ARROW ) && !f.act( { DO_DEFEND, 0, 0 } ) && !f.act( { DO_WAIT, 0, 0 } ), "only that, before the battle", n );
+                    const bool his = f.f[other].side == side && f.f[other].many && !f.machine( other );
+                    check( f.act( { DO_PICK, 0, f.f[other].at } ) == his && ( !his || f.now == other ), "another stack", n, other );
+                    if ( const bool can = hexField( hex ) && f.canGo( hex ) && hex != f.f[f.now].at; f.act( { DO_MOVE, static_cast<uint8_t>( hex ), 0 } ) )
+                        check( can && col <= f.arranging && f.f[f.now].at == hex, "a stack is placed", n, hex );
+                    else
+                        check( !can, "it cannot be placed", n, hex );
+                    whole( f, n );
+                    if ( !roll( 6 ) ) {
+                        f.tells = 0;
+                        check( f.act( f.think() ) && !f.arranging && ( f.round == 1 || f.winner >= 0 ), "the battle begins", n, f.round );
+                        whole( f, n );
+                    }
+                    continue;
+                }
                 if ( f.aiming() ) { /* the catapult is the hero's */
                     int sum = 0, left = 0;
                     for ( const uint8_t w : f.wall )
@@ -172,7 +193,7 @@ namespace
                     if ( there )
                         o = at;
                 }
-                if ( !roll( 20 ) && !f.f[f.now].waited )
+                if ( !roll( 20 ) && !f.f[f.now].waited && !f.machine( f.now ) )
                     o = { DO_WAIT, 0, 0 }, ++waits;
                 uint8_t next[15];
                 check( f.order( next, 15 ) == 15 && next[0] == f.now, "the order", n );
@@ -187,6 +208,8 @@ namespace
                     broken += f.tell[i].what == TOLD_WALL && f.tell[i].sum && !f.tell[i].killed;
                     soaked += f.tell[i].what == TOLD_HURT && f.tell[i].who == BY_MOAT;
                     towers += f.tell[i].what == TOLD_TOWER;
+                    healed += f.tell[i].what == TOLD_TENT;
+                    bolts += f.tell[i].what == TOLD_SHOOT && f.f[f.tell[i].who].who == BALLISTA;
                     walls += o.what == DO_BREAK;
                 }
                 if ( !done )
@@ -199,11 +222,20 @@ namespace
             acts += k;
             rounds += f.round;
             longest = std::max( longest, f.round );
+            if ( f.round > 150 ) {
+                printf( "  battle %d: %d rounds;", n, f.round );
+                for ( int i = 0; i < f.count; ++i )
+                    if ( f.f[i].many )
+                        printf( " %d:%s %d at %d (%d shots)", f.f[i].side, worldCreature( f.f[i].who ).name, f.f[i].many, f.f[i].at, f.f[i].shots );
+                printf( "\n" );
+            }
         }
         for ( int id = QUICKSAND; id < SPELLS; ++id )
             check( casts[id] > ( id == EARTHQUAKE && !sieges ? -1 : 5 ), "each spell is cast", id, casts[id] );
         printf( "%d battles: the left side won %d; %.1f rounds, %d at most; %.1f turns, %d blows, %d shots, %d waits; told %.1f a turn, %d at most\n", battles, wins,
                 double( rounds ) / battles, longest, double( acts ) / battles, strikes, shots, waits, double( tells ) / std::max( acts, 1L ), most );
+        printf( "  %d bolts of the ballistas, %d times the tents, %d stacks placed\n", bolts, healed, placed );
+        check( bolts > 100 && healed > 100 && placed > 100, "the machines", bolts, healed );
         if ( sieges )
             printf( "  sieges: %d walls broken, %d times into the moat, %d shots of the towers, %d tellings of the cyclopes, %d aimed stones\n", broken, soaked, towers, walls, aimed );
     }
@@ -292,6 +324,7 @@ namespace
     void walls()
     {
         static Fight f;
+        int d = 0; /* the defender's stack; the catapult is before it */
         const auto begin = [&]( const int who, const int whom, const uint8_t fort, const uint8_t type ) {
             FightSide a = {}, b = {};
             for ( int i = 0; i < ARMY; ++i )
@@ -303,6 +336,8 @@ namespace
             memset( a.spells, 255, sizeof a.spells );
             f.begin( a, b, 5, false, 5, { fort, type, 10 } );
             f.cast[0] = false;
+            for ( d = 0; !f.f[d].side; )
+                ++d;
         };
         int low, high, l2, h2, sum = 0;
         begin( 2, 0, 3, 0 ); /* archers before a castle */
@@ -310,28 +345,28 @@ namespace
             sum += f.wall[p];
         check( sum == 5 || sum == 6 || sum == 4 || sum == 3, "a castle's walls", sum );
         check( f.wall[TOWER_KEEP] == 2 && f.wall[TOWER_UPPER] == 2 && f.f[0].many < 1000, "the towers shoot first", f.f[0].many );
-        check( f.walled( 0, 1 ) && !f.walled( 1, 0 ), "the walls hide" );
-        f.guess( 0, 1, true, 0, low, high );
+        check( f.walled( 0, d ) && !f.walled( d, 0 ), "the walls hide" );
+        f.guess( 0, d, true, 0, low, high );
         memset( f.wall, 0, sizeof f.wall );
-        f.f[0].at = 86, f.f[1].at = 100; /* through the gate that is no more */
-        f.guess( 0, 1, true, 0, l2, h2 );
-        check( !f.walled( 0, 1 ) && ( l2 == low * 2 || l2 == low * 2 + 1 ), "no walls, no loss", low, l2 );
+        f.f[0].at = 86, f.f[d].at = 100; /* through the gate that is no more */
+        f.guess( 0, d, true, 0, l2, h2 );
+        check( !f.walled( 0, d ) && ( l2 == low * 2 || l2 == low * 2 + 1 ), "no walls, no loss", low, l2 );
         begin( 0, 0, 2, 0 );
         check( !f.wall[TOWER_UPPER] && f.wall[TOWER_KEEP] && f.wall[THE_GATE] == 2 && f.wet( 0, 11 ), "a citadel" );
-        check( !f.stands( 0, GATE_IN ) && !f.stands( 0, GATE_OUT ) && f.stands( 1, GATE_IN ), "the gate knows its own" );
+        check( !f.stands( 0, GATE_IN ) && !f.stands( 0, GATE_OUT ) && f.stands( d, GATE_IN ), "the gate knows its own" );
         f.f[0].at = GATE_BRIDGE;
-        check( !f.stands( 1, GATE_IN ), "somebody is on the bridge" );
+        check( !f.stands( d, GATE_IN ), "somebody is on the bridge" );
         f.f[0].at = 90;
-        f.f[1].at = GATE_IN;
+        f.f[d].at = GATE_IN;
         check( f.stands( 0, GATE_OUT ), "the gate is open" );
-        f.f[1].at = 100;
+        f.f[d].at = 100;
         f.wall[THE_GATE] = 0;
         check( f.stands( 0, GATE_IN ), "the gate is broken" );
         check( f.price( 0, EARTHQUAKE ) > 0 && ( f.now != 0 || !f.cannot( EARTHQUAKE ) ), "an earthquake" );
         begin( 0, 0, 1, 7 );
         check( !f.wall[TOWER_KEEP] && !f.wet( 0, 11 ) && f.f[0].many == 1000, "a fort: neither towers nor a moat", f.f[0].many );
         begin( 0, 0, 2, 7 );
-        check( f.wet( 0, 10 ) && f.wet( 0, GATE_BRIDGE ) && !f.wet( 1, GATE_BRIDGE ), "a broad moat" );
+        check( f.wet( 0, 10 ) && f.wet( 0, GATE_BRIDGE ) && !f.wet( d, GATE_BRIDGE ), "a broad moat" );
         begin( 0, 0, 2, 2 );
         check( f.spots == 10 && f.spot[0].grade == TOWN_MINE && f.spellDamage( LAND_MINE, TOWN_MINE, 1, 0 ) == 150, "the mines" );
         begin( 0, 0, 0, 0 );
@@ -383,6 +418,96 @@ namespace
         for ( const uint8_t w : f.wall )
             sum -= w;
         check( !f.aiming() && f.now >= 0 && sum == 4, "both of them hit", sum );
+    }
+
+    /* war machines and tactics */
+    void machines()
+    {
+        static Fight f;
+        FightSide a = {}, b = {};
+        for ( int i = 0; i < ARMY; ++i )
+            a.army[i] = b.army[i] = { NOBODY, 0 };
+        a.army[0] = { 0, 10 };
+        a.army[1] = { 2, 5 };
+        b.army[0] = { 56, 2000 };
+        a.hero = b.hero = true;
+        a.machines = 7;
+        const auto find = [&]( const int who ) {
+            for ( int i = 0; i < f.count; ++i )
+                if ( f.f[i].who == who )
+                    return i;
+            return -1;
+        };
+        const auto until = [&]( const int who ) { /* its turn */
+            for ( int i = 0; i < 60 && f.winner < 0 && f.f[f.now].who != who; ++i ) {
+                f.tells = 0;
+                f.act( { DO_DEFEND, 0, 0 } );
+            }
+            f.tells = 0;
+            return f.f[f.now].who == who;
+        };
+        const auto told = [&]( const Told what ) {
+            int n = 0;
+            for ( int i = 0; i < f.tells; ++i )
+                n += f.tell[i].what == what;
+            return n;
+        };
+        f.begin( a, b, 5, false, 5 );
+        check( f.count == 6 && find( CATAPULT ) < 0 && f.left( 0 ) == 2, "three machines", f.count );
+        check( until( BALLISTA ) && !f.led( f.now ), "the ballista's turn" );
+        int low, high;
+        const int foe = find( 56 );
+        f.guess( f.now, foe, true, 0, low, high );
+        const Creature & c = worldCreature( BALLISTA );
+        check( high == 1 || high == 2, "a bolt", low, high );
+        printf( "ballista: %d-%d, shots %d: %d-%d\n", c.low, c.high, c.shots, low, high );
+        const int shots = f.f[f.now].shots;
+        check( shots == c.shots && f.act( f.think() ) && told( TOLD_SHOOT ) == 1 && f.f[find( BALLISTA )].shots == shots, "a bolt with the cart beside", told( TOLD_SHOOT ) );
+        f.f[find( CART )].many = 0;
+        f.f[find( CART )].hp = 0;
+        check( until( BALLISTA ) && f.act( f.think() ) && f.f[find( BALLISTA )].shots == shots - 1, "and without it", f.f[find( BALLISTA )].shots );
+        a.can[ARTILLERY] = 3;
+        a.attack = 9;
+        f.begin( a, b, 5, false, 5 );
+        check( until( BALLISTA ) && f.led( f.now ), "a gunner leads it" );
+        f.guess( f.now, foe, true, 0, low, high );
+        check( low == 17 && high == 25, /* 20-30, +70% against those who defend themselves, from afar half */ "ten times the bolt, and the attack", low, high );
+        check( f.act( f.think() ) && told( TOLD_SHOOT ) == 2 && told( TOLD_DEATH_BLOW ) == 2, "two bolts, both twice as strong", told( TOLD_SHOOT ), told( TOLD_DEATH_BLOW ) );
+        for ( int skill = 0; skill < 4; ++skill ) {
+            a.can[FIRST_AID] = static_cast<uint8_t>( skill );
+            a.army[1] = { 12, 5 }; /* angels: 200 */
+            f.begin( a, b, 5, false, 5 );
+            check( !f.canHeal( 1 ) && f.f[1].hp == 200, "nobody is hurt" );
+            f.f[1].hp = 20;
+            check( until( TENT ) && f.led( f.now ) == ( skill > 0 ) && f.canHeal( 1 ) && !f.canHeal( 0 ) && !f.canHeal( find( BALLISTA ) ), "the wounded", skill );
+            const int was = f.f[1].hp;
+            check( f.act( f.think() ) && told( TOLD_TENT ) == 1, "first aid", skill );
+            const int life = f.f[1].hp - was;
+            check( skill ? life == 25 + 25 * skill : life > 0 && life <= 25, "its measure", skill, life );
+        }
+        f.begin( a, b, 5, false, 5, { 1, 0, 10 } );
+        const int engine = find( CATAPULT );
+        check( engine >= 0 && f.f[engine].at == CATAPULT_HEX, "the catapult stands there", engine );
+        f.f[engine].many = 0;
+        f.f[engine].hp = 0;
+        int before = 0, after = 0;
+        for ( const uint8_t w : f.wall )
+            before += w;
+        for ( const int round = f.round; f.winner < 0 && f.round < round + 2; f.tells = 0 )
+            f.act( { DO_DEFEND, 0, 0 } );
+        for ( const uint8_t w : f.wall )
+            after += w;
+        check( before == after, "a broken catapult throws nothing", before, after );
+        a.can[TACTICS] = 3;
+        b.can[TACTICS] = 1;
+        f.begin( a, b, 5, false, 5 );
+        check( f.arranging == 5 && f.now == 0 && f.round == 0, "tactics", f.arranging );
+        b.can[TACTICS] = 3;
+        f.begin( a, b, 5, false, 5 );
+        check( !f.arranging && f.round == 1, "both know the same", f.arranging );
+        a.can[TACTICS] = 0;
+        f.begin( a, b, 5, false, 5 );
+        check( f.arranging == 7 && f.f[f.now].side == 1, "the enemy's tactics", f.arranging );
     }
 
     /* the numbers of the original's texts */
@@ -594,6 +719,11 @@ namespace
         const bool magic = number % 2 && ( number < 200 || siege );
         if ( magic )
             wizard( 5, number % 4 );
+        Hero & chief = const_cast<World &>( world() ).list[world().now];
+        chief.machines = static_cast<uint8_t>( number * 3 % 8 );
+        static const uint8_t arts[4] = { 0, TACTICS, ARTILLERY, FIRST_AID };
+        for ( int i = 4; i < ABLE; i += 3 )
+            chief.able[i] = { arts[( number + i / 7 ) % 4], static_cast<uint8_t>( arts[( number + i / 7 ) % 4] ? 1 + number % 3 : 0 ) };
         const_cast<World &>( world() ).list[world().now].able[5] = { BALLISTICS, static_cast<uint8_t>( siege ? number % 4 : 0 ) };
         const_cast<World &>( world() ).list[world().now].able[6] = { NECROMANCY, static_cast<uint8_t>( number % 3 ) };
         const size_t memory = memoryNow;
@@ -617,9 +747,28 @@ namespace
         if ( !plays )
             battleKey( 'a' );
         const char *title, *text;
+        int placed = 0;
         for ( ; battleFight().winner < 0 && steps < 60000; ++steps ) {
+            if ( battleFight().arranging && battleWaits() ) {
+                if ( !placed++ ) {
+                    battleMouse( 200, 300, false, false );
+                    same( "the stacks are placed", steps, number );
+                    save( name + "_tactics" );
+                }
+                if ( placed == 12 ) {
+                    battleMouse( 213 + 80, 575, true, true );
+                    same( "the next stack's button", steps, number );
+                    battleMouse( 213 + 80, 575, false, false );
+                }
+                else if ( placed > 60 ) {
+                    battleMouse( 419 + 80, 575, true, true );
+                    battleMouse( 419 + 80, 575, false, false );
+                    check( !battleFight().arranging, "Start combat", number );
+                    same( "the battle begins", steps, number );
+                }
+            }
             battleStep( number >= 200 && !siege ? 8 : 16 );
-            if ( battleWaits() && magic && !battleFight().cast[0] && !roll( 30 ) ) {
+            if ( battleWaits() && magic && !battleFight().arranging && !battleFight().cast[0] && !roll( 30 ) ) {
                 const int id = fromBook( a, number, !spells );
                 if ( id >= 0 ) {
                     ++spells;
@@ -630,7 +779,7 @@ namespace
                 if ( ++still > 400 ) { /* the pointer finds nothing to do */
                     battleKey( 27 );
                     if ( still > 420 ) {
-                        battleKey( 'd' );
+                        battleKey( battleFight().arranging ? '\r' : 'd' );
                         still = 0;
                     }
                 }
@@ -786,6 +935,7 @@ int main( int argc, char ** argv )
     if ( !from ) {
         numbers();
         abilities();
+        machines();
         spells();
         walls();
         rules( 3000 );

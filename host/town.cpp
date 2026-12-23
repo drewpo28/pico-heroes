@@ -84,6 +84,58 @@ namespace
         return bad;
     }
 
+    /* a hero stands in the gate and buys what the smith makes, once */
+    int smith( const int town, const std::string & n )
+    {
+        using namespace h3;
+        Town & t = const_cast<Town &>( worldTown( town ) );
+        if ( !world().heroes )
+            return printf( "  no hero\n" ), 0;
+        const Town was = t;
+        t.has |= 1ull << BLACKSMITH;
+        t.owner = world().player;
+        World & w = const_cast<World &>( world() );
+        Hero & h = w.list[0];
+        const Hero kept = h;
+        int bad = 0;
+        const char *title, *text;
+        h.z = NOWHERE;
+        touchAll();
+        townSmith();
+        if ( worldVisitor( t ) < 0 && ( !townSays( title, text ) || strncmp( text, "Only", 4 ) ) )
+            printf( "  WRONG: the smith works for nobody\n" ), ++bad;
+        h.x = t.x;
+        h.y = t.y;
+        h.z = t.z;
+        const int who = worldVisitor( t ), made = worldSmith( t, BLACKSMITH );
+        if ( who < 0 || made <= CATAPULT || made >= FIGHTING )
+            return printf( "  WRONG: visitor %d, machine %d\n", who, made ), 1;
+        w.list[who].machines = 0;
+        const int cost = worldCreature( made ).cost[GOLD];
+        w.have[GOLD] = cost;
+        for ( int time = 0; time < 2; ++time ) {
+            townSmith();
+            bad += !same( "smith", time );
+            for ( int k = 0; k < 12; ++k ) {
+                townStep( 90 );
+                bad += !same( "smith's machine", k );
+            }
+            save( n + "-smith" + std::to_string( time ) );
+            click( 235 + 42 + 30, 90 + 312 + 15 );
+            bad += !same( "smith, bought", time );
+            if ( w.list[who].machines != machineBit( made ) || w.have[GOLD] )
+                printf( "  WRONG: machines %d, gold %d of %d\n", w.list[who].machines, w.have[GOLD], cost ), ++bad;
+            townBack();
+            townNext();
+        }
+        printf( "  smith: %s for %d\n", worldCreature( made ).name, cost );
+        w.have[GOLD] = 20000;
+        h = kept;
+        t = was;
+        touchAll();
+        return bad;
+    }
+
     /* the market is built if it can be, then each resource is traded for each */
     int market( const h3::Archives &, const int town, const std::string & n )
     {
@@ -138,6 +190,7 @@ namespace
         save( n + "-dealt" );
         townBack();
         bad += !same( "market closed", 0 );
+        bad += smith( town, n );
         printf( "  market: %d deals of 42, %d markets; memory %+lld KB\n", deals, worldMarkets(), ( (long long)memoryNow - before ) / 1024 );
         return bad;
     }

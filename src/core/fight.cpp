@@ -139,6 +139,8 @@ namespace h3
     int Fight::speed( const int i ) const
     {
         const int home = townOf( f[i].who );
+        if ( machine( i ) )
+            return 0;
         const int n = worldCreature( f[i].who ).speed + ( home < 9 && HOME[home] == ground ) + effect( i, HASTE ) + effect( i, PRAYER );
         return under( i, SLOW ) ? std::max( 1, n * effect( i, SLOW ) / 100 ) : n;
     }
@@ -182,18 +184,49 @@ namespace h3
 
     bool Fight::canShoot( const int i ) const
     {
-        if ( !( nature( i ).does & SHOOTS ) || !f[i].shots || ( under( i, FORGETFULNESS ) && f[i].grade[FORGETFULNESS - SHIELD] > 1 ) )
+        if ( arranging || !( nature( i ).does & SHOOTS ) || !( f[i].shots || fed( i ) ) || f[i].who == CATAPULT || ( under( i, FORGETFULNESS ) && f[i].grade[FORGETFULNESS - SHIELD] > 1 ) )
             return false;
-        for ( int j = 0; j < count; ++j )
+        for ( int j = 0; j < count && !machine( i ); ++j ) /* nobody is in a machine's way */
             if ( f[j].many && foe( i, j ) && beside( *this, i, f[i].at, j ) )
                 return false;
         return true;
     }
 
+    /* ---- the war machines ---- */
+    bool Fight::fed( const int i ) const
+    {
+        for ( int k = 0; k < count; ++k )
+            if ( f[k].many && f[k].who == CART && f[k].side == f[i].side )
+                return true;
+        return false;
+    }
+    bool Fight::led( const int i ) const
+    {
+        const uint8_t * const can = side[f[i].side].can;
+        return !machine( i ) || ( f[i].who == BALLISTA && can[ARTILLERY] ) || ( f[i].who == TENT && can[FIRST_AID] );
+    }
+    bool Fight::canHeal( const int j ) const
+    {
+        return now >= 0 && !arranging && f[now].who == TENT && f[j].many && !machine( j ) && team( j ) == team( now ) && f[j].hp < worldCreature( f[j].who ).hp;
+    }
+
+    /* ---- before the battle ---- */
+    bool Fight::zone( const int hex ) const
+    {
+        const int col = hex % HEX_COLS, s = f[now].side;
+        return far[hex] != FAR && ( s ? HEX_COLS - 1 - col : col ) <= arranging && !( s && siege.fort && outside( hex ) );
+    }
+    void Fight::open()
+    {
+        newRound();
+        if ( !over() )
+            advance();
+    }
+
     bool Fight::canStrike( const int from, const int target ) const
     {
         const int j = hexField( target ) ? at( target ) : -1;
-        return now >= 0 && j >= 0 && foe( now, j ) && hexField( from ) && canGo( from ) && beside( *this, now, from, j );
+        return now >= 0 && j >= 0 && !arranging && !machine( now ) && foe( now, j ) && hexField( from ) && canGo( from ) && beside( *this, now, from, j );
     }
 
     bool Fight::farAway( const int i, const int j ) const
@@ -279,7 +312,7 @@ namespace h3
     {
         /* by the hero's ballistics; without it nobody aims the catapult. The cyclopes throw as an advanced one */
         static const uint8_t chances[2][PARTS] = { { 60, 60, 60, 60, 30, 15, 15, 7 }, { 75, 75, 75, 75, 40, 20, 20, 10 } };
-        const int skill = who < 0 ? side[0].can[BALLISTICS] : 2;
+        const int skill = f[who].who == CATAPULT ? side[0].can[BALLISTICS] : 2;
         const uint8_t * const chance = chances[skill == 3];
         int pick = part;
         if ( part < 0 || !wall[part] || roll( 100 ) >= chance[part] ) {
@@ -311,8 +344,9 @@ namespace h3
             const auto before = [&]( const int a, const int b ) { /* those within the walls, then the shooters, then the worthiest */
                 if ( outside( f[a].at ) != outside( f[b].at ) )
                     return !outside( f[a].at );
-                if ( canShoot( a ) != canShoot( b ) )
-                    return canShoot( a );
+                const bool x = canShoot( a ) && !machine( a ), y = canShoot( b ) && !machine( b );
+                if ( x != y )
+                    return x;
                 return worldCreature( f[a].who ).value * f[a].many > worldCreature( f[b].who ).value * f[b].many;
             };
             for ( int i = 0; i < count; ++i )
@@ -330,13 +364,19 @@ namespace h3
             if ( over() )
                 return;
         }
+        int engine = -1;
+        for ( int i = 0; i < count; ++i )
+            if ( f[i].who == CATAPULT && f[i].many )
+                engine = i;
+        if ( engine < 0 )
+            return;
         if ( const int skill = side[0].can[BALLISTICS] ) {
             for ( const uint8_t w : wall )
                 if ( w )
                     stonesLeft = skill > 1 ? 2 : 1;
         }
         else
-            throwAt( -1, -1 );
+            throwAt( engine, -1 );
     }
 
     /* it is in the moat */
@@ -416,20 +456,45 @@ namespace h3
                 const int wide = ( NATURES[a.who].does & WIDE ) != 0;
                 t.at = static_cast<uint8_t>( rows[n - 1][k++] * HEX_COLS + ( s ? 15 - wide : 1 + wide ) );
             }
+            const int machines = side[s].machines << 1 | ( town.fort && !s ? 1 : 0 );
+            for ( int k = 0; k < MACHINES; ++k ) {
+                if ( !( machines >> k & 1 ) || ( s && town.fort && CATAPULT + k == BALLISTA ) )
+                    continue;
+                const Creature & c = worldCreature( CATAPULT + k );
+                Fighter & t = f[count++];
+                t.who = static_cast<uint16_t>( CATAPULT + k );
+                t.many = t.was = 1;
+                t.hp = static_cast<int16_t>( c.hp );
+                t.side = static_cast<uint8_t>( s );
+                t.slot = NO_HEX;
+                t.shots = static_cast<uint8_t>( c.shots );
+                t.at = MACHINE_HEX[s][k];
+                t.guest = true;
+            }
             morale[s] = static_cast<int8_t>( armyMorale( side[s].army ) + side[s].can[LEADERSHIP] );
         }
         siege = town;
+        /* who knows more of tactics places his stacks first */
+        const auto start = [&] {
+            const int a = side[0].can[TACTICS], b = side[1].can[TACTICS];
+            if ( over() )
+                return;
+            if ( a == b )
+                return open();
+            arranging = static_cast<uint8_t>( 1 + 2 * std::abs( a - b ) );
+            for ( now = 0; f[now].side != ( a < b ); )
+                ++now;
+            reach();
+        };
         if ( siege.fort ) {
             for ( int p = 0; p < PARTS; ++p )
                 wall[p] = wallFull( p );
-            for ( const int h : { 12, 45, 62, 112, 147, 165, 29, 78, 130, 182, CATAPULT_HEX } )
+            for ( const int h : { 12, 45, 62, 112, 147, 165, 29, 78, 130, 182 } )
                 blocked[h] = true;
             if ( siege.fort > 1 && SIEGES[siege.type].mines )
                 for ( const uint8_t h : { 11, 28, 44, 61, 77, 111, 129, 146, 164, 181 } )
                     spot[spots++] = { LAND_MINE, h, 1, { h }, 255, TOWN_MINE, 1 };
-            newRound();
-            if ( !over() )
-                advance();
+            start();
             return;
         }
         /* a cliff now and then, then stones till enough of the field is taken */
@@ -484,10 +549,7 @@ namespace h3
             for ( const int h : { static_cast<int>( f[i].at ), tail( i ) } )
                 if ( h >= 0 )
                     blocked[h] = false;
-        if ( !over() ) {
-            newRound();
-            advance();
-        }
+        start();
     }
 
     void Fight::newRound()
@@ -499,7 +561,7 @@ namespace h3
         for ( int i = 0; i < count; ++i ) {
             const uint32_t does = nature( i ).does;
             f[i].waited = f[i].acted = f[i].cheered = false;
-            f[i].answers = static_cast<uint8_t>( does & ANSWERS_ALL ? HERE_ALL : ( does & ANSWERS_TWICE ? 2 : 1 ) + effect( i, COUNTERSTRIKE ) );
+            f[i].answers = static_cast<uint8_t>( does & ANSWERS_ALL ? HERE_ALL : ( does & ANSWERS_TWICE ? 2 : machine( i ) ? 0 : 1 ) + effect( i, COUNTERSTRIKE ) );
         }
         add( TOLD_ROUND, -1, -1, 0, 0, round );
         machines();
@@ -510,7 +572,7 @@ namespace h3
         for ( int late = 0; late < 2; ++late ) {
             int best = -1;
             for ( int i = 0; i < count; ++i ) {
-                if ( !f[i].many || acted[i] || waited[i] != ( late == 1 ) )
+                if ( !f[i].many || acted[i] || waited[i] != ( late == 1 ) || f[i].who == CATAPULT || f[i].who == CART )
                     continue;
                 if ( best >= 0 ) {
                     const int a = speed( i ), b = speed( best );
@@ -600,6 +662,17 @@ namespace h3
                     add( TOLD_HEAL, i, -1, 0, 0, by );
                 }
             }
+            if ( machine( i ) ) { /* a tent without the wounded, a ballista without shots */
+                now = i;
+                bool any = false;
+                for ( int j = 0; j < count; ++j )
+                    any |= t.who == TENT ? canHeal( j ) : canShoot( i );
+                now = -1;
+                if ( !any ) {
+                    t.acted = true;
+                    continue;
+                }
+            }
             const int spirit = spirits( i );
             if ( spirit < 0 && !t.waited && roll( 24 ) < -2 * spirit ) {
                 t.acted = true;
@@ -613,7 +686,7 @@ namespace h3
     }
 
     /* what the blow of i does to j, in hundredths of its dice */
-    int Fight::percent( const int i, const int j, const bool shot, const int walked, const bool more ) const
+    int Fight::percent( const int i, const int j, const bool shot, const int walked, const int more ) const
     {
         const Nature & a = nature( i );
         const auto home = [&]( const int k ) {
@@ -636,8 +709,7 @@ namespace h3
             down *= 1 - std::min( 0.025 * ( defense - attack ), 0.7 );
         if ( a.does & JOUSTS && !shot && !( nature( j ).does & STANDS_CHARGE ) )
             up += 0.05 * walked;
-        if ( more )
-            up += 1;
+        up += more;
         int hate = 0;
         if ( hates( f[i].who, f[j].who, hate ) )
             up += hate / 100.0;
@@ -656,7 +728,7 @@ namespace h3
 
     void Fight::guess( const int i, const int j, const bool shot, const int walked, int & low, int & high ) const
     {
-        const int64_t p = percent( i, j, shot, walked, false );
+        const int64_t p = percent( i, j, shot, walked, 0 );
         dicesOf( i, low, high );
         low = static_cast<int>( std::max<int64_t>( 1, p * low * f[i].many / 10000 ) );
         high = static_cast<int>( std::max<int64_t>( 1, p * high * f[i].many / 10000 ) );
@@ -718,7 +790,7 @@ namespace h3
                     }
                 }
         }
-        bool more = false;
+        int more = 0;
         int fortune = std::max<int>( a.luck + side[f[i].side].can[LUCK] + effect( i, FORTUNE ) - effect( i, MISFORTUNE ), 0 );
         for ( int k = 0; k < count && fortune; ++k ) /* the devils' enemies have less of it */
             if ( f[k].many && f[k].side != f[i].side && nature( k ).luck < 0 ) {
@@ -726,11 +798,13 @@ namespace h3
                 break;
             }
         if ( fortune > 0 && roll( 24 ) < fortune ) {
-            more = true;
+            ++more;
             add( TOLD_LUCK, i, -1, 0, 0 );
         }
-        if ( a.does & DEATH_BLOW && roll( 100 ) < 20 ) {
-            more = true;
+        static const uint8_t artillery[4] = { 0, 50, 75, 100 };
+        const int deadly = f[i].who == BALLISTA ? artillery[side[f[i].side].can[ARTILLERY]] : a.does & DEATH_BLOW ? 20 : 0;
+        if ( deadly && roll( 100 ) < deadly ) {
+            ++more;
             add( TOLD_DEATH_BLOW, i, -1, 0, 0 );
         }
         add( shot ? TOLD_SHOOT : TOLD_STRIKE, i, j, f[i].at, hex );
@@ -806,6 +880,23 @@ namespace h3
 
     bool Fight::act( const Order & o )
     {
+        if ( arranging && now >= 0 ) {
+            const int j = o.what == DO_PICK && o.target < HEXES ? at( o.target ) : -1;
+            if ( o.what == DO_START ) {
+                arranging = 0;
+                now = -1;
+                open();
+                return true;
+            }
+            if ( j >= 0 && f[j].side == f[now].side && !machine( j ) )
+                now = j;
+            else if ( o.what == DO_MOVE && hexField( o.to ) && o.to != f[now].at && canGo( o.to ) )
+                go( now, o.to );
+            else
+                return false;
+            reach();
+            return true;
+        }
         if ( aiming() ) {
             int part = -1;
             for ( int p = 0; p < PARTS && o.what == DO_BREAK; ++p )
@@ -814,7 +905,9 @@ namespace h3
             if ( part < 0 )
                 return false;
             --stonesLeft;
-            throwAt( -1, part );
+            for ( int i = 0; i < count; ++i )
+                if ( f[i].who == CATAPULT )
+                    throwAt( i, part );
             bool more = false;
             for ( const uint8_t w : wall )
                 more |= w != 0;
@@ -832,7 +925,7 @@ namespace h3
         bool still = false;
         switch ( o.what ) {
         case DO_WAIT:
-            if ( t.waited )
+            if ( t.waited || machine( i ) )
                 return false;
             t.waited = still = true;
             add( TOLD_WAIT, i, -1, 0, 0 );
@@ -857,6 +950,20 @@ namespace h3
                 throwAt( i, part );
             break;
         }
+        case DO_HEAL: {
+            static const uint8_t most[4] = { 25, 50, 75, 100 };
+            const int j = hexField( o.target ) ? at( o.target ) : -1, skill = side[t.side].can[FIRST_AID];
+            if ( j < 0 || !canHeal( j ) )
+                return false;
+            t.acted = true;
+            const int life = std::min( skill ? static_cast<int>( most[skill] ) : 1 + roll( most[0] ), worldCreature( f[j].who ).hp - f[j].hp );
+            f[j].hp = static_cast<int16_t>( f[j].hp + life );
+            add( TOLD_TENT, i, j, t.at, f[j].at, life );
+            break;
+        }
+        case DO_PICK:
+        case DO_START:
+            return false;
         case DO_MOVE:
             if ( !hexField( o.to ) || o.to == t.at || !canGo( o.to ) )
                 return false;
@@ -868,8 +975,9 @@ namespace h3
             if ( j < 0 || !foe( i, j ) || !canShoot( i ) )
                 return false;
             t.acted = true;
-            for ( int n = 0; n < ( does & TWICE ? 2 : 1 ) && f[j].many && t.many && t.shots; ++n ) {
-                --t.shots;
+            for ( int n = 0; n < ( does & TWICE || ( t.who == BALLISTA && side[t.side].can[ARTILLERY] ) ? 2 : 1 ) && f[j].many && t.many && ( t.shots || fed( i ) ); ++n ) {
+                if ( !fed( i ) )
+                    --t.shots;
                 strike( i, j, true, o.target, 0 );
             }
             t.turns[FRENZY - SHIELD] = t.turns[BERSERK - SHIELD] = 0;
@@ -943,12 +1051,22 @@ namespace h3
                         return { DO_BREAK, 0, PART_HEX[p] };
         const Fighter & t = f[now];
         const uint32_t does = nature( now ).does;
+        if ( arranging )
+            return { DO_START, 0, 0 };
+        if ( t.who == TENT ) { /* the worst wounds */
+            int worst = -1;
+            const auto hurts = [&]( const int j ) { return worldCreature( f[j].who ).hp - f[j].hp; };
+            for ( int j = 0; j < count; ++j )
+                if ( canHeal( j ) && ( worst < 0 || hurts( j ) > hurts( worst ) ) )
+                    worst = j;
+            return { worst < 0 ? DO_DEFEND : DO_HEAL, t.at, worst < 0 ? static_cast<uint8_t>( NO_HEX ) : f[worst].at };
+        }
         /* how much of the enemy a blow is worth */
         const auto worth = [&]( const int i, const int j, const bool shot, const int walked, const int many ) {
             const Creature & d = worldCreature( f[j].who );
             int low, high;
             dicesOf( i, low, high );
-            const double hit = percent( i, j, shot, walked, false ) / 10000.0 * ( low + high ) / 2 * many;
+            const double hit = percent( i, j, shot, walked, 0 ) / 10000.0 * ( low + high ) / 2 * many;
             const double life = double( f[j].many - 1 ) * d.hp + f[j].hp;
             return std::min( hit, life ) / d.hp * d.value * ( hit >= life ? 1.2 : 1 );
         };
@@ -984,7 +1102,7 @@ namespace h3
                     const Creature & d = worldCreature( f[j].who );
                     int low, high;
                     dicesOf( now, low, high );
-                    const double hit = percent( now, j, false, far[h], false ) / 10000.0 * ( low + high ) / 2 * t.many;
+                    const double hit = percent( now, j, false, far[h], 0 ) / 10000.0 * ( low + high ) / 2 * t.many;
                     const int alive = static_cast<int>( std::max( 0.0, f[j].many - hit / d.hp ) );
                     if ( alive )
                         v -= worth( j, now, false, 0, alive ) * 0.6;
@@ -1027,13 +1145,15 @@ namespace h3
         return best;
     }
 
-    /* in a siege, when there is nobody to strike: the defenders wait within, the others look for the whole way, through the
-     * moat too; without one they come near the walls, but not into the water */
+    /* in a siege, when there is nobody to strike: the defenders wait within, but not for ever: an ammo cart may feed the shooters
+     * before the walls, and a tent heal those whom they hit; the others look for the whole way, through the moat too;
+     * without one they come near the walls, but not into the water */
     Order Fight::march( const Order & otherwise ) const
     {
+        constexpr int PATIENCE = 15; /* rounds */
         const Fighter & t = f[now];
         const bool flies = ( nature( now ).does & FLIES ) != 0;
-        if ( t.side && !outside( t.at ) )
+        if ( t.side && !outside( t.at ) && round <= PATIENCE )
             return otherwise;
         const auto water = [&]( const int h ) {
             const int b = tail( now, h );

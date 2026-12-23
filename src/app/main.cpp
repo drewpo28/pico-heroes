@@ -5,8 +5,11 @@
  * original game; HoMM2 is an image of its own (src/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
  * H the next hero, U the level under, Enter goes, F or F12 figures, Esc the menu; in a town T the
- * tavern, B the market, G the guild of magic; C the hero's spells; a click on the chosen hero's box: his
- * screen, there up, down and H the other heroes, D dismisses; in a battle W waits, D or the space defends, C opens the book of spells (Esc: no spell), A lets the computer play, R retreats. In the list of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
+ * tavern, B the market, G the guild of magic, S the blacksmith; C the hero's spells; a click on
+ * the chosen hero's box: his screen, there up, down and H the other heroes, D dismisses; in a battle
+ * W waits, D or the space defends, C opens the book of spells (Esc: no spell), A lets the computer
+ * play, R retreats; before it, with the skill of tactics, N another stack, Enter begins. In the list
+ * of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -16,6 +19,7 @@
 
 #include "../board/receive.h"
 #include "../board/screen.h"
+#include "../core/ask.h"
 #include "../core/battle.h"
 #include "../core/book.h"
 #include "../core/guild.h"
@@ -181,6 +185,7 @@ namespace
     bool fighting;   /* a battle, over the map */
     bool inHero;     /* the hero's screen, over the map */
     bool rising;     /* a new level, over the map */
+    bool asking;     /* a place on the map */
     h3::Figure strip[] = { { "FPS", "", 80 }, { "Processor", "", 126 }, { "Picture", "", 110 }, { "Memory", "", 126 }, { "Card", "", 118 }, { "", "", 80 } };
     bool stripNew;
 
@@ -211,7 +216,7 @@ namespace
         if ( cursor ) {
             static int was;
             int x, y;
-            pointing = inTown >= 0 || meeting || reading || inHero || rising ? 0 : fighting ? h3::battlePointer( x, y ) : h3::pointerFrame( input.x, input.y );
+            pointing = inTown >= 0 || meeting || reading || inHero || rising || asking ? 0 : fighting ? h3::battlePointer( x, y ) : h3::pointerFrame( input.x, input.y );
             pointerPoint( x, y );
             const h3::Frame & f = ( pointing >= h3::SPELL_POINTER ? wand : cursor )->frame[pointing % h3::SPELL_POINTER];
             o[n++] = { static_cast<int16_t>( input.x * 4 / 5 + f.x - x ), static_cast<int16_t>( input.y * 4 / 5 + f.y - y ), static_cast<int16_t>( f.w ),
@@ -513,34 +518,33 @@ namespace
     /* a place on the map says something, or asks */
     void placeAsks( const h3::Ask & q )
     {
-        if ( !q.options )
-            return say( q.title, q.text );
-        int to = 0;
-        windowed( [&] {
-            if ( q.options < 3 ) {
-                to = menuAsk( q.title, q.text, q.option[0], q.options > 1 ? q.option[1] : nullptr );
-                return;
-            }
-            static const h3::Ask * asked;
-            asked = &q;
-            h3::DialogLook l;
-            l.title = q.title;
-            l.text = q.text;
-            l.rows = l.visible = q.options;
-            l.row = []( const int i, h3::DialogRow & r ) { strcpy( r.name, asked->option[i] ); };
-            h3::Dialog d;
-            to = q.options - 1;
-            if ( !d.open( l, h3screen ) )
-                return;
-            MenuAct a;
-            do
-                a = menuWait( d, l );
-            while ( a.what == MenuAct::STEP );
-            if ( a.what == MenuAct::PICK && a.item < q.options )
-                to = a.item;
-            d.close( h3screen );
-        } );
-        h3::worldAnswer( to );
+        cursor = nullptr;
+        show();
+        const uint64_t from = time_us_64();
+        overMap( asking, h3::askOpen( archives, q ), "a place asks", from );
+        if ( !asking && q.options )
+            h3::worldAnswer( q.options - 1 );
+    }
+
+    void askControl()
+    {
+        inputPoll( false );
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            if ( k == KEY_LEFT || k == KEY_RIGHT )
+                h3::askKey( k == KEY_LEFT ? 'l' : 'r' );
+            else if ( k == KEY_ENTER || k == 0x58 || k == KEY_ESC )
+                h3::askKey( k == KEY_ESC ? 27 : '\r' );
+        }
+        h3::askMouse( input.x, input.y, input.click, input.held );
+        int option;
+        if ( !h3::askDone( option ) )
+            return;
+        cursor = nullptr;
+        asking = false;
+        h3::askClose();
+        h3::worldAnswer( option );
+        cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
     }
 
     /* the chosen hero came to another one of the player's */
@@ -680,11 +684,10 @@ namespace
                 h3::battleKey( 'r' );
             else if ( k == KEY_C )
                 h3::battleKey( 'c' );
-            else if ( k == KEY_ENTER || k == KEY_ESC || k == 0x58 ) {
-                if ( k == KEY_ESC )
-                    h3::battleKey( 27 );
-                h3::battleKey( '\r' );
-            }
+            else if ( k == KEY_N )
+                h3::battleKey( 'n' );
+            else if ( k == KEY_ENTER || k == KEY_ESC || k == 0x58 )
+                h3::battleKey( k == KEY_ESC ? 27 : '\r' );
         }
         h3::battleMouse( input.x, input.y, input.click, input.held );
         const char *title, *text;
@@ -708,6 +711,7 @@ namespace
         cursor = nullptr;
         fighting = false;
         h3::worldMana( h3::battleMana() );
+        h3::worldMachines( h3::battleMachines() );
         h3::battleClose();
         h3::worldFought( how, mine, theirs, experience );
         h3::panelChoose( -1 );
@@ -891,6 +895,8 @@ namespace
                 h3::townMarket();
             else if ( k == KEY_G )
                 h3::townGuild();
+            else if ( k == KEY_S )
+                h3::townSmith();
             else if ( k == KEY_F || k == KEY_F12 )
                 figures = !figures;
         }
@@ -996,7 +1002,7 @@ namespace
         screenPointer( false );
         figures = settings.figures;
         inTown = armed = -1;
-        meeting = inGuild = reading = fighting = inHero = rising = false;
+        meeting = inGuild = reading = fighting = inHero = rising = asking = false;
         show();
         screenPalette( h3::palette );
         uint64_t last = time_us_64(), second = last;
@@ -1020,6 +1026,8 @@ namespace
                 to = heroControl();
             else if ( rising )
                 levelControl();
+            else if ( asking )
+                askControl();
             else if ( inGuild )
                 guildControl();
             else if ( inTown >= 0 ) {
