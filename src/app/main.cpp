@@ -35,6 +35,7 @@
 #include "../core/scene.h"
 #include "../core/world.h"
 #include "../core/panel.h"
+#include "../core/stall.h"
 #include "../core/start.h"
 #include "../core/town.h"
 #include "../two/two.h"
@@ -192,6 +193,7 @@ namespace
     bool inHero;     /* the hero's screen, over the map */
     bool rising;     /* a new level, over the map */
     bool asking;     /* a place on the map */
+    bool dealing;    /* a market, a dwelling and the like, over the map */
     bool choosing;   /* the game's menu */
     bool dayBegan;   /* it is saved as soon as nothing waits */
     h3::Figure strip[] = { { "FPS", "", 80 }, { "Processor", "", 126 }, { "Picture", "", 110 }, { "Memory", "", 126 }, { "Card", "", 118 }, { "", "", 80 } };
@@ -201,7 +203,7 @@ namespace
     h3::Sprite * pointerSprite( int & frame )
     {
         h3::Sprite * things = nullptr;
-        if ( ( inHero || meeting ) && ( frame = h3::dollHeld( things ) ) )
+        if ( ( inHero || meeting || dealing ) && ( frame = h3::dollHeld( things ) ) )
             return things;
         frame = pointing % h3::SPELL_POINTER;
         return pointing >= h3::SPELL_POINTER ? wand : cursor;
@@ -241,7 +243,7 @@ namespace
         if ( cursor ) {
             static int was, wasFrame;
             int x, y, frame;
-            pointing = inTown >= 0 || meeting || reading || inHero || rising || asking || choosing ? 0 : fighting ? h3::battlePointer( x, y ) : h3::pointerFrame( input.x, input.y );
+            pointing = inTown >= 0 || meeting || reading || inHero || rising || asking || dealing || choosing ? 0 : fighting ? h3::battlePointer( x, y ) : h3::pointerFrame( input.x, input.y );
             pointerPoint( x, y );
             h3::Sprite * const s = pointerSprite( frame );
             const h3::Frame & f = s->frame[frame];
@@ -856,6 +858,38 @@ namespace
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
     }
 
+    /* a place on the map with a window of its own */
+    void placeOpens( const h3::Stall & s )
+    {
+        cursor = nullptr;
+        show();
+        const uint64_t from = time_us_64();
+        overMap( dealing, h3::stallOpen( archives, s ), s.name, from );
+    }
+
+    void stallControl()
+    {
+        inputPoll( false );
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            if ( k == KEY_LEFT || k == KEY_RIGHT )
+                h3::stallKey( k == KEY_LEFT ? 'l' : 'r' );
+            else if ( k == KEY_ENTER || k == 0x58 || k == KEY_ESC )
+                h3::stallKey( k == KEY_ESC ? 27 : '\r' );
+        }
+        h3::stallMouse( input.x, input.y, input.click, input.held, input.wheel );
+        const char *title, *text;
+        if ( h3::stallSays( title, text ) )
+            say( title, text );
+        dollTalk();
+        if ( !h3::stallDone() )
+            return;
+        cursor = nullptr;
+        dealing = false;
+        h3::stallClose();
+        cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+    }
+
     /* the chosen hero came to another one of the player's */
     void meet( const int other )
     {
@@ -1358,7 +1392,7 @@ namespace
         screenPointer( false );
         figures = settings.figures;
         inTown = armed = -1;
-        meeting = inGuild = reading = fighting = inHero = rising = asking = choosing = dayBegan = false;
+        meeting = inGuild = reading = fighting = inHero = rising = asking = dealing = choosing = dayBegan = false;
         show();
         screenPalette( h3::palette );
         uint64_t last = time_us_64(), second = last;
@@ -1384,6 +1418,8 @@ namespace
                 levelControl();
             else if ( asking )
                 askControl();
+            else if ( dealing )
+                stallControl();
             else if ( choosing )
                 to = menuControl();
             else if ( inGuild )
@@ -1397,12 +1433,15 @@ namespace
                 if ( inTown < 0 )
                     h3::screenStep( ms );
                 static h3::Ask q;
+                static h3::Stall s;
                 if ( to != STAY || inTown >= 0 || inHero || reading || choosing )
                     ;
                 else if ( const h3::Battle * const b = h3::worldBattle() )
                     fight( *b );
                 else if ( h3::worldAsks( archives.pictures, q ) )
                     placeAsks( q );
+                else if ( h3::worldStall( s ) )
+                    placeOpens( s );
                 else if ( const h3::Rise * const n = h3::worldRise() )
                     newLevel( *n );
                 else {

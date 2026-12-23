@@ -19,6 +19,7 @@ namespace h3
             bool ab, sod;
             bool bad = false;
             uint32_t amount = 0; /* of the object read last */
+            uint16_t link = 0;   /* its phase, if it has one of its own */
             Extra extra = {};    /* the same, for a town and a hero */
             Map * map = nullptr; /* for its texts */
             bool some = false;   /* something is guarded or given there */
@@ -256,7 +257,7 @@ namespace h3
             uint32_t town()
             {
                 if ( ab )
-                    skip( 4 );
+                    link = static_cast<uint16_t>( u32() );
                 const uint32_t owner = u8();
                 if ( flag() )
                     text( extra.name, sizeof extra.name );
@@ -454,7 +455,7 @@ namespace h3
                 break;
             case 59:
             case 91: /* bottle, sign */
-                text();
+                said();
                 skip( 4 );
                 break;
             case 83:
@@ -463,9 +464,12 @@ namespace h3
             case 113: /* witch hut */
                 extra.teaches = ab ? u32() : ~( 1u << LEADERSHIP | 1u << NECROMANCY );
                 break;
-            case 81: /* scholar */
-                skip( 8 );
+            case 81: { /* scholar: what he teaches, and which; 0 in amount: as it comes */
+                const uint32_t what = u8(), which = u8();
+                amount = what < 3 ? 1 + ( what << 8 | which ) : 0;
+                skip( 6 );
                 break;
+            }
             case 33:
             case 219: { /* garrison */
                 const uint32_t owner = u32();
@@ -507,21 +511,39 @@ namespace h3
             case 42:
             case 87: /* lighthouse, shipyard */
                 return u32();
-            case 220:
             case 88:
             case 89:
-            case 90:
-            case 36: /* abandoned mine, shrines, grail */
+            case 90: { /* shrines; 0: any spell of the level */
+                const uint32_t spell = u8();
+                amount = spell < 70 ? 1 + spell : 0;
+                skip( 3 );
+                break;
+            }
+            case 220:
+            case 36: /* abandoned mine, grail */
                 skip( 4 );
                 break;
             case 216:
             case 217:
             case 218: { /* random dwellings */
+                /* amount: the towns it may be of (bits), 3 bits of the least level and 3 of the most; phase: as this town */
                 const uint32_t owner = u32();
-                if ( id != 218 && u32() == 0 )
-                    skip( ab ? 2 : 1 );
-                if ( id != 217 )
-                    skip( 2 );
+                uint32_t towns = 0x1FF, low = 1, high = 7;
+                if ( id != 218 ) {
+                    const uint32_t as = u32();
+                    link = static_cast<uint16_t>( as );
+                    if ( !as ) {
+                        towns = ab ? u16() : u8();
+                        towns &= 0x1FF;
+                    }
+                }
+                if ( id != 217 ) {
+                    low = u8() + 1;
+                    high = u8() + 1;
+                }
+                low = std::min<uint32_t>( std::max<uint32_t>( low, 1 ), 7 );
+                high = std::min<uint32_t>( std::max( high, low ), 7 );
+                amount = towns | low << 9 | high << 12;
                 return owner;
             }
             case 214: { /* a place for a campaign's hero */
@@ -744,9 +766,12 @@ namespace h3
             t.kind = static_cast<uint16_t>( k );
             t.phase = static_cast<uint16_t>( i * 7 );
             r.amount = 0;
+            r.link = 0;
             r.extra = {};
             r.some = false;
             const uint32_t owner = r.body( kind[k].id, kind[k].sub ) & 255;
+            if ( r.link )
+                t.phase = r.link;
             t.amount = static_cast<uint16_t>( std::min<uint32_t>( r.amount, 65535 ) );
             t.owner = static_cast<uint8_t>( owner < 8 ? owner : 255 );
             const uint8_t id = kind[k].id;

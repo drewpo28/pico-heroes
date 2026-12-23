@@ -82,6 +82,8 @@ namespace
                 if ( const Rise * const n = worldRise() )
                     worldRose( n->choices ? roll( n->choices ) : -1 );
                 worldEntered();
+                static Stall stall;
+                worldStall( stall );
                 worldMet();
             }
             else if ( q.options )

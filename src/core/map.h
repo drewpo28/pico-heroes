@@ -93,7 +93,7 @@ namespace h3
     {
         uint8_t x, y, z, owner; /* 255: nobody's */
         uint16_t kind;
-        uint16_t phase;  /* so that not all of them move in step */
+        uint16_t phase;  /* so that not all of them move in step; till the game begins a town's own number, or that of the town a random dwelling is like */
         uint16_t amount; /* of a resource (gold in hundreds), of monsters; 0: random */
         uint16_t extra;  /* the number of its Extra, NO_EXTRA */
     };

@@ -170,6 +170,11 @@ namespace h3
         return t.from < 0 || !t.things ? 0 : artNumber( artAt( world().list[t.hero], t.from ) );
     }
 
+    int dollFrom()
+    {
+        return t.from;
+    }
+
     void dollDrop()
     {
         t.from = -1;

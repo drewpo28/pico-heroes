@@ -25,6 +25,7 @@ namespace h3
     /* a click there: takes, puts, tells of what is clicked again; false: it does not go there */
     bool dollClick( Doll * dolls, int count, int which, int at );
     int dollHeld( Sprite *& things ); /* the frame at the pointer; 0: none is */
+    int dollFrom();                         /* the place it was on, -1 */
     void dollDrop();                        /* it stays where it was */
     /* once: something to be told; asks: yes or no is wanted, for dollAnswer() */
     bool dollSays( const char *& title, const char *& text, bool & asks );

@@ -289,15 +289,26 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    the dark's name, saved by the end of a day (38 KB) and loaded. NOT hw-tested: other boards, the places that show more, the lower level, a game of the older format.
    On the PC `h3fog` checks how far each sees, the places, the dark for the pointer, the saves (80 maps, nothing wrong), `h3host` the picture kept while walking.
    Not there: what other players see, so the cover of darkness only tells its text (stage 10; the Necropolis' cover: 11).
-6. **Places without a fight**: the artifacts' merchants, black market, altar and freelancers' guild; dwellings and refugee camps, windmill, water wheel, garden, lean-to, wagon, corpse, tomb, wells and springs, scholar, shrines,
-   what gives luck, morale or movement until the next battle or day, stables, hill fort, university, trading post, tavern, den of thieves, signs, sanctuary.
+6. **Places without a fight**. **Done**, but for what is named at the end. What a place has is counted from a seed of the game, the week and its number (`mix` in
+   `world.cpp`), what was taken lies in its `amount`; numbers and texts are VCMI's and the game's own files. Luck and morale of the swan pond, faerie ring,
+   fountains, idol, oasis, rally flag, temple and watering hole last until the next battle (the tomb takes 3 of morale), stables until the week's end; windmill,
+   water wheel, garden and magic spring fill each week, the well works once a day. Shrines, scholar, corpse, wagon, lean-to, signs, sanctuary, one-way monoliths.
+   Dwellings, of four kinds too, and random ones (after a town of the map, if it says so): the first level joins for nothing, the others are hired; from the fifth
+   level on there are guards; an owned one adds one creature a week to the growth in the player's towns. Refugee camps have others each week.
+   Windows of their own (`stall.cpp`, the game's pictures): trading post, black market (seven artifacts, others each 28 days), freelancers' guild,
+   altar (creatures or artifacts), university, hill fort, hiring, tavern (the new hero comes beside the one there). A question without pictures is just yes or no.
+   In the saves `placeSeed` at the end of STAT; an older game gets the places as at its beginning.
+   hw-confirmed 2026-12-23 (DV): a game saved before this stage goes on, a shrine, a windmill, joining and hiring at dwellings, a tavern and its hero (a window opens
+   in 46 to 138 ms, 125 FPS). NOT hw-tested: the markets', the altar's, the university's and the fort's windows, the other places, other boards.
+   On the PC `h3places` puts the hero before each place three times and clicks about in the windows (79 maps, nothing wrong).
+   Not there: the den of thieves (13), the artifact merchants in the towns and selling artifacts (11).
 7. **Places with a fight and with a key**: banks, crypt, dragon utopia, pyramid, abandoned mine, garrisons; keymasters, guards and gates of the border, seers, quest
    guards, events, Pandora's box, obelisks and the grail. The map's dated events, for the player and for towns.
 8. **The end of a game**: a victory and a defeat by the usual rule and by the map's own, seven days without a town, the high scores.
 9. **The sea**: boats, shipyards, whirlpools, what floats, battles on ships, Navigation. **Spells on the map**, magic plains and cursed ground.
 10. **The computer players**: their heroes and towns, the turn of each, allies, their moves on the map (after VCMI's Nullkiller in small), casting and moving in
     battles after VCMI's BattleAI; surrender; creatures that join or flee, Diplomacy.
-11. **The rest of the rules**: heroes' specialties, what creatures cast, special buildings of the towns, the native ground, moving stacks on the hero's screen, formations.
+11. **The rest of the rules**: heroes' specialties, the towns' artifact merchants, what creatures cast, special buildings of the towns, the native ground, moving stacks on the hero's screen, formations.
 12. **Sound and music**, the animated water and lava.
 13. Overview of the kingdom, puzzle, quest log, world view, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
 
@@ -312,7 +323,7 @@ What a hero can come to and only reads "nothing happens yet", or that does not w
 |---|---|
 | 4 | spell scroll 21/100 (done) |
 | 5 | observatory 94/284, cartographer 65/104, cover of darkness 50/105, eye 46/173 and hut 44/106 of the magi, pillar of fire 37/70 (done) |
-| 6 | black market 105/154, altar of sacrifice 88/177, freelancers' guild 40/86, dwellings 115/1980 (four kinds at once 38/80, random ones 75/1326 and 22/276), well 145/915, windmill 145/780, idol 133/563, scholar 131/694, shrines 126/530 + 113/375 + 109/338, water wheel 118/430, temple 117/409, fountain of fortune 115/385, den of thieves 107/227, mystical garden 103/286, faerie ring 102/255, refugee camp 101/321, fountain of youth 100/271, rally flag 91/331, trading post 87/204 (snow 27/33), corpse 82/321, warrior's tomb 82/261, university 75/143, wagon 74/163, swan pond 73/183, sanctuary 71/127, hill fort 69/146, stables 65/143, sign 65/327, lean-to 57/101, tavern 47/93, watering hole 43/55, magic spring 39/70, oasis 37/55 |
+| 6 (done but the den of thieves) | black market 105/154, altar of sacrifice 88/177, freelancers' guild 40/86, dwellings 115/1980 (four kinds at once 38/80, random ones 75/1326 and 22/276), well 145/915, windmill 145/780, idol 133/563, scholar 131/694, shrines 126/530 + 113/375 + 109/338, water wheel 118/430, temple 117/409, fountain of fortune 115/385, den of thieves 107/227, mystical garden 103/286, faerie ring 102/255, refugee camp 101/321, fountain of youth 100/271, rally flag 91/331, trading post 87/204 (snow 27/33), corpse 82/321, warrior's tomb 82/261, university 75/143, wagon 74/163, swan pond 73/183, sanctuary 71/127, hill fort 69/146, stables 65/143, sign 65/327, lean-to 57/101, tavern 47/93, watering hole 43/55, magic spring 39/70, oasis 37/55 |
 | 7 | creature bank 143/1215, obelisk 126/1050, crypt 97/277, keymaster 87/280, border guard 73/217, event 67/484, seer 66/265, dragon utopia 55/74, garrison 53/168 + 25/70, pyramid 41/60, border gate 32/72, abandoned mine 32/94, quest guard 31/114, Pandora's box 20/46, grail 20/20 |
 | 9 | flotsam 90/2019, shipyard 81/330, sea chest 80/826, survivor 72/362, shipwreck 69/401, whirlpool 62/224, mermaid 59/133, one-way monoliths 59/193 (on land, with stage 6), derelict ship 58/170, sirens 57/107, buoy 56/209, lighthouse 54/83, boat 41/118, bottle 15/29, cursed ground 53/382, magic plains 41/413 |
 
@@ -340,6 +351,6 @@ In a town a building's first frame is all of it, the others often hold only what
 (until 2026-12-23 they were shown in turn, and buildings vanished; seen right on DV with a Stronghold only).
 
 Known to be wrong: the Stronghold's hall has four boxes in its second row where its picture has room for
-three, black shows between them; random dwellings are green circles; in 5 maps a kept picture differs in h3host's 1000 steps
+three, black shows between them; in 5 maps a kept picture differs in h3host's 1000 steps
 (Middletown, The Mandate of Heaven, Noahs Ark, Rebellion, one more).
 Left for later: water and lava by palette cycling.

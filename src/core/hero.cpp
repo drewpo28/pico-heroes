@@ -128,11 +128,11 @@ namespace h3
         /* ---- the hero's screen ---- */
         int luckOf( const Hero & h )
         {
-            return std::max( -3, std::min( h.can( LUCK ) + h.gives( GOOD_LUCK ), h.gives( NO_LUCK ) ? 0 : 3 ) );
+            return std::max( -3, std::min( h.can( LUCK ) + h.gives( GOOD_LUCK ) + h.fortune, h.gives( NO_LUCK ) ? 0 : 3 ) );
         }
         int moraleOf( const Hero & h )
         {
-            return std::max( -3, std::min( armyMorale( h.army, h.gives( GOOD_COMPANY ) ) + h.can( LEADERSHIP ) + h.gives( MORALE ), h.gives( NO_MORALE ) ? 0 : 3 ) );
+            return std::max( -3, std::min( armyMorale( h.army, h.gives( GOOD_COMPANY ) ) + h.can( LEADERSHIP ) + h.gives( MORALE ) + h.cheer, h.gives( NO_MORALE ) ? 0 : 3 ) );
         }
         Box ableBox( const int i )
         {
@@ -269,10 +269,10 @@ namespace h3
             else if ( item == SPECIALTY )
                 snprintf( s, N, "%s\n\nThe heroes' specialties do nothing yet in this version.", t.specialty );
             else if ( item == MORALE )
-                snprintf( s, N, "%+d: %+d for the creatures and how they get on, %+d for leadership, %+d by artifacts", moraleOf( h ), armyMorale( h.army, h.gives( GOOD_COMPANY ) ), h.can( LEADERSHIP ),
-                          h.gives( MORALE ) );
+                snprintf( s, N, "%+d: %+d for the creatures and how they get on, %+d for leadership, %+d by artifacts, %+d by places", moraleOf( h ), armyMorale( h.army, h.gives( GOOD_COMPANY ) ), h.can( LEADERSHIP ),
+                          h.gives( MORALE ), h.cheer );
             else if ( item == LUCK_HERE )
-                snprintf( s, N, "%+d: %+d for the skill, %+d by artifacts", luckOf( h ), h.can( LUCK ), h.gives( GOOD_LUCK ) );
+                snprintf( s, N, "%+d: %+d for the skill, %+d by artifacts, %+d by places", luckOf( h ), h.can( LUCK ), h.gives( GOOD_LUCK ), h.fortune );
             else if ( item == EXPERIENCE ) {
                 if ( h.level < MOST_LEVELS )
                     snprintf( s, N, "Level %u. The next level comes at %d experience: %d more.", h.level, worldExperience( h.level + 1 ), std::max( 0, worldExperience( h.level + 1 ) - h.experience ) );

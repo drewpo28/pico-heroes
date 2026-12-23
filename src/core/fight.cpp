@@ -457,8 +457,8 @@ namespace h3
             s.expert[id / 8] |= static_cast<uint8_t>( ( h.gives( SPELL, id ) != 0 ) << id % 8 );
         }
         const auto small = [&]( const Gift g, const int of = -1 ) { return static_cast<uint8_t>( std::min( h.gives( g, of ), 255 ) ); };
-        s.cheer = static_cast<int8_t>( h.gives( MORALE ) );
-        s.fortune = static_cast<int8_t>( h.gives( GOOD_LUCK ) );
+        s.cheer = static_cast<int8_t>( h.gives( MORALE ) + h.cheer );
+        s.fortune = static_cast<int8_t>( h.gives( GOOD_LUCK ) + h.fortune );
         s.quick = static_cast<int8_t>( h.gives( SPEED ) );
         s.shooting = small( SHOOTING );
         s.resisting = small( RESISTING );

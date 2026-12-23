@@ -10,7 +10,7 @@ namespace h3
     namespace
     {
         constexpr int SIDE = 32, BUTTON_W = 64, BUTTON_H = 30, GAP = 40;
-        const char * const PICTURES[ASK_SETS] = { "resour82.def", "pskill.def", "twcrport.def", "artifact.def" };
+        const char * const PICTURES[ASK_SETS] = { "resour82.def", "pskill.def", "twcrport.def", "artifact.def", "imrl82.def", "ilck82.def", "secsk82.def", "spellscr.def" };
         enum Button
         {
             TICK,
@@ -31,19 +31,23 @@ namespace h3
 
         int picks()
         {
-            return t.q.options - t.q.refusal;
+            return t.q.plain ? 0 : t.q.options - t.q.refusal;
         }
         const Sprite & picture( const int i )
         {
             return *t.set[t.q.picture[i].set];
+        }
+        int cellW( const int i ) /* with what is written under it */
+        {
+            return std::max<int>( picture( i ).fullW, textWidth( t.q.option[i] ) );
         }
         int pickX( const int i ) /* its middle */
         {
             int w = -GAP, x = 0;
             for ( int k = 0; k < picks(); ++k ) {
                 if ( k == i )
-                    x = w + GAP + picture( k ).fullW / 2;
-                w += GAP + picture( k ).fullW;
+                    x = w + GAP + cellW( k ) / 2;
+                w += GAP + cellW( k );
             }
             return t.box.x + ( t.box.w - w ) / 2 + x;
         }
@@ -53,7 +57,7 @@ namespace h3
         }
         bool ready( const int i )
         {
-            return i == REFUSE ? t.q.refusal : !picks() || t.choice >= 0;
+            return i == REFUSE ? t.q.refusal : !picks() || t.q.all || t.choice >= 0;
         }
         int buttonAt( const int x, const int y )
         {
@@ -77,7 +81,7 @@ namespace h3
                     frameDraw( b, x - 3, y - 3, s.fullW + 6, s.fullH + 6, inkYellow );
                 }
                 textMiddle( b, x + s.fullW / 2, y + s.fullH + 8, t.q.option[i], PAL_WHITE );
-                if ( i )
+                if ( i && !t.q.all )
                     textMiddle( b, ( pickX( i - 1 ) + picture( i - 1 ).fullW / 2 + x ) / 2, t.pickY + t.pickH / 2 - 8, "or", PAL_WHITE, MEDIUM );
             }
             for ( int i = 0; i < NO_BUTTON; ++i )
@@ -90,7 +94,7 @@ namespace h3
             int most = 0, wide = -GAP;
             for ( int i = 0; i < picks(); ++i ) {
                 most = std::max<int>( most, picture( i ).fullH );
-                wide += GAP + picture( i ).fullW;
+                wide += GAP + cellW( i );
             }
             w = std::max( 384, wide + 2 * SIDE + 40 );
             int lines = 0;
@@ -109,7 +113,7 @@ namespace h3
 
         void choose( const int i )
         {
-            if ( i < 0 || i >= picks() || i == t.choice )
+            if ( i < 0 || i >= picks() || i == t.choice || t.q.all )
                 return;
             t.choice = i;
             touch( t.box.x, t.pickY - 4, t.box.w, t.box.y + t.box.h - t.pickY + 4 );

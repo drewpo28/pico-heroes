@@ -55,6 +55,10 @@ namespace h3
         int steps, at; /* the path from the tile after the hero's: path[at] is next */
         uint16_t worn[WORN], pack[PACK]; /* artifacts */
         uint8_t packed;
+        /* till his next battle, or as long as is said */
+        bool stables, drank;    /* till the week's end, the day's */
+        int8_t cheer, fortune;  /* what places did to the army's morale and luck */
+        uint32_t blessed;       /* a bit for each kind of them: once a battle */
         int gives( int gift, int of = -1 ) const; /* what those he wears do, all together */
         int value( int i ) const;                 /* a primary skill with them */
         int can( const int what ) const /* 0..3 */
@@ -181,21 +185,84 @@ namespace h3
         ASK_SKILL,    /* the primary ones, then experience */
         ASK_ARMY,     /* a creature + 2 */
         ASK_ART,      /* by its number */
+        ASK_MORALE,   /* 3 + how much */
+        ASK_LUCK,
+        ASK_ABLE,     /* a secondary skill * 3 + 2 + its level */
+        ASK_SPELL,
         ASK_SETS
     };
     struct Ask
     {
         char title[40], text[480];
-        char option[4][28];
+        char option[5][28];
         struct
         {
             uint8_t set, frame;
-        } picture[4]; /* of each option but the refusal */
+        } picture[5]; /* of each option but the refusal */
         int options;  /* 0: only to be read */
         bool refusal; /* the last option is one */
+        bool all;     /* nothing to choose from: these he gets */
+        bool plain;   /* yes or no, without pictures: two options */
     };
     bool worldAsks( const Lod & texts, Ask & to ); /* once */
     void worldAnswer( int option );
+    enum HireState
+    {
+        HIRE_CAN,
+        HIRE_POOR,
+        HIRE_MANY,
+        HIRE_GATE, /* another hero stands there */
+        HIRE_NOBODY
+    };
+    /* ---- places with a window of their own: the chosen hero is there ---- */
+    enum StallKind : uint8_t
+    {
+        STALL_POST,      /* resources for resources */
+        STALL_BLACK,     /* resources for artifacts */
+        STALL_FREELANCE, /* creatures for resources */
+        STALL_ALTAR,     /* creatures or artifacts for experience */
+        STALL_UNIVERSITY,
+        STALL_FORT, /* on a hill: creatures made better */
+        STALL_DWELLING,
+        STALL_TAVERN
+    };
+    struct Stall
+    {
+        StallKind kind;
+        int thing;
+        char name[40];
+    };
+    constexpr int WARES = 7, STALL_MARKETS = 5; /* its rates are those of so many markets */
+    constexpr int TUITION = 2000;
+    bool worldStall( Stall & to ); /* once */
+    int worldWare( int thing, int n );                 /* the black market's: an artifact, 0: sold */
+    int worldWarePrice( int art, int resource );
+    bool worldWareBuy( int thing, int n, int resource );
+    bool worldHireling( int who, int want, int & gives, int & gets ); /* what so many creatures bring */
+    bool worldHirelingSell( int cell, int want, int times );
+    int worldOffering( int who ); /* experience for a creature on the altar */
+    int worldRelic( int art );    /* for an artifact; 0: it is not taken */
+    bool worldOfferArmy( const int * many ); /* of each stack; one creature stays */
+    void worldOfferArts( const uint16_t * arts, int count ); /* they are not on the hero any more */
+    bool worldGood( const Hero & h ); /* he does not sacrifice the living */
+    bool worldEvil( const Hero & h ); /* nor he artifacts */
+    void worldCourses( int thing, uint8_t to[4] ); /* the skills a university teaches */
+    enum CourseState
+    {
+        COURSE_CAN,
+        COURSE_KNOWN,
+        COURSE_FULL,
+        COURSE_POOR
+    };
+    CourseState worldCourseState( int what );
+    bool worldCourse( int what );
+    int worldBetter( int who );      /* what a creature becomes, NOBODY */
+    void worldBetterCost( int cell, int sum[RESOURCES] ); /* at the hill fort */
+    bool worldImprove( int cell );
+    int worldDwelling( int thing, int slot, int & many ); /* who waits there, NOBODY; 4 slots */
+    bool worldDwellingHire( int thing, int slot, int many );
+    HireState worldInnState( int offer );
+    bool worldInnHire( int offer );
     void worldStep( uint32_t ms );
     void worldClick( int x, int y, int z ); /* a tile of the hero's level: a path there; the same again: go */
     /* what a click there would do, for the pointer */
@@ -276,21 +343,13 @@ namespace h3
         SWAP_MANY  /* there are eight on the map */
     };
     SwapState worldSwap( int town );
-    enum HireState
-    {
-        HIRE_CAN,
-        HIRE_POOR,
-        HIRE_MANY,
-        HIRE_GATE, /* another hero stands there */
-        HIRE_NOBODY
-    };
     HireState worldHireState( const Town & t, int offer );
     bool worldHire( int town, int offer );
     void worldRumor( const Lod & texts, char * to, uint32_t size ); /* this week's */
     /* the market: so many of one resource for so many of another. The more markets, the better; false: the same resource */
     bool marketRate( int markets, int give, int want, int & gives, int & gets );
     int worldMarkets(); /* in the player's towns */
-    bool worldDeal( int give, int want, int times );
+    bool worldDeal( int give, int want, int times, int markets = -1 ); /* -1: the player's own */
     /* ---- magic ---- */
     const Spell & worldSpell( int id );
     void worldSpellAbout( const Lod & texts, int id, char * to, uint32_t size );
