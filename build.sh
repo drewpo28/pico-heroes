@@ -1,22 +1,22 @@
 #!/bin/bash
-# pico-heroes3 - build for one board: ./build.sh [BOARD|all] [-clean] [-uart|-usb] [-fast] [TARGET]
+# pico-heroes3 - build for one board: ./build.sh [BOARD|all] [-clean] [-fast] [TARGET]
 #   BOARD: DV M1 M2 Z0 OL (default DV); -fast: starts at the board's 504 MHz instead of 252
 #   TARGET: heroes (default: both games), test (the measurements), heroes3, heroes2
+# The USB port is for a mouse and a keyboard; the console is on UART pins where PS/2 does not need them (DV, OL).
 # Output: build-<board>/<board>_heroes.uf2, <board>_heroes3-test.uf2
 # PICO_SDK_PATH and PICO_TOOLCHAIN_PATH win over what is found in ~/.pico-sdk.
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -e
 cd "$(dirname "$0")"
 BOARDS="DV M1 M2 Z0 OL"
-BOARD=DV; CLEAN=0; CONSOLE=""; FAST=0; TARGET=heroes
+BOARD=DV; CLEAN=0; FAST=0; TARGET=heroes
 for a in "$@"; do
     case $a in
         -clean) CLEAN=1 ;;
-        -uart) CONSOLE="-DFRANK_CONSOLE=uart" ;;
-        -usb) CONSOLE="-DFRANK_CONSOLE=usb" ;;
         -fast) FAST=1 ;;
         heroes|heroes2|heroes3|test) TARGET=$a ;;
-        -h|--help) sed -n 2,6p "$0"; exit 0 ;;
+        -h|--help) sed -n 2,7p "$0"; exit 0 ;;
+        -*) echo "no such option: $a" >&2; exit 1 ;;
         *) BOARD=$(echo "$a" | tr a-z A-Z) ;;
     esac
 done
@@ -36,7 +36,12 @@ T=$(newest "$P"/picotool/*/picotool)
 for b in $BOARDS; do
     B=build-$(echo "$b" | tr A-Z a-z)
     [ $CLEAN = 1 ] && rm -rf "$B"
-    cmake -S . -B "$B" -G Ninja -UFRANK_USB_HOST -DFRANK_BOARD="$b" -UH3_SLOW -DH3_FASTEST=$FAST $PT $CONSOLE ${MURR_SDK:+-DMURR_SDK=$MURR_SDK}
+    case $b in
+        DV|OL) IO="-DFRANK_CONSOLE=uart -DFRANK_USB_HOST=native" ;;
+        Z0) IO="-DFRANK_CONSOLE=none -DFRANK_USB_HOST=both" ;;
+        *) IO="-DFRANK_CONSOLE=none -DFRANK_USB_HOST=native" ;;
+    esac
+    cmake -S . -B "$B" -G Ninja -DFRANK_BOARD="$b" -UH3_SLOW -DH3_FASTEST=$FAST $PT $IO ${MURR_SDK:+-DMURR_SDK=$MURR_SDK}
     cmake --build "$B" --target $TARGET
     ls -1 "$B"/*.uf2
 done

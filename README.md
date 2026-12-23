@@ -23,10 +23,12 @@ git submodule update --init
 ./build.sh DV            # both games -> build-dv/dv_heroes.uf2, at 252 MHz, flash and PSRAM at 63
 ./build.sh DV test       # the test -> build-dv/dv_heroes3-test.uf2
 ./build.sh DV -fast      # starts at the board's 504 MHz
-./build.sh DV -uart      # DV: the console on the debug probe, the USB port takes a mouse and a keyboard
 ./build.sh all
 ./flash.sh DV            # onto a board in BOOTSEL
 ```
+
+The USB port takes a mouse and a keyboard (a hub too). The console is on the debug UART of `DV` and `OL`;
+the others have none, its pins are PS/2's.
 
 Boards: `DV` (Pimoroni Pico DV Demo Base with a Pico Plus 2), `M1`, `M2` (Murmulator 1.x, 2.0),
 `Z0` (Waveshare RP2350-PiZero), `OL` (Olimex RP2350pc).
@@ -47,6 +49,9 @@ Copy from the game's folder to the card:
 |---|---|
 | `Data/H3sprite.lod`, `Data/H3bitmap.lod` (171 MB) | `/heroes3/data/` |
 | `Maps/*.h3m` | `/heroes3/maps/` |
+
+Saved games are in `/pico-heroes3/saves/`: Esc on the map opens the menu to save and load, `Autosave` is written
+every day. In the list Del deletes a game.
 
 Or through the debug probe, with the test running (350 KB/s; what is there already is skipped):
 `tools/put.py build-dv/dv_heroes3-test.elf /heroes3/data H3sprite.lod H3bitmap.lod`.
@@ -69,7 +74,8 @@ On the PC: `host/build.sh`, then `build-host/h3maps FILE.h3m...` and
 heroes, tavern and garrison: `build-host/h3heroes DATA-DIR FILE.h3m OUT-DIR`;
 guilds of magic and the book: `build-host/h3magic DATA-DIR FILE.h3m OUT-DIR`;
 battles: `build-host/h3battle DATA-DIR FILE.h3m OUT-DIR [FROM TO]`;
-levels, skills and the hero's screen: `build-host/h3levels DATA-DIR FILE.h3m OUT-DIR`.
+levels, skills and the hero's screen: `build-host/h3levels DATA-DIR FILE.h3m OUT-DIR`;
+saved games: `build-host/h3save DATA-DIR MAPS-DIR FILE.h3m OUT-DIR`.
 
 ## Licence
 

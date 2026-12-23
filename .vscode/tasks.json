@@ -31,18 +31,18 @@
     "inputs": [
         {
             "id": "boardConfig",
-            "description": "Board and console (HOST: the PC bench)",
+            "description": "Board (HOST: the PC bench)",
             "type": "pickString",
             "options": [
-                "DV -uart",
-                "M1 -uart",
-                "M2 -uart",
+                "DV",
+                "M1",
+                "M2",
                 "Z0",
-                "OL -uart",
+                "OL",
                 "all",
                 "HOST"
             ],
-            "default": "DV -uart"
+            "default": "DV"
         },
         {
             "id": "flashBoard",

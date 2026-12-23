@@ -3,11 +3,13 @@
 
 #include <algorithm>
 
+#include "box.h"
+
 namespace h3
 {
     namespace
     {
-        constexpr int SIDE = 32, CORNER = 64, BUTTON_W = 64, BUTTON_H = 30, GAP = 40;
+        constexpr int SIDE = 32, BUTTON_W = 64, BUTTON_H = 30, GAP = 40;
         const char * const PICTURES[ASK_SETS] = { "resour82.def", "pskill.def", "twcrport.def" };
         enum Button
         {
@@ -18,13 +20,12 @@ namespace h3
 
         struct State
         {
-            bool open, done, inside;
-            int mark, choice, armed, answer;
-            int x, y, w, h, textY, textH, pickY, pickH, buttonY;
-            uint32_t cache;
+            Box box;
+            bool done, inside;
+            int choice, armed, answer;
+            int textY, textH, pickY, pickH, buttonY;
             Ask q;
-            Image back;
-            Sprite *frame, *button[2], *set[ASK_SETS];
+            Sprite *button[2], *set[ASK_SETS];
         };
         State t H3_COLD;
 
@@ -44,11 +45,11 @@ namespace h3
                     x = w + GAP + picture( k ).fullW / 2;
                 w += GAP + picture( k ).fullW;
             }
-            return t.x + ( t.w - w ) / 2 + x;
+            return t.box.x + ( t.box.w - w ) / 2 + x;
         }
         int buttonX( const int i )
         {
-            return t.x + ( t.q.refusal ? ( i == TICK ? t.w / 2 - BUTTON_W - 16 : t.w / 2 + 16 ) : ( t.w - BUTTON_W ) / 2 );
+            return t.box.x + ( t.q.refusal ? ( i == TICK ? t.box.w / 2 - BUTTON_W - 16 : t.box.w / 2 + 16 ) : ( t.box.w - BUTTON_W ) / 2 );
         }
         bool ready( const int i )
         {
@@ -62,35 +63,11 @@ namespace h3
             return NO_BUTTON;
         }
 
-        void drawFrame( const Band & b )
-        {
-            const Band in = b.cut( t.x, t.y, t.w, t.h );
-            if ( !in.w )
-                return;
-            for ( int y = t.y; y < t.y + t.h; y += t.back.h )
-                for ( int x = t.x; x < t.x + t.w; x += t.back.w )
-                    t.back.draw( in, x, y );
-            const int right = t.x + t.w - CORNER, low = t.y + t.h - CORNER;
-            const Band across = b.cut( t.x + CORNER, t.y, t.w - 2 * CORNER, t.h ), down = b.cut( t.x, t.y + CORNER, t.w, t.h - 2 * CORNER );
-            for ( int x = t.x + CORNER; across.w && x < right; x += CORNER ) {
-                draw( across, *t.frame, 6, x, t.y );
-                draw( across, *t.frame, 7, x, low );
-            }
-            for ( int y = t.y + CORNER; down.w && y < low; y += CORNER ) {
-                draw( down, *t.frame, 4, t.x, y );
-                draw( down, *t.frame, 5, right, y );
-            }
-            for ( int i = 0; i < 4; ++i )
-                draw( b, *t.frame, i, i & 1 ? right : t.x, i & 2 ? low : t.y );
-        }
-
         void drawAsk( const Band & b )
         {
-            sceneUnder( b );
-            textCover( t.x, t.y, t.w, t.h );
-            drawFrame( b );
-            textMiddle( b, t.x + t.w / 2, t.y + SIDE, t.q.title, inkYellow, MEDIUM );
-            textBox( b, t.x + SIDE, t.textY, t.w - 2 * SIDE, t.textH, t.q.text, PAL_WHITE, MEDIUM );
+            t.box.draw( b );
+            textMiddle( b, t.box.x + t.box.w / 2, t.box.y + SIDE, t.q.title, inkYellow, MEDIUM );
+            textBox( b, t.box.x + SIDE, t.textY, t.box.w - 2 * SIDE, t.textH, t.q.text, PAL_WHITE, MEDIUM );
             for ( int i = 0; i < picks(); ++i ) {
                 Sprite & s = *t.set[t.q.picture[i].set];
                 const int x = pickX( i ) - s.fullW / 2, y = t.pickY + t.pickH - s.fullH;
@@ -108,33 +85,26 @@ namespace h3
                     draw( b, *t.button[i], !ready( i ) ? 2 : t.armed == i && t.inside, buttonX( i ), t.buttonY );
         }
 
-        void place()
+        void size( int & w, int & h ) /* and the places, from the window's top */
         {
             int most = 0, wide = -GAP;
             for ( int i = 0; i < picks(); ++i ) {
                 most = std::max<int>( most, picture( i ).fullH );
                 wide += GAP + picture( i ).fullW;
             }
-            t.w = std::max( 384, wide + 2 * SIDE + 40 );
+            w = std::max( 384, wide + 2 * SIDE + 40 );
             int lines = 0;
-            for ( ;; t.w += 64 ) { /* a long text: a wider window */
-                lines = textLines( Band{}, 0, 0, t.w - 2 * SIDE, 0, t.q.text, 0, MEDIUM, 0 );
-                if ( lines <= 9 || t.w >= 600 )
+            for ( ;; w += 64 ) { /* a long text: a wider window */
+                lines = textLines( Band{}, 0, 0, w - 2 * SIDE, 0, t.q.text, 0, MEDIUM, 0 );
+                if ( lines <= 9 || w >= 600 )
                     break;
             }
-            int y = SIDE + textHeight( MEDIUM ) + 12;
-            t.textY = y;
+            t.textY = SIDE + textHeight( MEDIUM ) + 12;
             t.textH = lines * ( textHeight( MEDIUM ) + 1 );
-            y += t.textH + 16;
-            t.pickY = y;
+            t.pickY = t.textY + t.textH + 16;
             t.pickH = most;
-            y += most ? most + 36 : 0;
-            t.buttonY = y;
-            t.h = std::max( 2 * CORNER, y + BUTTON_H + 28 );
-            t.x = ( GAME_W - t.w ) / 2;
-            t.y = std::max( 0, ( GAME_H - t.h ) / 2 );
-            for ( int * const i : { &t.textY, &t.pickY, &t.buttonY } )
-                *i += t.y;
+            t.buttonY = t.pickY + ( most ? most + 36 : 0 );
+            h = t.buttonY + BUTTON_H + 28;
         }
 
         void choose( const int i )
@@ -142,7 +112,7 @@ namespace h3
             if ( i < 0 || i >= picks() || i == t.choice )
                 return;
             t.choice = i;
-            touch( t.x, t.pickY - 4, t.w, t.y + t.h - t.pickY + 4 );
+            touch( t.box.x, t.pickY - 4, t.box.w, t.box.y + t.box.h - t.pickY + 4 );
         }
         void press( const int i )
         {
@@ -155,48 +125,30 @@ namespace h3
     {
         t = {};
         t.q = q;
-        t.cache = cacheSize();
-        cacheSize( 0 ); /* its memory is lent to the loading */
-        t.mark = spritesMark();
-        t.open = true;
         t.choice = -1;
         t.armed = NO_BUTTON;
-        lastError = nullptr;
-        bool ok = t.back.load( a.pictures, "diboxbck.pcx" ) && ( t.frame = spriteLoad( a.sprites, "dialgbox.def" ) ) && ( t.button[TICK] = spriteLoad( a.sprites, "iokay.def" ) )
-                  && ( t.button[REFUSE] = spriteLoad( a.sprites, "icancel.def" ) );
+        bool ok = t.box.begin( a ) && ( t.button[TICK] = spriteLoad( a.sprites, "iokay.def" ) ) && ( t.button[REFUSE] = spriteLoad( a.sprites, "icancel.def" ) );
         for ( int i = 0; ok && i < picks(); ++i ) {
             Sprite *& s = t.set[q.picture[i].set];
             if ( !s )
                 s = spriteLoad( a.sprites, PICTURES[q.picture[i].set] );
             ok = s && q.picture[i].frame < s->frames;
         }
-        ok = ok && swapSync();
-        if ( !ok ) {
-            const char * const why = lastError;
-            askClose();
-            lastError = why ? why : "a picture of the window is missing";
+        int w = 0, h = 0;
+        if ( ok )
+            size( w, h );
+        if ( !t.box.show( ok, w, h, drawAsk ) )
             return false;
-        }
-        t.back.remap();
+        for ( int * const i : { &t.textY, &t.pickY, &t.buttonY } )
+            *i += t.box.y;
         if ( picks() == 1 )
             t.choice = 0;
-        place();
-        cacheGive( t.cache );
-        sceneCover( drawAsk );
         return true;
     }
 
     void askClose()
     {
-        if ( !t.open )
-            return;
-        sceneCover( nullptr );
-        t.back.drop();
-        const uint32_t bytes = t.cache;
-        cacheSize( 0 );
-        spritesRelease( t.mark );
-        t = {};
-        cacheGive( bytes );
+        t.box.close();
     }
 
     void askMouse( const int x, const int y, const bool click, const bool held )

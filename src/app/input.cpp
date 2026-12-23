@@ -30,7 +30,7 @@ namespace
 
     bool repeats( const uint8_t k )
     {
-        return ( k >= KEY_RIGHT && k <= KEY_UP ) || k == KEY_PAGE_UP || k == KEY_PAGE_DOWN;
+        return ( k >= KEY_RIGHT && k <= KEY_UP ) || k == KEY_PAGE_UP || k == KEY_PAGE_DOWN || k == KEY_BACKSPACE;
     }
 }
 

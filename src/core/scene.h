@@ -36,6 +36,7 @@ namespace h3
 
     /* loads a screen; the one before it goes. false: lastError */
     bool screenLoad( const Archives & a, Screen s, const char * mapFile, bool withMix );
+    void sceneSaved( const uint8_t * save, uint32_t n ); /* till nullptr the adventure screen is loaded with this game on its map */
     void screenDrop();
     Screen screenNow();
     void screenStep( uint32_t ms ); /* the animations' time */

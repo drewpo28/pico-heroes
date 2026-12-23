@@ -1,0 +1,27 @@
+/*
+ * pico-heroes3 - the game's menu over the map: the golden buttons of its system options.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#pragma once
+
+#include "scene.h"
+
+namespace h3
+{
+    enum Option
+    {
+        OPTION_LOAD,
+        OPTION_SAVE,
+        OPTION_RESTART,
+        OPTION_MENU,
+        OPTION_QUIT,
+        OPTION_BACK,
+        OPTION_BOARD, /* the board's own settings */
+        OPTIONS
+    };
+    bool optionsOpen( const Archives & a, const char * under ); /* under: a line of text, the day; false: lastError */
+    void optionsClose();
+    void optionsMouse( int x, int y, bool click, bool held );
+    void optionsKey( int byX, int byY, bool enter ); /* the lit one goes, or is pressed */
+    int optionsDone(); /* an Option, once; -1 */
+}

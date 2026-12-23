@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "panel.h"
+#include "save.h"
 #include "scene.h"
 
 namespace h3
@@ -80,6 +81,8 @@ namespace h3
         /* the heroes and the flags behind: they move by pixels, so they are not among the map's things */
         constexpr int HERO_TYPES = 18;
         const Archives * archives;
+        const uint8_t * saved; /* the game that the next map goes on with */
+        uint32_t savedBytes;
         Sprite *heroSprite[HERO_TYPES], *flagSprite, *arrows;
         uint32_t heroTried;
         Actor actor[2 * WANDERING] H3_COLD;
@@ -163,6 +166,8 @@ namespace h3
             if ( !theMap.load( mapFile ) )
                 return false;
             if ( worldStart( theMap, a.pictures, static_cast<uint32_t>( nowUs() ) ) ) {
+                if ( saved && !worldLoad( saved, savedBytes ) )
+                    return false;
                 char name[16];
                 archives = &a;
                 loadHeroes();
@@ -718,6 +723,12 @@ namespace h3
         return true;
     }
 
+    void sceneSaved( const uint8_t * save, const uint32_t n )
+    {
+        saved = save;
+        savedBytes = n;
+    }
+
     Screen screenNow()
     {
         return now;
@@ -752,8 +763,14 @@ namespace h3
     {
         static const int8_t DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
         const Hero & h = world().hero();
-        if ( h.z == NOWHERE )
+        if ( h.z == NOWHERE ) {
+            for ( int i = 0; i < worldTowns(); ++i ) /* nobody left: a town of his */
+                if ( const Town & t = worldTown( i ); t.owner == world().player ) {
+                    viewSet( t.x * 32 - 297, t.y * 32 - 273, t.z );
+                    break;
+                }
             return;
+        }
         const int most[2] = { ( theMap.size * 32 - MAP_W + 4 ) / 5 * 5, ( theMap.size * 32 - MAP_H + 4 ) / 5 * 5 };
         const auto rest = [&]( const int tile, const int axis ) {
             return std::max( 0, std::min( most[axis], ( tile * 32 + 16 - ( axis ? MAP_H : MAP_W ) / 2 ) / 5 * 5 ) );

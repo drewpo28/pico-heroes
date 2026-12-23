@@ -4,7 +4,7 @@
  * From the card: /heroes3/data/H3sprite.lod, H3bitmap.lod and /heroes3/maps/ *.h3m of the
  * original game; HoMM2 is an image of its own (src/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
- * H the next hero, U the level under, Enter goes, F or F12 figures, Esc the menu; in a town T the
+ * H the next hero, U the level under, Enter goes, F or F12 figures, Esc the menu (save, load); in a town T the
  * tavern, B the market, G the guild of magic, S the blacksmith; C the hero's spells; a click on
  * the chosen hero's box: his screen, there up, down and H the other heroes, D dismisses; in a battle
  * W waits, D or the space defends, C opens the book of spells (Esc: no spell), A lets the computer
@@ -13,6 +13,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -26,7 +27,9 @@
 #include "../core/hero.h"
 #include "../core/mainmenu.h"
 #include "../core/meet.h"
+#include "../core/options.h"
 #include "../core/paint.h"
+#include "../core/save.h"
 #include "../core/scenario.h"
 #include "../core/scene.h"
 #include "../core/world.h"
@@ -56,6 +59,8 @@ namespace
     constexpr const char * PICTURES = "/heroes3/data/H3bitmap.lod";
     constexpr const char * MAPS = "/heroes3/maps";
     constexpr const char * OWN = "/pico-heroes3";
+    constexpr const char * SAVES = "/pico-heroes3/saves";
+    constexpr const char * AUTOSAVE = "Autosave";
 
     uint8_t band[h3::GAME_W * h3::BAND_H] __attribute__( ( aligned( 4 ) ) );
     h3::Archives archives;
@@ -186,6 +191,8 @@ namespace
     bool inHero;     /* the hero's screen, over the map */
     bool rising;     /* a new level, over the map */
     bool asking;     /* a place on the map */
+    bool choosing;   /* the game's menu */
+    bool dayBegan;   /* it is saved as soon as nothing waits */
     h3::Figure strip[] = { { "FPS", "", 80 }, { "Processor", "", 126 }, { "Picture", "", 110 }, { "Memory", "", 126 }, { "Card", "", 118 }, { "", "", 80 } };
     bool stripNew;
 
@@ -216,7 +223,7 @@ namespace
         if ( cursor ) {
             static int was;
             int x, y;
-            pointing = inTown >= 0 || meeting || reading || inHero || rising || asking ? 0 : fighting ? h3::battlePointer( x, y ) : h3::pointerFrame( input.x, input.y );
+            pointing = inTown >= 0 || meeting || reading || inHero || rising || asking || choosing ? 0 : fighting ? h3::battlePointer( x, y ) : h3::pointerFrame( input.x, input.y );
             pointerPoint( x, y );
             const h3::Frame & f = ( pointing >= h3::SPELL_POINTER ? wand : cursor )->frame[pointing % h3::SPELL_POINTER];
             o[n++] = { static_cast<int16_t>( input.x * 4 / 5 + f.x - x ), static_cast<int16_t>( input.y * 4 / 5 + f.y - y ), static_cast<int16_t>( f.w ),
@@ -316,47 +323,314 @@ namespace
     enum Leave
     {
         STAY,
-        ANOTHER_MAP,
-        MAIN_MENU
+        MAIN_MENU,
+        RESTART,
+        LOAD, /* the game named in wanted */
+        QUIT  /* to the choice of the two games */
     };
 
-    Leave gameWindow()
+    char trouble[160]; /* told once the start screen is back */
+    void refuse( const char * what )
     {
-        h3::DialogLook l;
-        l.w = 300;
-        l.title = "Game menu";
-        l.rows = l.visible = 4;
-        l.row = []( const int i, h3::DialogRow & to ) {
-            static const char * const rows[4] = { "Back to the game", "Board settings", "Choose another map", "Main menu" };
-            strcpy( to.name, rows[i] );
-        };
-        Leave to = STAY;
-        h3::Dialog d;
-        if ( !d.open( l, h3screen ) )
-            to = MAIN_MENU;
-        else {
-            for ( ;; ) {
-                const MenuAct a = menuWait( d, l );
-                if ( a.what == MenuAct::STEP )
-                    continue;
-                if ( a.what == MenuAct::PICK && a.item == 1 ) {
-                    boardDialog();
-                    continue;
-                }
-                if ( a.what == MenuAct::PICK && a.item > 1 )
-                    to = a.item == 2 ? ANOTHER_MAP : MAIN_MENU;
-                break;
+        snprintf( trouble, sizeof trouble, "%s", what ? what : "No memory" );
+    }
+
+    /* ---- saved games ---- */
+    constexpr int MAX_SAVES = 200;
+    h3::SavedGame games[MAX_SAVES] FRANK_PSRAM_BSS;
+    int gameCount;
+    h3::SavedGame playing; /* its name: what it was saved as last */
+    char wanted[h3::SAVE_NAME];
+
+    void savePath( const char * name, char * to, const size_t size )
+    {
+        snprintf( to, size, "%s/%s.h3s", SAVES, name );
+    }
+
+    /* the newest first */
+    void listSaves()
+    {
+        static FIL f FRANK_PSRAM_BSS;
+        gameCount = 0;
+        files( SAVES, ".h3s", ".h3s", []( const FILINFO & i, const size_t len ) {
+            if ( len - 4 >= h3::SAVE_NAME || gameCount == MAX_SAVES )
+                return;
+            memcpy( games[gameCount].name, i.fname, len - 4 );
+            games[gameCount++].name[len - 4] = 0;
+        } );
+        int n = 0;
+        for ( int i = 0; i < gameCount; ++i ) {
+            char path[80];
+            savePath( games[i].name, path, sizeof path );
+            UINT done = 0;
+            if ( f_open( &f, path, FA_READ ) != FR_OK )
+                continue;
+            screenCard( false );
+            const bool ok = f_read( &f, &games[i].head, sizeof games[i].head, &done ) == FR_OK && done == sizeof games[i].head && h3::saveRight( games[i].head );
+            f_close( &f );
+            if ( ok )
+                games[n++] = games[i];
+            else
+                printf( "h3: %s is no saved game\n", path );
+            h3::alive();
+        }
+        gameCount = n;
+        std::sort( games, games + n, []( const h3::SavedGame & a, const h3::SavedGame & b ) { return a.head.when > b.head.when; } );
+    }
+
+    /* as FAT keeps it. Without a clock at least the order is right */
+    uint32_t timeNow()
+    {
+        const tm t = h2clockGet();
+        uint32_t now = t.tm_year < 80 ? 0 : static_cast<uint32_t>( t.tm_year - 80 ) << 25 | static_cast<uint32_t>( t.tm_mon + 1 ) << 21 | static_cast<uint32_t>( t.tm_mday ) << 16
+                                                | static_cast<uint32_t>( t.tm_hour ) << 11 | static_cast<uint32_t>( t.tm_min ) << 5 | static_cast<uint32_t>( t.tm_sec / 2 );
+        now = std::max( now, playing.head.when + 1 );
+        return gameCount ? std::max( now, games[0].head.when + 1 ) : now;
+    }
+
+    /* first beside the old file: a card pulled out leaves one of the two. false: it is told why */
+    FIL saving FRANK_PSRAM_BSS;
+    bool saveGame( const char * name )
+    {
+        const uint64_t from = time_us_64();
+        char path[80], part[80];
+        savePath( name, path, sizeof path );
+        snprintf( part, sizeof part, "%s/save.new", SAVES );
+        f_mkdir( SAVES );
+        screenCard( true );
+        playing.head.when = timeNow();
+        const char * why = "the card does not take it";
+        bool ok = f_open( &saving, part, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
+        if ( ok ) {
+            if ( !h3::worldCalm() ) {
+                ok = false;
+                why = "the hero is on his way";
             }
-            d.close( h3screen );
+            ok = ok && h3::worldSave( playing.head.map, playing.head.when, []( const void * p, const uint32_t n ) {
+                h3::alive();
+                UINT done = 0;
+                return f_write( &saving, p, n, &done ) == FR_OK && done == n;
+            } );
+            const uint32_t bytes = static_cast<uint32_t>( f_size( &saving ) );
+            ok = f_close( &saving ) == FR_OK && ok;
+            if ( ok ) {
+                f_unlink( path );
+                ok = f_rename( part, path ) == FR_OK;
+            }
+            else
+                f_unlink( part );
+            printf( "h3: %s %s: %lu KB, %lu ms\n", path, ok ? "saved" : "NOT saved", bytes / 1024, static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ) );
+        }
+        if ( !ok ) {
+            char s[120];
+            snprintf( s, sizeof s, "The game is not saved: %s.", why );
+            say( name, s );
+        }
+        return ok;
+    }
+
+    /* a list of scenarios or of games is on the screen, till something is chosen */
+    h3::ScenarioDo listRun( const bool toSave )
+    {
+        h3::ScenarioDo to = h3::SCENARIO_STAY;
+        uint64_t last = time_us_64();
+        while ( to == h3::SCENARIO_STAY ) {
+            frank_crumb( 101, 0 );
+            h3::alive();
+            screenAlive();
+            frank_console_poll( nullptr, nullptr );
+            const uint64_t now = time_us_64();
+            inputPoll( true );
+            for ( int i = 0; i < input.keyCount; ++i ) {
+                const uint8_t k = input.keys[i];
+                const bool letter = k >= KEY_A && k <= KEY_Z, digit = k >= KEY_1 && k <= KEY_0;
+                switch ( k ) {
+                case KEY_UP:
+                case KEY_DOWN:
+                    h3::scenarioMove( k == KEY_UP ? -1 : 1 );
+                    break;
+                case KEY_PAGE_UP:
+                case KEY_PAGE_DOWN:
+                    h3::scenarioMove( k == KEY_PAGE_UP ? -17 : 17 );
+                    break;
+                case KEY_HOME:
+                case KEY_END:
+                    h3::scenarioMove( k == KEY_HOME ? -MAX_MAPS : MAX_MAPS );
+                    break;
+                case KEY_LEFT:
+                case KEY_RIGHT:
+                    h3::scenarioHarder( k == KEY_LEFT ? -1 : 1 );
+                    break;
+                case KEY_ENTER:
+                case 0x58:
+                    if ( toSave ? h3::scenarioName()[0] != 0 : h3::scenarioChosen() >= 0 )
+                        to = h3::SCENARIO_BEGIN;
+                    break;
+                case KEY_ESC:
+                    to = h3::SCENARIO_BACK;
+                    break;
+                default:
+                    if ( toSave && ( letter || digit || k == KEY_SPACE || k == KEY_MINUS || k == KEY_BACKSPACE ) ) {
+                        const char * const s = h3::scenarioName();
+                        const bool first = !s[0] || s[strlen( s ) - 1] == ' '; /* of a word */
+                        h3::scenarioType( static_cast<char>( letter ? ( first ? 'A' : 'a' ) + k - KEY_A : k == KEY_0 ? '0' : digit ? '1' + k - KEY_1 : k == KEY_SPACE ? ' ' : k == KEY_MINUS ? '-' : 8 ) );
+                    }
+                    else if ( letter )
+                        h3::scenarioLetter( static_cast<char>( 'a' + k - KEY_A ) );
+                    else if ( k == KEY_DELETE )
+                        to = h3::SCENARIO_DELETE;
+                    break;
+                }
+            }
+            h3::scenarioMouse( input.x, input.y, input.click, input.held, input.wheel );
+            h3::scenarioStep( static_cast<uint32_t>( ( now - last ) / 1000 ) );
+            last += ( now - last ) / 1000 * 1000;
+            if ( const h3::ScenarioDo next = h3::scenarioNext(); to == h3::SCENARIO_STAY )
+                to = next;
+            show();
+            const uint32_t took = static_cast<uint32_t>( time_us_64() - now );
+            if ( took < 8000 )
+                sleep_us( 8000 - took );
         }
         return to;
     }
 
-    Leave gameMenu()
+    bool sure( const char * title, const char * text )
     {
-        Leave to = STAY;
-        windowed( [&] { to = gameWindow(); } );
-        return to;
+        bool yes = false;
+        windowed( [&] { yes = !menuAsk( title, text, "Yes", "No", true ); } ); /* 0: the first button */
+        return yes;
+    }
+
+    /* the list of games, to load one (the name is in wanted then) or to save this one; false: Back */
+    bool chooseGame( const bool toSave, const bool over )
+    {
+        cursor = nullptr;
+        if ( over )
+            show();
+        listSaves();
+        if ( !toSave && !gameCount ) {
+            if ( over )
+                cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+            return false;
+        }
+        h3::SavedGame now = playing;
+        now.head.day = h3::world().day;
+        now.head.when = 0;
+        const uint64_t from = time_us_64();
+        const bool shown = toSave ? h3::saveOpen( archives, MAPS, games, gameCount, now ) : h3::savesOpen( archives, MAPS, games, gameCount, 0, over );
+        printf( "h3: the list of %d games: %lu ms%s%s\n", gameCount, static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), shown ? "" : ", ", shown ? "" : h3::lastError );
+        bool chosen = false;
+        if ( shown ) {
+            showNew();
+            for ( ;; ) {
+                const h3::ScenarioDo to = listRun( toSave );
+                const int at = h3::scenarioChosen();
+                if ( to == h3::SCENARIO_DELETE ) {
+                    char path[80];
+                    if ( at < 0 || !sure( games[at].name, "Is this game to be deleted?" ) )
+                        continue;
+                    savePath( games[at].name, path, sizeof path );
+                    f_unlink( path );
+                    listSaves();
+                    h3::scenarioCount( gameCount );
+                    if ( gameCount || toSave )
+                        continue;
+                }
+                if ( to != h3::SCENARIO_BEGIN )
+                    break;
+                snprintf( wanted, sizeof wanted, "%s", toSave ? h3::scenarioName() : games[at].name );
+                for ( size_t n = strlen( wanted ); toSave && n && ( wanted[n - 1] == ' ' || wanted[n - 1] == '.' ); --n )
+                    wanted[n - 1] = 0; /* FAT would leave them out */
+                chosen = wanted[0] && ( !toSave || at < 0 || sure( wanted, "There is such a game already. Is it to be replaced?" ) );
+                if ( chosen )
+                    break;
+            }
+            cursor = nullptr;
+            show(); /* without the pointer */
+            h3::scenarioClose();
+        }
+        if ( over ) {
+            h3::touchAll();
+            showNew();
+        }
+        if ( !shown ) {
+            if ( over )
+                say( "Games", h3::lastError ? h3::lastError : "The list could not be shown." );
+            else
+                refuse( h3::lastError );
+        }
+        return chosen;
+    }
+
+    void gameMenu()
+    {
+        const int day = h3::world().day;
+        char s[64];
+        snprintf( s, sizeof s, "Month %d, Week %d, Day %d", day / 28 + 1, day / 7 % 4 + 1, day % 7 + 1 );
+        cursor = nullptr;
+        show();
+        choosing = h3::optionsOpen( archives, s );
+        cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+        h3::touchAll();
+        if ( !choosing )
+            say( "System options", h3::lastError ? h3::lastError : "The menu could not be shown." );
+    }
+
+    Leave menuControl()
+    {
+        inputPoll( true );
+        bool back = false;
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            if ( k >= KEY_RIGHT && k <= KEY_UP )
+                h3::optionsKey( ( k == KEY_RIGHT ) - ( k == KEY_LEFT ), ( k == KEY_DOWN ) - ( k == KEY_UP ), false );
+            else if ( k == KEY_ENTER || k == 0x58 )
+                h3::optionsKey( 0, 0, true );
+            else if ( k == KEY_ESC )
+                back = true;
+        }
+        h3::optionsMouse( input.x, input.y, input.click, input.held );
+        const int what = back ? static_cast<int>( h3::OPTION_BACK ) : h3::optionsDone();
+        if ( what < 0 )
+            return STAY;
+        if ( what == h3::OPTION_BOARD ) {
+            windowed( [] { boardDialog(); } );
+            return STAY;
+        }
+        cursor = nullptr;
+        choosing = false;
+        h3::optionsClose();
+        cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+        h3::touchAll();
+        switch ( what ) {
+        case h3::OPTION_LOAD:
+            if ( chooseGame( false, true ) )
+                return LOAD;
+            if ( !gameCount )
+                say( "Load game", "There are no saved games yet." );
+            break;
+        case h3::OPTION_SAVE:
+            if ( !h3::worldCalm() )
+                say( "Save game", "Let the hero come where he goes first." );
+            else if ( chooseGame( true, true ) && saveGame( wanted ) ) {
+                strcpy( playing.name, wanted );
+                h3::screenHint( "The game is saved" );
+            }
+            break;
+        case h3::OPTION_RESTART:
+            if ( sure( "Restart", "Are you sure you want to begin this scenario anew?" ) )
+                return RESTART;
+            break;
+        case h3::OPTION_MENU:
+        case h3::OPTION_QUIT:
+            if ( sure( what == h3::OPTION_MENU ? "Main menu" : "Quit", "Are you sure you want to leave the game? What is not saved is lost." ) )
+                return what == h3::OPTION_MENU ? MAIN_MENU : QUIT;
+            break;
+        default:
+            break;
+        }
+        return STAY;
     }
 
     int listTown( int i ) /* the player's i-th town; -1: no more */
@@ -767,7 +1041,7 @@ namespace
             scenario();
             break;
         case h3::PANEL_SYSTEM:
-            return gameMenu();
+            return gameMenu(), STAY;
         case h3::PANEL_NEXT:
             chooseHero( h3::worldNext() );
             break;
@@ -777,6 +1051,7 @@ namespace
             break;
         case h3::PANEL_END:
             h3::worldEndTurn();
+            dayBegan = true;
             break;
         case h3::PANEL_TOWN_UP:
         case h3::PANEL_TOWN_DOWN:
@@ -792,7 +1067,7 @@ namespace
     {
         switch ( k ) {
         case KEY_ESC:
-            return gameMenu();
+            return gameMenu(), STAY;
         case KEY_E:
             return press( h3::PANEL_END );
         case KEY_H:
@@ -973,18 +1248,64 @@ namespace
         bytes = h3::stats.pageBytes;
     }
 
-    /* false: lastError */
-    bool loadMap()
+    /* what the game is saved as unless something else is typed: what a file may be called */
+    void nameByMap()
+    {
+        int n = 0;
+        for ( const char * c = playing.head.map.name; *c && n + 1 < h3::SAVE_NAME; ++c )
+            if ( isalnum( static_cast<uint8_t>( *c ) ) || *c == '-' || *c == '(' || *c == ')' || ( *c == ' ' && n ) )
+                playing.name[n++] = *c;
+        while ( n && playing.name[n - 1] == ' ' )
+            --n;
+        playing.name[n] = 0;
+    }
+
+    /* the map of playing; game: its name, nullptr: from the beginning. false: lastError */
+    bool loadMap( const char * game )
     {
         char file[120];
-        snprintf( file, sizeof file, "%s/%s", MAPS, heads[settings.map].file );
+        uint8_t * saved = nullptr;
+        uint32_t bytes = 0;
         cursor = nullptr;
         h3::cacheSize( 0 ); /* its memory is lent to the loading */
         h3::stats = {};
         const uint64_t t = time_us_64();
-        if ( !h3::screenLoad( archives, h3::ADVENTURE, file, true ) )
+        if ( game ) {
+            savePath( game, file, sizeof file );
+            UINT done = 0;
+            bool ok = f_open( &saving, file, FA_READ ) == FR_OK;
+            if ( ok ) {
+                bytes = static_cast<uint32_t>( f_size( &saving ) );
+                screenCard( false );
+                ok = bytes > sizeof( h3::SaveHead ) && bytes < 1024 * 1024 && ( saved = static_cast<uint8_t *>( h3::bigAlloc( bytes ) ) ) && f_read( &saving, saved, bytes, &done ) == FR_OK
+                     && done == bytes;
+                f_close( &saving );
+            }
+            if ( ok )
+                memcpy( &playing.head, saved, sizeof playing.head );
+            if ( !ok || !h3::saveRight( playing.head ) ) {
+                h3::bigFree( saved );
+                h3::lastError = "The saved game cannot be read.";
+                return false;
+            }
+            if ( strcasecmp( game, AUTOSAVE ) )
+                snprintf( playing.name, sizeof playing.name, "%s", game );
+            else
+                nameByMap(); /* the next day would write over it */
+        }
+        snprintf( file, sizeof file, "%s/%s", MAPS, playing.head.map.file );
+        if ( !there( file ) ) {
+            h3::bigFree( saved );
+            h3::lastError = "The map of this game is not on the card.";
             return false;
-        printf( "h3: %s: %lu ms, %s\n", heads[settings.map].file, static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ), h3::worldPlays() ? "a hero" : "nobody to play for" );
+        }
+        h3::sceneSaved( saved, bytes );
+        const bool ok = h3::screenLoad( archives, h3::ADVENTURE, file, true );
+        h3::sceneSaved( nullptr, 0 );
+        h3::bigFree( saved );
+        if ( !ok )
+            return false;
+        printf( "h3: %s%s%s: %lu ms, %s\n", playing.head.map.file, game ? ", saved as " : "", game ? game : "", static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ), h3::worldPlays() ? "a hero" : "nobody to play for" );
         /* a megabyte is left for the windows */
         uint32_t kb = 3072;
         while ( kb > 512 && ( frank_psram_free() < ( kb + 1024 ) * 1024 || !h3::cacheSize( kb * 1024 ) ) )
@@ -1002,7 +1323,7 @@ namespace
         screenPointer( false );
         figures = settings.figures;
         inTown = armed = -1;
-        meeting = inGuild = reading = fighting = inHero = rising = asking = false;
+        meeting = inGuild = reading = fighting = inHero = rising = asking = choosing = dayBegan = false;
         show();
         screenPalette( h3::palette );
         uint64_t last = time_us_64(), second = last;
@@ -1028,6 +1349,8 @@ namespace
                 levelControl();
             else if ( asking )
                 askControl();
+            else if ( choosing )
+                to = menuControl();
             else if ( inGuild )
                 guildControl();
             else if ( inTown >= 0 ) {
@@ -1039,7 +1362,7 @@ namespace
                 if ( inTown < 0 )
                     h3::screenStep( ms );
                 static h3::Ask q;
-                if ( to != STAY || inTown >= 0 || inHero || reading )
+                if ( to != STAY || inTown >= 0 || inHero || reading || choosing )
                     ;
                 else if ( const h3::Battle * const b = h3::worldBattle() )
                     fight( *b );
@@ -1053,6 +1376,10 @@ namespace
                         enterTown( gate );
                     else if ( other >= 0 )
                         meet( other );
+                    else if ( dayBegan && h3::worldCalm() ) {
+                        dayBegan = false;
+                        saveGame( AUTOSAVE );
+                    }
                 }
             }
             const uint64_t t = time_us_64();
@@ -1081,13 +1408,7 @@ namespace
 
     /* ---- the start screen ---- */
     bool again; /* the list of scenarios comes, not the main menu */
-    char trouble[160]; /* told once the start screen is back */
-
-    void refuse( const char * what )
-    {
-        snprintf( trouble, sizeof trouble, "%s", what );
-    }
-
+    bool goesOn; /* or the game in wanted */
     /* the game's own list of scenarios; false: Back, or trouble */
     bool chooseMap()
     {
@@ -1101,58 +1422,10 @@ namespace
         }
         showNew();
         printf( "h3: the list of scenarios: %lu ms\n", static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ) );
-        h3::ScenarioDo to = h3::SCENARIO_STAY;
-        uint64_t last = time_us_64();
-        while ( to == h3::SCENARIO_STAY ) {
-            frank_crumb( 101, 0 );
-            h3::alive();
-            screenAlive();
-            frank_console_poll( nullptr, nullptr );
-            const uint64_t now = time_us_64();
-            inputPoll( true );
-            for ( int i = 0; i < input.keyCount; ++i ) {
-                const uint8_t k = input.keys[i];
-                switch ( k ) {
-                case KEY_UP:
-                case KEY_DOWN:
-                    h3::scenarioMove( k == KEY_UP ? -1 : 1 );
-                    break;
-                case KEY_PAGE_UP:
-                case KEY_PAGE_DOWN:
-                    h3::scenarioMove( k == KEY_PAGE_UP ? -17 : 17 );
-                    break;
-                case KEY_HOME:
-                case KEY_END:
-                    h3::scenarioMove( k == KEY_HOME ? -MAX_MAPS : MAX_MAPS );
-                    break;
-                case KEY_LEFT:
-                case KEY_RIGHT:
-                    h3::scenarioHarder( k == KEY_LEFT ? -1 : 1 );
-                    break;
-                case KEY_ENTER:
-                case 0x58:
-                    if ( h3::scenarioChosen() >= 0 )
-                        to = h3::SCENARIO_BEGIN;
-                    break;
-                case KEY_ESC:
-                    to = h3::SCENARIO_BACK;
-                    break;
-                default:
-                    if ( k >= KEY_A && k <= KEY_Z )
-                        h3::scenarioLetter( static_cast<char>( 'a' + k - KEY_A ) );
-                    break;
-                }
-            }
-            h3::scenarioMouse( input.x, input.y, input.click, input.held, input.wheel );
-            h3::scenarioStep( static_cast<uint32_t>( ( now - last ) / 1000 ) );
-            last += ( now - last ) / 1000 * 1000;
-            if ( const h3::ScenarioDo next = h3::scenarioNext(); to == h3::SCENARIO_STAY )
-                to = next;
-            show();
-            const uint32_t took = static_cast<uint32_t>( time_us_64() - now );
-            if ( took < 8000 )
-                sleep_us( 8000 - took );
-        }
+        h3::ScenarioDo to;
+        do
+            to = listRun( false );
+        while ( to == h3::SCENARIO_DELETE ); /* not the maps */
         if ( h3::scenarioChosen() >= 0 )
             settings.map = h3::scenarioChosen();
         settings.difficulty = h3::scenarioDifficulty();
@@ -1164,6 +1437,25 @@ namespace
         h3::scenarioClose();
         h3::cacheSize( 0 );
         return to == h3::SCENARIO_BEGIN;
+    }
+
+    template <class F>
+    bool prepare( F menuBack )
+    {
+        if ( !swapReady ) {
+            notice( "Preparing the card..." );
+            char swap[40];
+            snprintf( swap, sizeof swap, "%s/swap.bin", OWN );
+            frank_watchdog_stop();
+            swapReady = h3::swapOpen( swap, archives.sprites );
+            frank_watchdog_start( 8000 );
+            menuBack();
+            if ( !swapReady ) {
+                menuAsk( "Heroes III", h3::lastError ? h3::lastError : "The card has no room: 96 MB are needed." );
+                return false;
+            }
+        }
+        return true;
     }
 
     /* the main menu is on. false: it still is; true: it is gone, and the list of scenarios comes */
@@ -1178,19 +1470,8 @@ namespace
             h3::menuTouch();
             h3::menuDraw( h3screen, h3::MENU_NEW, false );
         };
-        if ( !swapReady ) {
-            notice( "Preparing the card..." );
-            char swap[40];
-            snprintf( swap, sizeof swap, "%s/swap.bin", OWN );
-            frank_watchdog_stop();
-            swapReady = h3::swapOpen( swap, archives.sprites );
-            frank_watchdog_start( 8000 );
-            menuBack();
-            if ( !swapReady ) {
-                menuAsk( "Heroes III", h3::lastError ? h3::lastError : "The card has no room: 96 MB are needed." );
-                return false;
-            }
-        }
+        if ( !prepare( menuBack ) )
+            return false;
         readHeads( [] { notice( "Reading the maps...\nThis is done once." ); } );
         menuBack();
         if ( !mapCount ) {
@@ -1199,6 +1480,28 @@ namespace
         }
         h3::menuDrop();
         again = true;
+        return true;
+    }
+
+    /* the same with the list of saved games */
+    bool oldGame()
+    {
+        const auto menuBack = [] {
+            h3::menuTouch();
+            h3::menuDraw( h3screen, h3::MENU_LOAD, false );
+        };
+        listSaves();
+        if ( !gameCount ) {
+            menuAsk( "Load game", "There are no saved games yet. They are made in the game's menu (Esc), and by themselves every day." );
+            return false;
+        }
+        if ( !prepare( menuBack ) )
+            return false;
+        h3::menuDrop();
+        figures = false;
+        inTown = -1;
+        goesOn = chooseGame( false, false );
+        h3::cacheSize( 0 );
         return true;
     }
 
@@ -1211,15 +1514,30 @@ namespace
         h3::startDrop();
         for ( ;; ) {
             screenPointer( false );
-            while ( again ) { /* the list of scenarios, and from a game to it again */
-                again = false;
-                if ( !chooseMap() )
-                    break;
-                h3::worldDifficulty( settings.difficulty );
-                if ( loadMap() )
-                    again = game() == ANOTHER_MAP;
-                else
-                    refuse( h3::lastError ? h3::lastError : "The map could not be loaded." );
+            while ( again || goesOn ) { /* the list of scenarios, or a game goes on */
+                Leave to = goesOn ? LOAD : RESTART;
+                goesOn = false;
+                if ( again ) {
+                    again = false;
+                    if ( !chooseMap() )
+                        break;
+                    memset( &playing, 0, sizeof playing );
+                    playing.head.map = heads[settings.map];
+                    playing.head.difficulty = static_cast<uint8_t>( settings.difficulty );
+                    listSaves(); /* the newest one's time */
+                    nameByMap();
+                }
+                while ( to == LOAD || to == RESTART ) {
+                    h3::worldDifficulty( playing.head.difficulty );
+                    if ( loadMap( to == LOAD ? wanted : nullptr ) )
+                        to = game();
+                    else {
+                        refuse( h3::lastError ? h3::lastError : "The map could not be loaded." );
+                        to = MAIN_MENU;
+                    }
+                }
+                if ( to == QUIT )
+                    return;
             }
             const uint64_t t = time_us_64();
             if ( !h3::menuLoad( archives.sprites, archives.pictures ) ) {
@@ -1277,7 +1595,7 @@ namespace
                     gone = newGame();
                     break;
                 case h3::MENU_LOAD:
-                    menuAsk( "Load game", "Games cannot be saved yet, so there are none to load." );
+                    gone = oldGame();
                     break;
                 case h3::MENU_SCORES:
                     menuAsk( "High scores", "There are none yet: a game cannot be won in this version." );

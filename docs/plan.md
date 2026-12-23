@@ -250,7 +250,21 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    On the PC `h3battle` puts machines and tactics into its battles and sieges, `h3town` buys at the smith's, `h3levels` opens the window of
    every kind of place and the factory (39 maps, nothing wrong).
    Not there: machines handed from hero to hero, the ammo cart's and the tent's own sounds.
-4. Spells on the map, artifacts, shipyard; saves, the AI, sound.
+   Saved games (`save.h`, the end of `world.cpp`): a head (the map's own head, day, difficulty, player, time), then pieces named STAT HERO OFFR
+   TOWN THNG BEEN KIND, each with the size of one element, and a CRC-32 of it all. Hero, Town, Thing and State may only grow at the end: then
+   old files still load, the new fields are zero. The map itself is not in the file, it must be on the card. 32-66 KB.
+   Not saved: a battle, a walking hero, an open question (`worldCalm()`).
+   On the card: `/pico-heroes3/saves/NAME.h3s`, at most 200 in the list. Written beside the old one and then renamed. "Autosave" is written at
+   the beginning of every day. Without a clock set the order of the list is still right, the time is not.
+   Screens: System Options (`options`, Esc), the lists to load and to save (`scenario`: `savesOpen`, `saveOpen`), Load Game of the main
+   menu; Restart, Main Menu and Quit ask first. Windows over the map share `box`.
+   hw-confirmed 2026-12-23 (DV): saved with a typed name (66 KB, 65-181 ms), loaded in the game and from the main menu (2.7 s), the list
+   (1.7-1.8 s), written over, deleted, begun anew, back to the choice of games. NOT hw-tested: other boards, a full card, the power cut
+   while it writes, a game saved with several heroes and towns after battles (on the PC it is).
+   On the PC `h3save` saves, loads, saves again and plays on both ways, and offers it 60 spoiled files (40 maps, nothing wrong).
+   Not there: the original's settings of speed and sound in System Options.
+   The boards' consoles are UART ones or none at all: the USB port is always for the mouse and keys (`-usb` and `-uart` of build.sh are gone).
+4. Spells on the map, artifacts, shipyard; the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

@@ -11,6 +11,9 @@
 #include "world.h"
 
 #include "fight.h"
+#include "save.h"
+#include "zlib.h"
+#undef FAR /* one of zlib's own */
 
 namespace h3
 {
@@ -2788,5 +2791,188 @@ namespace h3
     const char * worldMapName()
     {
         return m ? m->name : "";
+    }
+
+    /* ---- saved games ---- */
+    namespace
+    {
+        struct State /* what is no list */
+        {
+            int32_t day, have[RESOURCES], heroes, now, difficulty, beaten;
+            uint32_t seeds[5];
+            uint8_t player, offered[OFFERS];
+        };
+        constexpr uint32_t tag( const char ( &s )[5] )
+        {
+            return static_cast<uint32_t>( s[0] ) | static_cast<uint32_t>( s[1] ) << 8 | static_cast<uint32_t>( s[2] ) << 16 | static_cast<uint32_t>( s[3] ) << 24;
+        }
+        struct Chunk
+        {
+            uint32_t name, each, count;
+        };
+        constexpr uint32_t KIND_BYTES = offsetof( Kind, visit ) + sizeof( Kind::visit ); /* without the sprite */
+        constexpr uint32_t DONE = tag( "DONE" );
+
+        /* its elements; nullptr: no such piece */
+        const uint8_t * pieceOf( const uint8_t * p, const uint32_t n, const uint32_t name, Chunk & to )
+        {
+            for ( uint32_t at = sizeof( SaveHead ); n >= sizeof to && at <= n - sizeof to; ) {
+                memcpy( &to, p + at, sizeof to );
+                at += sizeof to;
+                const uint64_t bytes = static_cast<uint64_t>( to.each ) * to.count;
+                if ( bytes > n - at )
+                    break;
+                if ( to.name == name )
+                    return p + at;
+                at += static_cast<uint32_t>( bytes );
+            }
+            return nullptr;
+        }
+    }
+
+    bool worldCalm()
+    {
+        if ( !plays || fights || rising || place.tells || place.kind || entered >= 0 || met >= 0 )
+            return false;
+        for ( int i = 0; i < w.heroes; ++i )
+            if ( w.list[i].walking )
+                return false;
+        return true;
+    }
+
+    bool worldSave( const MapHead & map, const uint32_t when, const SavePut put )
+    {
+        if ( !worldCalm() )
+            return false;
+        uint32_t sum = crc32( 0, nullptr, 0 );
+        const auto add = [&]( const void * const from, const uint32_t n ) {
+            sum = crc32( sum, static_cast<const Bytef *>( from ), n );
+            return put( from, n );
+        };
+        const auto piece = [&]( const uint32_t name, const void * const from, const uint32_t each, const int count ) {
+            const Chunk k = { name, each, static_cast<uint32_t>( count ) };
+            return add( &k, sizeof k ) && add( from, each * k.count );
+        };
+        SaveHead head;
+        memset( &head, 0, sizeof head );
+        head.magic = SAVE_MAGIC;
+        head.version = SAVE_VERSION;
+        head.map = map;
+        head.day = w.day;
+        head.difficulty = static_cast<uint8_t>( difficulty );
+        head.player = w.player;
+        head.heroes = static_cast<uint8_t>( w.heroes );
+        for ( int i = 0; i < towns; ++i )
+            head.towns = static_cast<uint8_t>( head.towns + ( town[i].owner == w.player ) );
+        head.when = when;
+        State s;
+        memset( &s, 0, sizeof s );
+        s.day = w.day;
+        memcpy( s.have, w.have, sizeof s.have );
+        s.heroes = w.heroes;
+        s.now = w.now;
+        s.difficulty = difficulty;
+        s.beaten = beaten;
+        const uint32_t seeds[5] = { seed, tavernSeed, spellSeed, herdSeed, riseSeed };
+        memcpy( s.seeds, seeds, sizeof seeds );
+        s.player = w.player;
+        for ( int i = 0; i < OFFERS; ++i )
+            s.offered[i] = w.offered[i];
+        bool ok = add( &head, sizeof head ) && piece( tag( "STAT" ), &s, sizeof s, 1 ) && piece( tag( "HERO" ), w.list, sizeof( Hero ), MOST_HEROES + 1 )
+                  && piece( tag( "OFFR" ), w.offer, sizeof( Hero ), OFFERS ) && piece( tag( "TOWN" ), town, sizeof( Town ), towns )
+                  && piece( tag( "THNG" ), m->thing, sizeof( Thing ), m->things ) && piece( tag( "BEEN" ), been, sizeof( Been ), beens );
+        const Chunk k = { tag( "KIND" ), KIND_BYTES, static_cast<uint32_t>( m->kinds ) };
+        ok = ok && add( &k, sizeof k );
+        for ( int i = 0; i < m->kinds && ok; ++i )
+            ok = add( &m->kind[i], KIND_BYTES );
+        const Chunk end = { DONE, sizeof sum, 1 };
+        ok = ok && add( &end, sizeof end );
+        return ok && put( &sum, sizeof sum );
+    }
+
+    bool saveRight( const SaveHead & h )
+    {
+        return h.magic == SAVE_MAGIC && h.version == SAVE_VERSION && !h.map.file[sizeof h.map.file - 1] && !h.map.name[sizeof h.map.name - 1];
+    }
+
+    bool worldLoad( const uint8_t * const p, const uint32_t n )
+    {
+        SaveHead head;
+        Chunk stat, heroes, offers, places, things, kinds, learnt, end;
+        lastError = "this is no saved game, or the file is spoiled";
+        if ( n < sizeof head + sizeof end + 4 )
+            return false;
+        memcpy( &head, p, sizeof head );
+        uint32_t sum;
+        memcpy( &sum, p + n - 4, 4 );
+        if ( !saveRight( head ) || crc32( crc32( 0, nullptr, 0 ), p, n - 4 ) != sum )
+            return false;
+        const uint8_t * const s = pieceOf( p, n, tag( "STAT" ), stat ), * const h = pieceOf( p, n, tag( "HERO" ), heroes ), * const o = pieceOf( p, n, tag( "OFFR" ), offers ),
+                      * const t = pieceOf( p, n, tag( "TOWN" ), places ), * const g = pieceOf( p, n, tag( "THNG" ), things ), * const k = pieceOf( p, n, tag( "KIND" ), kinds ),
+                      * const b = pieceOf( p, n, tag( "BEEN" ), learnt );
+        if ( !s || !h || !o || !t || !g || !k || !b || !pieceOf( p, n, DONE, end ) )
+            return false;
+        lastError = "the game was saved by a newer version";
+        if ( stat.each > sizeof( State ) || heroes.each > sizeof( Hero ) || offers.each > sizeof( Hero ) || places.each > sizeof( Town ) || things.each > sizeof( Thing )
+             || kinds.each != KIND_BYTES || learnt.each > sizeof( Been ) || heroes.count > MOST_HEROES + 1 || offers.count > OFFERS || learnt.count > BEEN )
+            return false;
+        lastError = "the map is not the one the game was saved on";
+        if ( !plays || things.count != static_cast<uint32_t>( m->things ) || places.count != static_cast<uint32_t>( towns ) )
+            return false;
+        const auto copy = [&]( void * const to, const uint32_t each, const uint8_t * from, const Chunk & a ) {
+            for ( uint32_t i = 0; i < a.count; ++i, from += a.each ) {
+                uint8_t * const q = static_cast<uint8_t *>( to ) + i * each;
+                memset( q, 0, each );
+                memcpy( q, from, a.each );
+            }
+        };
+        State now;
+        copy( &now, sizeof now, s, stat );
+        lastError = "this is no saved game, or the file is spoiled";
+        if ( now.heroes < 0 || now.heroes > MOST_HEROES || now.now < 0 || now.now > MOST_HEROES || now.player > 7 )
+            return false;
+        for ( uint32_t i = 0; i < things.count; ++i ) {
+            Thing a = {};
+            memcpy( &a, g + i * things.each, std::min<uint32_t>( things.each, sizeof a ) );
+            if ( a.kind >= kinds.count )
+                return false;
+        }
+        while ( static_cast<uint32_t>( m->kinds ) < kinds.count )
+            if ( m->addKind( Kind() ) < 0 ) {
+                lastError = "no memory for the saved game";
+                return false;
+            }
+        lastError = nullptr;
+        m->kinds = static_cast<int>( kinds.count );
+        copy( m->kind, sizeof( Kind ), k, kinds );
+        copy( m->thing, sizeof( Thing ), g, things );
+        copy( town, sizeof( Town ), t, places );
+        copy( w.list, sizeof( Hero ), h, heroes );
+        copy( w.offer, sizeof( Hero ), o, offers );
+        copy( been, sizeof( Been ), b, learnt );
+        beens = static_cast<int>( learnt.count );
+        w.day = now.day;
+        memcpy( w.have, now.have, sizeof w.have );
+        w.heroes = now.heroes;
+        w.now = now.now;
+        w.player = now.player;
+        for ( int i = 0; i < OFFERS; ++i )
+            w.offered[i] = now.offered[i] != 0;
+        w.message[0] = 0;
+        w.messageMs = 0;
+        difficulty = std::max<int>( 0, std::min<int>( now.difficulty, 4 ) );
+        beaten = now.beaten;
+        seed = now.seeds[0];
+        tavernSeed = now.seeds[1];
+        spellSeed = now.seeds[2];
+        herdSeed = now.seeds[3];
+        riseSeed = now.seeds[4];
+        entered = met = -1;
+        fights = arrived = rising = false;
+        place.tells = false;
+        place.kind = 0;
+        ++changes;
+        makeGround();
+        return true;
     }
 }

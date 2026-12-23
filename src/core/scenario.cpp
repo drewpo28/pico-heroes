@@ -17,7 +17,7 @@ namespace h3
     namespace
     {
         constexpr int MOST = 400, ROWS = 18, ROW_H = 25, ROWS_Y = 122, LIST_X = 25, LIST_W = 350, CARD = 393, TOP = 6;
-        constexpr int LONG = 4000; /* of a description */
+        constexpr int LONG = 4000, SAVE_ROWS = 16; /* LONG: of a description */
 
         enum Act : uint8_t
         {
@@ -56,6 +56,13 @@ namespace h3
         {
             bool open;
             const MapHead * heads;
+            const SavedGame * games; /* instead of heads */
+            const SavedGame * saves; /* the one being played: to save it */
+            bool over;               /* the map is under it */
+            void * palette;
+            int mark;
+            uint32_t cache;
+            char name[SAVE_NAME];
             const char * dir;
             int count;
             uint16_t order[MOST];
@@ -79,7 +86,7 @@ namespace h3
             char caption[8][40];
         };
         State s H3_COLD;
-        Image back, list, card;
+        Image back, list, card, strip;
         enum Caption
         {
             NAME,
@@ -92,9 +99,33 @@ namespace h3
             MY_LEVEL
         };
 
+        const MapHead & headAt( const int i )
+        {
+            return s.games ? s.games[i].head.map : s.heads[i];
+        }
+        const SavedGame * game()
+        {
+            return s.games && s.chosen >= 0 && s.chosen < s.shown ? &s.games[s.order[s.chosen]] : s.saves;
+        }
         const MapHead * now()
         {
-            return s.chosen >= 0 && s.chosen < s.shown ? &s.heads[s.order[s.chosen]] : nullptr;
+            return s.games ? ( game() ? &game()->head.map : nullptr ) : s.chosen >= 0 && s.chosen < s.shown ? &s.heads[s.order[s.chosen]] : nullptr;
+        }
+        const char * nameAt( const int i )
+        {
+            return s.games ? s.games[i].name : s.heads[i].name;
+        }
+        int rows()
+        {
+            return s.saves ? SAVE_ROWS : ROWS;
+        }
+        bool ready()
+        {
+            return s.saves ? s.name[0] != 0 : now() != nullptr;
+        }
+        int level()
+        {
+            return s.games ? ( game() ? game()->head.difficulty : 1 ) : s.level;
         }
         inline int bits( const int v )
         {
@@ -106,8 +137,9 @@ namespace h3
         }
 
         /* ---- the list ---- */
-        int compare( const MapHead & a, const MapHead & b )
+        int compare( const int i, const int k )
         {
+            const MapHead &a = headAt( i ), &b = headAt( k );
             int d = 0;
             switch ( s.sort ) {
             case 0:
@@ -123,6 +155,9 @@ namespace h3
             case 4:
                 d = static_cast<uint8_t>( a.win + 1 ) - static_cast<uint8_t>( b.win + 1 );
                 break;
+            case 6: /* the newest first */
+                d = s.games[i].head.when > s.games[k].head.when ? -1 : s.games[i].head.when < s.games[k].head.when;
+                break;
             case 5:
                 d = static_cast<uint8_t>( a.loss + 1 ) - static_cast<uint8_t>( b.loss + 1 );
                 break;
@@ -130,7 +165,7 @@ namespace h3
                 break;
             }
             if ( !d )
-                d = strcasecmp( a.name, b.name );
+                d = strcasecmp( nameAt( i ), nameAt( k ) );
             if ( !d )
                 d = strcasecmp( a.file, b.file );
             return s.down ? -d : d;
@@ -138,21 +173,23 @@ namespace h3
 
         void see() /* the chosen one is among the rows shown */
         {
-            s.list.most = std::max( 0, s.shown - ROWS );
-            s.list.at = std::max( s.chosen - ROWS + 1, std::min( s.list.at, s.chosen ) );
+            s.list.most = std::max( 0, s.shown - rows() );
+            s.list.at = std::max( s.chosen - rows() + 1, std::min( s.list.at, s.chosen ) );
             s.list.at = std::max( 0, std::min( s.list.at, s.list.most ) );
         }
 
         void touchList()
         {
-            touch( LIST_X - 2, ROWS_Y - 2, 372, ROWS * ROW_H + 6 );
+            touch( LIST_X - 2, ROWS_Y - 2, 372, rows() * ROW_H + 6 );
+            if ( s.saves )
+                touch( 0, 520, 410, 60 );
             touch( s.list.x, s.list.y, 16, s.list.h );
         }
 
         void choose( const int row )
         {
             const int was = s.chosen;
-            s.chosen = s.shown ? std::max( 0, std::min( row, s.shown - 1 ) ) : -1;
+            s.chosen = s.shown ? std::max( s.saves ? -1 : 0, std::min( row, s.shown - 1 ) ) : -1;
             see();
             touchList();
             if ( was == s.chosen && s.about[0] )
@@ -179,13 +216,13 @@ namespace h3
         {
             s.shown = 0;
             for ( int i = 0; i < s.count && s.shown < MOST; ++i )
-                if ( s.size == 4 || sizeOf( s.heads[i] ) == s.size )
+                if ( s.size == 4 || sizeOf( headAt( i ) ) == s.size )
                     s.order[s.shown++] = static_cast<uint16_t>( i );
-            std::sort( s.order, s.order + s.shown, []( const uint16_t a, const uint16_t b ) { return a != b && compare( s.heads[a], s.heads[b] ) < 0; } );
-            const uint16_t * const at = std::find( s.order, s.order + s.shown, keep );
+            std::sort( s.order, s.order + s.shown, []( const uint16_t a, const uint16_t b ) { return a != b && compare( a, b ) < 0; } );
+            const uint16_t * const at = keep < 0 ? s.order + s.shown : std::find( s.order, s.order + s.shown, keep );
             s.about[0] = 0;
             s.list.at = 0;
-            choose( at < s.order + s.shown ? static_cast<int>( at - s.order ) : 0 );
+            choose( at < s.order + s.shown ? static_cast<int>( at - s.order ) : s.saves ? -1 : 0 );
         }
 
         /* ---- drawing ---- */
@@ -224,11 +261,11 @@ namespace h3
 
         void drawRows( const Band & b )
         {
-            for ( int i = 0; i < ROWS && s.list.at + i < s.shown; ++i ) {
+            for ( int i = 0; i < rows() && s.list.at + i < s.shown; ++i ) {
                 const int y = ROWS_Y + i * ROW_H, at = s.list.at + i;
                 if ( y >= b.y + b.h || y + ROW_H <= b.y )
                     continue;
-                const MapHead & h = s.heads[s.order[at]];
+                const MapHead & h = headAt( s.order[at] );
                 const uint8_t ink = at == s.chosen ? inkYellow : PAL_WHITE;
                 char t[64];
                 snprintf( t, sizeof t, "%d/%d", bits( h.players ), bits( h.humans ) );
@@ -236,7 +273,7 @@ namespace h3
                 static const char * const names[4] = { "S", "M", "L", "XL" };
                 textMiddle( b, 74, y + 5, names[sizeOf( h )], ink );
                 put( b, s.versions, h.version == 0x0E ? 0 : h.version == 0x15 ? 1 : 2, 91, y + 1 );
-                snprintf( t, sizeof t, "%s", h.name );
+                snprintf( t, sizeof t, "%s", nameAt( s.order[at] ) );
                 cutTo( t, 178 );
                 textMiddle( b, 217, y + 5, t, ink );
                 put( b, s.wins, h.win < 11 ? h.win : 11, 310, y + 1 );
@@ -255,7 +292,7 @@ namespace h3
             textMiddle( b, CARD + 65, 436, s.caption[MAP_LEVEL], inkYellow );
             textMiddle( b, CARD + 189, 436, s.caption[MY_LEVEL], inkYellow );
             textMiddle( b, CARD + 311, 436, "Rating", inkYellow );
-            textMiddle( b, CARD + 311, 471, RATING[s.level], PAL_WHITE );
+            textMiddle( b, CARD + 311, 471, RATING[level()], PAL_WHITE );
             if ( !h )
                 return;
             char t[96];
@@ -266,6 +303,16 @@ namespace h3
             if ( textWidth( t, big ) > 285 )
                 big = SMALL;
             left( b, CARD + 26, big == BIG ? 45 : 48, t, inkYellow, big );
+            if ( const SavedGame * const g = game() ) {
+                const uint32_t d = g->head.when;
+                snprintf( t, sizeof t, "Month %d, Week %d, Day %d", static_cast<int>( g->head.day / 28 + 1 ), static_cast<int>( g->head.day / 7 % 4 + 1 ), static_cast<int>( g->head.day % 7 + 1 ) );
+                left( b, CARD + 26, 82, t, PAL_WHITE );
+                if ( d >> 16 ) {
+                    snprintf( t, sizeof t, "Saved %02u.%02u.%u, %02u:%02u", static_cast<unsigned>( d >> 16 & 31 ), static_cast<unsigned>( d >> 21 & 15 ), static_cast<unsigned>( ( d >> 25 ) + 1980 ),
+                              static_cast<unsigned>( d >> 11 & 31 ), static_cast<unsigned>( d >> 5 & 63 ) );
+                    left( b, CARD + 26, 102, t, PAL_WHITE );
+                }
+            }
             put( b, s.sizes, sizeOf( *h ), CARD + 318, 28 );
             if ( b.y < 270 && b.y + b.h > 155 ) {
                 const int lines = textLines( b, CARD + 26, 155, 306, 112, s.about, PAL_WHITE, SMALL, s.text.at );
@@ -280,7 +327,7 @@ namespace h3
             put( b, s.losses, h->loss < 3 ? h->loss : 3, CARD + 24, 365 );
             left( b, CARD + 60, 369, s.lossText[h->loss < 3 ? h->loss + 1 : 0], PAL_WHITE );
             /* the player is the first one a person may be, as in worldStart() */
-            const int me = h->humans ? __builtin_ctz( h->humans ) : 0;
+            const int me = game() ? game()->head.player : h->humans ? __builtin_ctz( h->humans ) : 0;
             int x[2] = { CARD + 24, CARD + 184 };
             for ( int k = 0; k < 2; ++k ) {
                 left( b, x[k], 408, s.caption[FRIENDS + k], PAL_WHITE );
@@ -300,15 +347,21 @@ namespace h3
         {
             back.draw( b, 0, 0 );
             list.draw( b, 3, TOP );
-            textMiddle( b, 208, 25, "Select a Scenario to Play", inkYellow, MEDIUM );
+            textMiddle( b, 208, 25, s.saves ? "Save Game" : s.games ? "Load Game" : "Select a Scenario to Play", inkYellow, MEDIUM );
             textMiddle( b, 90, 60, "Map Sizes", inkYellow );
             drawRows( b );
             drawBar( b, s.list );
+            if ( s.saves ) {
+                strip.draw( b, 3, 520 );
+                char t[SAVE_NAME + 1];
+                snprintf( t, sizeof t, "%s_", s.name );
+                left( b, 36, 545, t, inkYellow );
+            }
             drawCard( b );
             for ( int i = 0; i < BUTTON_COUNT; ++i ) {
                 const Button & k = BUTTONS[i];
-                const bool on = k.act == SIZE + s.size || k.act == LEVEL + s.level;
-                put( b, s.button[i], s.armed == k.act && s.inside ? 1 : k.act == BEGIN && !now() ? 2 : on ? 3 : 0, k.x, k.y );
+                const bool on = k.act == SIZE + s.size || k.act == LEVEL + level();
+                put( b, s.button[i], s.armed == k.act && s.inside ? 1 : k.act == BEGIN && !ready() ? 2 : on ? 3 : 0, k.x, k.y );
             }
         }
 
@@ -327,7 +380,7 @@ namespace h3
             }
             else if ( a >= LEVEL && a < LEVEL + 5 )
                 scenarioHarder( a - LEVEL - s.level );
-            else if ( a == BEGIN && now() )
+            else if ( a == BEGIN && ready() )
                 s.next = SCENARIO_BEGIN;
             else if ( a == BACK )
                 s.next = SCENARIO_BACK;
@@ -392,28 +445,46 @@ namespace h3
         }
     }
 
-    bool scenarioOpen( const Archives & a, const char * dir, const MapHead * heads, const int count, const int chosen, const int difficulty )
+    static bool openList( const Archives & a, const char * dir, const MapHead * heads, const SavedGame * games, const SavedGame * saves, const int count, const int chosen,
+                          const int difficulty, const bool over )
     {
-        screenDrop();
+        if ( !over )
+            screenDrop();
         scenarioClose();
+        s.cache = cacheSize();
         cacheSize( 0 );
         lastError = nullptr;
-        if ( !paletteBegin() )
+        s.over = over;
+        if ( over && !( s.palette = paletteKeep() ) ) {
+            cacheGive( s.cache );
+            lastError = "no memory for the list";
             return false;
+        }
+        s.mark = spritesMark();
+        s.open = true;
+        if ( !paletteBegin() ) {
+            scenarioClose();
+            return false;
+        }
         s.heads = heads;
+        s.games = games;
+        s.saves = saves;
         s.dir = dir;
+        if ( saves )
+            snprintf( s.name, sizeof s.name, "%s", saves->name );
         s.count = std::min( count, MOST );
         s.level = std::max( 0, std::min( difficulty, 4 ) );
         s.size = 4;
-        s.sort = 3;
+        s.sort = games ? 6 : 3;
         s.list = { 375, 92, 480, 0, 0 };
         s.text = { CARD + 338, 155, 112, 0, 0 };
         s.clicked = -1;
-        s.open = true;
         bool ok = back.load( a.pictures, "gamselb1.pcx" );
         ok = ok && list.load( a.pictures, "scselbck.pcx" ) && card.load( a.pictures, "gselpop1.pcx" );
+        if ( saves )
+            ok = ok && strip.load( a.pictures, "gsstrip.pcx" );
         for ( int i = 0; i < BUTTON_COUNT; ++i )
-            ok = ok && ( s.button[i] = spriteLoad( a.sprites, BUTTONS[i].def ) );
+            ok = ok && ( s.button[i] = spriteLoad( a.sprites, BUTTONS[i].act != BEGIN || !games ? BUTTONS[i].def : saves ? "scnrsav.def" : "scnrlod.def" ) );
         const struct
         {
             Sprite ** to;
@@ -437,11 +508,29 @@ namespace h3
         back.remap();
         list.remap();
         card.remap();
+        strip.remap();
         loadTexts( a.pictures );
         cacheSize( 256 * 1024 );
         makeOrder( chosen );
         sceneCover( drawAll );
         return true;
+    }
+
+    bool scenarioOpen( const Archives & a, const char * dir, const MapHead * heads, const int count, const int chosen, const int difficulty )
+    {
+        return openList( a, dir, heads, nullptr, nullptr, count, chosen, difficulty, false );
+    }
+    bool savesOpen( const Archives & a, const char * dir, const SavedGame * games, const int count, const int chosen, const bool over )
+    {
+        return openList( a, dir, nullptr, games, nullptr, count, chosen, 1, over );
+    }
+    bool saveOpen( const Archives & a, const char * dir, const SavedGame * games, const int count, const SavedGame & now )
+    {
+        int same = -1;
+        for ( int i = 0; i < count; ++i )
+            if ( !strcasecmp( games[i].name, now.name ) )
+                same = i;
+        return openList( a, dir, nullptr, games, &now, count, same, 1, true );
     }
 
     void scenarioClose()
@@ -452,20 +541,72 @@ namespace h3
         back.drop();
         list.drop();
         card.drop();
-        spritesDrop();
+        strip.drop();
+        const bool over = s.over;
+        const uint32_t bytes = s.cache;
+        void * const kept = s.palette;
+        if ( over ) {
+            cacheSize( 0 );
+            spritesRelease( s.mark );
+            paletteBack( kept );
+            inksFind();
+        }
+        else
+            spritesDrop();
         memset( &s, 0, sizeof s );
+        if ( over )
+            cacheGive( bytes );
+    }
+
+    void scenarioCount( const int count )
+    {
+        s.count = std::min( count, MOST );
+        makeOrder( -1 );
+    }
+
+    void scenarioType( const char c )
+    {
+        size_t n = strlen( s.name );
+        if ( !s.saves )
+            return;
+        if ( c == 8 && n )
+            s.name[n - 1] = 0;
+        else if ( c >= ' ' && n + 1 < sizeof s.name && ( c != ' ' || n ) ) {
+            s.name[n] = c;
+            s.name[n + 1] = 0;
+        }
+        int same = -1;
+        for ( int i = 0; i < s.shown; ++i )
+            if ( !strcasecmp( nameAt( s.order[i] ), s.name ) )
+                same = i;
+        choose( same );
+        touchList();
+        touch( BUTTONS[BUTTON_COUNT - 2].x, BUTTONS[BUTTON_COUNT - 2].y, 170, 48 );
+    }
+
+    const char * scenarioName()
+    {
+        return s.name;
+    }
+
+    /* the person's choice: its name is the one to save under */
+    static void take( const int row )
+    {
+        choose( row );
+        if ( s.saves && s.chosen >= 0 )
+            snprintf( s.name, sizeof s.name, "%.*s", SAVE_NAME - 1, nameAt( s.order[s.chosen] ) );
     }
 
     void scenarioMove( const int rows )
     {
-        choose( s.chosen + rows );
+        take( s.saves ? std::max( s.chosen + rows, 0 ) : s.chosen + rows );
     }
 
     void scenarioLetter( const char c )
     {
         for ( int i = 1; i <= s.shown; ++i ) {
             const int at = ( s.chosen + i ) % s.shown;
-            if ( ( s.heads[s.order[at]].name[0] | 32 ) == ( c | 32 ) ) {
+            if ( ( nameAt( s.order[at] )[0] | 32 ) == ( c | 32 ) ) {
                 choose( at );
                 return;
             }
@@ -474,6 +615,8 @@ namespace h3
 
     void scenarioHarder( const int by )
     {
+        if ( s.games ) /* it is what it was */
+            return;
         s.level = std::max( 0, std::min( s.level + by, 4 ) );
         touch( CARD + 20, 430, 345, 80 );
     }
@@ -528,13 +671,13 @@ namespace h3
                 s.inside = true;
                 touch( under->x, under->y, 200, 48 );
             }
-            else if ( in( LIST_X, ROWS_Y, LIST_W, ROWS * ROW_H ) ) {
+            else if ( in( LIST_X, ROWS_Y, LIST_W, rows() * ROW_H ) ) {
                 const int row = s.list.at + ( y - ROWS_Y ) / ROW_H;
                 if ( row < s.shown ) {
                     const bool twice = row == s.clicked && s.clock - s.clickedAt < 500;
                     s.clicked = row;
                     s.clickedAt = s.clock;
-                    choose( row );
+                    take( row );
                     if ( twice )
                         s.next = SCENARIO_BEGIN;
                 }
