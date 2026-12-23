@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../src/core/scene.h"
+#include "fight.h"
 #include "platform.h"
 
 namespace
@@ -91,7 +92,7 @@ namespace
         const auto random = [&]( const int n ) { return int( ( r = r * 1664525 + 1013904223 ) >> 8 ) % n; };
         h3::touchAll();
         const bool plays = h3::screenNow() == h3::ADVENTURE && h3::worldPlays();
-        int tiles = 0, days = 0, aims[8] = {};
+        int tiles = 0, days = 0, fights = 0, aims[8] = {};
         const int steps = plays ? walkSteps : 600;
         for ( int i = 0; i < steps; ++i ) {
             if ( plays && random( 4 ) == 0 ) {
@@ -128,6 +129,7 @@ namespace
             if ( random( 2 ) )
                 px = random( 640 ), py = random( 480 );
             h3::screenStep( random( 60 ) );
+            fights += plays && fightWaiting();
             tiles += plays && ( h3::world().hero().x != hx || h3::world().hero().y != hy );
             h3::stats = {};
             frame = h3::pointerFrame( px * 5 / 4, py * 5 / 4 );
@@ -145,7 +147,7 @@ namespace
         printf( "  the kept picture is right in %d steps, %u of %u pixels drawn a step\n", steps, drawn, h3::GAME_W * h3::GAME_H );
         if ( plays ) {
             const h3::World & w = h3::world();
-            printf( "  the hero walked %d tiles in %d days; has", tiles, days );
+            printf( "  the hero walked %d tiles in %d days, %d battles; has", tiles, days, fights );
             for ( const int n : w.have )
                 printf( " %d", n );
             printf( "; %s\n", w.message );

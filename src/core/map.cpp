@@ -405,7 +405,11 @@ namespace h3
                     text();
                     skip( 28 + idSize() );
                 }
-                skip( 1 + 1 + 2 );
+                skip( 1 ); /* never flees */
+                amount = std::min<uint32_t>( amount, SAME_AMOUNT - 1 );
+                if ( flag() )
+                    amount |= SAME_AMOUNT;
+                skip( 2 );
                 break;
             case 59:
             case 91: /* bottle, sign */

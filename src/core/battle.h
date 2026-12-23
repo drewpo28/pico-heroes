@@ -1,0 +1,26 @@
+/*
+ * pico-heroes3 - the battlefield: the rules are fight.h's, here they are seen and played. Shown over the map, with a palette
+ * of its own.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#pragma once
+
+#include "fight.h"
+#include "scene.h"
+
+namespace h3
+{
+    bool battleOpen( const Archives & a, const Battle & what ); /* false: lastError, and the map is back */
+    void battleClose();
+    void battleStep( uint32_t ms );
+    void battleMouse( int x, int y, bool click, bool held ); /* 800x600 */
+    void battleKey( char k ); /* w wait, d defend, a the computer plays for him, r retreat, \r the result is read */
+    int battlePointer( int & x, int & y ); /* the frame of crcombat.def, and its point */
+    bool battleAsks( const char *& text );  /* once: shall he retreat? */
+    void battleAnswer( bool yes );
+    bool battleSays( const char *& title, const char *& text ); /* something to tell, once */
+    /* it is over and was looked at: what came out of it */
+    bool battleDone( Outcome & how, Force * mine, Force * theirs, int & experience );
+    const Fight & battleFight();
+    bool battleWaits(); /* for the player's order */
+}

@@ -166,7 +166,22 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    `tools/heroes.py` out of VCMI's files. The guild's picture is 24-bit: 2 MB while it loads, 7.6 MB in all at
    most on 42 maps. Not there: casting, schools of magic, the Conflux's Aurora, shrines, the settings a SoD
    map has for heroes that do not stand on it.
-4. Casting spells, blacksmith, shipyard; battles, saves, the AI, sound.
+   Battles: the rules (`fight`, without a picture) and the field (`battle`, a palette of its own over the map).
+   hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS, 1.4 ms a frame, worst 7): opens in 2.5 s with 3.0 MB left; a stack's
+   move, a blow, the computer playing for both, the result with a victory and with a retreat, the losses on the map, the
+   hero who fled in the tavern. A screenshot through the probe takes about a second: what flies is smeared in it, not on
+   the screen. NOT hw-tested: shots, a defeat to the end, fourteen kinds of creatures at once, a town's garrison,
+   more than one hero.
+   There are: the order by speed, waiting and defending, answers, wide and flying ones, shots and what the distance takes,
+   morale and luck of the creatures, home ground, stones and cliffs, 22 of the creatures' abilities (`tools/battle.py`
+   makes `battle.inc` out of VCMI's files). Wild creatures fight always, in 2-7 stacks by the hero's strength, and grow
+   by a tenth a week. Guards attack before the hero takes what they guard; one can go straight at the creatures (until
+   2026-12-23 the way ended beside them). `build-host/h3battle`: 3000 battles by the rules, the screen after steps, all
+   creatures in turn, the map's part.
+   Not there: spells in battles and what creatures cast (stone gaze, curse, poison, blindness, the phoenix...), war
+   machines, sieges (a town's garrison fights in the open field), tactics, surrender, creatures that join or flee,
+   levels (the experience is only counted), sound.
+4. Casting spells, sieges, blacksmith, shipyard; levels, saves, the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

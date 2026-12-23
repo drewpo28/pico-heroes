@@ -10,6 +10,8 @@
 
 #include "world.h"
 
+#include "fight.h"
+
 namespace h3
 {
     namespace
@@ -50,7 +52,8 @@ namespace h3
             VISIT = 2,   /* something to come to: a path ends here */
             BESIDE = 4,  /* ...and the hero stays on the tile before it */
             NO_TOP = 8,  /* not to be entered from above, nor left upwards */
-            GUARDED = 16 /* a monster is near */
+            GUARDED = 16, /* a monster is near */
+            WILD = 32     /* it is here */
         };
 
         World w H3_COLD;
@@ -132,7 +135,11 @@ namespace h3
         uint16_t ( *cost )[BUILDINGS][RESOURCES]; /* by the town's type */
         Town * town;
         int towns, entered = -1, met = -1;
-        uint32_t tavernSeed, spellSeed; /* their own, so that the rest does not depend on them */
+        Battle battle H3_COLD;
+        int comeX, comeY; /* where he goes on after it */
+        bool fights, arrived; /* a battle waits for the player; it is for the tile he came to, not for the one beside */
+        int beaten; /* the hero's side was: slots of the tavern filled so far */
+        uint32_t tavernSeed, spellSeed, herdSeed; /* their own, so that the rest does not depend on them */
 
         int random( const int n )
         {
@@ -156,6 +163,11 @@ namespace h3
         inline bool monster( const uint8_t id )
         {
             return id == MONSTER || ( id >= ANY_MONSTER && id <= MONSTER_4 ) || ( id >= MONSTER_5 && id <= MONSTER_7 );
+        }
+
+        inline int herd( const Thing & t )
+        {
+            return t.amount & ~SAME_AMOUNT;
         }
 
         /* the tile where a thing is entered; false: it cannot be */
@@ -203,10 +215,13 @@ namespace h3
                             g |= static_cast<uint8_t>( VISIT | ( ( k.type >= 2 && k.type <= 5 ) || k.id == PRISON ? BESIDE : NO_TOP ) );
                     }
                 int x, y;
-                if ( monster( k.id ) && entrance( t, x, y ) )
+                if ( monster( k.id ) && entrance( t, x, y ) ) {
+                    if ( x < m->size && y < m->size )
+                        ground[tileOf( x, y, t.z )] |= WILD;
                     for ( int d = 0; d < 8; ++d )
                         if ( x + DX[d] >= 0 && y + DY[d] >= 0 && x + DX[d] < m->size && y + DY[d] < m->size )
                             ground[tileOf( x + DX[d], y + DY[d], t.z )] |= GUARDED;
+                }
             }
             for ( int i = 0; i < w.heroes; ++i ) /* one comes to the others, too */
                 if ( i != w.now && w.list[i].z != NOWHERE )
@@ -315,15 +330,16 @@ namespace h3
                 const int at = static_cast<int>( top & 0xFFFFFFFF );
                 if ( top >> 32 != reach[at] )
                     continue;
-                if ( at != start && ground[level + at] & ( VISIT | GUARDED ) )
+                if ( at != start && ground[level + at] & VISIT )
                     continue; /* one stops there */
+                const bool held = at != start && ground[level + at] & GUARDED; /* and there, but for a step to those who watch */
                 const int x = at % m->size, y = at / m->size;
                 for ( int d = 0; d < 8; ++d ) {
                     const int nx = x + DX[d], ny = y + DY[d];
                     if ( nx < 0 || ny < 0 || nx >= m->size || ny >= m->size )
                         continue;
                     const int to = ny * m->size + nx;
-                    if ( !open( level + at, level + to, d ) )
+                    if ( ( held && !( ground[level + to] & WILD ) ) || !open( level + at, level + to, d ) )
                         continue;
                     const uint32_t cost = spend( reach[at], stepCost( level + at, level + to ), d & 1 );
                     if ( cost < reach[to] ) {
@@ -409,6 +425,19 @@ namespace h3
                 resources.cell( k.sub, 0, s, sizeof s );
             else if ( k.id == MINE )
                 mines.cell( k.sub, 0, s, sizeof s );
+            else if ( k.id == MONSTER && k.sub < CREATURES ) {
+                /* as many as one can tell from afar */
+                static const struct
+                {
+                    uint16_t from;
+                    const char * word;
+                } words[9] = { { 1000, "A legion of" }, { 500, "Zounds of" }, { 250, "A swarm of" }, { 100, "A throng of" }, { 50, "A horde of" }, { 20, "Lots of" },
+                               { 10, "A pack of" }, { 5, "Several" }, { 0, "A few" } };
+                int i = 0;
+                while ( herd( t ) < words[i].from )
+                    ++i;
+                snprintf( s, sizeof s, "%s %s", words[i].word, creature[k.sub].plural );
+            }
             if ( !s[0] )
                 names.cell( k.id, 0, s, sizeof s );
             return s;
@@ -553,15 +582,18 @@ namespace h3
                                                : -1;
                 if ( c >= 0 && c < CREATURES ) {
                     Creature & to = creature[c];
-                    int v[18];
+                    int v[21];
                     word( to.name, sizeof to.name );
                     word( to.plural, sizeof to.plural );
-                    p = numbers( p, end, v, 18 );
+                    p = numbers( p, end, v, 21 );
                     for ( int r = 0; r < RESOURCES; ++r )
                         to.cost[r] = static_cast<uint16_t>( v[r] );
                     uint16_t * const field[] = { &to.growth, &to.horde, &to.hp, &to.speed, &to.attack, &to.defense, &to.low, &to.high, &to.shots };
                     for ( int i = 0; i < 9; ++i )
                         *field[i] = static_cast<uint16_t>( v[9 + i] );
+                    to.value = v[8];
+                    to.few = static_cast<uint16_t>( v[19] ); /* 18: the spells they cast */
+                    to.lots = static_cast<uint16_t>( v[20] );
                 }
                 for ( bool quoted = false; p < end && ( *p != '\n' || quoted ); ++p )
                     if ( *p == '"' )
@@ -921,6 +953,92 @@ namespace h3
             h.most = h.points = dayPoints( h );
         }
 
+        /* wild creatures without a number get theirs, and there are more of them each week */
+        void herds( const bool grow )
+        {
+            std::swap( seed, herdSeed );
+            for ( int i = 0; i < m->things; ++i ) {
+                Thing & t = m->thing[i];
+                const Kind & k = m->kind[t.kind];
+                if ( k.id != MONSTER || k.sub >= CREATURES || t.z == NOWHERE )
+                    continue;
+                int n = herd( t );
+                if ( !n )
+                    n = std::max( 1, creature[k.sub].few + random( std::max( 1, creature[k.sub].lots - creature[k.sub].few + 1 ) ) );
+                else if ( grow && !( t.amount & SAME_AMOUNT ) && n < 4000 )
+                    n = std::min( 4000, n + ( n * 10 + random( 100 ) ) / 100 );
+                t.amount = static_cast<uint16_t>( n | ( t.amount & SAME_AMOUNT ) );
+            }
+            std::swap( seed, herdSeed );
+        }
+
+        bool guarded( const Force * a )
+        {
+            for ( int i = 0; i < ARMY; ++i )
+                if ( a[i].who < CREATURES && a[i].many )
+                    return true;
+            return false;
+        }
+
+        /* with wild creatures, or for a town; at: the tile it is about */
+        void attack( const int i, const int x, const int y, const bool here )
+        {
+            const Thing & t = m->thing[i];
+            const Kind & k = m->kind[t.kind];
+            const int n = townOf( i );
+            memset( &battle, 0, sizeof battle );
+            battle.thing = i;
+            memcpy( battle.army[0], me().army, sizeof battle.army[0] );
+            if ( n >= 0 ) {
+                memcpy( battle.army[1], town[n].guard, sizeof battle.army[1] );
+                snprintf( battle.name, sizeof battle.name, "%s", town[n].name );
+            }
+            else {
+                noArmy( battle.army[1] );
+                if ( k.sub < CREATURES ) {
+                    const double wild = double( creature[k.sub].value ) * herd( t );
+                    fightSplit( k.sub, herd( t ), armyStrength( me().army ) / std::max( wild, 1.0 ), battle.army[1] );
+                    snprintf( battle.name, sizeof battle.name, "%s", creature[k.sub].plural );
+                }
+            }
+            battle.ground = m->at( x, y, me().z ).terrain;
+            for ( int d = 0; d < 8 && battle.ground < 8; ++d ) {
+                const int nx = x + DX[d], ny = y + DY[d];
+                battle.shore |= nx >= 0 && ny >= 0 && nx < m->size && ny < m->size && m->at( nx, ny, me().z ).terrain == 8;
+            }
+            battle.seed = seed ^ static_cast<uint32_t>( ( y * 251 + x ) * 65599 + w.day );
+            fights = true;
+            arrived = here;
+        }
+
+        void capture( const int n )
+        {
+            sceneThing( town[n].thing );
+            m->thing[town[n].thing].owner = town[n].owner = w.player;
+            entered = n;
+            teach();
+        }
+
+        /* he is not the player's any more */
+        void dismiss( const int i )
+        {
+            scenePath();
+            const Hero & h = w.list[i];
+            for ( int y = -2; y < 2 && h.z != NOWHERE; ++y )
+                for ( int x = -2; x < 3; ++x )
+                    sceneTile( h.x + x, h.y + y );
+            memmove( w.list + i, w.list + i + 1, ( w.heroes - 1 - i ) * sizeof( Hero ) );
+            --w.heroes;
+            met = -1;
+            int list[WANDERING];
+            w.now = MOST_HEROES;
+            const int next = worldNext();
+            w.now = next >= 0 ? next : worldWanderers( list ) ? list[0] : MOST_HEROES;
+            makeGround();
+            sameWay();
+            ++changes;
+        }
+
         /* onto the map; its place is known */
         int addHero( const Hero & h )
         {
@@ -1007,8 +1125,7 @@ namespace h3
             const Kind & k = m->kind[t.kind];
             ++changes; /* an owner may */
             if ( monster( k.id ) ) {
-                tell( "%s: there are no battles yet, they go away", nameOf( t ) );
-                remove( i );
+                attack( i, x, y, false );
                 return;
             }
             switch ( k.id ) {
@@ -1040,13 +1157,14 @@ namespace h3
                 const int n = townOf( i );
                 if ( n < 0 )
                     break;
-                if ( town[n].owner != w.player ) {
-                    sceneThing( i );
-                    t.owner = town[n].owner = w.player;
-                    noArmy( town[n].guard ); /* there are no battles yet */
+                if ( town[n].owner == w.player ) {
+                    entered = n;
+                    teach();
                 }
-                entered = n;
-                teach();
+                else if ( guarded( town[n].guard ) )
+                    attack( i, x, y, false );
+                else
+                    capture( n );
                 break;
             }
             case MINE:
@@ -1066,6 +1184,24 @@ namespace h3
             default:
                 tell( "%s: nothing happens yet", nameOf( t ) );
             }
+        }
+
+        /* the hero came to a tile: those who watch it attack first, then he takes what is there */
+        void arrive( const int x, const int y )
+        {
+            if ( ground[tileOf( x, y, me().z )] & GUARDED )
+                for ( int d = 0; d < 8; ++d ) {
+                    const int gx = x + DX[d], gy = y + DY[d];
+                    const int i = gx < 0 || gy < 0 || gx >= m->size || gy >= m->size ? -1 : thingAt( gx, gy, me().z );
+                    if ( i >= 0 && monster( m->kind[m->thing[i].kind].id ) ) {
+                        attack( i, x, y, true );
+                        comeX = x;
+                        comeY = y;
+                        return;
+                    }
+                }
+            if ( ground[tileOf( x, y, me().z )] & VISIT )
+                visit( x, y );
         }
 
         /* a thing's kind out of the game's list of objects, by its class and subclass */
@@ -1186,6 +1322,8 @@ namespace h3
         town = nullptr;
         towns = 0;
         entered = met = -1;
+        fights = arrived = false;
+        beaten = 0;
         plays = false;
         m = nullptr;
         memset( &w, 0, sizeof w );
@@ -1207,6 +1345,7 @@ namespace h3
         seed = from;
         tavernSeed = from ^ 0x5bd1e995;
         spellSeed = from ^ 0x1b873593;
+        herdSeed = from ^ 0x2545f491;
         names.load( lod, "objnames.txt" );
         artifacts.load( lod, "artraits.txt" );
         resources.load( lod, "restypes.txt" );
@@ -1277,6 +1416,7 @@ namespace h3
                     addHero( h );
                     plays = true;
                 }
+        herds( false );
         if ( plays ) {
             w.now = 0;
             newWeek();
@@ -1360,8 +1500,7 @@ namespace h3
             const bool meets = heroAt( tx, ty, z, w.now ) >= 0;
             bool fight = ( i >= 0 && monster( id ) ) || g & GUARDED;
             if ( n >= 0 && town[n].owner != w.player )
-                for ( const Force & f : town[n].guard )
-                    fight |= f.who != NOBODY;
+                fight |= guarded( town[n].guard );
             last.look = meets ? AIM_MEET : fight ? AIM_ATTACK : g & VISIT ? AIM_VISIT : AIM_MOVE;
             last.target = ty * m->size + tx;
         }
@@ -1393,7 +1532,7 @@ namespace h3
 
     void worldEndTurn()
     {
-        if ( !plays || me().walking )
+        if ( !plays || me().walking || fights )
             return;
         ++w.day;
         for ( int i = 0; i < w.heroes; ++i ) {
@@ -1405,8 +1544,10 @@ namespace h3
             for ( const int who : { worldVisitor( town[i] ), worldKeeper( town[i] ) } )
                 if ( who >= 0 && worldGuild( town[i] ) )
                     w.list[who].mana = std::max( w.list[who].mana, w.list[who].skill[3] * 10 );
-        if ( w.day % 7 == 0 )
+        if ( w.day % 7 == 0 ) {
             newWeek();
+            herds( true );
+        }
         int sum[RESOURCES];
         worldIncome( sum );
         for ( int r = 0; r < RESOURCES; ++r )
@@ -1488,7 +1629,11 @@ namespace h3
                 h.walking = false;
                 const int x = s.x, y = s.y;
                 clearPath();
-                visit( x, y );
+                const int i = heroAt( x, y, h.z, w.now ) < 0 ? thingAt( x, y, h.z ) : -1;
+                if ( i < 0 || monster( m->kind[m->thing[i].kind].id ) ) /* himself or a friend: no others step in */
+                    visit( x, y );
+                else
+                    arrive( x, y );
                 return;
             }
         }
@@ -1505,17 +1650,57 @@ namespace h3
             return; /* the next step takes over */
         h.walking = false;
         clearPath();
-        const uint8_t g = ground[tileOf( h.x, h.y, h.z )];
-        if ( g & VISIT )
-            visit( h.x, h.y );
-        if ( g & GUARDED )
-            for ( int d = 0; d < 8; ++d ) {
-                const int i = thingAt( h.x + DX[d], h.y + DY[d], h.z );
-                if ( i >= 0 && monster( m->kind[m->thing[i].kind].id ) ) {
-                    visit( h.x + DX[d], h.y + DY[d] );
-                    break;
-                }
+        arrive( h.x, h.y );
+    }
+
+    const Battle * worldBattle()
+    {
+        const bool now = fights;
+        fights = false;
+        return now ? &battle : nullptr;
+    }
+
+    void worldFought( const Outcome how, const Force * mine, const Force * theirs, const int experience )
+    {
+        const int i = battle.thing, n = townOf( i ), now = w.now;
+        Hero & h = me();
+        if ( how == BATTLE_WON ) {
+            memcpy( h.army, mine, sizeof h.army );
+            h.experience += experience;
+            tell( "%s is victorious", h.name );
+            if ( n >= 0 ) {
+                noArmy( town[n].guard );
+                capture( n );
             }
+            else
+                remove( i );
+            ++changes;
+            if ( arrived )
+                arrive( comeX, comeY );
+            return;
+        }
+        if ( n >= 0 )
+            memcpy( town[n].guard, theirs, sizeof town[n].guard );
+        else {
+            int left = 0;
+            for ( int k = 0; k < ARMY; ++k )
+                left += theirs[k].who == NOBODY ? 0 : theirs[k].many;
+            m->thing[i].amount = static_cast<uint16_t>( std::max( 1, std::min( left, 4000 ) ) | ( m->thing[i].amount & SAME_AMOUNT ) );
+        }
+        if ( how == BATTLE_FLED ) { /* he waits in the taverns, alone but for one creature */
+            const int slot = beaten++ % OFFERS;
+            Hero & to = w.offer[slot];
+            to = h;
+            to.steps = to.at = 0;
+            to.walking = false;
+            noArmy( to.army );
+            to.army[0] = { TOWNS[to.type / 2 % TOWN_TYPES].creature[0][0], 1 };
+            w.offered[slot] = true;
+            tell( "%s flees, and can be hired again in a tavern", h.name );
+        }
+        else
+            tell( "%s is defeated", h.name );
+        dismiss( now );
     }
 
     void worldName( const int x, const int y, const int z, char * to, const uint32_t size )

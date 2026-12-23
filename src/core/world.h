@@ -41,7 +41,7 @@ namespace h3
         bool sleeps;
         uint8_t id;       /* 0..155: the portrait */
         uint8_t skill[4]; /* attack, defense, power, knowledge */
-        int mana;
+        int mana, experience;
         bool book;         /* of magic: without it no spell is learnt */
         uint8_t wisdom;    /* 0..3: spells up to the second level, the third... */
         uint8_t spells[9]; /* a bit for each he knows */
@@ -58,6 +58,8 @@ namespace h3
         char name[26], plural[26];
         uint16_t cost[RESOURCES];
         uint16_t growth, horde, hp, speed, attack, defense, low, high, shots;
+        uint16_t few, lots; /* in a wild group on the map */
+        int value;          /* in the eyes of the computer */
     };
     constexpr int CREATURES = 145;
 
@@ -142,6 +144,25 @@ namespace h3
     /* ---- the heroes: numbers in world().list ---- */
     int worldWanderers( int * to = nullptr ); /* those on the map; to: room for WANDERING */
     void worldSelect( int hero );
+    /* ---- battles ---- */
+    struct Battle
+    {
+        Force army[2][ARMY]; /* the chosen hero's and the other side's */
+        int thing;           /* the wild creatures, or the town */
+        uint8_t ground;      /* where it is */
+        bool shore;
+        uint32_t seed;
+        char name[64]; /* of the other side */
+    };
+    enum Outcome
+    {
+        BATTLE_WON,
+        BATTLE_LOST,
+        BATTLE_FLED
+    };
+    const Battle * worldBattle(); /* to be fought now, once; nullptr: none */
+    /* how it ended: what is left of the two armies, the experience for it */
+    void worldFought( Outcome how, const Force * mine, const Force * theirs, int experience );
     int worldNext();                          /* the next one that can still go today, -1 */
     int worldMet();                           /* the chosen one came to this one, once; -1 */
     /* stacks between two heroes: cell 0..6 of the first, 7..13 of the second */

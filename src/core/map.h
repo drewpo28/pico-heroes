@@ -36,6 +36,7 @@ namespace h3
     };
     constexpr uint16_t NO_EXTRA = 0xFFFF;
 
+    constexpr uint16_t SAME_AMOUNT = 0x8000; /* with a monster's amount: they do not get more by the week */
     struct Thing
     {
         uint8_t x, y, z, owner; /* 255: nobody's */

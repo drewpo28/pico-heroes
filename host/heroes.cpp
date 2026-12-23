@@ -11,6 +11,7 @@
 #include "../src/core/meet.h"
 #include "../src/core/panel.h"
 #include "../src/core/town.h"
+#include "fight.h"
 #include "platform.h"
 
 namespace
@@ -188,6 +189,7 @@ int main( int argc, char ** argv )
                 h3::worldEndTurn(), ++days;
         }
         h3::screenStep( 60 );
+        fightWaiting();
         h3::worldEntered();
         const int other = h3::worldMet();
         if ( other >= 0 ) {

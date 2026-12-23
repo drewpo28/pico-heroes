@@ -5,7 +5,7 @@
  * original game; HoMM2 is an image of its own (src/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
  * H the next hero, U the level under, Enter goes, F or F12 figures, Esc the menu; in a town T the
- * tavern, B the market, G the guild of magic; C the hero's spells. In the list of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
+ * tavern, B the market, G the guild of magic; C the hero's spells; in a battle W waits, D or the space defends, A lets the computer play, R retreats. In the list of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -15,6 +15,7 @@
 
 #include "../board/receive.h"
 #include "../board/screen.h"
+#include "../core/battle.h"
 #include "../core/book.h"
 #include "../core/guild.h"
 #include "../core/mainmenu.h"
@@ -175,16 +176,25 @@ namespace
     bool meeting;    /* two heroes, over the map */
     bool inGuild;    /* over the town */
     bool reading;    /* the book of spells, over the map */
+    bool fighting;   /* a battle, over the map */
     h3::Figure strip[] = { { "FPS", "", 80 }, { "Processor", "", 126 }, { "Picture", "", 110 }, { "Memory", "", 126 }, { "Card", "", 118 }, { "", "", 80 } };
     bool stripNew;
 
+    void pointerPoint( int & x, int & y )
+    {
+        if ( fighting )
+            h3::battlePointer( x, y );
+        else
+            h3::pointerSpot( pointing, x, y );
+    }
+
     void over( const h3::Band & b )
     {
-        if ( figures && !meeting && !inGuild )
+        if ( figures && !meeting && !inGuild && !fighting )
             h3::stripDraw( b, inTown >= 0 ? h3::townBar() : h3::sceneBar(), strip, sizeof strip / sizeof strip[0] );
         if ( cursor ) {
             int x, y;
-            h3::pointerSpot( pointing, x, y );
+            pointerPoint( x, y );
             h3::draw( b, *cursor, pointing, input.x * 4 / 5 - x, input.y * 4 / 5 - y );
         }
     }
@@ -197,14 +207,14 @@ namespace
         if ( cursor ) {
             static int was;
             int x, y;
-            pointing = inTown >= 0 || meeting || reading ? 0 : h3::pointerFrame( input.x, input.y );
-            h3::pointerSpot( pointing, x, y );
+            pointing = fighting ? h3::battlePointer( x, y ) : inTown >= 0 || meeting || reading ? 0 : h3::pointerFrame( input.x, input.y );
+            pointerPoint( x, y );
             const h3::Frame & f = cursor->frame[pointing];
             o[n++] = { static_cast<int16_t>( input.x * 4 / 5 + f.x - x ), static_cast<int16_t>( input.y * 4 / 5 + f.y - y ), static_cast<int16_t>( f.w ),
                        static_cast<int16_t>( f.h ), pointing != was };
             was = pointing;
         }
-        const bool strips = figures && !meeting && !inGuild; /* there it would need the other palette's bar */
+        const bool strips = figures && !meeting && !inGuild && !fighting; /* there it would need the other palette's bar */
         if ( strips || had )
             o[n++] = { 0, 0, SCREEN_W, h3::STRIP_H, stripNew || had != strips };
         had = strips;
@@ -247,7 +257,7 @@ namespace
     {
         static const uint8_t black[256][3] = {};
         screenPalette( black );
-        cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" ); /* loaded already: this finds it */
+        cursor = h3::spriteLoad( archives.sprites, fighting ? "crcombat.def" : "cradvntr.def" ); /* loaded already: this finds it */
         show();
         screenPalette( h3::palette );
     }
@@ -405,21 +415,23 @@ namespace
             h3::DialogLook l;
             l.w = 340;
             l.title = title;
-            l.rows = l.visible = 6 + stacks;
+            l.rows = l.visible = 7 + stacks;
             l.row = []( const int i, h3::DialogRow & r ) {
-                static const char * const names[6] = { "Attack", "Defense", "Power", "Knowledge", "Spell points", "Movement" };
+                static const char * const names[7] = { "Attack", "Defense", "Power", "Knowledge", "Spell points", "Movement", "Experience" };
                 const h3::Hero & h = h3::world().hero();
-                if ( i < 6 ) {
+                if ( i < 7 ) {
                     strcpy( r.name, names[i] );
                     if ( i < 4 )
                         snprintf( r.value, sizeof r.value, "%u", h.skill[i] );
                     else if ( i == 4 )
                         snprintf( r.value, sizeof r.value, "%d", h.mana );
-                    else
+                    else if ( i == 5 )
                         snprintf( r.value, sizeof r.value, "%d of %d", h.points, h.most );
+                    else
+                        snprintf( r.value, sizeof r.value, "%d", h.experience );
                     return;
                 }
-                const h3::Force & f = h.army[stack[i - 6]];
+                const h3::Force & f = h.army[stack[i - 7]];
                 const h3::Creature & c = h3::worldCreature( f.who );
                 snprintf( r.name, sizeof r.name, "%s", f.many == 1 ? c.name : c.plural );
                 snprintf( r.value, sizeof r.value, "%u", f.many );
@@ -551,6 +563,69 @@ namespace
         reading = false;
         h3::bookClose();
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+    }
+
+    void fight( const h3::Battle & b )
+    {
+        cursor = nullptr;
+        show();
+        notice( "To battle!" );
+        const uint64_t from = time_us_64();
+        fighting = h3::battleOpen( archives, b );
+        printf( "h3: a battle with %s: %lu ms, cache %lu KB, memory left %lu KB%s%s\n", b.name, static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), h3::cacheSize() / 1024,
+                static_cast<uint32_t>( frank_psram_free() / 1024 ), fighting ? "" : ", ", fighting ? "" : h3::lastError );
+        h3::touchAll();
+        showNew();
+        if ( fighting )
+            return;
+        say( b.name, h3::lastError ? h3::lastError : "The battle could not be shown." );
+        h3::worldFought( h3::BATTLE_FLED, b.army[0], b.army[1], 0 );
+    }
+
+    /* MAIN_MENU: the player has nothing left */
+    Leave battleControl( const uint32_t ms )
+    {
+        inputPoll( false );
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            if ( k == KEY_W )
+                h3::battleKey( 'w' );
+            else if ( k == KEY_D || k == KEY_SPACE )
+                h3::battleKey( 'd' );
+            else if ( k == KEY_A )
+                h3::battleKey( 'a' );
+            else if ( k == KEY_R )
+                h3::battleKey( 'r' );
+            else if ( k == KEY_ENTER || k == KEY_ESC || k == 0x58 )
+                h3::battleKey( '\r' );
+        }
+        h3::battleMouse( input.x, input.y, input.click, input.held );
+        const char *title, *text;
+        if ( h3::battleSays( title, text ) )
+            say( title, text );
+        if ( h3::battleAsks( text ) ) {
+            bool yes = false;
+            windowed( [&] { yes = !menuAsk( "Retreat", text, "Yes", "No" ); } ); /* 0: the first button */
+            h3::battleAnswer( yes );
+        }
+        h3::battleStep( ms );
+        h3::Outcome how;
+        static h3::Force mine[h3::ARMY], theirs[h3::ARMY];
+        int experience;
+        if ( !h3::battleDone( how, mine, theirs, experience ) )
+            return STAY;
+        cursor = nullptr;
+        fighting = false;
+        h3::battleClose();
+        h3::worldFought( how, mine, theirs, experience );
+        h3::panelChoose( -1 );
+        h3::viewHero();
+        h3::touchAll();
+        showNew();
+        if ( h3::world().heroes || listTown( 0 ) >= 0 )
+            return STAY;
+        say( "Defeat", "All your forces have been defeated, and you are banished from this land!" );
+        return MAIN_MENU;
     }
 
     void meetControl()
@@ -828,7 +903,7 @@ namespace
         screenPointer( false );
         figures = settings.figures;
         inTown = armed = -1;
-        meeting = inGuild = reading = false;
+        meeting = inGuild = reading = fighting = false;
         show();
         screenPalette( h3::palette );
         uint64_t last = time_us_64(), second = last;
@@ -842,7 +917,9 @@ namespace
             const uint64_t now = time_us_64();
             const uint32_t ms = static_cast<uint32_t>( std::min<uint64_t>( ( now - last ) / 1000, 100 ) );
             last += ( now - last ) / 1000 * 1000; /* the rest counts the next time */
-            if ( meeting )
+            if ( fighting )
+                to = battleControl( ms );
+            else if ( meeting )
                 meetControl();
             else if ( inGuild )
                 guildControl();
@@ -857,10 +934,12 @@ namespace
                 if ( inTown < 0 )
                     h3::screenStep( ms );
                 const int gate = h3::worldEntered();
-                if ( gate >= 0 && to == STAY && inTown < 0 )
+                if ( const h3::Battle * const b = to == STAY ? h3::worldBattle() : nullptr )
+                    fight( *b );
+                else if ( gate >= 0 && to == STAY && inTown < 0 )
                     enterTown( gate );
                 const int other = h3::worldMet();
-                if ( other >= 0 && to == STAY && inTown < 0 )
+                if ( other >= 0 && to == STAY && inTown < 0 && !fighting )
                     meet( other );
             }
             const uint64_t t = time_us_64();

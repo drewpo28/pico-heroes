@@ -1,0 +1,1230 @@
+/*
+ * pico-heroes3 - see battle.h. Places of things on the screen follow VCMI's (GPL-2.0-or-later).
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "battle.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
+
+#include "panel.h"
+
+namespace h3
+{
+    namespace
+    {
+        constexpr int FIELD_H = 556, HEX_W = 45, HEX_H = 52;
+        constexpr int RESULT_X = 165, RESULT_Y = 19, OKAY_X = RESULT_X + 384, OKAY_Y = RESULT_Y + 505;
+        constexpr int FRAME_MS = 75, IDLE_MS = 160;
+
+        enum Move : uint8_t /* the groups of a creature's DEF */
+        {
+            MOVING = 0,
+            FIDGET = 1,
+            HOLDING = 2,
+            HIT = 3,
+            GUARD = 4,
+            DEATH = 5,
+            ATTACK = 11, /* up, straight, down */
+            SHOT = 14
+        };
+        enum Button
+        {
+            OPTIONS,
+            SURRENDER,
+            RETREAT,
+            AUTO,
+            CAST,
+            WAIT,
+            DEFEND,
+            BUTTONS
+        };
+        constexpr int16_t BUTTON_X[BUTTONS] = { 4, 55, 106, 157, 646, 697, 748 };
+        constexpr int BUTTON_Y = 560, BUTTON_W = 48, BUTTON_H = 36;
+
+        /* what is seen of a stack or of the hero, and what was drawn of it */
+        struct Look2
+        {
+            int16_t x, y, frame, plate, plateY;
+            uint16_t many;
+            uint8_t flag;
+            bool left, there;
+        };
+        struct Actor
+        {
+            Sprite * s;
+            uint8_t group;
+            bool once, left, dead; /* once: the group is played to its end, then it holds, or lies */
+            uint32_t ms;
+            uint16_t each;         /* ms a frame */
+            uint32_t rest;         /* till it fidgets */
+            Look2 is, was;
+            /* the original's table of animations */
+            uint16_t walk, attack; /* % */
+            int8_t offset[3][2];
+            uint8_t climax;
+        };
+
+        struct Aim
+        {
+            uint8_t frame; /* the pointer's */
+            bool act;
+            Order order;
+            int about; /* the stack under the pointer, -1 */
+            int hex, tail; /* to be shown, -1 */
+            bool operator==( const Aim & o ) const
+            {
+                return frame == o.frame && act == o.act && order.what == o.order.what && order.to == o.order.to && order.target == o.order.target && about == o.about
+                       && hex == o.hex && tail == o.tail;
+            }
+        };
+
+        struct State
+        {
+            bool open, automatic, over, read, asks, told;
+            void * palette;
+            int mark;
+            uint32_t cache;
+            Cover cover;
+            const Archives * a;
+            Fight fight;
+            Force mine[ARMY];
+            Image back, bar, plate, result, face;
+            Sprite *buttons[BUTTONS], *okay, *small, *large, *flag, *shots[2 * ARMY], *stones[12];
+            Actor actor[FIGHTERS], hero;
+            uint32_t clock;
+            uint32_t luck;       /* for the looks only */
+            int event;           /* the one that is shown */
+            uint32_t at;         /* how long */
+            bool begun, hit;     /* it, and its blow */
+            uint32_t hitAt, end; /* when in it */
+            struct
+            {
+                bool on, ray;
+                int x0, y0, x1, y1, frame;
+                uint32_t from, till;
+                bool left;
+                Sprite * s;
+                int x, y; /* now */
+            } shot;
+            uint32_t pause; /* before the next one goes */
+            bool idle, wasIdle;
+            Aim aim;
+            int mouseX, mouseY;
+            int armed, over_; /* buttons, -1 */
+            char line[2][100], hover[100];
+            char title[40], says[400], ask[120], ending[200];
+            int experience;
+            uint8_t hero0;
+            char left[32], right[32];
+        };
+        State t H3_COLD;
+
+        int row( const int hex )
+        {
+            return hex / HEX_COLS;
+        }
+        void corner( const int hex, int & x, int & y )
+        {
+            x = 14 + 22 * ( ( row( hex ) + 1 ) % 2 ) + 44 * ( hex % HEX_COLS );
+            y = 86 + 42 * row( hex );
+        }
+        /* the pixels of a hex's row */
+        void span( const int y, int & from, int & to )
+        {
+            const int in = y < 11 ? 21 - 2 * y : y > 40 ? 21 - 2 * ( 51 - y ) : 0;
+            from = std::max( in, 0 );
+            to = HEX_W - 1 - from;
+        }
+        int hexAt( const int x, const int y )
+        {
+            for ( int h = 0; h < HEXES; ++h ) {
+                int l, u, from, to;
+                corner( h, l, u );
+                if ( !hexField( h ) || y < u || y >= u + HEX_H )
+                    continue;
+                span( y - u, from, to );
+                if ( x >= l + from && x <= l + to )
+                    return h;
+            }
+            return -1;
+        }
+        void shadeHex( const Band & all, const int hex, const uint8_t * by )
+        {
+            int x, y, from, to;
+            corner( hex, x, y );
+            const Band b = all.cut( x, y, HEX_W, HEX_H );
+            for ( int i = 0; b.w && i < b.h; ++i ) {
+                span( b.y + i - y, from, to );
+                uint8_t * p = b.px + i * b.stride;
+                for ( int k = std::max( 0, x + from + 1 - b.x ), e = std::min( b.w, x + to - b.x ); k < e; ++k )
+                    p[k] = by[p[k]];
+            }
+        }
+
+        const char * nameOf( const int i, const int many )
+        {
+            const Creature & c = worldCreature( t.fight.f[i].who );
+            return many == 1 ? c.name : c.plural;
+        }
+
+        __attribute__( ( format( printf, 1, 2 ) ) ) void say( const char * fmt, ... )
+        {
+            strcpy( t.line[0], t.line[1] );
+            va_list ap;
+            va_start( ap, fmt );
+            vsnprintf( t.line[1], sizeof t.line[1], fmt, ap );
+            va_end( ap );
+            touch( 212, 560, 412, 36 );
+        }
+
+        /* ---- the actors ---- */
+        const Group * groupOf( const Actor & a, const int id )
+        {
+            const Group * g = a.s ? a.s->find( id ) : nullptr;
+            return g && g->count ? g : nullptr;
+        }
+        const Group * groupNow( const Actor & a )
+        {
+            for ( const int id : { static_cast<int>( a.group ), static_cast<int>( HOLDING ), static_cast<int>( MOVING ) } )
+                if ( const Group * g = groupOf( a, id ) )
+                    return g;
+            return nullptr;
+        }
+        void play( Actor & a, const int group, const int each, const bool once = true )
+        {
+            a.group = static_cast<uint8_t>( group );
+            a.each = static_cast<uint16_t>( std::max( each, 1 ) );
+            a.once = once;
+            a.ms = 0;
+        }
+        void hold( Actor & a )
+        {
+            play( a, HOLDING, IDLE_MS, false );
+        }
+        bool wide( const int i )
+        {
+            return ( t.fight.nature( i ).does & WIDE ) != 0;
+        }
+        /* where the stack's picture is with its head on this hex */
+        void place( const int i, const int hex, const bool left, int & x, int & y )
+        {
+            x = ( left ? -218 : -160 ) + 22 * ( ( row( hex ) + 1 ) % 2 ) + 44 * ( hex % HEX_COLS );
+            y = -139 + 42 * row( hex );
+            if ( wide( i ) && left == ( t.fight.f[i].side == 1 ) )
+                x += left ? 44 : -44;
+        }
+        void put( const int i, const int hex )
+        {
+            Actor & a = t.actor[i];
+            int x, y;
+            place( i, hex, a.left, x, y );
+            a.is.x = static_cast<int16_t>( x );
+            a.is.y = static_cast<int16_t>( y );
+            /* the plate stands before the creature */
+            corner( hex, x, y );
+            const bool head = a.left == ( t.fight.f[i].side == 1 );
+            if ( wide( i ) && !head )
+                x += t.fight.f[i].side ? 44 : -44;
+            const int front = hex + ( wide( i ) && !head ? ( t.fight.f[i].side ? 1 : -1 ) : 0 ) + ( a.left ? -1 : 1 );
+            const bool inside = !hexField( front ) || t.fight.at( front ) >= 0 || t.fight.blocked[front];
+            a.is.plate = static_cast<int16_t>( x + ( inside ? 7 : a.left ? -30 : 44 ) );
+            a.is.plateY = static_cast<int16_t>( y + ( inside ? 27 : a.left ? 12 : 27 ) );
+        }
+        void face( const int i, const int hex, const bool left )
+        {
+            t.actor[i].left = left;
+            put( i, hex );
+        }
+
+        void touchLook( const Actor & a, const Look2 & l )
+        {
+            if ( !l.there )
+                return;
+            const Frame & f = a.s->frame[l.frame];
+            touch( l.x + ( l.left ? a.s->fullW - f.x - f.w : f.x ), l.y + f.y, f.w, f.h );
+            if ( l.many )
+                touch( l.plate, l.plateY, 30, 11 );
+        }
+        /* its frame for now; what it was and what it is to be drawn anew, when they differ */
+        void settle( Actor & a )
+        {
+            const Group * g = groupNow( a );
+            if ( !g )
+                return;
+            int k = static_cast<int>( a.ms / a.each );
+            if ( a.once && k >= g->count ) {
+                if ( a.group == DEATH )
+                    k = g->count - 1;
+                else {
+                    hold( a );
+                    g = groupNow( a );
+                    k = 0;
+                }
+            }
+            a.is.frame = static_cast<int16_t>( g->first + k % g->count );
+            a.is.left = a.left;
+            a.is.there = true;
+            const Look2 &x = a.is, &y = a.was;
+            if ( x.x == y.x && x.y == y.y && x.frame == y.frame && x.left == y.left && x.flag == y.flag && x.many == y.many && x.there == y.there
+                 && x.plate == y.plate && x.plateY == y.plateY )
+                return;
+            touchLook( a, a.was );
+            touchLook( a, a.is );
+            a.was = a.is;
+        }
+
+        void touchShot()
+        {
+            if ( !t.shot.on )
+                return;
+            if ( t.shot.ray )
+                touch( std::min( t.shot.x0, t.shot.x1 ) - 3, std::min( t.shot.y0, t.shot.y1 ) - 3, std::abs( t.shot.x1 - t.shot.x0 ) + 6,
+                       std::abs( t.shot.y1 - t.shot.y0 ) + 6 );
+            else
+                touch( t.shot.x, t.shot.y, t.shot.s->fullW, t.shot.s->fullH );
+        }
+
+        /* ---- the picture ---- */
+        void drawRay( const Band & b )
+        {
+            const int dx = t.shot.x1 - t.shot.x0, dy = t.shot.y1 - t.shot.y0, n = std::max( std::abs( dx ), std::abs( dy ) );
+            for ( int i = 0; i <= n; ++i ) {
+                const Band p = b.cut( t.shot.x0 + dx * i / std::max( n, 1 ), t.shot.y0 + dy * i / std::max( n, 1 ) - 1, 2, 3 );
+                for ( int k = 0; p.w && k < p.h; ++k )
+                    memset( p.px + k * p.stride, p.y + k == t.shot.y0 + dy * i / std::max( n, 1 ) ? PAL_WHITE : inkYellow, p.w );
+            }
+        }
+
+        void drawPlate( const Band & b, const Actor & a )
+        {
+            if ( !a.is.many )
+                return;
+            textCover( a.is.plate, a.is.plateY, 30, 11 );
+            t.plate.draw( b, a.is.plate, a.is.plateY );
+            char s[12];
+            snprintf( s, sizeof s, a.is.many > 9999 ? "%uk" : "%u", a.is.many > 9999 ? a.is.many / 1000 : a.is.many );
+            textMiddle( b, a.is.plate + 15, a.is.plateY - 1, s, PAL_WHITE );
+        }
+
+        void drawActor( const Band & b, const Actor & a )
+        {
+            if ( !a.is.there )
+                return;
+            Look look;
+            look.mirrorX = a.is.left;
+            look.flag = a.is.flag;
+            draw( b, *a.s, a.is.frame, a.is.x, a.is.y, look );
+        }
+
+        void drawResult( const Band & b )
+        {
+            const Fight & f = t.fight;
+            constexpr int X = RESULT_X, Y = RESULT_Y;
+            textCover( X, Y, t.result.w, t.result.h );
+            t.result.draw( b, X, Y );
+            t.face.draw( b, X + 21, Y + 38 );
+            int best = -1;
+            for ( int i = 0; i < f.count; ++i )
+                if ( f.f[i].side == 1 && ( best < 0 || worldCreature( f.f[i].who ).value > worldCreature( f.f[best].who ).value ) )
+                    best = i;
+            if ( best >= 0 && f.f[best].who + 2 < t.large->frames )
+                draw( b, *t.large, f.f[best].who + 2, X + 392, Y + 38 );
+            textDraw( b, X + 89, Y + 37, t.left, PAL_WHITE );
+            textDraw( b, X + 381 - textWidth( t.right ), Y + 37, t.right, PAL_WHITE );
+            textMiddle( b, X + 60, Y + 114, f.winner == 0 ? "Victorious" : "Defeated", PAL_WHITE );
+            textMiddle( b, X + 410, Y + 114, f.winner == 1 ? "Victorious" : "Defeated", PAL_WHITE );
+            /* where the original has a film: the field, and who stayed on it */
+            const Band view = b.cut( X + 107, Y + 70, 256, 120 );
+            if ( view.w && view.h ) {
+                t.back.draw( view, X + 107 - 272, Y + 70 - 230 );
+                for ( int i = 0, n = 0; i < f.count && n < 3; ++i )
+                    if ( f.f[i].many && f.f[i].side == f.winner && t.actor[i].s ) {
+                        const Group * g = groupOf( t.actor[i], HOLDING );
+                        Look look;
+                        look.mirrorX = f.winner == 1;
+                        draw( view, *t.actor[i].s, g ? g->first : 0, X + 107 + ( n == 0 ? 128 : n == 1 ? 60 : 196 ) - ( look.mirrorX ? 250 : 200 ), Y + 70 - 155, look );
+                        ++n;
+                    }
+            }
+            textBox( b, X + 69, Y + 203, 330, 68, t.ending, PAL_WHITE );
+            textMiddle( b, X + 235, Y + 295, "Battlefield Casualties", inkYellow, BIG );
+            textMiddle( b, X + 235, Y + 324, "Attacker", PAL_WHITE );
+            textMiddle( b, X + 235, Y + 421, "Defender", PAL_WHITE );
+            for ( int s = 0; s < 2; ++s ) {
+                uint16_t who[ARMY];
+                int lost[ARMY], n = 0;
+                for ( int i = 0; i < f.count; ++i ) {
+                    const Fighter & o = f.f[i];
+                    if ( o.side != s || o.many >= o.was )
+                        continue;
+                    int k = 0;
+                    while ( k < n && who[k] != o.who )
+                        ++k;
+                    if ( k == n ) {
+                        who[n] = o.who;
+                        lost[n++] = 0;
+                    }
+                    lost[k] += o.was - o.many;
+                }
+                const int y = Y + 344 + 97 * s;
+                if ( !n )
+                    textMiddle( b, X + 235, y + 9, "None", PAL_WHITE );
+                for ( int k = 0; k < n; ++k ) {
+                    const int x = X + 235 - ( n * 42 - 10 ) / 2 + k * 42;
+                    char c[12];
+                    snprintf( c, sizeof c, "%d", lost[k] );
+                    draw( b, *t.small, who[k] + 2, x, y );
+                    textMiddle( b, x + 16, y + 35, c, PAL_WHITE );
+                }
+            }
+            draw( b, *t.okay, t.armed == BUTTONS && t.over_ == BUTTONS && t.okay->frames > 1, OKAY_X, OKAY_Y );
+        }
+
+        int buttonFrame( const int i, const Sprite & s )
+        {
+            const bool off = i == SURRENDER || i == CAST || i == OPTIONS || ( !battleWaits() && i != AUTO && i != RETREAT ) || ( i == WAIT && t.idle && t.fight.f[t.fight.now].waited );
+            const int f = ( i == AUTO && t.automatic ) || ( t.armed == i && t.over_ == i ) ? 1 : off ? 2 : 0;
+            return std::min<int>( f, s.frames - 1 );
+        }
+
+        void drawBattle( const Band & b )
+        {
+            const Fight & f = t.fight;
+            t.back.draw( b, 0, 0 );
+            if ( b.y < FIELD_H ) {
+                if ( t.idle && !t.over ) {
+                    for ( int h = 0; h < HEXES; ++h )
+                        if ( hexField( h ) && f.canGo( h ) )
+                            shadeHex( b, h, shade[0] );
+                    for ( const int h : { t.aim.hex, t.aim.tail } )
+                        if ( h >= 0 )
+                            shadeHex( b, h, shade[1] );
+                }
+                draw( b, *t.flag, static_cast<int>( t.clock / 120 ) % t.flag->frames, 28, 20, [] { Look l; l.flag = static_cast<uint8_t>( PAL_PLAYER + world().player ); return l; }() );
+                drawActor( b, t.hero );
+                for ( int i = 0; i < f.count; ++i ) /* those who lie are under those who stand */
+                    if ( t.actor[i].dead )
+                        drawActor( b, t.actor[i] );
+                for ( int r = 0; r < HEX_ROWS; ++r ) {
+                    const int low = -139 + 42 * r;
+                    for ( int i = 0; i < f.stones; ++i )
+                        if ( t.stones[i] && OBSTACLES[f.stone[i].kind].front && row( f.stone[i].at ) == r ) {
+                            int x, y;
+                            corner( f.stone[i].at, x, y );
+                            draw( b, *t.stones[i], 0, x, y + 42 - 42 * OBSTACLES[f.stone[i].kind].h );
+                        }
+                    for ( int i = 0; i < f.count; ++i ) {
+                        const Actor & a = t.actor[i];
+                        if ( !a.dead && ( a.is.y > low - 42 || !r ) && ( a.is.y <= low || r == HEX_ROWS - 1 ) )
+                            drawActor( b, a );
+                    }
+                }
+                for ( int i = 0; i < f.count; ++i )
+                    drawPlate( b, t.actor[i] );
+                if ( t.shot.on && t.shot.ray )
+                    drawRay( b );
+                else if ( t.shot.on ) {
+                    Look look;
+                    look.mirrorX = t.shot.left;
+                    draw( b, *t.shot.s, t.shot.frame, t.shot.x, t.shot.y, look );
+                }
+            }
+            if ( b.y + b.h > FIELD_H ) {
+                t.bar.draw( b, 0, FIELD_H );
+                for ( int i = 0; i < BUTTONS; ++i )
+                    draw( b, *t.buttons[i], buttonFrame( i, *t.buttons[i] ), BUTTON_X[i], BUTTON_Y );
+                if ( t.hover[0] )
+                    textMiddle( b, 416, 571, t.hover, PAL_WHITE );
+                else
+                    for ( int i = 0; i < 2; ++i )
+                        textMiddle( b, 416, 563 + 15 * i, t.line[i], PAL_WHITE );
+            }
+            if ( t.over )
+                drawResult( b );
+        }
+
+        /* ---- what happened is shown, one after another ---- */
+        int middle( const int i )
+        {
+            const Fighter & o = t.fight.f[i];
+            int x, y;
+            corner( o.at, x, y );
+            return x + ( wide( i ) ? ( o.side ? 22 : -22 ) : 0 );
+        }
+
+        bool blow( const Told w )
+        {
+            return w == TOLD_HURT || w == TOLD_STARE;
+        }
+
+        /* those who are hurt by the blow that is shown now; gives how long it takes */
+        uint32_t hits( const bool shot )
+        {
+            uint32_t longest = 0;
+            for ( int e = t.event + 1; e < t.fight.tells && blow( t.fight.tell[e].what ); ++e ) {
+                const Tell & l = t.fight.tell[e];
+                Actor & a = t.actor[l.whom];
+                a.is.many = l.many;
+                const Group * g;
+                if ( !l.many ) {
+                    a.dead = true;
+                    play( a, DEATH, FRAME_MS + 15 );
+                    g = groupOf( a, DEATH );
+                }
+                else {
+                    const int id = !shot && t.fight.f[l.whom].defends && groupOf( a, GUARD ) ? GUARD : HIT;
+                    play( a, id, FRAME_MS );
+                    g = groupOf( a, id );
+                }
+                longest = std::max<uint32_t>( longest, g ? g->count * a.each : 0 );
+                if ( l.what == TOLD_STARE )
+                    say( "%d %s die under the terrible gaze", l.killed, nameOf( l.whom, l.killed ) );
+                else {
+                    char dead[60] = "";
+                    if ( l.killed )
+                        snprintf( dead, sizeof dead, " %d %s perish%s.", l.killed, nameOf( l.whom, l.killed ), l.killed == 1 ? "es" : "" );
+                    const int many = t.actor[l.who].is.many;
+                    say( "%s do%s %d damage.%s", nameOf( l.who, many ), many == 1 ? "es" : "", l.sum, dead );
+                }
+            }
+            return longest;
+        }
+
+        void shoot( const Tell & l, const int kind )
+        {
+            Actor & a = t.actor[l.who];
+            const int sign = a.left ? -1 : 1;
+            int x, y;
+            t.shot.x0 = a.is.x + ( a.left ? 228 : 222 ) + sign * ( ( kind == 1 ? 0 : -25 ) + a.offset[kind][0] );
+            t.shot.y0 = a.is.y + 265 + a.offset[kind][1];
+            place( l.whom, t.fight.f[l.whom].at, t.actor[l.whom].left, x, y );
+            t.shot.x1 = x + 225;
+            t.shot.y1 = y + 225;
+            const double dx = t.shot.x1 - t.shot.x0, dy = t.shot.y1 - t.shot.y0;
+            t.shot.s = t.shots[l.who];
+            t.shot.ray = !t.shot.s;
+            t.shot.left = dx < 0;
+            const uint32_t took = t.shot.ray ? 200 : static_cast<uint32_t>( std::sqrt( dx * dx + dy * dy ) / 2.0 );
+            t.shot.from = t.at;
+            t.shot.till = t.at + std::max<uint32_t>( took, 40 );
+            if ( t.shot.s ) { /* its frames look from straight up to straight down */
+                const double up = std::atan2( -dy, std::fabs( dx ) ) * 180 / 3.14159265;
+                const int n = t.shot.s->frames;
+                t.shot.frame = n < 2 ? 0 : std::max( 0, std::min( n - 1, static_cast<int>( ( 90 - up ) * ( n - 1 ) / 180 + 0.5 ) ) );
+                if ( n != 9 ) /* those that turn as they fly */
+                    t.shot.frame = 0;
+            }
+            t.shot.x = t.shot.x0 - ( t.shot.s ? t.shot.s->fullW / 2 : 0 );
+            t.shot.y = t.shot.y0 - ( t.shot.s ? t.shot.s->fullH / 2 : 0 );
+            t.shot.on = true;
+            touchShot();
+        }
+
+        /* false: it takes longer yet */
+        bool show( const Tell & l )
+        {
+            Actor * const a = l.who < t.fight.count ? &t.actor[l.who] : nullptr;
+            const bool begins = !t.begun;
+            t.begun = true;
+            const auto next = [&]() -> const Tell * { return t.event + 1 < t.fight.tells ? &t.fight.tell[t.event + 1] : nullptr; };
+            switch ( l.what ) {
+            case TOLD_WALK:
+            case TOLD_FLY: {
+                int x0, y0, x1, y1;
+                corner( l.from, x0, y0 );
+                corner( l.to, x1, y1 );
+                const bool fly = l.what == TOLD_FLY;
+                if ( begins ) {
+                    if ( x1 != x0 )
+                        a->left = x1 < x0;
+                    if ( a->group != MOVING )
+                        play( *a, MOVING, 100, false );
+                }
+                const int dx = x1 - x0, dy = y1 - y0;
+                const uint32_t took = fly ? static_cast<uint32_t>( std::max( 150.0, std::sqrt( double( dx * dx + dy * dy ) ) * a->walk / 50 ) ) : a->walk * 5 / 2;
+                const Group * g = groupOf( *a, MOVING );
+                /* a cycle a hex, or the feet slide */
+                a->each = static_cast<uint16_t>( fly || !g ? FRAME_MS : std::max<uint32_t>( 1, took / g->count ) );
+                const uint32_t done = std::min( t.at, took );
+                put( l.who, l.from );
+                a->is.x = static_cast<int16_t>( a->is.x + dx * static_cast<int>( done ) / static_cast<int>( took ) );
+                a->is.y = static_cast<int16_t>( a->is.y + dy * static_cast<int>( done ) / static_cast<int>( took ) );
+                a->is.many = 0; /* its plate waits for it */
+                if ( t.at < took )
+                    return false;
+                t.at -= took;
+                a->is.many = l.many;
+                const Tell * const n = next();
+                if ( !n || n->who != l.who || n->what != l.what ) {
+                    a->left = t.fight.f[l.who].side == 1;
+                    hold( *a );
+                    t.at = 0;
+                }
+                put( l.who, l.to );
+                return true;
+            }
+            case TOLD_STRIKE:
+            case TOLD_SHOOT: {
+                const bool shot = l.what == TOLD_SHOOT;
+                if ( begins ) {
+                    const int dx = middle( l.whom ) - middle( l.who ), up = row( l.to ) - row( l.from );
+                    const Fighter & f = t.fight.f[l.who];
+                    if ( dx )
+                        face( l.who, f.at, dx < 0 );
+                    if ( !shot && dx )
+                        face( l.whom, t.fight.f[l.whom].at, dx > 0 );
+                    const int steep = shot ? ( std::abs( up ) * 42 * 3 > std::abs( dx ) * 2 ? up : 0 ) : up;
+                    const int kind = steep < 0 ? 0 : steep > 0 ? 2 : 1;
+                    int id = ( shot ? SHOT : ATTACK ) + kind;
+                    if ( !groupOf( *a, id ) )
+                        id = shot ? SHOT + 1 : ATTACK + 1;
+                    const Group * g = groupOf( *a, id );
+                    if ( !g && shot && ( g = groupOf( *a, ATTACK + 1 ) ) != nullptr )
+                        id = ATTACK + 1;
+                    play( *a, id, shot ? std::max( 40, FRAME_MS * a->attack / 100 ) : FRAME_MS );
+                    const int n = g ? g->count : 1;
+                    t.hitAt = static_cast<uint32_t>( a->each * ( shot ? std::min<int>( a->climax ? a->climax : n / 2, n - 1 ) : n / 2 ) );
+                    t.end = static_cast<uint32_t>( a->each * n );
+                    t.hit = false;
+                    t.shot.frame = kind;
+                }
+                if ( !t.hit && t.at >= t.hitAt ) {
+                    if ( shot && !t.shot.on )
+                        shoot( l, t.shot.frame );
+                    if ( shot && t.at < t.shot.till ) {
+                        if ( !t.shot.ray ) {
+                            touchShot();
+                            const int k = static_cast<int>( t.at - t.shot.from ), n = static_cast<int>( t.shot.till - t.shot.from );
+                            t.shot.x = t.shot.x0 + ( t.shot.x1 - t.shot.x0 ) * k / n - t.shot.s->fullW / 2;
+                            t.shot.y = t.shot.y0 + ( t.shot.y1 - t.shot.y0 ) * k / n - t.shot.s->fullH / 2;
+                            touchShot();
+                        }
+                        return false;
+                    }
+                    touchShot();
+                    t.shot.on = false;
+                    t.hit = true;
+                    t.end = std::max( t.end, t.at + hits( shot ) ) + 60;
+                }
+                if ( !t.hit || t.at < t.end )
+                    return false;
+                while ( next() && blow( next()->what ) )
+                    ++t.event;
+                t.at = 0;
+                for ( int i = 0; i < t.fight.count; ++i ) /* they look at the enemy's side again */
+                    if ( !t.actor[i].dead ) {
+                        const Tell * const n = next();
+                        if ( n && ( n->what == TOLD_STRIKE || n->what == TOLD_SHOOT ) && ( n->who == i || n->whom == i ) )
+                            continue;
+                        t.actor[i].left = t.fight.f[i].side == 1;
+                        put( i, n && n->what == TOLD_FLY && n->who == i ? n->from : t.fight.f[i].at );
+                    }
+                return true;
+            }
+            case TOLD_DRAIN:
+                if ( begins ) {
+                    a->is.many = l.many;
+                    say( "%s drain %d life%s", nameOf( l.who, l.many ), l.sum, l.killed ? ", and some rise from the dead" : "" );
+                }
+                break;
+            case TOLD_HEAL:
+                if ( begins )
+                    say( "%s regenerate %d of life", nameOf( l.who, l.many ), l.sum );
+                break;
+            case TOLD_WAIT:
+                if ( begins )
+                    say( "The %s pause%s, and wait%s for a better time to act", nameOf( l.who, l.many ), l.many == 1 ? "s" : "", l.many == 1 ? "s" : "" );
+                break;
+            case TOLD_DEFEND:
+                if ( begins )
+                    say( "The %s defend%s", nameOf( l.who, l.many ), l.many == 1 ? "s" : "" );
+                break;
+            case TOLD_MORALE:
+            case TOLD_FREEZE:
+            case TOLD_LUCK:
+            case TOLD_DEATH_BLOW:
+                if ( begins ) {
+                    const char * const n = nameOf( l.who, l.many );
+                    if ( l.what == TOLD_MORALE )
+                        say( "High morale enables the %s to attack again", n );
+                    else if ( l.what == TOLD_FREEZE )
+                        say( "Low morale causes the %s to freeze in panic", n );
+                    else if ( l.what == TOLD_LUCK )
+                        say( "Good luck shines on the %s", n );
+                    else
+                        say( "The %s strike%s a deadly blow", n, l.many == 1 ? "s" : "" );
+                }
+                if ( t.at < 600 )
+                    return false;
+                break;
+            case TOLD_ROUND:
+                if ( begins )
+                    say( "Round %d", l.sum );
+                break;
+            default:
+                break;
+            }
+            t.at = 0;
+            return true;
+        }
+
+        void order( const Order & o )
+        {
+            t.fight.tells = 0;
+            t.event = 0;
+            t.at = 0;
+            t.begun = false;
+            t.pause = 0;
+            if ( t.idle ) { /* the hexes he could go to are not shown while something happens */
+                t.idle = false;
+                touch( 0, 0, GAME_W, GAME_H );
+            }
+            t.fight.act( o );
+        }
+
+        /* ---- the pointer ---- */
+        void aimAt( Aim & a, const int x, const int y )
+        {
+            const Fight & f = t.fight;
+            a = { 6, false, { DO_DEFEND, 0, 0 }, -1, -1, -1 };
+            if ( y >= FIELD_H || t.over )
+                return;
+            a.frame = 0;
+            const int hex = hexAt( x, y ), at = hex < 0 ? -1 : f.at( hex );
+            a.about = at;
+            if ( !battleWaits() || hex < 0 )
+                return;
+            const int now = f.now;
+            if ( at >= 0 && f.f[at].side == f.f[now].side ) {
+                a.frame = 5;
+                return;
+            }
+            if ( at >= 0 && f.canShoot( now ) ) {
+                a = { static_cast<uint8_t>( f.farAway( now, at ) ? 15 : 3 ), true, { DO_SHOOT, f.f[now].at, static_cast<uint8_t>( hex ) }, at, -1, -1 };
+                return;
+            }
+            if ( at >= 0 ) { /* from the side the pointer is at, or the nearest to it that can be come to */
+                static const uint8_t frame[6] = { 9, 10, 11, 12, 7, 8 };
+                static const int8_t way[6][2] = { { -22, -42 }, { 22, -42 }, { 44, 0 }, { 22, 42 }, { -22, 42 }, { -44, 0 } };
+                int cx, cy;
+                corner( hex, cx, cy );
+                const double px = x - cx - 22, py = y - cy - 26;
+                double best = -1e9;
+                a.frame = 5;
+                for ( int d = 0; d < 6; ++d ) {
+                    const int n = hexNear( hex, d );
+                    const double near = ( px * way[d][0] + py * way[d][1] ) / std::sqrt( double( way[d][0] * way[d][0] + way[d][1] * way[d][1] ) );
+                    if ( n < 0 || near <= best )
+                        continue;
+                    const int heads[2] = { n, wide( now ) ? ( f.f[now].side ? n - 1 : n + 1 ) : -1 };
+                    for ( const int h : heads )
+                        if ( h >= 0 && f.canStrike( h, hex ) ) {
+                            best = near;
+                            a = { frame[d], true, { DO_STRIKE, static_cast<uint8_t>( h ), static_cast<uint8_t>( hex ) }, at, h, f.tail( now, h ) };
+                            break;
+                        }
+                }
+                return;
+            }
+            const int heads[2] = { hex, wide( now ) ? ( f.f[now].side ? hex - 1 : hex + 1 ) : -1 };
+            for ( const int h : heads )
+                if ( h >= 0 && hexField( h ) && h != f.f[now].at && f.canGo( h ) ) {
+                    a = { static_cast<uint8_t>( f.nature( now ).does & FLIES ? 2 : 1 ), true, { DO_MOVE, static_cast<uint8_t>( h ), NO_HEX }, -1, h, f.tail( now, h ) };
+                    return;
+                }
+        }
+
+        void touchHex( const int hex )
+        {
+            int x, y;
+            if ( hex < 0 )
+                return;
+            corner( hex, x, y );
+            touch( x, y, HEX_W, HEX_H );
+        }
+
+        void aim()
+        {
+            Aim a;
+            aimAt( a, t.mouseX, t.mouseY );
+            char s[sizeof t.hover] = "";
+            const Fight & f = t.fight;
+            if ( a.act && a.order.what == DO_MOVE )
+                snprintf( s, sizeof s, "%s the %s here", f.nature( f.now ).does & FLIES ? "Fly" : "Move", nameOf( f.now, f.f[f.now].many ) );
+            else if ( a.act ) {
+                int low, high;
+                const bool shot = a.order.what == DO_SHOOT;
+                f.guess( f.now, a.about, shot, shot ? 0 : f.far[a.order.to], low, high );
+                char left[24] = "";
+                if ( shot )
+                    snprintf( left, sizeof left, "%d shot%s left, ", f.f[f.now].shots, f.f[f.now].shots == 1 ? "" : "s" );
+                snprintf( s, sizeof s, low == high ? "%s %s (%s%d damage)" : "%s %s (%s%d-%d damage)", shot ? "Shoot" : "Attack", nameOf( a.about, f.f[a.about].many ), left, low, high );
+            }
+            else if ( a.about >= 0 && battleWaits() )
+                snprintf( s, sizeof s, "View the %s", nameOf( a.about, f.f[a.about].many ) );
+            else if ( t.over_ >= 0 && t.over_ < BUTTONS && !t.over ) {
+                static const char * const names[BUTTONS] = { "", "There is nobody to surrender to", "Retreat from the battle", "Let the computer fight", "There are no spells for battles yet", "Wait", "Defend" };
+                snprintf( s, sizeof s, "%s", names[t.over_] );
+            }
+            if ( strcmp( s, t.hover ) ) {
+                strcpy( t.hover, s );
+                touch( 212, 560, 412, 36 );
+            }
+            if ( a == t.aim )
+                return;
+            if ( a.hex != t.aim.hex || a.tail != t.aim.tail )
+                for ( const int h : { t.aim.hex, t.aim.tail, a.hex, a.tail } )
+                    touchHex( h );
+            if ( a.about != t.aim.about && a.about >= 0 && t.idle ) {
+                Actor & o = t.actor[a.about];
+                if ( o.group == HOLDING && groupOf( o, FIDGET ) )
+                    play( o, FIDGET, 100 );
+            }
+            t.aim = a;
+        }
+
+        void about( const int i )
+        {
+            const Fighter & o = t.fight.f[i];
+            const Creature & c = worldCreature( o.who );
+            const FightSide & s = t.fight.side[o.side];
+            snprintf( t.title, sizeof t.title, "%s", nameOf( i, o.many ) );
+            int n = snprintf( t.says, sizeof t.says, "%u of %u, the first has %d of %u life\nAttack %u%+d, defense %u%+d\nDamage %u-%u, speed %d", o.many, o.was, o.hp, c.hp, c.attack,
+                              s.attack, c.defense, s.defense, c.low, c.high, t.fight.speed( i ) );
+            if ( c.shots )
+                n += snprintf( t.says + n, sizeof t.says - n, ", shots %u", o.shots );
+            snprintf( t.says + n, sizeof t.says - n, "\nMorale %+d%s%s", t.fight.spirits( i ), o.defends ? ", defends" : "", o.waited && !o.acted ? ", waits" : "" );
+            t.told = true;
+        }
+
+        void finish()
+        {
+            Fight & f = t.fight;
+            t.over = true;
+            t.experience = 0;
+            for ( int i = 0; i < f.count; ++i )
+                if ( f.f[i].side != f.winner )
+                    t.experience += ( f.f[i].was - f.f[i].many ) * worldCreature( f.f[i].who ).hp;
+            if ( f.winner )
+                t.experience = 0;
+            if ( !f.winner )
+                snprintf( t.ending, sizeof t.ending, "A glorious victory!\nFor valor in combat, %s receives %d experience.", t.left, t.experience );
+            else if ( f.fled )
+                snprintf( t.ending, sizeof t.ending, "The cowardly %s flees from battle.", t.left );
+            else
+                snprintf( t.ending, sizeof t.ending, "Your forces suffer a bitter defeat, and %s abandons your cause.", t.left );
+            t.hover[0] = 0;
+            touchAll();
+        }
+
+        void readMoves( const Lod & lod )
+        {
+            uint32_t n = 0;
+            uint8_t * const p = lod.load( "cranim.txt", n );
+            int who = 0;
+            for ( uint32_t i = 0, line = 0; p && i < n; ++line ) {
+                uint32_t e = i;
+                while ( e < n && p[e] != '\n' )
+                    ++e;
+                char s[160];
+                const uint32_t k = std::min<uint32_t>( e - i, sizeof s - 1 );
+                memcpy( s, p + i, k );
+                s[k] = 0;
+                i = e + 1;
+                if ( line < 2 || s[0] < '0' || s[0] > '9' )
+                    continue;
+                double v[24] = {};
+                const char * c = s;
+                for ( int f = 0; f < 24 && *c; ++f ) {
+                    v[f] = atof( c );
+                    while ( *c && *c != '\t' )
+                        ++c;
+                    c += *c == '\t';
+                }
+                for ( int f = 0; f < t.fight.count; ++f )
+                    if ( t.fight.f[f].who == who ) {
+                        Actor & a = t.actor[f];
+                        a.walk = static_cast<uint16_t>( std::max( 20.0, v[1] * 100 ) );
+                        a.attack = static_cast<uint16_t>( std::max( 20.0, v[2] * 100 ) );
+                        for ( int o = 0; o < 6; ++o )
+                            a.offset[o / 2][o % 2] = static_cast<int8_t>( v[4 + o] );
+                        a.climax = static_cast<uint8_t>( v[23] );
+                    }
+                ++who;
+            }
+            bigFree( p );
+        }
+
+        /* the hexes' lines and what lies on the ground become part of the field */
+        void bake()
+        {
+            Image & k = t.back;
+            for ( int h = 0; h < HEXES; ++h ) {
+                int x, y, from, to;
+                if ( !hexField( h ) )
+                    continue;
+                corner( h, x, y );
+                for ( int i = 0; i < HEX_H; ++i ) {
+                    span( i, from, to );
+                    uint8_t * p = k.px + ( y + i ) * k.w + x;
+                    /* each line once: the right ones are the next hexes' left ones */
+                    const bool lastCol = h % HEX_COLS == HEX_COLS - 2, slope = i < 11 || i > 40;
+                    const bool below = row( h ) == HEX_ROWS - 1 || ( i > 40 && ( ( h % HEX_COLS == 1 && row( h ) % 2 ) || ( lastCol && row( h ) % 2 == 0 ) ) );
+                    if ( i > 40 && !below )
+                        continue;
+                    p[from] = shade[0][p[from]];
+                    if ( slope || lastCol )
+                        p[to] = shade[0][p[to]];
+                }
+            }
+            const Band all = { k.px, k.w, 0, 0, k.w, k.h };
+            for ( int i = 0; i < t.fight.stones; ++i ) {
+                const Obstacle & o = OBSTACLES[t.fight.stone[i].kind];
+                if ( o.whole || o.front || !t.stones[i] )
+                    continue;
+                int x, y;
+                corner( t.fight.stone[i].at, x, y );
+                draw( all, *t.stones[i], 0, x, y + 42 - 42 * o.h );
+            }
+        }
+    }
+
+    const Fight & battleFight()
+    {
+        return t.fight;
+    }
+
+    bool battleWaits()
+    {
+        return t.idle && !t.over && !t.automatic;
+    }
+
+    bool battleOpen( const Archives & a, const Battle & what )
+    {
+        t = {};
+        t.cache = cacheSize();
+        cacheSize( 0 ); /* its memory is lent to the loading */
+        t.palette = paletteKeep();
+        if ( !t.palette ) {
+            cacheGive( t.cache );
+            lastError = "no memory for the battle";
+            return false;
+        }
+        t.mark = spritesMark();
+        t.cover = sceneCover( nullptr );
+        t.open = true;
+        t.a = &a;
+        t.armed = t.over_ = -1;
+        t.luck = what.seed | 1;
+        t.aim.about = t.aim.hex = t.aim.tail = -1;
+        const Hero & h = world().hero();
+        FightSide side[2] = {};
+        for ( int s = 0; s < 2; ++s )
+            memcpy( side[s].army, what.army[s], sizeof side[s].army );
+        side[0].hero = true;
+        side[0].attack = h.skill[0];
+        side[0].defense = h.skill[1];
+        t.fight.begin( side[0], side[1], what.ground, what.shore, what.seed );
+        snprintf( t.left, sizeof t.left, "%s", h.name );
+        snprintf( t.right, sizeof t.right, "%.31s", what.name );
+
+        static const char * const fields[][3] = { { "drtr", "drmt", "drdd" }, { "des", "des", "des" }, { "grmt", "grtr", "grtr" }, { "snmt", "sntr", "sntr" }, { "swmp", "swmp", "swmp" },
+                                                  { "rgh", "rgh", "rgh" },    { "sub", "sub", "sub" }, { "lava", "lava", "lava" }, { "deck", "deck", "deck" } };
+        char name[16];
+        snprintf( name, sizeof name, "cmbk%s.pcx", what.shore ? "bch" : fields[std::min<int>( what.ground, 8 )][what.seed / 7 % 3] );
+        lastError = nullptr;
+        /* the largest pictures first: they take the most memory while they are unpacked */
+        bool ok = paletteBegin() && t.back.load( a.pictures, name ) && t.result.load( a.pictures, "cpresult.pcx" ) && t.bar.load( a.pictures, "cbar.pcx" )
+                  && t.plate.load( a.pictures, "cmnumwin.pcx" );
+        portraitName( h.id, name, sizeof name, true );
+        ok = ok && t.face.load( a.pictures, name );
+        static Image cliff H3_COLD;
+        cliff = {};
+        for ( int i = 0; ok && i < t.fight.stones; ++i ) {
+            const Obstacle & o = OBSTACLES[t.fight.stone[i].kind];
+            snprintf( name, sizeof name, "%s.%s", o.name, o.whole ? "pcx" : "def" );
+            if ( o.whole )
+                ok = cliff.load( a.pictures, name, true );
+            else
+                ok = ( t.stones[i] = spriteLoad( a.sprites, name ) ) != nullptr;
+        }
+        for ( int i = 0; ok && i < t.fight.count; ++i ) {
+            const int who = t.fight.f[i].who;
+            snprintf( name, sizeof name, "%s.def", CREATURE_DEF[who] );
+            ok = ( t.actor[i].s = spriteLoad( a.sprites, name ) ) != nullptr;
+            if ( ok && NATURES[who].missile != 255 ) {
+                snprintf( name, sizeof name, "%s.def", MISSILES[NATURES[who].missile] );
+                ok = ( t.shots[i] = spriteLoad( a.sprites, name ) ) != nullptr;
+            }
+            alive();
+        }
+        static const uint8_t face[BUTTONS] = { 3, 1, 2, 4, 5, 6, 7 };
+        for ( int i = 0; ok && i < BUTTONS; ++i ) {
+            snprintf( name, sizeof name, "icm%03d.def", face[i] );
+            ok = ( t.buttons[i] = spriteLoad( a.sprites, name ) ) != nullptr;
+        }
+        /* some of the files have a zero more in their names */
+        const bool odd = h.type == 10 || ( h.type >= 12 && h.type <= 15 );
+        snprintf( name, sizeof name, odd ? "ch0%d.def" : "ch%02d.def", h.type );
+        ok = ok && ( t.hero.s = spriteLoad( a.sprites, name ) ) && ( t.okay = spriteLoad( a.sprites, "iok6432.def" ) ) && ( t.small = spriteLoad( a.sprites, "cprsmall.def" ) )
+             && ( t.large = spriteLoad( a.sprites, "twcrport.def" ) ) && ( t.flag = spriteLoad( a.sprites, "cmflagl.def" ) ) && spriteLoad( a.sprites, "crcombat.def" ) && swapSync();
+        /* the plate is grey in the file, violet in the game */
+        constexpr int GREYS[5] = { 100, 130, 160, 192, 224 };
+        if ( ok ) {
+            inksCount();
+            for ( const int v : GREYS )
+                paletteCount( v * 6 / 10, v * 2 / 10, v, 3000 );
+        }
+        if ( paletteCounting() )
+            paletteEnd( ok );
+        if ( ok ) {
+            inksFind();
+            spritesRemap();
+            lastError = nullptr;
+            for ( Image * i : { &t.back, &t.result, &t.bar, &t.plate, &t.face, &cliff } )
+                i->remap();
+            ok = !lastError && t.back.px;
+        }
+        if ( !ok ) {
+            const char * const why = lastError;
+            cliff.drop();
+            battleClose();
+            lastError = why ? why : "a picture of the battle is missing";
+            return false;
+        }
+        for ( int i = 0; i < t.plate.w * t.plate.h; ++i ) {
+            const uint8_t * const c = palette[t.plate.px[i]];
+            if ( std::abs( c[0] - c[2] ) < 24 )
+                t.plate.px[i] = paletteNearest( c[0] * 6 / 10, c[1] * 2 / 10, c[2] );
+        }
+        cacheGive( 2048 * 1024 );
+        if ( cliff.px )
+            for ( int i = 0; i < t.fight.stones; ++i )
+                if ( const Obstacle & o = OBSTACLES[t.fight.stone[i].kind]; o.whole )
+                    cliff.draw( { t.back.px, t.back.w, 0, 0, t.back.w, t.back.h }, o.w, o.h );
+        cliff.drop();
+        bake();
+        readMoves( a.pictures );
+        for ( int i = 0; i < t.fight.count; ++i ) {
+            Actor & o = t.actor[i];
+            o.left = t.fight.f[i].side == 1;
+            o.rest = 2000 + 700 * i;
+            hold( o );
+            o.ms = 97 * i;
+            put( i, t.fight.f[i].at );
+            o.is.many = t.fight.f[i].many;
+            settle( o );
+        }
+        t.hero.is.x = -43;
+        t.hero.is.y = -19;
+        t.hero.rest = 4000;
+        play( t.hero, 0, 100, false );
+        settle( t.hero );
+        t.fight.tells = 0; /* the first round needs no words */
+        say( "%s against %s", t.left, t.right );
+        sceneCover( drawBattle );
+        return true;
+    }
+
+    void battleClose()
+    {
+        if ( !t.open )
+            return;
+        sceneCover( t.cover );
+        for ( Image * i : { &t.back, &t.result, &t.bar, &t.plate, &t.face } )
+            i->drop();
+        cacheSize( 0 );
+        spritesRelease( t.mark );
+        paletteBack( t.palette );
+        inksFind();
+        const uint32_t bytes = t.cache;
+        t.open = false;
+        cacheGive( bytes );
+    }
+
+    void battleStep( const uint32_t real )
+    {
+        if ( !t.open )
+            return;
+        const uint32_t ms = t.automatic ? real * 2 : real;
+        const int flag = static_cast<int>( t.clock / 120 );
+        t.clock += real;
+        if ( static_cast<int>( t.clock / 120 ) != flag )
+            touch( 28, 20, t.flag->fullW, t.flag->fullH );
+        for ( int i = 0; i <= t.fight.count; ++i ) {
+            Actor & a = i == t.fight.count ? t.hero : t.actor[i];
+            a.ms += ms;
+            const bool rests = &a == &t.hero ? !a.once : a.group == HOLDING;
+            if ( !rests || a.dead || t.over )
+                continue;
+            a.rest = a.rest > ms ? a.rest - ms : 0;
+            if ( !a.rest ) {
+                t.luck = t.luck * 1664525 + 1013904223;
+                a.rest = 5000 + ( t.luck >> 8 ) % 12000;
+                if ( groupOf( a, FIDGET ) )
+                    play( a, FIDGET, 110 );
+            }
+        }
+        t.at += ms;
+        while ( t.event < t.fight.tells ) {
+            if ( !show( t.fight.tell[t.event] ) )
+                break;
+            ++t.event;
+            t.begun = false;
+        }
+        const bool quiet = t.event >= t.fight.tells;
+        if ( quiet && t.fight.winner >= 0 && !t.over ) {
+            t.pause += real;
+            if ( t.pause > 700 )
+                finish();
+        }
+        bool idle = quiet && t.fight.now >= 0 && t.fight.f[t.fight.now].side == 0 && !t.automatic;
+        if ( quiet && t.fight.now >= 0 && !idle ) {
+            t.pause += real;
+            if ( t.pause > 120 ) {
+                order( t.fight.think() );
+                idle = false;
+            }
+        }
+        if ( idle != t.idle ) {
+            t.idle = idle;
+            for ( int i = 0; i < t.fight.count && idle; ++i ) /* where the plates have room now */
+                if ( t.fight.f[i].many )
+                    put( i, t.fight.f[i].at );
+            touch( 0, 0, GAME_W, GAME_H );
+        }
+        aim();
+        for ( int i = 0; i < t.fight.count; ++i ) {
+            Actor & a = t.actor[i];
+            a.is.flag = a.dead ? 0 : t.idle && i == t.fight.now ? inkYellow : t.idle && i == t.aim.about ? PAL_WHITE : 0;
+            settle( a );
+        }
+        if ( t.hero.once && t.hero.s ) {
+            const Group * g = t.hero.s->find( t.hero.group );
+            if ( !g || t.hero.ms / t.hero.each >= g->count )
+                play( t.hero, 0, 100, false );
+        }
+        settle( t.hero );
+    }
+
+    void battleMouse( const int x, const int y, const bool click, const bool held )
+    {
+        t.mouseX = x;
+        t.mouseY = y;
+        int under = -1;
+        if ( t.over )
+            under = x >= OKAY_X && x < OKAY_X + t.okay->fullW && y >= OKAY_Y && y < OKAY_Y + t.okay->fullH ? static_cast<int>( BUTTONS ) : -1;
+        else
+            for ( int i = 0; i < BUTTONS; ++i )
+                if ( x >= BUTTON_X[i] && x < BUTTON_X[i] + BUTTON_W && y >= BUTTON_Y && y < BUTTON_Y + BUTTON_H )
+                    under = i;
+        const auto look = [] {
+            if ( t.armed == BUTTONS )
+                touch( OKAY_X, OKAY_Y, t.okay->fullW, t.okay->fullH );
+            else if ( t.armed >= 0 )
+                touch( BUTTON_X[t.armed], BUTTON_Y, BUTTON_W, BUTTON_H );
+        };
+        const int was = t.over_;
+        t.over_ = under;
+        if ( under != was )
+            look();
+        aim();
+        if ( click && under >= 0 ) {
+            t.armed = under;
+            look();
+        }
+        else if ( click && t.aim.act && battleWaits() )
+            order( t.aim.order );
+        else if ( click && t.aim.about >= 0 && !t.over && battleWaits() )
+            about( t.aim.about );
+        if ( t.armed >= 0 && !held && !click ) {
+            const int done = under == t.armed ? t.armed : -1;
+            look();
+            t.armed = -1;
+            static const char keys[BUTTONS + 2] = { 0, 0, 'r', 'a', 0, 'w', 'd', '\r', 0 };
+            if ( done >= 0 )
+                battleKey( keys[done] );
+        }
+    }
+
+    void battleKey( const char k )
+    {
+        if ( t.over ) {
+            t.read |= k == '\r';
+            return;
+        }
+        if ( k == 'a' ) {
+            t.automatic = !t.automatic;
+            t.pause = 0;
+            touch( 0, FIELD_H, GAME_W, GAME_H - FIELD_H );
+        }
+        else if ( k == 'r' && t.fight.winner < 0 ) {
+            snprintf( t.ask, sizeof t.ask, "Are you sure you want to retreat? The army is lost, and %s waits in the taverns.", t.left );
+            t.asks = true;
+        }
+        else if ( ( k == 'w' || k == 'd' ) && battleWaits() && !( k == 'w' && t.fight.f[t.fight.now].waited ) )
+            order( { k == 'w' ? DO_WAIT : DO_DEFEND, 0, 0 } );
+    }
+
+    bool battleAsks( const char *& text )
+    {
+        const bool asks = t.asks;
+        t.asks = false;
+        text = t.ask;
+        return asks;
+    }
+
+    void battleAnswer( const bool yes )
+    {
+        if ( !yes || t.fight.winner >= 0 )
+            return;
+        if ( t.shot.on )
+            touchShot();
+        t.shot.on = false;
+        t.fight.tells = t.event = 0;
+        t.begun = false;
+        t.fight.flee();
+        t.pause = 700;
+    }
+
+    bool battleSays( const char *& title, const char *& text )
+    {
+        const bool told = t.told;
+        t.told = false;
+        title = t.title;
+        text = t.says;
+        return told;
+    }
+
+    int battlePointer( int & x, int & y )
+    {
+        static const uint8_t spot[20][2] = { { 12, 12 }, { 10, 14 }, { 14, 14 }, { 12, 12 }, { 12, 12 }, { 8, 12 }, { 0, 0 },   { 21, 0 },  { 31, 5 },  { 21, 21 },
+                                             { 0, 21 },  { 0, 5 },   { 0, 0 },   { 6, 0 },   { 6, 31 },  { 14, 0 }, { 12, 12 }, { 12, 12 }, { 12, 12 }, { 14, 20 } };
+        const int f = t.aim.frame % 20;
+        x = spot[f][0];
+        y = spot[f][1];
+        return f;
+    }
+
+    bool battleDone( Outcome & how, Force * mine, Force * theirs, int & experience )
+    {
+        if ( !t.over || !t.read )
+            return false;
+        for ( int i = 0; i < ARMY; ++i )
+            mine[i] = theirs[i] = { NOBODY, 0 };
+        for ( int i = 0; i < t.fight.count; ++i ) {
+            const Fighter & f = t.fight.f[i];
+            if ( f.many )
+                ( f.side ? theirs : mine )[f.slot] = { f.who, f.many };
+        }
+        how = t.fight.winner == 0 ? BATTLE_WON : t.fight.fled ? BATTLE_FLED : BATTLE_LOST;
+        experience = t.experience;
+        return true;
+    }
+}

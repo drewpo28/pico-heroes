@@ -14,4 +14,5 @@ $CXX host/start.cpp host/platform.cpp src/core/{start,mainmenu,paint,dialog,lod,
 $CXX host/choose.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3choose &
 $CXX host/heroes.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3heroes &
 $CXX host/magic.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3magic &
-for i in 1 2 3 4 5 6 7; do wait -n; done
+$CXX host/battle.cpp host/platform.cpp src/core/*.cpp build-host/z/*.o -o build-host/h3battle &
+for i in 1 2 3 4 5 6 7 8; do wait -n; done

@@ -35,6 +35,7 @@ namespace h3
             {
                 Image small, large;
                 bool there;
+                uint8_t id;
             } face[MOST_HEROES]; /* the player's heroes, by their numbers */
             const Lod * pictures;
             int chosen, first, firstHero, pressed, level;
@@ -112,8 +113,12 @@ namespace h3
             bool fresh = false;
             for ( int i = 0; i < world().heroes; ++i ) {
                 State::Face & f = p.face[i];
-                if ( f.there || !p.pictures )
+                const uint8_t id = world().list[i].id;
+                if ( ( f.there && f.id == id ) || !p.pictures ) /* the numbers change when a hero is lost */
                     continue;
+                f.small.drop();
+                f.large.drop();
+                f.id = id;
                 char name[16];
                 portraitName( world().list[i].id, name, sizeof name, false );
                 f.small.load( *p.pictures, name );

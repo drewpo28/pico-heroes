@@ -42,7 +42,7 @@ namespace h3
             uint8_t rgb[256][3];
             uint32_t used[256]; /* pixels of each colour, for the palette */
         };
-        constexpr uint32_t MAGIC = 0x32573348, TABLE_AT = 512; /* "H3W2": change it with the format */
+        constexpr uint32_t MAGIC = 0x33573348, TABLE_AT = 512; /* "H3W3": change it with the format */
         File * swap;
         uint32_t swapEnd, swapStamp, whereCount;
         Where * where;
@@ -83,7 +83,7 @@ namespace h3
         {
             static const uint8_t marks[8][3] = { { 0, 255, 255 }, { 255, 150, 255 }, { 255, 100, 255 }, { 255, 50, 255 },
                                                  { 255, 0, 255 }, { 255, 255, 0 }, { 180, 0, 255 }, { 0, 255, 0 } };
-            static const Kind what[8] = { CLEAR, LIGHT, LIGHT, HEAVY, HEAVY, OWNER, HEAVY, LIGHT };
+            static const Kind what[8] = { CLEAR, LIGHT, LIGHT, HEAVY, HEAVY, OWNER, HEAVY, LIGHT }; /* OWNER: of a creature in a battle its outline */
             memset( kind, PLAIN, 256 );
             for ( int i = 0; i < 8; ++i ) {
                 bool same = true;
@@ -94,8 +94,6 @@ namespace h3
             }
             if ( type != 0x45 )
                 kind[0] = CLEAR;
-            if ( type == 0x42 && kind[5] == OWNER )
-                kind[5] = CLEAR; /* a creature's outline when it is chosen */
         }
 
         /* one row of a frame: from its source to w bytes; false: the data ends before it */
