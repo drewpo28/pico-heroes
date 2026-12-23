@@ -18,7 +18,8 @@ namespace h3
         constexpr int PANEL_Y = 374, MOST_PLACES = 56, FRAME_MS = 180;
         constexpr int CELLS_X = 305, CELLS_STEP = 62, CELL_W = 58, CELL_H = 64, CELLS_Y[2] = { 387, 483 };
         constexpr int BUILD_X = 202, BUILD_Y = 39, HIRE_X = 157, HIRE_Y = 102, INN_X = 202, INN_Y = 34, FACES_X = 241;
-        constexpr int TRACK_X = HIRE_X + 173, TRACK_Y = HIRE_Y + 279, TRACK_W = 140, THUMB = 16;
+        constexpr int SHOP_X = 100, SHOP_Y = 3; /* the market */
+        constexpr int THUMB = 16;
         constexpr int CARD_W = 100, CARD_H = 130, YARD_CARD_H = 120;
 
         enum View : uint8_t
@@ -32,7 +33,8 @@ namespace h3
             NONE,
             BUILD,
             HIRE,
-            INN
+            INN,
+            SHOP
         };
         enum Act : uint8_t
         {
@@ -48,6 +50,19 @@ namespace h3
             LESS,
             MORE,
             GUILD
+        };
+        enum ShopText
+        {
+            SHOP_OFFER,
+            SHOP_TITLE,
+            SHOP_UNITS,
+            SHOP_UNIT,
+            SHOP_DONE,
+            SHOP_HELLO,
+            SHOP_SAME,
+            SHOP_GOODS,
+            SHOP_OWN,
+            SHOP_TEXTS
         };
         struct Button
         {
@@ -67,14 +82,14 @@ namespace h3
 
             int number;
             const TownFacts * facts;
-            Image back, panel, bar, barHigh, hall, yard, build, hire, card, stats, inn;
+            Image back, panel, bar, barHigh, hall, yard, build, hire, card, stats, inn, shop;
             /* portraits: in the garrison, at the gate, the two in the tavern; whose they are, + 1 */
             Image face[2 + OFFERS];
             int faceOf[2 + OFFERS];
             const Archives * a;
             Sprite *place[MOST_PLACES], *creature[LEVELS][2];
             Sprite *icons, *plates, *marks, *halls, *forts, *towns, *town, *large, *small, *crest, *corner, *up, *down;
-            Sprite *okay, *buy30, *no30, *buy32, *no32, *most, *slider, *goods, *hireHero, *guild;
+            Sprite *okay, *buy30, *no30, *buy32, *no32, *most, *slider, *goods, *hireHero, *guild, *deal, *okay32;
             bool seen[MOST_PLACES];
 
             View view;
@@ -88,6 +103,9 @@ namespace h3
             int row;                          /* the chosen hero: 0 the garrison's, 1 the one at the gate, -1 */
             int guest;                        /* of the two in the tavern */
             char rumor[400];
+            int give, want; /* the chosen resources in the market, -1 */
+            bool dealt;
+            char shopText[SHOP_TEXTS][160];
             bool half;
             int first; /* in the list of towns */
             int next;
@@ -235,6 +253,27 @@ namespace h3
             return n;
         }
 
+        /* the most the window's slider may say */
+        int most()
+        {
+            int gives, gets;
+            if ( t.window == HIRE )
+                return affordable();
+            return t.window == SHOP && marketRate( worldMarkets(), t.give, t.want, gives, gets ) ? world().have[t.give] / gives : 0;
+        }
+        struct Track
+        {
+            int x, y, w;
+            int run() const
+            {
+                return w - 32 - THUMB;
+            }
+        };
+        Track track()
+        {
+            return t.window == SHOP ? Track{ SHOP_X + 230, SHOP_Y + 489, 137 } : Track{ HIRE_X + 173, HIRE_Y + 279, 140 };
+        }
+
         void touchWindow()
         {
             if ( t.window == BUILD )
@@ -243,6 +282,8 @@ namespace h3
                 touch( HIRE_X, HIRE_Y, 485 + 8, 395 + 8 );
             else if ( t.window == INN )
                 touch( INN_X, INN_Y, 395 + 8, 504 + 8 );
+            else if ( t.window == SHOP )
+                touch( SHOP_X, SHOP_Y, 601 + 8, GAME_H - SHOP_Y );
         }
         void openWindow( const Window w )
         {
@@ -324,18 +365,59 @@ namespace h3
             status( say[is] );
         }
 
+        /* a window's picture, loaded for the first look: most towns are left without it */
+        bool loadWindow( Image & to, const char * name )
+        {
+            if ( to.px )
+                return true;
+            for ( Image * other : { &t.inn, &t.shop } ) /* one at a time */
+                other->drop();
+            const uint32_t cache = cacheSize();
+            if ( !to.load( t.a->pictures, name ) && cacheSize( 0 ) )
+                to.load( t.a->pictures, name );
+            to.remap();
+            if ( !cacheSize() )
+                cacheGive( cache );
+            return to.px;
+        }
+
+        /* the market's cells: three in a row, gold in the middle of the last one; side 1: what one gets */
+        void shopCell( const int side, const int r, int & x, int & y )
+        {
+            const int at = r == GOLD ? 7 : r;
+            x = SHOP_X + ( side ? 327 : 39 ) + at % 3 * 83;
+            y = SHOP_Y + 181 + at / 3 * 79;
+        }
+        int shopAt( int & side )
+        {
+            for ( side = 0; side < 2; ++side )
+                for ( int r = 0; r < RESOURCES; ++r ) {
+                    int x, y;
+                    shopCell( side, r, x, y );
+                    if ( t.x >= x && t.x < x + 69 && t.y >= y && t.y < y + 66 )
+                        return r;
+                }
+            return -1;
+        }
+
+        void openShop()
+        {
+            if ( !loadWindow( t.shop, "tpmrkres.pcx" ) ) {
+                tell( here().name, "There is no memory for the market." );
+                return;
+            }
+            t.give = t.want = -1;
+            t.many = 0;
+            t.dealt = false;
+            status( "" );
+            openWindow( SHOP );
+        }
+
         void openInn()
         {
-            if ( !t.inn.px ) { /* loaded for the first look: most towns are left without it */
-                const uint32_t cache = cacheSize();
-                if ( !t.inn.load( t.a->pictures, "tptavern.pcx" ) && cacheSize( 0 ) )
-                    t.inn.load( t.a->pictures, "tptavern.pcx" );
-                t.inn.remap();
-                if ( !cacheSize() )
-                    cacheGive( cache );
+            if ( !t.inn.px )
                 worldRumor( t.a->pictures, t.rumor, sizeof t.rumor );
-            }
-            if ( !t.inn.px ) {
+            if ( !loadWindow( t.inn, "tptavern.pcx" ) ) {
                 tell( here().name, "There is no memory for the tavern." );
                 return;
             }
@@ -374,12 +456,21 @@ namespace h3
                 add( CANCEL, t.no30, BUILD_X + 290, BUILD_Y + 445 );
             }
             else if ( t.window == HIRE ) {
-                const int most = affordable();
-                add( MOST, t.most, HIRE_X + 134, HIRE_Y + 313, most > 0 );
+                const Track k = track();
+                add( MOST, t.most, HIRE_X + 134, HIRE_Y + 313, most() > 0 );
                 add( BUY, t.buy32, HIRE_X + 212, HIRE_Y + 313, t.many > 0 );
                 add( CANCEL, t.no32, HIRE_X + 290, HIRE_Y + 313 );
-                add( LESS, t.slider, TRACK_X, TRACK_Y );
-                add( MORE, t.slider, TRACK_X + TRACK_W - 16, TRACK_Y, true, 2 );
+                add( LESS, t.slider, k.x, k.y );
+                add( MORE, t.slider, k.x + k.w - 16, k.y, true, 2 );
+            }
+            else if ( t.window == SHOP ) {
+                const Track k = track();
+                const bool can = most() > 0;
+                add( MOST, t.most, SHOP_X + 228, SHOP_Y + 520, can );
+                add( BUY, t.deal, SHOP_X + 306, SHOP_Y + 520, t.many > 0 );
+                add( CANCEL, t.okay32, SHOP_X + 516, SHOP_Y + 520 );
+                add( LESS, t.slider, k.x, k.y, can );
+                add( MORE, t.slider, k.x + k.w - 16, k.y, can, 2 );
             }
             else if ( t.window == INN ) {
                 add( GUILD, t.guild, INN_X + 22, INN_Y + 428 );
@@ -421,8 +512,10 @@ namespace h3
 
         void setMany( const int n )
         {
-            const int now = std::max( 0, std::min( n, affordable() ) );
-            if ( now != t.many )
+            const int now = std::max( 0, std::min( n, most() ) );
+            if ( now != t.many && t.window == SHOP )
+                touch( SHOP_X + 115, SHOP_Y + 440, 370, 115 );
+            else if ( now != t.many )
                 touch( HIRE_X + 60, HIRE_Y + 240, 365, 110 );
             t.many = now;
         }
@@ -448,6 +541,14 @@ namespace h3
                 touch( 0, PANEL_Y, GAME_W, GAME_H - PANEL_Y );
                 snprintf( s, sizeof s, "%s joined you", name );
                 status( s );
+            }
+            else if ( t.window == SHOP ) {
+                if ( !t.many || !worldDeal( t.give, t.want, t.many ) )
+                    return;
+                t.give = t.want = -1;
+                t.many = 0;
+                t.dealt = true;
+                touchAll(); /* the bar with the resources too */
             }
             else if ( t.window == HIRE && t.many ) {
                 if ( !worldRecruit( t.number, t.level, hired(), t.many ) ) {
@@ -492,7 +593,7 @@ namespace h3
                 tell( "Thieves' guild", "There is none yet in this version: it would tell of the other players." );
                 break;
             case MOST:
-                setMany( affordable() );
+                setMany( most() );
                 break;
             case LESS:
             case MORE:
@@ -597,6 +698,10 @@ namespace h3
                 openInn();
                 return;
             }
+            if ( id == MARKETPLACE ) {
+                openShop();
+                return;
+            }
             if ( id >= VILLAGE_HALL && id <= CAPITOL ) {
                 go( HALL );
                 return;
@@ -612,7 +717,7 @@ namespace h3
             }
             char name[64], about[480];
             worldBuilding( here(), id, name, sizeof name, about, sizeof about );
-            const bool later = id < TAVERN || id == SHIPYARD || id == MARKETPLACE || id == BLACKSMITH;
+            const bool later = id < TAVERN || id == SHIPYARD || id == BLACKSMITH;
             snprintf( t.says, sizeof t.says, "%s%s", about, later ? "\n\nIt stands here, but nothing can be done in it yet in this version." : "" );
             tell( name, t.says );
         }
@@ -620,6 +725,15 @@ namespace h3
         void hover()
         {
             char s[96] = "";
+            if ( t.window == SHOP ) {
+                int side;
+                const int r = shopAt( side );
+                if ( r >= 0 )
+                    worldResource( r, s, sizeof s );
+                if ( strcmp( s, t.status ) )
+                    touch( SHOP_X + 8, SHOP_Y + 566, 585, 22 );
+                status( s );
+            }
             if ( t.window != NONE )
                 return;
             if ( t.view == HALL ) {
@@ -652,6 +766,12 @@ namespace h3
             status( s );
         }
 
+        bool onTrack()
+        {
+            const Track k = track();
+            return t.x >= k.x + 16 && t.x < k.x + k.w - 16 && t.y >= k.y && t.y < k.y + 17;
+        }
+
         void click()
         {
             if ( t.window == HIRE ) {
@@ -664,7 +784,18 @@ namespace h3
                             touchWindow();
                         }
                     }
-                t.dragging = t.x >= TRACK_X + 16 && t.x < TRACK_X + TRACK_W - 16 && t.y >= TRACK_Y && t.y < TRACK_Y + 17;
+                t.dragging = onTrack();
+                return;
+            }
+            if ( t.window == SHOP ) {
+                int side;
+                const int r = shopAt( side );
+                if ( r >= 0 && r != ( side ? t.want : t.give ) ) {
+                    ( side ? t.want : t.give ) = r;
+                    t.many = 0;
+                    touchWindow();
+                }
+                t.dragging = most() > 0 && onTrack();
                 return;
             }
             if ( t.window == INN ) {
@@ -942,6 +1073,13 @@ namespace h3
             drawCost( b, worldCost( here(), t.building ), 1, X + 197, Y + 305, 76, 35 );
         }
 
+        void drawThumb( const Band & b )
+        {
+            const Track k = track();
+            const int all = most();
+            put( b, t.slider, 4, k.x + 16 + ( all ? static_cast<int>( static_cast<int64_t>( k.run() ) * t.many / all ) : 0 ), k.y );
+        }
+
         void drawHire( const Band & b )
         {
             constexpr int X = HIRE_X, Y = HIRE_Y;
@@ -972,8 +1110,81 @@ namespace h3
             textMiddle( b, X + 205, Y + 246, s, PAL_WHITE );
             snprintf( s, sizeof s, "%d", t.many );
             textMiddle( b, X + 280, Y + 246, s, PAL_WHITE );
-            const int most = affordable(), run = TRACK_W - 32 - THUMB;
-            put( b, t.slider, 4, TRACK_X + 16 + ( most ? run * t.many / most : 0 ), TRACK_Y );
+            drawThumb( b );
+        }
+
+        /* the game's text with %d and %s in it: what they stand for is put in by turns. It comes from a file, so
+         * it is no format for printf */
+        void fill( char * to, const uint32_t size, const char * text, const char * const * with, int count )
+        {
+            uint32_t k = 0;
+            for ( ; *text && k + 1 < size; ++text )
+                if ( text[0] == '%' && ( text[1] == 'd' || text[1] == 's' ) ) {
+                    for ( const char * p = count-- > 0 ? *with++ : ""; *p && k + 1 < size; )
+                        to[k++] = *p++;
+                    ++text;
+                }
+                else
+                    to[k++] = *text;
+            to[k] = 0;
+        }
+
+        void drawShop( const Band & b )
+        {
+            constexpr int X = SHOP_X, Y = SHOP_Y;
+            textCover( X, Y, t.shop.w + 8, t.shop.h + 8 );
+            t.shop.draw( b, X, Y );
+            shadow( b, X, Y, t.shop.w, t.shop.h );
+            int gives, gets;
+            const int markets = worldMarkets();
+            const bool offer = marketRate( markets, t.give, t.want, gives, gets );
+            char s[256], n[2][16];
+            textMiddle( b, X + 300, Y + 15, t.shopText[SHOP_TITLE], inkYellow, BIG );
+            if ( offer ) {
+                char what[2][32];
+                worldResource( t.want, what[0], sizeof what[0] );
+                worldResource( t.give, what[1], sizeof what[1] );
+                snprintf( n[0], sizeof n[0], "%d", gets );
+                snprintf( n[1], sizeof n[1], "%d", gives );
+                const auto units = []( const int i ) { return t.shopText[i == 1 ? SHOP_UNIT : SHOP_UNITS]; };
+                const char * const with[6] = { n[0], units( gets ), what[0], n[1], units( gives ), what[1] };
+                fill( s, sizeof s, t.shopText[SHOP_OFFER], with, 6 );
+            }
+            else
+                snprintf( s, sizeof s, "%s", t.shopText[t.dealt ? SHOP_DONE : SHOP_HELLO] );
+            textBox( b, X + 316, Y + 48, 256, 75, s, PAL_WHITE );
+            textMiddle( b, X + 158, Y + 141, t.shopText[SHOP_OWN], PAL_WHITE );
+            textMiddle( b, X + 445, Y + 141, t.shopText[SHOP_GOODS], PAL_WHITE );
+            for ( int side = 0; side < 2; ++side ) {
+                int x, y;
+                for ( int r = 0; r < RESOURCES; ++r ) {
+                    shopCell( side, r, x, y );
+                    put( b, t.goods, r, x + 19, y + 9 );
+                    int from, to;
+                    if ( !side )
+                        snprintf( s, sizeof s, "%d", world().have[r] );
+                    else if ( t.give < 0 )
+                        s[0] = 0;
+                    else if ( !marketRate( markets, t.give, r, from, to ) )
+                        snprintf( s, sizeof s, "%s", t.shopText[SHOP_SAME] );
+                    else if ( from == 1 )
+                        snprintf( s, sizeof s, "%d", to );
+                    else
+                        snprintf( s, sizeof s, "%d/%d", to, from );
+                    textMiddle( b, x + 35, y + 49, s, PAL_WHITE );
+                    if ( r == ( side ? t.want : t.give ) )
+                        for ( int i = 1; i < 3; ++i )
+                            frameDraw( b, x - i, y - i, 69 + 2 * i, 66 + 2 * i, inkYellow );
+                }
+                if ( !offer )
+                    continue;
+                x = X + ( side ? 410 : 122 );
+                put( b, t.goods, side ? t.want : t.give, x + 19, Y + 457 );
+                snprintf( s, sizeof s, "%d", t.many * ( side ? gets : gives ) );
+                textMiddle( b, x + 35, Y + 497, s, PAL_WHITE );
+            }
+            drawThumb( b );
+            textMiddle( b, X + 300, Y + 570, t.status, PAL_WHITE );
         }
 
         void drawInn( const Band & b )
@@ -1034,6 +1245,8 @@ namespace h3
                     drawBuild( b );
                 else if ( w == INN )
                     drawInn( b );
+                else if ( w == SHOP )
+                    drawShop( b );
                 else
                     drawHire( b );
             }
@@ -1058,6 +1271,8 @@ namespace h3
             image( t.card, t.facts->creatures );
             image( t.stats, "tpcainfo" );
             loadFaces();
+            static const int lines[SHOP_TEXTS] = { 158, 159, 161, 162, 163, 164, 165, 169, 271 };
+            worldLine( pic, lines, SHOP_TEXTS, t.shopText[0], sizeof t.shopText[0] );
             for ( int i = 0; i < places(); ++i ) {
                 snprintf( name, sizeof name, "%s.def", placeAt( i ).def );
                 t.place[i] = spriteLoad( spr, name );
@@ -1076,7 +1291,7 @@ namespace h3
                          { &t.town, "itpt" },       { &t.large, "twcrport" },   { &t.small, "cprsmall" },  { &t.crest, "crest58" },  { &t.corner, "tsbtns" },
                          { &t.up, "iam014" },       { &t.down, "iam015" },      { &t.okay, "tpmage1" },    { &t.buy30, "ibuy30" },   { &t.no30, "icancel" },
                          { &t.buy32, "iby6432" },   { &t.no32, "icn6432" },     { &t.most, "ircbtns" },    { &t.slider, "igpcrdiv" }, { &t.goods, "resource" },
-                         { &t.hireHero, "tptav01" }, { &t.guild, "tptav02" } };
+                         { &t.hireHero, "tptav01" }, { &t.guild, "tptav02" }, { &t.deal, "tpmrkb" }, { &t.okay32, "iok6432" } };
             for ( const auto & l : list ) {
                 snprintf( name, sizeof name, "%s.def", l.name );
                 if ( !( *l.to = spriteLoad( spr, name ) ) )
@@ -1085,7 +1300,7 @@ namespace h3
             return t.icons != nullptr && spriteLoad( spr, "cradvntr.def" ) != nullptr;
         }
 
-        Image * const images[] = { &t.back, &t.panel, &t.bar, &t.barHigh, &t.hall, &t.yard, &t.build, &t.hire, &t.card, &t.stats, &t.inn,
+        Image * const images[] = { &t.back, &t.panel, &t.bar, &t.barHigh, &t.hall, &t.yard, &t.build, &t.hire, &t.card, &t.stats, &t.inn, &t.shop,
                                    &t.face[0], &t.face[1], &t.face[2], &t.face[3] };
     }
 
@@ -1209,13 +1424,15 @@ namespace h3
             if ( t.inside )
                 act( a );
         }
-        if ( t.dragging && t.window == HIRE ) {
-            const int run = TRACK_W - 32 - THUMB, most = affordable();
-            setMany( ( std::max( 0, std::min( run, x - TRACK_X - 16 - THUMB / 2 ) ) * most + run / 2 ) / run );
+        const bool slides = t.window == HIRE || t.window == SHOP;
+        if ( t.dragging && slides ) {
+            const int run = track().run();
+            const int64_t at = std::max( 0, std::min( run, x - track().x - 16 - THUMB / 2 ) );
+            setMany( static_cast<int>( ( at * most() + run / 2 ) / run ) );
         }
         if ( !held )
             t.dragging = false;
-        if ( wheel && t.window == HIRE )
+        if ( wheel && slides )
             setMany( t.many + wheel );
         if ( moved && !held )
             hover();
@@ -1233,8 +1450,8 @@ namespace h3
 
     void townEnter()
     {
-        if ( t.window == HIRE && !t.many )
-            setMany( affordable() );
+        if ( ( t.window == HIRE || t.window == SHOP ) && !t.many )
+            setMany( most() );
         else if ( t.window != NONE )
             buy();
         else if ( t.view == STREET )
@@ -1249,6 +1466,17 @@ namespace h3
             if ( t.view != STREET )
                 go( STREET );
             openInn();
+        }
+    }
+
+    void townMarket()
+    {
+        if ( !has( MARKETPLACE ) )
+            status( "There is no market in this town" );
+        else if ( t.window == NONE ) {
+            if ( t.view != STREET )
+                go( STREET );
+            openShop();
         }
     }
 

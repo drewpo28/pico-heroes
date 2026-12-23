@@ -1535,6 +1535,58 @@ namespace h3
         list.drop();
     }
 
+    /* The original's table (heroes.thelazy.net, Marketplace): VCMI's formula, but for the rounding of what gold one gets.
+     * h3town checks it */
+    bool marketRate( const int markets, const int give, const int want, int & gives, int & gets )
+    {
+        gives = gets = 0;
+        if ( give == want || give < 0 || want < 0 || give >= RESOURCES || want >= RESOURCES )
+            return false;
+        const auto value = []( const int r ) { return r == GOLD ? 1 : r == WOOD || r == ORE ? 250 : 500; };
+        const int part = std::max( 2, std::min( markets + 1, 10 ) ), g = value( give ), v = value( want ); /* of 20 */
+        if ( want == GOLD ) {
+            gives = 1;
+            gets = ( g * part + ( part == 7 ? 10 : 0 ) ) / 20;
+        }
+        else {
+            gives = ( 2 * 20 * v + g * part ) / ( 2 * g * part );
+            gets = 1;
+        }
+        return true;
+    }
+
+    int worldMarkets()
+    {
+        int n = 0;
+        for ( int i = 0; i < towns; ++i )
+            n += town[i].owner == w.player && town[i].has & bit( MARKETPLACE );
+        return n;
+    }
+
+    bool worldDeal( const int give, const int want, const int times )
+    {
+        int gives, gets;
+        if ( !marketRate( worldMarkets(), give, want, gives, gets ) || times <= 0 || times > w.have[give] / gives )
+            return false;
+        w.have[give] -= gives * times;
+        w.have[want] += gets * times;
+        return true;
+    }
+
+    void worldResource( const int r, char * name, const uint32_t size )
+    {
+        resources.cell( r, 0, name, size );
+    }
+
+    void worldLine( const Lod & texts, const int * lines, const int count, char * to, const uint32_t each )
+    {
+        Text list;
+        list.load( texts, "genrltxt.txt" );
+        for ( int i = 0; i < count; ++i )
+            list.cell( lines[i], 0, to + i * each, each );
+        list.drop();
+    }
+
     uint64_t worldMissing( const Town & t, const int id )
     {
         const TownFacts & f = TOWNS[t.type];

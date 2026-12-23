@@ -150,7 +150,12 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    NOT hw-tested either: scrolling the list of heroes, the next week's offers, the limits of 8 and 16.
    Not there: levels, secondary skills, artifacts, dismissing a hero, the thieves' guild, the map's own
    rumours; the tavern's film is the house itself.
-4. Market, mage guild and spells, blacksmith, shipyard; battles, saves, the AI, sound.
+   The market (`town`): the marketplace's building or B in the town. hw-confirmed 2026-12-23 (DV, 252 MHz): all of
+   one resource sold, the slider's arrows, the deal, the tavern and the market by turns (one of the two
+   pictures is in the memory at a time). The rates are the original's table, by the player's markets;
+   `h3town` checks all nine columns and trades each resource for each. NOT hw-tested: dragging the slider,
+   several markets. Not there: giving to other players, artifacts, the trading posts on the map.
+4. Mage guild and spells, blacksmith, shipyard; battles, saves, the AI, sound.
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

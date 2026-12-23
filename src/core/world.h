@@ -159,6 +159,12 @@ namespace h3
     HireState worldHireState( const Town & t, int offer );
     bool worldHire( int town, int offer );
     void worldRumor( const Lod & texts, char * to, uint32_t size ); /* this week's */
+    /* the market: so many of one resource for so many of another. The more markets, the better; false: the same resource */
+    bool marketRate( int markets, int give, int want, int & gives, int & gets );
+    int worldMarkets(); /* in the player's towns */
+    bool worldDeal( int give, int want, int times );
+    void worldResource( int r, char * name, uint32_t size );
+    void worldLine( const Lod & texts, const int * lines, int count, char * to, uint32_t each ); /* of the game's general texts */
     BuildState worldBuildState( const Town & t, int id );
     const uint16_t * worldCost( const Town & t, int id ); /* by Resource */
     uint64_t worldMissing( const Town & t, int id );      /* what is to be built before */

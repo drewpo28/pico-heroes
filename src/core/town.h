@@ -18,6 +18,7 @@ namespace h3
     void townBack();  /* Esc: out of the window, out of the hall, out of the town */
     void townEnter(); /* Enter: the window's Okay */
     void townTavern(); /* into the tavern, if there is one */
+    void townMarket();
     int townNext();   /* -1: stay, -2: out to the map, else another town is chosen; once */
     bool townSays( const char *& title, const char *& text ); /* something to tell, once */
     const Image & townBar();

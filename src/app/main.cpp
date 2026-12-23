@@ -5,7 +5,7 @@
  * original game; HoMM2 is an image of its own (src/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
  * H the next hero, U the level under, Enter goes, F or F12 figures, Esc the menu; in a town T the
- * tavern. In the list of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
+ * tavern, B the market. In the list of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -626,6 +626,8 @@ namespace
                 h3::townEnter();
             else if ( k == KEY_T )
                 h3::townTavern();
+            else if ( k == KEY_B )
+                h3::townMarket();
             else if ( k == KEY_F || k == KEY_F12 )
                 figures = !figures;
         }

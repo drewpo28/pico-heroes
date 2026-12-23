@@ -56,6 +56,93 @@ namespace
     }
 }
 
+namespace
+{
+    /* the original's table: heroes.thelazy.net, Marketplace */
+    int rates()
+    {
+        using namespace h3;
+        static const struct
+        {
+            uint8_t give, want;
+            uint16_t many[10]; /* gives, and for gold gets; with 1..9 markets and more */
+        } table[] = { { GOLD, WOOD, { 2500, 1667, 1250, 1000, 833, 714, 625, 556, 500, 500 } },
+                      { GOLD, GEMS, { 5000, 3333, 2500, 2000, 1667, 1429, 1250, 1111, 1000, 1000 } },
+                      { WOOD, GOLD, { 25, 37, 50, 62, 75, 88, 100, 112, 125, 125 } },
+                      { SULFUR, GOLD, { 50, 75, 100, 125, 150, 175, 200, 225, 250, 250 } },
+                      { ORE, WOOD, { 10, 7, 5, 4, 3, 3, 3, 2, 2, 2 } },
+                      { WOOD, MERCURY, { 20, 13, 10, 8, 7, 6, 5, 4, 4, 4 } },
+                      { CRYSTAL, ORE, { 5, 3, 3, 2, 2, 1, 1, 1, 1, 1 } },
+                      { GEMS, SULFUR, { 10, 7, 5, 4, 3, 3, 3, 2, 2, 2 } } };
+        int bad = 0;
+        for ( const auto & t : table )
+            for ( int n = 1; n <= 10; ++n ) {
+                int gives, gets;
+                if ( !marketRate( n, t.give, t.want, gives, gets ) || ( t.want == GOLD ? gets : gives ) != t.many[n - 1] || ( t.want == GOLD ? gives : gets ) != 1 )
+                    printf( "WRONG rate: %d for %d with %d markets: %d for %d\n", t.give, t.want, n, gives, gets ), ++bad;
+            }
+        return bad;
+    }
+
+    /* the market is built if it can be, then each resource is traded for each */
+    int market( const h3::Archives &, const int town, const std::string & n )
+    {
+        using namespace h3;
+        const Town & t = worldTown( town );
+        const int64_t before = memoryNow;
+        for ( int day = 0; day < 60 && !( t.has >> MARKETPLACE & 1 ); ++day ) {
+            worldEndTurn();
+            worldBuild( town, MARKETPLACE );
+        }
+        touchAll();
+        if ( !( t.has >> MARKETPLACE & 1 ) )
+            return printf( "  no market\n" ), 0;
+        townBack(); /* the hall or a window */
+        townBack();
+        townNext();
+        int bad = 0, deals = 0;
+        townMarket();
+        bad += !same( "market", -1 );
+        save( n + "-market" );
+        const auto cell = []( const int side, const int r ) {
+            const int at = r == GOLD ? 7 : r;
+            click( 100 + ( side ? 327 : 39 ) + at % 3 * 83 + 30, 3 + 181 + at / 3 * 79 + 30 );
+        };
+        for ( int k = 0; k < 49; ++k ) {
+            const int give = k / 7, want = k % 7;
+            int was[RESOURCES], gives, gets;
+            memcpy( was, world().have, sizeof was );
+            const bool can = marketRate( worldMarkets(), give, want, gives, gets );
+            cell( 0, give );
+            cell( 1, want );
+            const int most = can ? was[give] / gives : 0;
+            townMouse( 0, 0, false, false, 1 ); /* the wheel: one */
+            bad += !same( "market", k );
+            const bool all = k == 13 || k == 20; /* for gold */
+            if ( all )
+                click( 100 + 228 + 30, 3 + 520 + 15 ); /* all */
+            bad += !same( "market", k );
+            if ( most > 0 && all )
+                save( n + "-deal" );
+            click( 100 + 306 + 30, 3 + 520 + 15 );
+            bad += !same( "market", k );
+            const int times = most ? all ? most : 1 : 0;
+            deals += times > 0;
+            for ( int r = 0; r < RESOURCES; ++r )
+                if ( world().have[r] != was[r] - ( times && r == give ? times * gives : 0 ) + ( times && r == want ? times * gets : 0 ) || world().have[r] < 0 )
+                    printf( "  WRONG deal %d for %d: resource %d was %d, is %d\n", give, want, r, was[r], world().have[r] ), ++bad;
+        }
+        while ( world().have[WOOD] < 5 && worldDeal( GOLD, WOOD, 1 ) ) /* for the next town's */
+            ;
+        touchAll();
+        save( n + "-dealt" );
+        townBack();
+        bad += !same( "market closed", 0 );
+        printf( "  market: %d deals of 42, %d markets; memory %+lld KB\n", deals, worldMarkets(), ( (long long)memoryNow - before ) / 1024 );
+        return bad;
+    }
+}
+
 int main( int argc, char ** argv )
 {
     if ( argc < 4 )
@@ -66,7 +153,7 @@ int main( int argc, char ** argv )
     if ( !a.open( argv[1] ) || !h3::swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures )
          || !h3::screenLoad( a, h3::ADVENTURE, argv[2], true ) || !h3::cacheSize( 2048 * 1024 ) )
         return printf( "%s\n", h3::lastError ), 1;
-    int bad = 0;
+    int bad = rates();
     bool done[h3::TOWN_TYPES] = {};
     h3::present( out, band, h3::SCALED, 0, 0, strip, nullptr, 0 );
     save( "map" );
@@ -130,6 +217,7 @@ int main( int argc, char ** argv )
             show();
             save( n + "-yard" );
         }
+        bad += market( a, i, n );
         uint32_t r = 1;
         const auto random = [&]( const int m ) { return int( ( r = r * 1664525 + 1013904223 ) >> 8 ) % m; };
         int said = 0;
