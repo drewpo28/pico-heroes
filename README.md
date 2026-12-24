@@ -4,7 +4,7 @@ Heroes of Might and Magic III on RP2350 boards with 8 MB of PSRAM, a microSD car
 on top of [murr-sdk](https://github.com/rh1tech/murr).
 
 A scenario can be played against the computer: the map, towns, heroes, battles with spells and sieges, the sea, saved games,
-victory and defeat. There is no sound yet, and the computer's heroes cast no spells and do not sail; what else is missing is
+victory and defeat. The right mouse button (a pad's West), held, tells what is under the pointer. There is no sound yet; what else is missing is
 in the plan. A second firmware measures how fast the original's pictures are drawn from a swap file on the card.
 
 - `src/core`: the formats (LOD, DEF, PCX, FNT, H3M), the palette, the sprite swap and cache,
@@ -88,6 +88,7 @@ places with a fight and with a key, events, the grail: `build-host/h3deeds DATA-
 boats, the sea and the spells for the map: `build-host/h3sea DATA-DIR FILE.h3m OUT-DIR`;
 victories and defeats: `build-host/h3ends DATA-DIR FILE.h3m OUT-DIR`;
 the computer players: `build-host/h3rivals DATA-DIR MAPS-DIR FILE.h3m OUT-DIR [DAYS]`;
+wild creatures' tempers: `build-host/h3moods DATA-DIR FILE.h3m OUT-DIR`;
 the high scores and the films: `build-host/h3scores DATA-DIR OUT-DIR`.
 
 ## Licence

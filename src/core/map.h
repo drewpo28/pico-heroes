@@ -146,7 +146,9 @@ namespace h3
         uint16_t phase;  /* so that not all of them move in step; till the game begins a town's own number, or that of the town a random dwelling is like, or the one quests know a monster or a hero by */
         uint16_t amount; /* of a resource (gold in hundreds), of monsters; 0: random; of the grail: how far from there it may be; of an abandoned mine: bits of what it may give */
         uint16_t extra;  /* the number of its Extra, NO_EXTRA */
+        uint8_t temper;  /* of monsters: 0 compliant, friendly, aggressive, hostile, 4 savage; and STAYS_PUT */
     };
+    constexpr uint8_t STAYS_PUT = 8; /* they never flee */
 
     struct Kind
     {

@@ -11,6 +11,7 @@
 
 #include "../src/core/panel.h"
 #include "../src/core/town.h"
+#include "hold.h"
 #include "platform.h"
 
 namespace
@@ -246,6 +247,17 @@ int main( int argc, char ** argv )
         }
         printf( "; 10 s: %u sprites %u KB, %u px a frame\n", h3::stats.pages, h3::stats.pageBytes / 1024, h3::stats.drawnPx / 250 );
         save( n + "-street" );
+        static uint8_t plain[sizeof out];
+        show();
+        memcpy( plain, out, sizeof out );
+        for ( int y = 20, lines = 0; y < 370; y += 25 ) /* the line around what the pointer is on */
+            for ( int x = 10; x < 800; x += 35 ) {
+                h3::townMouse( x, y, false, false, 0 );
+                bad += !same( "a building's line", y * 1000 + x );
+                if ( lines < 40 && memcmp( plain, out, h3::OUT_W * 290 ) && ++lines % 20 == 1 )
+                    save( n + "-line" + std::to_string( lines ) );
+            }
+        h3::townMouse( 5, 590, false, false, 0 );
         for ( int & r : const_cast<h3::World &>( h3::world() ).have )
             r = 50000;
         click( 99, 430 );
@@ -300,6 +312,8 @@ int main( int argc, char ** argv )
             const char *title, *text;
             said += h3::townSays( title, text );
             h3::townNext();
+            if ( k % 60 == 0 )
+                bad += hold( a, out, n, 12, [&]( const int x, const int y, h3::Tip & t ) { return h3::townTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
             if ( random( 200 ) == 0 )
                 h3::worldEndTurn(), h3::touchAll(); /* in the game it is done on the map */
             if ( !same( n.c_str(), k ) ) {

@@ -132,4 +132,11 @@ namespace h3
         t.done = -1;
         return d;
     }
+
+    bool optionsTip( const int x, const int y, Tip & to, const Archives & a )
+    {
+        static const uint16_t lines[OPTION_BOARD] = { 321, 322, 323, 320, 324, 325 };
+        const int i = at( x, y );
+        return i >= 0 && i < OPTION_BOARD && tipHelp( to, a, lines[i] );
+    }
 }

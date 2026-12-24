@@ -1,6 +1,6 @@
 # Plan
 
-State on 2026-12-23: the formats, the four screens and the swap work on DV (hw-confirmed 2026-12-23,
+State on 2026-12-24: the formats, the four screens and the swap work on DV (hw-confirmed 2026-12-23,
 seen as dumps of the picture's memory, not judged on a monitor). The builds for M1 M2 Z0 OL and the
 252 MHz one are NOT hw-tested.
 
@@ -349,7 +349,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    NOT hw-tested: the shipyards' windows, Town Portal's list, whirlpools and what floats, battles on ships, a game saved with a boat, the other spells, other boards.
    Not there: the puzzle's button in the world view (13). Known: with an artifact for flying or walking on water a crossing longer than
    what is left of the day may show no way until the next day.
-10. **The computer players**. **The first part is done** (`rivals.inc`, `world`, `scene`, `battle`): each colour has its turn after the person's: resources and mines,
+10. **The computer players** (done). The first part (`rivals.inc`, `world`, `scene`, `battle`): each colour has its turn after the person's: resources and mines,
     towns that are built up (after a list of wishes) and hire each week, two to five heroes with armies, levels, artifacts and a sight of their own; allies share
     what they see. A hero's way after VCMI's Nullkiller in small: everything he can come to is worth something (as if in gold), over the way to it; what he does not
     know yet is worth something too; he attacks what he can beat, monsters, other players and the person. Their battles are fought by the rules without a picture,
@@ -364,8 +364,23 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     share 0.3 s, the picture stands still for it), 2 s where an ally is seen walking; the view after him and back, the hourglass; a town besieged and lost, the defeat;
     games saved before this stage loaded and gone on with, a new one of 149 KB saved and loaded; a town entered on the XL map (6.5 MB of 8 in use).
     NOT hw-tested: retreat and the book in defence, a victory in defence, other boards.
-    Not there, the second part: the computer's heroes cast nothing in battle nor on the map, do not go to sea (on islands they stay at home) and do not
-    guard their towns on purpose; surrender; creatures that join or flee, Diplomacy; giving to allies.
+    The second part (`wits.cpp`, `rivals.inc`, `world`, `tip`): **the computer's hero casts** in battle, after VCMI's BattleAI in small: each spell is glanced at on a copy
+    of the battle, the best ten are fought on with for a while and compared with the battle without a spell; in shares, the picture goes on. He retreats from what is lost.
+    **Surrender**, for the ransom, with Diplomacy's reduction; who fled or surrendered waits in the tavern. **Wild creatures** fight, flee, join, or ask gold for it, by
+    their temper, the strength before them and Diplomacy, whose third part (fewer levels for the library) is there too.
+    **The sea**: who has nothing left to do on his shore takes a boat that lies there, buys one at a shipyard, or has a shipyard built in a town; at sea he takes what floats
+    and goes ashore near what is worth the most (`Shores`: tiles that one walks between without a fight; 81 KB of PSRAM for the moment only). A player whom the sea was no use stays ashore till the week's end.
+    **The right button** (`tip`; a pad's West): held, it tells of what is under the pointer, on the map, in the panel, the town, battle, book, guild, the hero's and all the trading windows,
+    in the original's own windows for heroes, towns and creatures; let go, it is gone. A building under the pointer in a town has its yellow outline. The body of a building, trees and mountains have their names, as in VCMI.
+    Found on the way and mended: another's hero in a boat was drawn on foot in the person's turn; texts beside a window hid each other.
+    On the PC: `h3moods` (all 159 maps), `h3rivals` 28 days on all 159 maps: nothing wrong, 32 of them sail; on the 29 with the most of it, against the same without the sea, 173 towns
+    instead of 169 and 16.6 % of the map seen instead of 14.3 %. The sanitizers: 4 of these maps, a town, magic, the lists.
+    hw-confirmed 2026-12-24 (DV, 504 MHz): the right button's windows on the map, in a town and in battle in 27 to 63 ms; the outline; a siege defended to the defeat with
+    the computer's play for both, the worst frame 15 ms; a turn of the others 0.2 to 0.3 s on a middle map, 2 to 6 s on Thousand Islands (XL, six of them; the longest share 0.28 s).
+    NOT hw-tested: the real mouse's right button and the pad's (held through the debug probe only), surrender, a spell of the computer's seen on the screen, the creatures' offers, retreat and the book in defence,
+    a computer player's boat seen sailing, other boards.
+    Not there: the computer never surrenders, casts nothing on the map, does not guard its towns on purpose; giving to allies (13); the right button in the main menu,
+    the world view, the high scores and the question at a gate.
 11. **The rest of the rules**: heroes' specialties, the towns' artifact merchants, what creatures cast, special buildings of the towns, the native ground, moving stacks on the hero's screen, formations.
 12. **Sound and music**, the animated water and lava.
 13. Overview of the kingdom, puzzle, quest log, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
@@ -392,13 +407,13 @@ The rules:
 
 | | There is | There is not (stage) |
 |---|---|---|
-| Hero | levels, 26 of 28 skills, artifacts | specialties (11), Diplomacy in full (10), Eagle Eye (11) |
+| Hero | levels, 26 of 28 skills, artifacts | specialties (11), Eagle Eye (11) |
 | Movement | ground, roads, the slowest creature, sea, flying and walking on water | the native ground (11) |
-| Magic | all of battle, all ten of the map, special grounds | the computer's (10) |
+| Magic | all of battle, all ten of the map, special grounds, the computer's in battle | the computer's on the map |
 | Creatures | 25 qualities, wards against magic | hate, fear, stone gaze, blinding, curses, disease, acid, death stare of numbers, rebirth, fire shield, mana drain, casters (genies, ogre magi, pit lords raising demons, enchanters), crystals of the dragons (11) |
-| Battle | walls, towers, moat, machines, tactics | the enemy hero's spells, surrender (10), a quick battle for the person's own (13) |
+| Battle | walls, towers, moat, machines, tactics, the enemy hero's spells, retreat, surrender | a quick battle for the person's own (13) |
 | Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard | Brotherhood of the Sword, stables, fountain of fortune, treasury, Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11) |
-| Players | one person, the others' turns by the computer, allies | their ships and spells, giving resources (10) |
+| Players | one person, the others' turns by the computer, their ships, allies | giving resources (13) |
 | Screens | high scores, world view | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13) |
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps

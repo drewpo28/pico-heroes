@@ -4,6 +4,8 @@
  */
 #include "panel.h"
 
+#include "tip.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -52,21 +54,6 @@ namespace h3
             return n;
         }
 
-        int townFrame( const Town & t )
-        {
-            return ( t.has >> FORT & 1 ? 0 : 18 ) + t.type * 2 + t.built;
-        }
-
-        int hallLevel( const Town & t )
-        {
-            return t.has >> CAPITOL & 1 ? 3 : t.has >> CITY_HALL & 1 ? 2 : t.has >> TOWN_HALL & 1 ? 1 : 0;
-        }
-
-        int fortLevel( const Town & t )
-        {
-            return t.has >> CASTLE & 1 ? 2 : t.has >> CITADEL & 1 ? 1 : t.has >> FORT & 1 ? 0 : 3;
-        }
-
         void put( const Band & b, Sprite * s, const int frame, const int x, const int y )
         {
             if ( s && frame >= 0 && frame < s->frames )
@@ -92,19 +79,6 @@ namespace h3
             if ( was != s.v )
                 touch( x, y, w, h );
             was = s.v;
-        }
-
-        void drawArmy( const Band & b, const Force * army )
-        {
-            static const int16_t cell[ARMY][2] = { { 36, 73 }, { 72, 73 }, { 108, 73 }, { 18, 122 }, { 54, 122 }, { 90, 122 }, { 126, 122 } };
-            for ( int i = 0; i < ARMY; ++i ) {
-                if ( army[i].who == NOBODY || !army[i].many )
-                    continue;
-                put( b, p.army, army[i].who + 2, BOX_X + cell[i][0], BOX_Y + cell[i][1] );
-                char s[8];
-                snprintf( s, sizeof s, "%u", army[i].many );
-                textMiddle( b, BOX_X + cell[i][0] + 17, BOX_Y + cell[i][1] + 32, s, PAL_WHITE );
-            }
         }
 
         /* false: there was nothing new */
@@ -148,7 +122,7 @@ namespace h3
                 put( b, p.forts, fortLevel( t ), BOX_X + 105, BOX_Y + 31 );
                 snprintf( s, sizeof s, "%d", worldTownIncome( t ) );
                 textMiddle( b, BOX_X + 157, BOX_Y + 50, s, PAL_WHITE );
-                drawArmy( b, worldGuard( t ) );
+                armyDraw( b, p.army, BOX_X, BOX_Y, worldGuard( t ), true );
                 return;
             }
             if ( world().now == MOST_HEROES )
@@ -163,7 +137,48 @@ namespace h3
             }
             snprintf( s, sizeof s, "%d", h.mana );
             textMiddle( b, BOX_X + 158, BOX_Y + 90, s, PAL_WHITE );
-            drawArmy( b, h.army );
+            armyDraw( b, p.army, BOX_X, BOX_Y, h.army, true );
+        }
+    }
+
+    int townFrame( const Town & t )
+    {
+        return ( t.has >> FORT & 1 ? 0 : 18 ) + t.type * 2 + t.built;
+    }
+
+    int hallLevel( const Town & t )
+    {
+        return t.has >> CAPITOL & 1 ? 3 : t.has >> CITY_HALL & 1 ? 2 : t.has >> TOWN_HALL & 1 ? 1 : 0;
+    }
+
+    int fortLevel( const Town & t )
+    {
+        return t.has >> CASTLE & 1 ? 2 : t.has >> CITADEL & 1 ? 1 : t.has >> FORT & 1 ? 0 : 3;
+    }
+
+    void armyDraw( const Band & b, Sprite * s, const int x, const int y, const Force * army, const bool exact )
+    {
+        static const int16_t cell[ARMY][2] = { { 36, 73 }, { 72, 73 }, { 108, 73 }, { 18, 122 }, { 54, 122 }, { 90, 122 }, { 126, 122 } };
+        for ( int i = 0; i < ARMY; ++i ) {
+            if ( army[i].who == NOBODY || !army[i].many )
+                continue;
+            if ( s && army[i].who + 2 < s->frames )
+                draw( b, *s, army[i].who + 2, x + cell[i][0], y + cell[i][1] );
+            char n[12];
+            if ( exact )
+                snprintf( n, sizeof n, "%u", army[i].many );
+            else { /* as one tells it from afar; the game says Several for some: two of them would run into each other */
+                static const struct
+                {
+                    uint16_t from;
+                    const char * word;
+                } words[9] = { { 1000, "Legion" }, { 500, "Zounds" }, { 250, "Swarm" }, { 100, "Throng" }, { 50, "Horde" }, { 20, "Lots" }, { 10, "Pack" }, { 5, "Some" }, { 0, "Few" } };
+                int k = 0;
+                while ( army[i].many < words[k].from )
+                    ++k;
+                snprintf( n, sizeof n, "%s", words[k].word );
+            }
+            textMiddle( b, x + cell[i][0] + 17, y + cell[i][1] + 32, n, PAL_WHITE );
         }
     }
 
@@ -415,5 +430,27 @@ namespace h3
         }
         int own[MOST_TOWNS];
         p.first = std::max( 0, std::min( p.first + by, mine( own ) - ROWS ) );
+    }
+
+    bool panelTip( const Archives & a, const int item, Tip & to )
+    {
+        static const uint16_t lines[PANEL_BUTTONS] = { 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 306, 307 };
+        if ( item < 0 )
+            return false;
+        if ( item < PANEL_BUTTONS ) {
+            if ( item == PANEL_SCENARIO ) /* the original has more behind this button */
+                tipHelp( to, a, 372 );
+            else
+                tipHelp( to, a, lines[item] );
+            return true;
+        }
+        const int town = item == PANEL_BOX ? p.chosen : item >= PANEL_TOWN ? item - PANEL_TOWN : -1;
+        const int hero = town >= 0 ? -1 : item == PANEL_BOX ? world().now : item - PANEL_HERO;
+        if ( town < 0 && ( hero < 0 || hero >= world().heroes ) )
+            return false;
+        tipTown( to, town );
+        if ( town < 0 )
+            tipHero( to, world().list[hero] );
+        return true;
     }
 }

@@ -67,6 +67,7 @@ namespace h3
     extern const TownPlace PLACES[];
     extern const TownFacts TOWNS[];
     extern const char CREATURE_DEF[][9]; /* by the creature's number, "": none */
+    const char * creatureGround( int who ); /* the picture behind it in the windows, .pcx */
 
     struct HeroFacts
     {

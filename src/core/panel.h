@@ -45,6 +45,16 @@ namespace h3
     int panelChosen();
     void panelScroll( int by, bool heroes ); /* the list of towns, or the other one */
 
+    /* what a town looks like in itpt.def, itmtls.def and itmcls.def; an army in cprsmall.def as the box below has it,
+     * the box's corner at x, y; exact: else only about how many they are */
+    int townFrame( const Town & t );
+    int hallLevel( const Town & t );
+    int fortLevel( const Town & t );
+    void armyDraw( const Band & b, Sprite * s, int x, int y, const Force * army, bool exact );
+
     /* a hero's portrait, by the hero's id: a name of a picture */
     void portraitName( int id, char * to, uint32_t size, bool large );
+
+    struct Tip;
+    bool panelTip( const Archives & a, int item, Tip & to ); /* the right button's; false: nothing */
 }

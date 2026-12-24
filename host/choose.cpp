@@ -13,6 +13,7 @@
 
 #include "../src/core/paint.h"
 #include "../src/core/scenario.h"
+#include "hold.h"
 #include "platform.h"
 
 namespace
@@ -122,6 +123,7 @@ int main( int argc, char ** argv )
             ++bad;
         }
     }
+    bad += hold( a, out, "choose", 60, [&]( const int x, const int y, h3::Tip & t ) { return h3::scenarioTip( x, y, t, a ); }, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
     printf( "clicked about: %d choices, begun %d times\n", changes, begun );
     h3::scenarioClose();
     h3::cacheSize( 0 );

@@ -180,7 +180,7 @@ namespace h3
         TOLD_LUCK,
         TOLD_DEATH_BLOW,
         TOLD_ROUND,
-        TOLD_CAST,   /* sum: the spell, to: where, from: the hex of the second choice */
+        TOLD_CAST,   /* sum: the spell, to: where, from: the hex of the second choice, killed: whose hero */
         TOLD_CHARM,  /* whom: it is under the spell sum now */
         TOLD_RESIST, /* whom */
         TOLD_RISE,   /* whom: sum of life, killed: how many stood up */
@@ -273,7 +273,7 @@ namespace h3
         int stones;
         int round, now; /* now: whose turn, -1: it is over */
         int winner;     /* -1: not yet */
-        bool fled;
+        bool fled, sold; /* sold: he paid for it, and has his army */
         int8_t morale[2]; /* of the armies, without the creatures' own */
         uint8_t last;     /* the side that went last */
         uint32_t seed;
@@ -295,7 +295,7 @@ namespace h3
         bool act( const Order & o ); /* false: it cannot be done, nothing happened */
         Order think() const;         /* what the computer would do */
         bool canFlee() const { return !side[0].noRetreat && !side[1].noRetreat; }
-        void flee( int who = 0 );    /* the side's hero leaves the field */
+        void flee( int who = 0, bool forGold = false ); /* the side's hero leaves the field */
 
         const Nature & nature( int i ) const
         {
@@ -336,6 +336,7 @@ namespace h3
         /* the damage of i to j: the least and the most */
         void guess( int i, int j, bool shot, int walked, int & low, int & high ) const;
         int spirits( int i ) const; /* its morale */
+        int chance( int i ) const;  /* its luck */
         int left( int side ) const; /* stacks alive, without the guests */
         /* ---- magic: cast.cpp ---- */
         bool under( int i, int id ) const
@@ -358,7 +359,11 @@ namespace h3
         int area( int id, int grade, int hex, uint8_t * to ) const;  /* its hexes: at most 19 */
         int lying( int hex, int side ) const; /* the dead or thinned out one there, -1 */
         int spellDamage( int id, int grade, int side, int j ) const;
+        double spellForce( int id, int g, int s ) const; /* the same before it comes to whom it hurts */
         int spotAt( int hex ) const;
+
+        void dicesOf( int i, int & low, int & high ) const; /* the damage of one of them */
+        int strength( int i, int j, bool shot ) const;      /* its attack against j */
 
     private:
         void open(); /* the first round */
@@ -381,8 +386,6 @@ namespace h3
         void strike( int i, int j, bool shot, int hex, int walked );
         void go( int i, int to );
         /* ---- */
-        void dicesOf( int i, int & low, int & high ) const; /* of one of them */
-        int strength( int i, int j, bool shot ) const;
         bool takes( int id, int grade, int j ) const;
         bool resists( int j );
         void charm( int j, int id, int turns, int grade );
@@ -396,6 +399,16 @@ namespace h3
         void fade(); /* a round is over */
     };
 
+    /* ---- wits.cpp: the computer's hero ---- */
+    struct Cast
+    {
+        uint8_t id, hex, to; /* id 0: none */
+    };
+    void ponderBegin( const Fight & f, bool seen ); /* a spell for the one whose turn it is; seen: more thoroughly */
+    bool ponder( const Fight & f, uint64_t until, Cast & to ); /* true: he has thought it over */
+    bool hopeless( const Fight & f, int me ); /* his hero better leaves */
+
+    bool spellLasts( int id ); /* on a stack, for some rounds */
     int spellMood( int id ); /* 1 for his own, -1 against the enemy, 0: neither */
     int hexNear( int hex, int dir ); /* 0 up and left, then clockwise; -1: none */
     int hexFar( int a, int b );

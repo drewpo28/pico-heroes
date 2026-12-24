@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "scene.h"
+#include "tip.h"
 
 namespace h3
 {
@@ -15,4 +15,5 @@ namespace h3
     void stallKey( char k ); /* \r and 27; l r: the slider */
     bool stallDone();
     bool stallSays( const char *& title, const char *& text ); /* once */
+    bool stallTip( int x, int y, Tip & to ); /* the right button's; false: nothing */
 }

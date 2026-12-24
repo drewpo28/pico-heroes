@@ -74,6 +74,10 @@ namespace h3
         }
     }
 
+    bool spellLasts( const int id )
+    {
+        return magic( id ).way == LASTS;
+    }
     int spellMood( const int id )
     {
         const uint8_t n = magic( id ).traits;
@@ -371,19 +375,26 @@ namespace h3
 
     /* ---- what it does ---- */
 
+    double Fight::spellForce( const int id, const int g, const int s ) const
+    {
+        const Spell & p = worldSpell( id );
+        const double sum = ( side[s].power * p.power + p.effect[g] ) * ( 100 + 5 * side[s].can[SORCERY] ) / 100.0;
+        int more = 0;
+        for ( int k = 0; k < 4; ++k )
+            if ( p.schools >> k & 1 )
+                more = std::max<int>( more, side[s].harm[k] );
+        return sum * ( 100 + more ) / 100;
+    }
+
     int Fight::spellDamage( const int id, const int g, const int s, const int j ) const
     {
         const Spell & p = worldSpell( id );
         const Nature & n = nature( j );
         if ( g == TOWN_MINE )
             return SIEGES[siege.type].hurts;
-        double sum = ( side[s].power * p.power + p.effect[g] ) * ( 100 + 5 * side[s].can[SORCERY] ) / 100.0;
+        double sum = spellForce( id, g, s );
         static const uint8_t from[4] = { FROM_EARTH, FROM_WATER, FROM_FIRE, FROM_AIR };
-        int part = 100, more = 0;
-        for ( int k = 0; k < 4; ++k )
-            if ( p.schools >> k & 1 )
-                more = std::max<int>( more, side[s].harm[k] );
-        sum = sum * ( 100 + more ) / 100;
+        int part = 100;
         for ( int k = 0; k < 4; ++k )
             if ( p.schools >> k & 1 && under( j, from[k] ) )
                 part = std::min( part, effect( j, from[k] ) );
@@ -556,7 +567,7 @@ namespace h3
         for ( int s = 0; s < 2; ++s )
             for ( const auto & o : side[s].opens )
                 if ( o.id ) {
-                    add( TOLD_CAST, -1, -1, NO_HEX, NO_HEX, o.id );
+                    add( TOLD_CAST, -1, -1, NO_HEX, NO_HEX, o.id, s );
                     const bool good = spellMood( o.id ) > 0;
                     for ( int j = 0; j < count; ++j )
                         if ( f[j].many && ( f[j].side == s ) == good && takes( o.id, 3, j ) && ( good || !resists( j ) ) )
@@ -578,7 +589,7 @@ namespace h3
         const int turns = std::max( 1, std::min( hero.power + hero.lasting, 250 ) ), sum = hero.power * s.power + s.effect[g];
         hero.mana -= price( me, id );
         cast[me] = true;
-        add( TOLD_CAST, -1, -1, to, w == WANTS_NOTHING ? static_cast<int>( NO_HEX ) : hex, id );
+        add( TOLD_CAST, -1, -1, to, w == WANTS_NOTHING ? static_cast<int>( NO_HEX ) : hex, id, me );
         uint8_t all[32];
         const auto clear = [&]( const int n ) {
             for ( int k = 0; k < spot[n].hexes && spot[n].id == FORCE_FIELD; ++k )

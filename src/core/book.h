@@ -5,8 +5,7 @@
  */
 #pragma once
 
-#include "fight.h"
-#include "scene.h"
+#include "tip.h"
 
 namespace h3
 {
@@ -20,4 +19,5 @@ namespace h3
     void bookBattle( bool yes ); /* the spells for battles, or for the map */
     bool bookDone();
     bool bookSays( const char *& title, const char *& text ); /* something to tell, once */
+    bool bookTip( int x, int y, Tip & to ); /* the right button's; false: nothing */
 }

@@ -395,12 +395,13 @@ namespace h3
     {
         BATTLE_WON,
         BATTLE_LOST,
-        BATTLE_FLED
+        BATTLE_FLED,
+        BATTLE_SOLD /* surrendered: for worldRansom() he and his army are free */
     };
     const Battle * worldBattle(); /* to be fought now, once; nullptr: none */
     /* how it ended: what is left of the two armies, the experience for it */
     /* mine, theirs and how: the person's */
-    void worldFought( Outcome how, const Force * mine, const Force * theirs, int experience );
+    void worldFought( Outcome how, const Force * mine, const Force * theirs, int experience, Outcome theirHow = BATTLE_LOST ); /* theirHow: when he won */
     /* ---- the end of the game ---- */
     enum Ending : uint8_t
     {
@@ -418,8 +419,10 @@ namespace h3
     };
     int scoreCreature( int points ); /* scores.cpp */
     Result worldResult(); /* as it stands now */
-    void worldMana( int left ); /* the chosen hero's, after a battle */
-    void worldMachines( int left ); /* the same; before worldFought() */
+    /* before worldFought(): the mana that is left to the person's hero and to the other one, his war machines */
+    void worldMana( int left, int theirs = -1 );
+    void worldMachines( int left );
+    int worldRansom( const Hero & h, const Force * army ); /* what his surrender costs */
     int worldNext();                          /* the next one that can still go today, -1 */
     int worldMet();                           /* the chosen one came to this one, once; -1 */
     /* stacks between two heroes: cell 0..6 of the first, 7..13 of the second */
@@ -441,6 +444,17 @@ namespace h3
     bool worldSeen( int x, int y, int z ); /* the player knows the tile; one outside of the map: false */
     void worldLookAround(); /* what is seen from all that the player has: at once for the heroes' steps, this is for any other change */
     void worldName( int x, int y, int z, char * to, uint32_t size ); /* what stands there */
+
+    struct Shows /* the same for one who looks closer */
+    {
+        const Hero * hero;
+        const Town * town;
+        bool close; /* all is known of the two: theirs is the player's side, or a spell shows it */
+        char title[80], text[400];
+    };
+    bool worldTell( const Lod & texts, int x, int y, int z, Shows & to );
+    void worldCell( const Lod & texts, const char * file, int line, int column, char * to, uint32_t size ); /* of a table of the game's */
+    void worldCreatureAbout( const Lod & texts, int who, char * to, uint32_t size ); /* what it can do beside its numbers, "" */
 
     /* ---- towns ---- */
     int worldTowns();

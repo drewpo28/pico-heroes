@@ -138,16 +138,26 @@ namespace h3
         uint32_t fontBytes[LETTERS];
         struct Later /* the texts of the piece being drawn, for after its scaling */
         {
-            static constexpr int TEXTS = 64, CHARS = 2048, COVERS = 24;
-            struct Text
-            {
-                int16_t x, y, from; /* in the output's coordinates; its first letter in chars[] */
-                uint8_t n, colour, font, covers; /* covers: those before it do not hide it */
-            } text[TEXTS];
+            static constexpr int TEXTS = 64, CHARS = 2048, COVERS = 60;
             struct Cover
             {
                 int16_t x0, y0, x1, y1;
+                void set( const int x, const int y, const int w, const int h ) /* of the 800x600 */
+                {
+                    *this = { static_cast<int16_t>( x * 4 / 5 ), static_cast<int16_t>( y * 4 / 5 ), static_cast<int16_t>( ( x + w ) * 4 / 5 ), static_cast<int16_t>( ( y + h ) * 4 / 5 ) };
+                }
+                bool has( const int x, const int y ) const
+                {
+                    return x >= x0 && x < x1 && y >= y0 && y < y1;
+                }
             } cover[COVERS];
+            Cover part; /* what is drawn now is seen only there: a piece beside a window */
+            struct Text
+            {
+                Cover part;
+                int16_t x, y, from; /* in the output's coordinates; its first letter in chars[] */
+                uint8_t n, colour, font, covers; /* covers: those before it do not hide it */
+            } text[TEXTS];
             char chars[CHARS];
             int texts, used, covers;
             int top, end; /* the piece's rows, of the 800x600 */
@@ -1070,6 +1080,19 @@ namespace h3
         touch( x, y, w, h );
     }
 
+    Under sceneOver( const Cover draw, const int x, const int y, const int w, const int h )
+    {
+        const Under was = { cover, window.x, window.y, window.w, window.h, true };
+        sceneWindow( draw, x, y, w, h );
+        return was;
+    }
+
+    void sceneBack( const Under & was )
+    {
+        sceneCover( was.draw );
+        window = { was.x, was.y, was.w, was.h };
+    }
+
     const Image & sceneBar()
     {
         return bar;
@@ -1318,8 +1341,14 @@ namespace h3
         cover = under;
         const auto draw = [&b]( const int x, const int y, const int w, const int h ) {
             const Band p = b.cut( x, y, w, h );
-            if ( p.w && p.h )
-                drawPiece( p );
+            if ( !p.w || !p.h )
+                return;
+            const Later::Cover was = later.part;
+            Later::Cover & c = later.part;
+            c.set( x, y, w, h );
+            c = { std::max( c.x0, was.x0 ), std::max( c.y0, was.y0 ), std::min( c.x1, was.x1 ), std::min( c.y1, was.y1 ) };
+            drawPiece( p );
+            c = was;
         };
         /* what the window hides is not drawn */
         const int right = window.x + window.w, bottom = window.y + window.h;
@@ -1427,6 +1456,7 @@ namespace h3
             later.texts = later.covers = later.used = 0;
             later.top = y;
             later.end = y + h;
+            later.part = { 0, 0, OUT_W, OUT_H };
             later.on = true;
             drawPiece( { band, w, x, y, w, h } );
             later.on = false;
@@ -1642,9 +1672,12 @@ namespace h3
         if ( !f || y >= b.y + b.h || y + f[5] <= b.y )
             return;
         if ( const uint8_t * const own = instead( l ) ) {
+            /* a piece beside a window has only its own: there is not room for all of them in each */
+            if ( x >= b.x + b.w + 5 || x + ( b.w < GAME_W ? textWidth( s, l ) : GAME_W ) + 5 <= b.x )
+                return;
             if ( later.texts < Later::TEXTS && later.used + n <= Later::CHARS && n <= 255 ) {
                 memcpy( later.chars + later.used, s, n );
-                later.text[later.texts++] = { static_cast<int16_t>( x * 4 / 5 ), static_cast<int16_t>( y * 4 / 5 + ( f[5] * 4 / 5 - own[5] + 1 ) / 2 ),
+                later.text[later.texts++] = { later.part, static_cast<int16_t>( x * 4 / 5 ), static_cast<int16_t>( y * 4 / 5 + ( f[5] * 4 / 5 - own[5] + 1 ) / 2 ),
                                               static_cast<int16_t>( later.used ), static_cast<uint8_t>( n ), colour,
                                               static_cast<uint8_t>( smaller( l ) ), static_cast<uint8_t>( later.covers ) };
                 later.used += n;
@@ -1665,9 +1698,13 @@ namespace h3
 
     void textCover( const int x, const int y, const int w, const int h )
     {
-        if ( later.on && later.texts && later.covers < Later::COVERS && y < later.end && y + h > later.top )
-            later.cover[later.covers++] = { static_cast<int16_t>( x * 4 / 5 ), static_cast<int16_t>( y * 4 / 5 ), static_cast<int16_t>( ( x + w ) * 4 / 5 ),
-                                            static_cast<int16_t>( ( y + h ) * 4 / 5 ) };
+        if ( !later.on || !later.texts || later.covers == Later::COVERS || y >= later.end || y + h <= later.top )
+            return;
+        Later::Cover c;
+        c.set( x, y, w, h );
+        c = { std::max( c.x0, later.part.x0 ), std::max( c.y0, later.part.y0 ), std::min( c.x1, later.part.x1 ), std::min( c.y1, later.part.y1 ) };
+        if ( c.x0 < c.x1 && c.y0 < c.y1 )
+            later.cover[later.covers++] = c;
     }
 
     static void drawLater( const Band & b )
@@ -1682,11 +1719,9 @@ namespace h3
                         const uint8_t v = px[( p.y + k - cy ) * w + p.x + j - cx];
                         if ( !v )
                             continue;
-                        bool hidden = false;
-                        for ( int c = t.covers; c < later.covers; ++c ) {
-                            const Later::Cover & o = later.cover[c];
-                            hidden |= p.x + j >= o.x0 && p.x + j < o.x1 && p.y + k >= o.y0 && p.y + k < o.y1;
-                        }
+                        bool hidden = !t.part.has( p.x + j, p.y + k );
+                        for ( int c = t.covers; c < later.covers && !hidden; ++c )
+                            hidden = later.cover[c].has( p.x + j, p.y + k );
                         if ( !hidden )
                             p.px[k * p.stride + j] = v == 255 ? t.colour : PAL_BLACK;
                     }

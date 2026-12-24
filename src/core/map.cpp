@@ -19,6 +19,7 @@ namespace h3
             bool ab, sod;
             bool bad = false;
             uint32_t amount = 0; /* of the object read last */
+            uint8_t temper = 0;
             uint16_t link = 0;   /* its phase, if it has one of its own */
             Extra extra = {};    /* the same, for a town and a hero */
             Map * map = nullptr; /* for its texts */
@@ -587,14 +588,14 @@ namespace h3
             case 164: /* monsters */
                 known();
                 amount = u16();
-                skip( 1 );
+                temper = static_cast<uint8_t>( std::min<uint32_t>( u8(), 4 ) );
                 if ( flag() ) {
                     some = true;
                     said();
                     goods( extra.goods );
                     extra.pack[0] = artifact();
                 }
-                skip( 1 ); /* never flees */
+                temper |= flag() ? STAYS_PUT : 0;
                 amount = std::min<uint32_t>( amount, SAME_AMOUNT - 1 );
                 if ( flag() )
                     amount |= SAME_AMOUNT;
@@ -931,6 +932,7 @@ namespace h3
             t.kind = static_cast<uint16_t>( k );
             t.phase = static_cast<uint16_t>( i * 7 );
             r.amount = 0;
+            r.temper = 0;
             r.link = 0;
             r.extra = {};
             r.some = r.linked = false;
@@ -938,6 +940,7 @@ namespace h3
             if ( r.link || r.linked )
                 t.phase = r.link;
             t.amount = static_cast<uint16_t>( std::min<uint32_t>( r.amount, 65535 ) );
+            t.temper = r.temper;
             t.owner = static_cast<uint8_t>( owner < 8 ? owner : 255 );
             const uint8_t id = kind[k].id;
             const bool more = id == 34 || id == 62 || id == 70 || id == 77 || id == 98 || id == 113 || r.some; /* heroes, towns and witches */

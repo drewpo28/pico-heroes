@@ -13,7 +13,9 @@
 #include "../src/core/book.h"
 #include "../src/core/fight.h"
 #include "../src/core/scene.h"
+#include "hold.h"
 #include "platform.h"
+#include "wild.h"
 
 namespace
 {
@@ -747,10 +749,11 @@ namespace
     }
 
     /* number: also the ground and the way it is played: by clicks at random places, or by the computer */
-    /* from 1000 on the same ones, but the person is the one who is attacked */
+    /* from 1000 on the same ones, but the person is the one who is attacked; from 2000 on he surrenders, if he may */
     void screen( const Archives & a, const int told )
     {
-        const bool defends = told >= 1000;
+        const bool defends = told / 1000 & 1;
+        bool sells = told / 1000 & 2, sold = false;
         const int number = told % 1000;
         Battle w = {};
         FightSide l = {}, r = {};
@@ -807,6 +810,8 @@ namespace
             w.hero = number % 5 == 4 ? nullptr : &chief; /* a garrison alone */
             w.mine = 1;
         }
+        sells &= w.hero && !( defends && siege );
+        const_cast<World &>( world() ).have[GOLD] = 1000000;
         const size_t memory = memoryNow;
         static uint8_t map[sizeof out];
         touchAll();
@@ -820,7 +825,7 @@ namespace
         const size_t peak = memoryPeak;
         touchAll();
         show();
-        const std::string name = "battle" + std::to_string( number );
+        const std::string name = "battle" + std::to_string( told );
         save( name );
         const bool plays = number % 3 != 2;
         const uint32_t drawn = stats.drawnPx;
@@ -828,7 +833,7 @@ namespace
         if ( !plays )
             battleKey( 'a' );
         const char *title, *text;
-        int placed = 0;
+        int placed = 0, his = 0, throws = 0;
         for ( ; battleFight().winner < 0 && steps < 60000; ++steps ) {
             if ( battleFight().arranging && battleWaits() ) {
                 if ( !placed++ ) {
@@ -849,6 +854,14 @@ namespace
                 }
             }
             battleStep( number >= 200 && !siege ? 8 : 16 );
+            if ( sells && steps == 900 && battleFight().winner < 0 ) {
+                battleKey( 's' );
+                const bool asks = battleAsks( title, text );
+                check( asks && !strcmp( title, "Surrender" ) && strstr( text, "gold" ), "his price", number );
+                printf( "    %s\n", text );
+                battleAnswer( asks );
+                sold = asks;
+            }
             if ( battleWaits() && magic && battleHero() && !battleFight().arranging && !battleFight().cast[defends] && !roll( 30 ) ) {
                 const int id = fromBook( a, number, !spells );
                 if ( id >= 0 ) {
@@ -887,24 +900,28 @@ namespace
             show();
             if ( siege && ( steps == 60 || steps == 110 || steps == 150 || steps == 400 ) )
                 save( name + "_s" + std::to_string( steps ) );
+            if ( const Fight & f = battleFight(); f.tells && f.tell[0].what == TOLD_CAST && f.tell[0].killed != defends && ++throws % 40 == 0 && throws < 400 )
+                save( name + "_his" + std::to_string( throws / 40 ) ); /* the other hero casts */
             if ( steps % ( number >= 200 && !siege ? 3 : 7 ) == 0 )
                 same( "the picture of the battle", steps, number );
+            if ( steps % 400 == 90 )
+                bad += hold( a, out, name, 25, [&]( const int x, const int y, h3::Tip & t ) { return battleTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
             if ( steps % 500 == 250 && shots < 9 && !battleWaits() )
                 save( name + "_" + std::to_string( ++shots ) );
         }
         const double part = double( stats.drawnPx - drawn ) / std::max( steps, 1 ) / ( GAME_W * GAME_H ) / ( 1 + 1.0 / 7 );
         check( battleFight().winner >= 0, "the battle ends", number, steps );
-        Outcome how;
+        Outcome how, theirHow;
         static Force mine[ARMY], theirs[ARMY];
         int experience = 0;
-        check( !battleDone( how, mine, theirs, experience ), "it is not over before it is read", number );
+        check( !battleDone( how, theirHow, mine, theirs, experience ), "it is not over before it is read", number );
         for ( int i = 0; i < 1000; ++i )
             battleStep( 16 );
         same( "the result", 0, number );
         save( name + "_end" );
         battleMouse( 580, 540, true, true );
         battleMouse( 580, 540, false, false );
-        check( battleDone( how, mine, theirs, experience ), "the result's button", number );
+        check( battleDone( how, theirHow, mine, theirs, experience ), "the result's button", number );
         int left[2] = {};
         for ( int i = 0; i < ARMY; ++i )
             left[0] += mine[i].who != NOBODY, left[1] += theirs[i].who != NOBODY;
@@ -916,9 +933,12 @@ namespace
                 had += battleFight().f[i].side == defends && ( battleFight().f[i].who == 56 || battleFight().f[i].who == 57 ) ? battleFight().f[i].many : 0;
             check( dead > had || left[0] == ARMY, "necromancy", dead, had );
         }
-        check( how == BATTLE_WON ? left[0] && !left[1] && ( experience > 0 ) == ( !defends || w.hero ) : !left[0] && ( left[1] || magic ), "what is left", left[0], left[1] );
-        printf( "battle %d on %d (%d): %s, %d stacks, %d rounds, %d steps, %d clicks, %d spells, %.0f%% of the picture a step, palette %.1f dB, memory %zu KB at most; aims", number, w.ground,
-                w.field, how == BATTLE_WON ? "won" : "lost", battleFight().count, battleFight().round, steps, clicks, spells, part * 100, palettePsnr(), peak / 1024 );
+        check( theirHow == ( how == BATTLE_WON ? battleFight().fled ? BATTLE_FLED : BATTLE_LOST : BATTLE_WON ) && ( how == BATTLE_SOLD ) == sold, "how it was for both", how, theirHow );
+        for ( int s = 0; s < 2; ++s )
+            his += battleFight().side[s].hero && s != defends && battleFight().side[s].book ? battleMana( true ) : 0;
+        check( how == BATTLE_WON ? left[0] && ( !left[1] || battleFight().fled ) && ( experience > 0 ) == ( !defends || w.hero ) : ( !left[0] != battleFight().fled ) && ( left[1] || magic ), "what is left", left[0], left[1] );
+        printf( "battle %d on %d (%d): %s, %d stacks, %d rounds, %d steps, %d clicks, %d spells, his mana %d, %.0f%% of the picture a step, palette %.1f dB, memory %zu KB at most; aims", number, w.ground,
+                w.field, how == BATTLE_WON ? battleFight().fled ? "won, he fled" : "won" : how == BATTLE_SOLD ? "sold" : "lost", battleFight().count, battleFight().round, steps, clicks, spells, his, part * 100, palettePsnr(), peak / 1024 );
         for ( int i = 0; i < 20; ++i )
             if ( aims[i] )
                 printf( " %d:%d", i, aims[i] );
@@ -937,6 +957,7 @@ namespace
         for ( int round = 0; round < 6; ++round ) {
             if ( !screenLoad( a, ADVENTURE, file, true ) || !worldPlays() )
                 return check( false, "the map is loaded again", round );
+            savages();
             cacheSize( 1024 * 1024 );
             const World & w = world();
             for ( int step = 0; step < 6000 && w.now < MOST_HEROES; ++step ) {

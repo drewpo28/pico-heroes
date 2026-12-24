@@ -153,6 +153,13 @@ namespace h3
             h = t.buttonY + BUTTON_H + 28;
         }
 
+        int pickAt( const int x, const int y )
+        {
+            for ( int i = 0; i < picks(); ++i )
+                if ( std::abs( x - pickX( i ) ) <= picture( i ).fullW / 2 && y >= pickY( i ) && y < pickY( i ) + t.pickH + 24 )
+                    return i;
+            return -1;
+        }
         void choose( const int i )
         {
             if ( i < 0 || i >= picks() || i == t.choice || t.q.all )
@@ -221,9 +228,7 @@ namespace h3
         const int under = buttonAt( x, y );
         const auto look = [] { touch( buttonX( t.armed ), t.buttonY, BUTTON_W, BUTTON_H ); };
         if ( click ) {
-            for ( int i = 0; i < picks(); ++i )
-                if ( std::abs( x - pickX( i ) ) <= picture( i ).fullW / 2 && y >= pickY( i ) && y < pickY( i ) + t.pickH + 24 )
-                    choose( i );
+            choose( pickAt( x, y ) );
             if ( t.armed != NO_BUTTON )
                 look();
             t.armed = under;
@@ -258,5 +263,36 @@ namespace h3
     {
         option = t.answer;
         return t.done;
+    }
+
+    bool askTip( const int x, const int y, Tip & to, const Archives & a )
+    {
+        const int i = pickAt( x, y );
+        if ( i < 0 )
+            return false;
+        const int frame = t.q.picture[i].frame;
+        switch ( t.q.picture[i].set ) {
+        case ASK_ART:
+            tipArt( to, static_cast<uint16_t>( frame ) );
+            return true;
+        case ASK_ABLE:
+            if ( frame < 3 )
+                return false;
+            tipAble( to, frame / 3 - 1, frame % 3 + 1 );
+            return true;
+        case ASK_SPELL:
+            tipSpell( to, a, frame );
+            return true;
+        case ASK_ARMY:
+            if ( frame < 2 || frame - 2 >= FIGHTING )
+                return false;
+            tipBeast( to, frame - 2, 0, nullptr, nullptr );
+            return true;
+        case ASK_RESOURCE:
+            worldResource( frame, to.title, sizeof to.title );
+            return true;
+        default:
+            return false;
+        }
     }
 }

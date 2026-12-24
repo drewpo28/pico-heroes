@@ -14,7 +14,9 @@
 #include "../src/core/doll.h"
 #include "../src/core/stall.h"
 #include "hear.h"
+#include "hold.h"
 #include "platform.h"
+#include "wild.h"
 
 using namespace h3;
 
@@ -123,6 +125,7 @@ namespace
             return check( false, lastError ? lastError : "no window", id );
         touchAll();
         same( "the question", id );
+        bad += hold( a, out, "place" + std::to_string( id ), 12, [&]( const int x, const int y, h3::Tip & t ) { return askTip( x, y, t, a ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
         save( "place" + std::to_string( id ) + "_" + std::to_string( asked[id] ) );
         int option = -1;
         askKey( '\r' );
@@ -164,6 +167,7 @@ namespace
                 return check( false, lastError ? lastError : "no window", id );
             touchAll();
             same( "a place's window", s.kind );
+            bad += hold( a, out, "stall" + std::to_string( s.kind ), 40, [&]( const int x, const int y, h3::Tip & t ) { return stallTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
             if ( !round )
                 save( "stall" + std::to_string( s.kind ) + "_" + std::to_string( number ) );
             const char *title, *text;
@@ -323,11 +327,21 @@ namespace
                         memcpy( left, me().army, sizeof left );
                         worldFought( BATTLE_WON, left, none, 0 );
                     }
-                    if ( worldAsks( a.pictures, q ) ) { /* the answer to the answer */
+                    for ( int more = 0; more < 5 && worldAsks( a.pictures, q ); ++more ) { /* the answer to the answer */
                         check( strlen( q.text ) > 5 && !strchr( q.text, '%' ), "what it says then", id );
                         if ( asked[id] < 3 )
                             window( a, id );
                         ++asked[id];
+                        if ( ( id != 17 && id != 20 ) || t.owner == world().player )
+                            break;
+                        worldAnswer( 0 ); /* an event at its door spoke first */
+                        while ( worldBattle() ) {
+                            Force none[ARMY], left[ARMY];
+                            for ( Force & f : none )
+                                f = { NOBODY, 0 };
+                            memcpy( left, me().army, sizeof left );
+                            worldFought( BATTLE_WON, left, none, 0 );
+                        }
                     }
                 }
                 const Hero & now = me();
@@ -443,6 +457,7 @@ int main( int argc, char ** argv )
     if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !screenLoad( a, ADVENTURE, argv[2], true )
          || !cacheSize( 2048 * 1024 ) )
         return printf( "%s\n", lastError ), 1;
+    savages();
     if ( !worldPlays() )
         return printf( "nobody to play for\n0 wrong\n" ), 0;
     prices();

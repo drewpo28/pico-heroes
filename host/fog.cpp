@@ -15,7 +15,9 @@
 #include "../src/core/save.h"
 #include "../src/core/towns.h"
 #include "hear.h"
+#include "hold.h"
 #include "platform.h"
+#include "wild.h"
 
 using namespace h3;
 
@@ -234,6 +236,8 @@ namespace
                     screenStep( 400 );
                     if ( s % 5 == 1 )
                         same( "the picture after a place" );
+                    if ( s % 20 == 6 )
+                        bad += hold( a, out, "map", 10, [&]( const int x, const int y, h3::Tip & t ) { return mapTip( t, a, x, y ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
                     if ( s == 1 && met[id] == 1 )
                         save( "place" + std::to_string( id ) );
                 }
@@ -287,6 +291,7 @@ int main( int argc, char ** argv )
     if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !screenLoad( a, ADVENTURE, argv[2], true )
          || !cacheSize( 2048 * 1024 ) )
         return printf( "%s\n", lastError ), 1;
+    savages();
     if ( !worldPlays() )
         return printf( "nobody to play for\n0 wrong\n" ), 0;
     if ( world().now >= MOST_HEROES )

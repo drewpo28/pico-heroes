@@ -21,6 +21,7 @@
 #include "fight.h"
 #include "hear.h"
 #include "platform.h"
+#include "wild.h"
 
 using namespace h3;
 
@@ -848,6 +849,7 @@ int main( int argc, char ** argv )
     if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !screenLoad( a, ADVENTURE, argv[2], true )
          || !cacheSize( 2048 * 1024 ) )
         return printf( "%s\n", lastError ), 1;
+    savages();
     if ( !worldPlays() )
         return printf( "nobody to play for\n0 wrong\n" ), 0;
     hearAll( a.pictures );

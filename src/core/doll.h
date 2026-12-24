@@ -8,6 +8,7 @@
 
 namespace h3
 {
+    struct Tip;
     struct Doll
     {
         int hero = 0; /* in world().list */
@@ -23,6 +24,7 @@ namespace h3
     void dollTouch( const Doll & d );
     void dollName( const Doll & d, int at, char * to, uint32_t size ); /* what lies there, "" */
     /* a click there: takes, puts, tells of what is clicked again; false: it does not go there */
+    bool dollTip( const Doll & d, int at, Tip & to ); /* the right button's */
     bool dollClick( Doll * dolls, int count, int which, int at );
     int dollHeld( Sprite *& things ); /* the frame at the pointer; 0: none is */
     int dollFrom();                         /* the place it was on, -1 */

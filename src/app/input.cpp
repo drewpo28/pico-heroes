@@ -148,5 +148,8 @@ void inputPoll( const bool menu )
     const bool held = ( ( mouseHeld | remoteButtons ) & 1 ) || padButton;
     input.click = held && !input.held;
     input.held = held;
+    const bool asks = ( ( mouseHeld | remoteButtons ) & 2 ) || pad & FRANK_PAD_WEST;
+    input.ask = asks && !input.asks;
+    input.asks = asks;
     input.moved = input.x != wasX || input.y != wasY;
 }

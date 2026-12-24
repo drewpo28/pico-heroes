@@ -1,6 +1,8 @@
 /* pico-heroes3 - see doll.h. Places of things on the screen follow VCMI's (GPL-2.0-or-later). SPDX-License-Identifier: GPL-2.0-or-later */
 #include "doll.h"
 
+#include "tip.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -125,6 +127,17 @@ namespace h3
         const uint16_t art = at < WORN && h.worn[at] & ART_LOCK ? h.worn[h.worn[at] & 31] : artAt( h, at );
         if ( art )
             worldArt( art, to, size );
+    }
+
+    bool dollTip( const Doll & d, const int at, Tip & to )
+    {
+        char name[4];
+        dollName( d, at, name, sizeof name );
+        if ( !name[0] )
+            return false;
+        const Hero & h = heroOf( d );
+        tipArt( to, at < WORN && h.worn[at] & ART_LOCK ? h.worn[h.worn[at] & 31] : artAt( h, at ) );
+        return true;
     }
 
     bool dollClick( Doll * dolls, const int count, const int which, const int at )

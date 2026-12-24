@@ -711,4 +711,41 @@ namespace h3
             act( a );
         }
     }
+
+    bool scenarioTip( const int x, const int y, Tip & to, const Archives & a )
+    {
+        const auto in = [x, y]( const int l, const int t, const int w, const int h ) { return x >= l && y >= t && x < l + w && y < t + h; };
+        for ( int i = 0; i < BUTTON_COUNT; ++i ) {
+            const Button & k = BUTTONS[i];
+            if ( !s.button[i] || !in( k.x, k.y, s.button[i]->fullW, s.button[i]->fullH ) )
+                continue;
+            static const uint8_t sorts[6] = { 107, 108, 109, 110, 111, 112 };
+            if ( k.act >= LEVEL && k.act < BEGIN )
+                return tipHelp( to, a, 24 + k.act - LEVEL );
+            if ( k.act >= SORT && k.act < LEVEL )
+                return tipHelp( to, a, sorts[k.act - SORT] );
+            if ( k.act < SORT )
+                return tipHelp( to, a, 54 + k.act - SIZE );
+            return !( k.act == BEGIN && s.games && !s.saves ) && tipHelp( to, a, k.act == BACK ? 105 : s.saves ? 102 : 103 );
+        }
+        if ( !in( LIST_X, ROWS_Y, LIST_W, rows() * ROW_H ) )
+            return false;
+        const int row = s.list.at + ( y - ROWS_Y ) / ROW_H;
+        if ( row >= s.shown )
+            return false;
+        /* a name may be too long for its row; and what the map says of itself, as the card has it for the chosen one */
+        const MapHead & h = headAt( s.order[row] );
+        snprintf( to.title, sizeof to.title, "%s", nameAt( s.order[row] ) );
+        char path[160];
+        MapHead same;
+        snprintf( path, sizeof path, "%s/%s", s.dir, h.file );
+        if ( !mapHead( path, same, to.text, 700 ) )
+            to.text[0] = 0;
+        char * end = to.text;
+        for ( const char * p = to.text; *p; ++p )
+            if ( *p != '\r' )
+                *end++ = *p;
+        *end = 0;
+        return true;
+    }
 }

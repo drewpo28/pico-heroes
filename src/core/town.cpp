@@ -97,6 +97,7 @@ namespace h3
             bool seen[MOST_PLACES];
             int grows;        /* the place of the building that was built just now, -1 */
             uint32_t growMs;
+            int lit;          /* the place the pointer is on: the same line is around it, -1 */
             int growStep;     /* what of it is seen: 0..SOLID it appears, then how the line around it glows */
             uint8_t line[256]; /* the line's colours now */
 
@@ -298,8 +299,10 @@ namespace h3
             else if ( t.window == SMITH || t.window == HARBOUR )
                 touch( SMITH_X, SMITH_Y, SMITH_W + 8, SMITH_H + 8 );
         }
+        void light( int i );
         void openWindow( const Window w )
         {
+            light( -1 );
             touchWindow();
             t.window = w;
             t.armed = NO_ACT;
@@ -308,6 +311,7 @@ namespace h3
         }
         void go( const View v )
         {
+            light( -1 );
             t.window = NONE;
             t.view = v;
             t.armed = NO_ACT;
@@ -601,10 +605,10 @@ namespace h3
         constexpr uint32_t APPEARS = 480, WHITE = 880, YELLOW = 1080, STANDS = 2080, GROW_MS = 40;
         constexpr int SOLID = 16;
 
-        void touchGrowing()
+        void touchLine( const int i )
         {
-            const TownPlace & p = placeAt( t.grows );
-            const Sprite & s = *t.place[t.grows];
+            const TownPlace & p = placeAt( i );
+            const Sprite & s = *t.place[i];
             touch( p.x, p.y, std::max<int>( s.fullW, t.edge.w ), std::min( std::max<int>( s.fullH, t.edge.h ), PANEL_Y - p.y ) );
         }
         void growLook()
@@ -625,13 +629,33 @@ namespace h3
         {
             if ( t.grows < 0 )
                 return;
-            touchGrowing();
+            touchLine( t.grows );
             t.grows = -1;
             t.edge.drop();
+        }
+        /* the line around the building under the pointer, as the original has it; -1: around none */
+        void light( const int i )
+        {
+            if ( i == t.lit || t.grows >= 0 )
+                return;
+            if ( t.lit >= 0 )
+                touchLine( t.lit );
+            t.lit = -1;
+            t.edge.drop();
+            if ( i < 0 || !placeAt( i ).edge[0] )
+                return;
+            char name[24];
+            snprintf( name, sizeof name, "%s.pcx", placeAt( i ).edge );
+            if ( loadWindow( t.edge, name, true ) ) {
+                t.lit = i;
+                touchLine( i );
+            }
+            lastError = nullptr;
         }
         void grow( const int id )
         {
             growEnd();
+            light( -1 );
             for ( int i = 0; i < places(); ++i )
                 if ( t.seen[i] && t.place[i] && placeAt( i ).id == id )
                     t.grows = i;
@@ -661,7 +685,7 @@ namespace h3
             const int was = t.growStep;
             growLook();
             if ( t.growStep != was && t.view == STREET )
-                touchGrowing();
+                touchLine( t.grows );
         }
 
         void buy()
@@ -775,15 +799,20 @@ namespace h3
             return s.frames < 2 ? 0 : 1 + static_cast<int>( ( ms + i * 37u ) / FRAME_MS ) % ( s.frames - 1 );
         }
 
-        int buildingAt( const int x, const int y )
+        int placeUnder( const int x, const int y )
         {
             for ( int i = places() - 1; i >= 0; --i ) {
                 const TownPlace & p = placeAt( i );
                 if ( t.seen[i] && p.id != NOTHING && t.place[i]
                      && ( spriteHit( *t.place[i], 0, x - p.x, y - p.y ) || spriteHit( *t.place[i], frameNow( i, t.ms ), x - p.x, y - p.y ) ) )
-                    return p.id;
+                    return i;
             }
             return -1;
+        }
+        int buildingAt( const int x, const int y )
+        {
+            const int i = placeUnder( x, y );
+            return i < 0 ? -1 : placeAt( i ).id;
         }
 
         int cellAt( const int x, const int y )
@@ -895,9 +924,24 @@ namespace h3
             tell( name, t.says );
         }
 
+        const Hero * leads( const int c ) /* whose the cell is */
+        {
+            const int h = c >= ARMY ? worldVisitor( here() ) : worldKeeper( here() );
+            return h < 0 ? nullptr : &world().list[h];
+        }
+        int boxAt() /* of the hall: a building, -1 */
+        {
+            Box list[20];
+            for ( int i = 0, n = boxes( list ); i < n; ++i )
+                if ( t.x >= list[i].x && t.x < list[i].x + 154 && t.y >= list[i].y && t.y < list[i].y + 92 && list[i].id != NOTHING )
+                    return list[i].id;
+            return -1;
+        }
+
         void hover()
         {
             char s[96] = "";
+            light( t.window == NONE && t.view == STREET && t.y < PANEL_Y ? placeUnder( t.x, t.y ) : -1 );
             if ( t.window == SHOP ) {
                 int side;
                 const int r = shopAt( side );
@@ -910,15 +954,13 @@ namespace h3
             if ( t.window != NONE )
                 return;
             if ( t.view == HALL ) {
-                Box list[20];
-                for ( int i = 0, n = boxes( list ); i < n; ++i )
-                    if ( t.x >= list[i].x && t.x < list[i].x + 154 && t.y >= list[i].y && t.y < list[i].y + 92 && list[i].id != NOTHING ) {
-                        char name[64];
-                        nameOf( list[i].id, name, sizeof name );
-                        static const char * const say[] = { "%s is built", "Build %s", "%s: another building is needed first", "%s: not enough resources",
-                                                            "%s: only one building a day", "%s cannot be built here" };
-                        snprintf( s, sizeof s, say[worldBuildState( here(), list[i].id )], name );
-                    }
+                if ( const int id = boxAt(); id >= 0 ) {
+                    char name[64];
+                    nameOf( id, name, sizeof name );
+                    static const char * const say[] = { "%s is built", "Build %s", "%s: another building is needed first", "%s: not enough resources",
+                                                        "%s: only one building a day", "%s cannot be built here" };
+                    snprintf( s, sizeof s, say[worldBuildState( here(), id )], name );
+                }
             }
             else if ( t.view == STREET && t.y < PANEL_Y ) {
                 const int id = buildingAt( t.x, t.y );
@@ -937,6 +979,35 @@ namespace h3
                     snprintf( s, sizeof s, "%s", worldTown( other ).name );
             }
             status( s );
+        }
+
+        int yardAt() /* a level of the fort's list, -1 */
+        {
+            for ( int i = 0; i < LEVELS; ++i ) {
+                const int x = i == 6 ? 206 : i & 1 ? 404 : 10, y = i == 6 ? 421 : 22 + i / 2 * 133;
+                if ( t.x >= x && t.x < x + 386 && t.y >= y && t.y < y + 126 )
+                    return i;
+            }
+            return -1;
+        }
+
+        void aboutLevel( int level, bool better, Tip & to );
+        /* the right button: a building; who lives there, if it is a dwelling */
+        void aboutBuilding( const int id, Tip & to )
+        {
+            const int level = levelOf( id );
+            if ( level >= 0 ) {
+                aboutLevel( level, id >= DWELLING + LEVELS || upgraded( level ), to );
+                return;
+            }
+            to.kind = Tip::TEXT;
+            worldBuilding( here(), id, to.title, sizeof to.title, to.text, sizeof to.text );
+        }
+        void aboutLevel( const int level, const bool better, Tip & to )
+        {
+            tipBeast( to, t.facts->creature[level][better], 0, nullptr, nullptr );
+            if ( has( DWELLING + level ) )
+                snprintf( to.text, sizeof to.text, "Available: %u, growth: %d a week", here().pool[level], worldGrowth( here(), level ) );
         }
 
         bool onTrack()
@@ -984,26 +1055,19 @@ namespace h3
             if ( t.window != NONE )
                 return;
             if ( t.view == HALL ) {
-                Box list[20];
-                for ( int i = 0, n = boxes( list ); i < n; ++i )
-                    if ( t.x >= list[i].x && t.x < list[i].x + 154 && t.y >= list[i].y && t.y < list[i].y + 92 && list[i].id != NOTHING ) {
-                        char name[64];
-                        if ( worldBuildState( here(), list[i].id ) != BUILT )
-                            openBuild( list[i].id );
-                        else {
-                            worldBuilding( here(), list[i].id, name, sizeof name, t.says, sizeof t.says );
-                            tell( name, t.says );
-                        }
-                        return;
-                    }
+                const int id = boxAt();
+                char name[64];
+                if ( id >= 0 && worldBuildState( here(), id ) != BUILT )
+                    openBuild( id );
+                else if ( id >= 0 ) {
+                    worldBuilding( here(), id, name, sizeof name, t.says, sizeof t.says );
+                    tell( name, t.says );
+                }
                 return;
             }
             if ( t.view == YARD ) {
-                for ( int i = 0; i < LEVELS; ++i ) {
-                    const int x = i == 6 ? 206 : i & 1 ? 404 : 10, y = i == 6 ? 421 : 22 + i / 2 * 133;
-                    if ( t.x >= x && t.x < x + 386 && t.y >= y && t.y < y + 126 )
-                        openHire( i );
-                }
+                if ( const int i = yardAt(); i >= 0 )
+                    openHire( i );
                 return;
             }
             if ( t.y < PANEL_Y ) {
@@ -1057,13 +1121,13 @@ namespace h3
                             if ( when[( c.y + k ) & 3][( c.x + n ) & 3] >= t.growStep )
                                 c.px[k * c.stride + n] = under[k * c.w + n];
                 }
-            if ( moves && t.grows >= 0 && t.growStep > SOLID && t.edge.px ) { /* over all of them */
-                const int ex = x + placeAt( t.grows ).x, ey = y + placeAt( t.grows ).y;
+            if ( const int lined = t.grows >= 0 ? t.grows : t.lit; moves && lined >= 0 && ( t.grows < 0 || t.growStep > SOLID ) && t.edge.px ) { /* over all of them */
+                const int ex = x + placeAt( lined ).x, ey = y + placeAt( lined ).y;
                 const Band c = top.cut( ex, ey, t.edge.w, t.edge.h );
                 for ( int k = 0; c.w && k < c.h; ++k )
                     for ( int n = 0; n < c.w; ++n )
                         if ( const uint8_t v = t.edge.px[( c.y + k - ey ) * t.edge.w + c.x + n - ex]; v != PAL_BLACK )
-                            c.px[k * c.stride + n] = t.line[v];
+                            c.px[k * c.stride + n] = t.grows < 0 ? v : t.line[v];
             }
         }
 
@@ -1568,7 +1632,7 @@ namespace h3
         t.a = &a;
         t.from = t.row = -1;
         t.next = -1;
-        t.grows = -1;
+        t.grows = t.lit = -1;
         t.x = t.y = -1;
         lastError = nullptr;
         if ( !paletteBegin() || !loadAll( a, number ) || !swapSync() ) {
@@ -1781,5 +1845,92 @@ namespace h3
     const Image & townBar()
     {
         return t.bar;
+    }
+
+    bool townTip( const int x, const int y, Tip & to )
+    {
+        t.x = x;
+        t.y = y;
+        const auto in = [x, y]( const int l, const int u, const int w, const int h ) { return x >= l && x < l + w && y >= u && y < u + h; };
+        int side;
+        switch ( t.window ) {
+        case HIRE: {
+            const bool two = upgraded( t.level );
+            for ( int i = 0; i <= two; ++i )
+                if ( in( HIRE_X + 243 - ( two ? 111 : 51 ) + 120 * i, HIRE_Y + 64, 102, 132 ) ) {
+                    aboutLevel( t.level, i, to );
+                    return true;
+                }
+            return false;
+        }
+        case SHOP:
+            if ( const int r = shopAt( side ); r >= 0 ) {
+                worldResource( r, to.title, sizeof to.title );
+                return true;
+            }
+            return false;
+        case INN:
+            for ( int i = 0; i < OFFERS; ++i )
+                if ( in( INN_X + 72 + 90 * i, INN_Y + 299, CELL_W, CELL_H ) && world().offered[i] ) {
+                    tipHero( to, world().offer[i] );
+                    return true;
+                }
+            return false;
+        case SMITH:
+            if ( !in( SMITH_X + 40, SMITH_Y + 60, SMITH_W - 80, 180 ) )
+                return false;
+            tipBeast( to, t.machine, 0, nullptr, nullptr );
+            return true;
+        case NONE:
+            break;
+        default:
+            return false;
+        }
+        if ( t.view == HALL ) {
+            const int id = boxAt();
+            if ( id >= 0 ) {
+                worldBuilding( here(), id, to.title, sizeof to.title, to.text, sizeof to.text );
+                return true;
+            }
+            return tipBar( to, *t.a, x, y, 32, 76, 554 );
+        }
+        if ( t.view == YARD ) {
+            const int level = yardAt();
+            if ( level >= 0 ) {
+                aboutLevel( level, upgraded( level ), to );
+                return true;
+            }
+            return tipBar( to, *t.a, x, y, 32, 76, 554 );
+        }
+        if ( y < PANEL_Y ) {
+            const int id = buildingAt( x, y );
+            if ( id >= 0 )
+                aboutBuilding( id, to );
+            return id >= 0;
+        }
+        const int c = cellAt( x, y ), g = growthAt( x, y ), other = listAt( x, y ), face = faceAt( x, y );
+        if ( face >= 0 ) {
+            if ( heroIn( face ) < 0 )
+                return false;
+            tipHero( to, world().list[heroIn( face )] );
+        }
+        else if ( c >= 0 ) {
+            if ( cell( c ).who == NOBODY )
+                return false;
+            tipBeast( to, cell( c ).who, cell( c ).many, leads( c ), c < ARMY ? worldGuard( here() ) : nullptr );
+        }
+        else if ( g >= 0 )
+            aboutLevel( g, upgraded( g ), to );
+        else if ( other >= 0 )
+            tipTown( to, other );
+        else if ( in( 15, 387, 58, 64 ) )
+            tipTown( to, t.number );
+        else if ( in( 80, 413, 38, 38 ) )
+            aboutBuilding( has( CAPITOL ) ? CAPITOL : has( CITY_HALL ) ? CITY_HALL : has( TOWN_HALL ) ? TOWN_HALL : VILLAGE_HALL, to );
+        else if ( in( 122, 413, 38, 38 ) )
+            aboutBuilding( has( CASTLE ) ? CASTLE : has( CITADEL ) ? CITADEL : FORT, to );
+        else
+            return tipBar( to, *t.a, x, y, 36, 85, 610 );
+        return true;
     }
 }

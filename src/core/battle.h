@@ -5,8 +5,7 @@
  */
 #pragma once
 
-#include "fight.h"
-#include "scene.h"
+#include "tip.h"
 
 namespace h3
 {
@@ -14,21 +13,22 @@ namespace h3
     void battleClose();
     void battleStep( uint32_t ms );
     void battleMouse( int x, int y, bool click, bool held ); /* 800x600 */
-    void battleKey( char k ); /* w wait, d defend, a the computer plays for him, r retreat, c the book, 27 no spell, \r the result is read;
+    void battleKey( char k ); /* w wait, d defend, a the computer plays for him, r retreat, s surrender, c the book, 27 no spell, \r the result is read;
                                 before the battle n the next stack, \r begins */
     constexpr int SPELL_POINTER = 100;
     int battlePointer( int & x, int & y ); /* the frame of crcombat.def, from SPELL_POINTER on of crspell.def, and its point */
     bool battleBook();         /* once: he wants the book; bookOpen() with battleFight() */
     void battleCast( int id ); /* a spell was chosen in it */
-    int battleMana();          /* what is left of it */
+    int battleMana( bool theirs = false ); /* what is left of it */
     int battleMachines();      /* those of the hero that still stand: machineBit() */
-    bool battleAsks( const char *& text );  /* once: shall he retreat? */
+    bool battleAsks( const char *& title, const char *& text ); /* once: shall he retreat, or surrender? */
     void battleAnswer( bool yes );
     bool battleSays( const char *& title, const char *& text ); /* something to tell, once */
     /* it is over and was looked at: what came out of it */
-    bool battleDone( Outcome & how, Force * mine, Force * theirs, int & experience );
+    bool battleDone( Outcome & how, Outcome & theirHow, Force * mine, Force * theirs, int & experience );
     const Fight & battleFight();
     const Hero * battleHero(); /* the person's; nullptr: a town fights without one, or there is no battle */
     int battleSeen( int who ); /* the hex a stack is shown on now; the rules have it at the end of what is told already */
     bool battleWaits(); /* for the player's order */
+    bool battleTip( int x, int y, Tip & to ); /* the right button's; false: nothing */
 }

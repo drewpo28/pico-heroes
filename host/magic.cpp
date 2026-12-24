@@ -10,6 +10,7 @@
 #include "../src/core/book.h"
 #include "../src/core/guild.h"
 #include "../src/core/town.h"
+#include "hold.h"
 #include "platform.h"
 
 namespace
@@ -96,6 +97,7 @@ namespace
                             check( strlen( text ) > 20 && !strchr( text, '{' ), "a spell's text", i ), ++says;
             }
         same( "the guild's picture", number );
+        bad += hold( a, out, "guild", 60, [&]( const int x, const int y, h3::Tip & t ) { return guildTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
         check( says == want, "the spells one can click on", says, want );
         guildMouse( 770, 570, true, true );
         guildMouse( 770, 570, false, false );
@@ -126,6 +128,8 @@ namespace
                 uint8_t told[SPELLS] = {};
                 for ( int p = 0; p < 6; ++p ) {
                     same( "the book", s * 10 + p );
+                    if ( !p )
+                        bad += hold( a, out, "book", 12, [&]( const int x, const int y, h3::Tip & t ) { return bookTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
                     if ( !p && ( s == 4 || s == 0 ) )
                         save( name + ( battle ? "-battle" : "-map" ) + ( s ? "-all" : "-air" ) );
                     for ( int y = 100; y < 380; y += 30 )
@@ -222,7 +226,7 @@ int main( int argc, char ** argv )
             }
             worldEndTurn();
             if ( level && visitor >= 0 )
-                check( w.list[visitor].mana == w.list[visitor].skill[3] * 10, "the spell points after a night" );
+                check( w.list[visitor].mana == worldManaMost( w.list[visitor] ), "the spell points after a night", w.list[visitor].mana, worldManaMost( w.list[visitor] ) );
             if ( t.type == 2 && level == 3 && !( t.has >> SPECIAL_3 & 1 ) ) { /* the Tower's library: one more on each level */
                 const int was = worldScrolls( t, 0 );
                 if ( worldBuild( i, SPECIAL_3 ) )

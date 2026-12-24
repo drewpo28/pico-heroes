@@ -11,7 +11,9 @@
 #include "../src/core/hero.h"
 #include "../src/core/towns.h"
 #include "hear.h"
+#include "hold.h"
 #include "platform.h"
+#include "wild.h"
 
 using namespace h3;
 
@@ -360,6 +362,7 @@ namespace
                 return check( false, lastError ? lastError : "no level" );
             touchAll();
             same( "the new level" );
+            bad += hold( a, out, "level", 12, [&]( const int x, const int y, h3::Tip & t ) { return levelTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
             int choice;
             levelKey( '\r' );
             check( levelDone( choice ) == ( turn > 0 ), "Enter before the choice", turn );
@@ -403,6 +406,7 @@ int main( int argc, char ** argv )
     if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !screenLoad( a, ADVENTURE, argv[2], true )
          || !cacheSize( 2048 * 1024 ) )
         return printf( "%s\n", lastError ), 1;
+    savages();
     if ( !worldPlays() )
         return printf( "nobody to play for\n0 wrong\n" ), 0;
     for ( int i = 0; i < world().heroes; ++i ) {

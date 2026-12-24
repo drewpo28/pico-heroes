@@ -1,6 +1,6 @@
 #!/bin/bash
 # The test driven from the PC through the debug probe, while it runs:
-#   tools/remote.sh ELF move X Y | click X Y | key HID | shot FILE.png
+#   tools/remote.sh ELF move X Y | click X Y | hold X Y | key HID | wait MS | shot FILE.png
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -e
 ELF=$1; shift
@@ -15,6 +15,7 @@ put() { echo "write_memory $R 32 [list $1 $2 $3 $4 [expr {[read_memory [expr {$R
         case $1 in
             move) put "$2" "$3" 0 0; shift 3 ;;
             click) put "$2" "$3" 0 0; echo "sleep 150"; put "$2" "$3" 1 0; echo "sleep 150"; put "$2" "$3" 0 0; echo "sleep 150"; shift 3 ;;
+            hold) put "$2" "$3" 2 0; shift 3 ;; # the right button; move lets it go
             key) echo "set k [read_memory $R 32 2]"; put "[lindex \$k 0]" "[lindex \$k 1]" 0 "$2"; echo "sleep 100"; shift 2 ;;
             wait) echo "sleep $2"; shift 2 ;;
             shot) echo "dump_image $D/f $(sym '^h3screen$') 307200"; echo "dump_image $D/p $(sym '^h3rgb$') 768"; OUT=$2; shift 2 ;;

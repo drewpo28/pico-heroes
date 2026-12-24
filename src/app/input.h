@@ -15,6 +15,7 @@ struct Input
 {
     int x = 400, y = 300; /* of 800x600 */
     bool moved, click, held; /* the left button */
+    bool ask, asks;          /* the right one: it went down now, it is down; on a pad the button to the left */
     int wheel;               /* up is more */
     uint8_t keys[8];
     int keyCount;

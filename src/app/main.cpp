@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <new>
 
 #include "../board/receive.h"
 #include "../board/screen.h"
@@ -472,6 +473,28 @@ namespace
         return ok;
     }
 
+    /* what lies there, for as long as the right button is down */
+    bool tipping;
+    h3::Tip tip FRANK_PSRAM_BSS;
+    void tipShow( const bool there )
+    {
+        if ( !there )
+            return;
+        const uint64_t from = time_us_64();
+        tipping = h3::tipOpen( archives, tip, input.x, input.y );
+        printf( "h3: the right button at %d,%d: %lu ms%s%s\n", input.x, input.y, static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), tipping ? "" : ", ", tipping ? "" : h3::lastError );
+    }
+    /* the rest of the game waits for the button; menu: as inputPoll() has it */
+    void tipControl( const bool menu )
+    {
+        inputPoll( menu );
+        input.keyCount = 0;
+        if ( input.asks )
+            return;
+        h3::tipClose();
+        tipping = false;
+    }
+
     /* a list of scenarios or of games is on the screen, till something is chosen */
     h3::ScenarioDo listRun( const bool toSave )
     {
@@ -483,6 +506,13 @@ namespace
             screenAlive();
             frank_console_poll( nullptr, nullptr );
             const uint64_t now = time_us_64();
+            if ( tipping ) {
+                tipControl( true );
+                last = now;
+                show();
+                sleep_us( 8000 );
+                continue;
+            }
             inputPoll( true );
             for ( int i = 0; i < input.keyCount; ++i ) {
                 const uint8_t k = input.keys[i];
@@ -528,6 +558,11 @@ namespace
             h3::scenarioMouse( input.x, input.y, input.click, input.held, input.wheel );
             h3::scenarioStep( static_cast<uint32_t>( ( now - last ) / 1000 ) );
             last += ( now - last ) / 1000 * 1000;
+            if ( input.ask && to == h3::SCENARIO_STAY ) {
+                input.ask = false;
+                new ( &tip ) h3::Tip();
+                tipShow( h3::scenarioTip( input.x, input.y, tip, archives ) );
+            }
             if ( const h3::ScenarioDo next = h3::scenarioNext(); to == h3::SCENARIO_STAY )
                 to = next;
             show();
@@ -1132,6 +1167,8 @@ namespace
                 h3::battleKey( 'a' );
             else if ( k == KEY_R )
                 h3::battleKey( 'r' );
+            else if ( k == KEY_S )
+                h3::battleKey( 's' );
             else if ( k == KEY_C )
                 h3::battleKey( 'c' );
             else if ( k == KEY_N )
@@ -1143,9 +1180,9 @@ namespace
         const char *title, *text;
         if ( h3::battleSays( title, text ) )
             say( title, text );
-        if ( h3::battleAsks( text ) ) {
+        if ( h3::battleAsks( title, text ) ) {
             bool yes = false;
-            windowed( [&] { yes = !menuAsk( "Retreat", text, "Yes", "No" ); } ); /* 0: the first button */
+            windowed( [&] { yes = !menuAsk( title, text, "Yes", "No" ); } ); /* 0: the first button */
             h3::battleAnswer( yes );
         }
         if ( h3::battleBook() ) {
@@ -1153,17 +1190,17 @@ namespace
             return STAY;
         }
         h3::battleStep( ms );
-        h3::Outcome how;
+        h3::Outcome how, theirHow;
         static h3::Force mine[h3::ARMY], theirs[h3::ARMY];
         int experience;
-        if ( !h3::battleDone( how, mine, theirs, experience ) )
+        if ( !h3::battleDone( how, theirHow, mine, theirs, experience ) )
             return STAY;
         cursor = nullptr;
         fighting = false;
-        h3::worldMana( h3::battleMana() );
+        h3::worldMana( h3::battleMana(), h3::battleMana( true ) );
         h3::worldMachines( h3::battleMachines() );
         h3::battleClose();
-        h3::worldFought( how, mine, theirs, experience );
+        h3::worldFought( how, mine, theirs, experience, theirHow );
         h3::panelChoose( -1 );
         h3::viewHero();
         h3::touchAll();
@@ -1657,6 +1694,25 @@ namespace
         return true;
     }
 
+    void ask()
+    {
+        input.ask = false;
+        const int x = input.x, y = input.y;
+        new ( &tip ) h3::Tip();
+        tipShow( reading       ? h3::bookTip( x, y, tip )
+                 : fighting    ? h3::battleTip( x, y, tip )
+                 : meeting     ? h3::meetTip( x, y, tip )
+                 : inHero      ? h3::heroTip( x, y, tip )
+                 : rising      ? h3::levelTip( x, y, tip )
+                 : asking      ? h3::askTip( x, y, tip, archives )
+                 : dealing     ? h3::stallTip( x, y, tip )
+                 : choosing    ? h3::optionsTip( x, y, tip, archives )
+                 : gating      ? false
+                 : viewing     ? false
+                 : inGuild     ? h3::guildTip( x, y, tip )
+                 : inTown >= 0 ? h3::townTip( x, y, tip )
+                               : !h3::worldTurning() && !h3::world().hero().walking && h3::mapTip( tip, archives, x, y ) );
+    }
     Leave game()
     {
         static const uint8_t black[256][3] = {};
@@ -1679,7 +1735,10 @@ namespace
             const uint64_t now = time_us_64();
             const uint32_t ms = static_cast<uint32_t>( std::min<uint64_t>( ( now - last ) / 1000, 100 ) );
             last += ( now - last ) / 1000 * 1000; /* the rest counts the next time */
-            if ( reading )
+            const bool waits = tipping;
+            if ( tipping )
+                tipControl( false );
+            else if ( reading )
                 bookControl();
             else if ( fighting )
                 to = battleControl( ms );
@@ -1753,6 +1812,8 @@ namespace
                     }
                 }
             }
+            if ( input.ask && to == STAY && !waits )
+                ask();
             const uint64_t t = time_us_64();
             show();
             const uint32_t us = static_cast<uint32_t>( time_us_64() - t );

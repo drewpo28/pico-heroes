@@ -22,7 +22,7 @@ namespace
 {
     uint8_t out[OUT_W * OUT_H], band[GAME_W * BAND_H];
     std::string where;
-    int bad, attacked, won, fled;
+    int bad, attacked, won, fled, sold, hisRuns;
     void check( const bool good, const char * what, const long a = 0, const long b = 0 )
     {
         if ( !good && ++bad < 40 )
@@ -65,11 +65,28 @@ namespace
             for ( Force & k : s[1].army ) /* so that he wins for once */
                 k.many = k.who < CREATURES ? static_cast<uint16_t>( std::min( 60000, k.many * 100 ) ) : 0;
         f.begin( s[0], s[1], b.ground, b.field, b.seed, b.siege );
-        const bool runs = b.hero && !b.siege.fort && ( getenv( "H3_FLEE" ) || attacked % 3 == 0 );
+        const bool may = b.hero && !b.siege.fort, runs = may && ( getenv( "H3_FLEE" ) || attacked % 3 == 0 ), sells = may && !runs && attacked % 3 == 1;
+        int price = 0;
+        ponderBegin( f, false );
         for ( int i = 0; f.winner < 0 && i < 5000; ++i ) {
             f.tells = 0;
-            if ( runs && i == 5 )
+            if ( sells && i == 5 ) {
+                Force now[ARMY];
+                for ( Force & k : now )
+                    k = { NOBODY, 0 };
+                for ( int k = 0; k < f.count; ++k )
+                    if ( f.f[k].side == 1 && !f.f[k].guest && f.f[k].many > f.f[k].risen )
+                        now[f.f[k].slot] = { f.f[k].who, static_cast<uint16_t>( f.f[k].many - f.f[k].risen ) };
+                price = worldRansom( *b.hero, now );
+                if ( price <= world().have[GOLD] )
+                    f.flee( 1, true );
+                else
+                    f.act( f.think() );
+            }
+            else if ( runs && i == 5 )
                 f.flee( 1 );
+            else if ( hopeless( f, 0 ) )
+                f.flee( 0 );
             else
                 f.act( f.think() );
         }
@@ -83,10 +100,20 @@ namespace
                 left[f.f[i].side][f.f[i].slot] = { f.f[i].who, static_cast<uint16_t>( f.f[i].many - f.f[i].risen ) };
         won += f.winner == 1;
         fled += f.fled;
-        const int mana = f.side[1].mana;
-        worldMana( mana );
+        const int gold = world().have[GOLD], id = b.hero ? b.hero->id : 255;
+        sold += f.sold;
+        hisRuns += f.fled && f.winner == 1;
+        worldMana( f.side[1].mana, f.side[0].mana );
         worldMachines( 0 );
-        worldFought( f.winner == 1 ? BATTLE_WON : f.fled ? BATTLE_FLED : BATTLE_LOST, left[1], left[0], 100 );
+        const Outcome lost = f.sold ? BATTLE_SOLD : f.fled ? BATTLE_FLED : BATTLE_LOST;
+        worldFought( f.winner == 1 ? BATTLE_WON : lost, left[1], left[0], 100, f.winner == 1 ? lost : BATTLE_WON );
+        check( world().have[GOLD] == gold - ( f.sold ? price : 0 ) || f.winner == 1, "what was paid", gold - world().have[GOLD], price );
+        if ( f.winner == 0 && f.fled ) {
+            bool waits = false;
+            for ( int i = 0; i < OFFERS; ++i )
+                waits |= world().offered[i] && world().offer[i].id == id && ( !f.sold || !memcmp( world().offer[i].army, left[1], sizeof left[1] ) );
+            check( waits, "he waits in the tavern", id, f.sold );
+        }
     }
 
     std::vector<uint8_t> file;
@@ -331,7 +358,7 @@ int main( int argc, char ** argv )
                 break;
             order();
             if ( !time && ( day == 6 || day == 13 || day + 1 == days ) ) {
-                printf( "day %d: attacked %d times, won %d, fled %d; %d shares, %.1f ms in all, the longest %.1f\n", world().day + 1, attacked, won, fled, shares, spent, longest );
+                printf( "day %d: attacked %d times, won %d, fled %d; paid %d, the other fled %d; %d shares, %.1f ms in all, the longest %.1f\n", world().day + 1, attacked, won, fled, sold, hisRuns, shares, spent, longest );
                 tellAll();
             }
         }

@@ -178,6 +178,16 @@ namespace h3
         return std::max( -3, std::min( side[0].noMorale || side[1].noMorale ? 0 : 3, n + angel - fear ) );
     }
 
+    int Fight::chance( const int i ) const
+    {
+        int n = std::max<int>( nature( i ).luck + ( field == FIELD_CLOVER && temper( f[i].who ) == 0 ? 2 : 0 ) + side[f[i].side].can[LUCK] + side[f[i].side].fortune + effect( i, FORTUNE ) - effect( i, MISFORTUNE ), 0 );
+        n = side[0].noLuck || side[1].noLuck ? 0 : std::min( n, 3 );
+        for ( int k = 0; k < count && n; ++k ) /* the devils' enemies have less of it */
+            if ( f[k].many && f[k].side != f[i].side && nature( k ).luck < 0 )
+                return n - 1;
+        return n;
+    }
+
     int Fight::left( const int s ) const
     {
         int n = 0;
@@ -885,13 +895,7 @@ namespace h3
                 }
         }
         int more = 0;
-        int fortune = std::max<int>( a.luck + ( field == FIELD_CLOVER && temper( f[i].who ) == 0 ? 2 : 0 ) + side[f[i].side].can[LUCK] + side[f[i].side].fortune + effect( i, FORTUNE ) - effect( i, MISFORTUNE ), 0 );
-        fortune = side[0].noLuck || side[1].noLuck ? 0 : std::min( fortune, 3 );
-        for ( int k = 0; k < count && fortune; ++k ) /* the devils' enemies have less of it */
-            if ( f[k].many && f[k].side != f[i].side && nature( k ).luck < 0 ) {
-                --fortune;
-                break;
-            }
+        const int fortune = chance( i );
         if ( fortune > 0 && roll( 24 ) < fortune ) {
             ++more;
             add( TOLD_LUCK, i, -1, 0, 0 );
@@ -1128,11 +1132,12 @@ namespace h3
         return true;
     }
 
-    void Fight::flee( const int who )
+    void Fight::flee( const int who, const bool forGold )
     {
         if ( winner >= 0 || !canFlee() )
             return;
         fled = true;
+        sold = forGold;
         winner = !who;
         now = -1;
         add( TOLD_OVER, -1, -1, 0, 0, winner );

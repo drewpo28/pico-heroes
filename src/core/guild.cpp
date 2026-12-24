@@ -175,4 +175,13 @@ namespace h3
         text = t.says;
         return told;
     }
+
+    bool guildTip( const int x, const int y, Tip & to )
+    {
+        const int id = spellAt( x, y );
+        if ( id >= SPELLS )
+            return tipBar( to, *t.a, x, y, 32, 76, 554 );
+        tipSpell( to, *t.a, id );
+        return true;
+    }
 }

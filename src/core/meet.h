@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "scene.h"
+#include "tip.h"
 
 namespace h3
 {
@@ -13,4 +13,5 @@ namespace h3
     void meetClose();
     void meetMouse( int x, int y, bool click, bool held ); /* 800x600 */
     bool meetDone(); /* Okay was pressed */
+    bool meetTip( int x, int y, Tip & to ); /* the right button's; false: nothing */
 }

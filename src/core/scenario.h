@@ -6,7 +6,7 @@
 #pragma once
 
 #include "save.h"
-#include "scene.h"
+#include "tip.h"
 
 namespace h3
 {
@@ -36,4 +36,5 @@ namespace h3
         SCENARIO_DELETE /* a key of the app's */
     };
     ScenarioDo scenarioNext(); /* once */
+    bool scenarioTip( int x, int y, Tip & to, const Archives & a ); /* the right button's; false: nothing */
 }

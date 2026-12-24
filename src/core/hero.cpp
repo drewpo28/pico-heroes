@@ -126,14 +126,6 @@ namespace h3
         }
 
         /* ---- the hero's screen ---- */
-        int luckOf( const Hero & h )
-        {
-            return std::max( -3, std::min( h.can( LUCK ) + h.gives( GOOD_LUCK ) + h.fortune, h.gives( NO_LUCK ) ? 0 : 3 ) );
-        }
-        int moraleOf( const Hero & h )
-        {
-            return std::max( -3, std::min( armyMorale( h.army, h.gives( GOOD_COMPANY ) ) + h.can( LEADERSHIP ) + h.gives( MORALE ) + h.cheer, h.gives( NO_MORALE ) ? 0 : 3 ) );
-        }
         Box ableBox( const int i )
         {
             return { static_cast<int16_t>( X + ( i & 1 ? 162 : 18 ) ), static_cast<int16_t>( Y + 276 + 48 * ( i / 2 ) ), 138, ICON };
@@ -269,10 +261,10 @@ namespace h3
             else if ( item == SPECIALTY )
                 snprintf( s, N, "%s\n\nThe heroes' specialties do nothing yet in this version.", t.specialty );
             else if ( item == MORALE )
-                snprintf( s, N, "%+d: %+d for the creatures and how they get on, %+d for leadership, %+d by artifacts, %+d by places", moraleOf( h ), armyMorale( h.army, h.gives( GOOD_COMPANY ) ), h.can( LEADERSHIP ),
+                snprintf( s, N, "%+d: %+d for the creatures and how they get on, %+d for leadership, %+d by artifacts, %+d by places", heroMorale( h ), armyMorale( h.army, h.gives( GOOD_COMPANY ) ), h.can( LEADERSHIP ),
                           h.gives( MORALE ), h.cheer );
             else if ( item == LUCK_HERE )
-                snprintf( s, N, "%+d: %+d for the skill, %+d by artifacts, %+d by places", luckOf( h ), h.can( LUCK ), h.gives( GOOD_LUCK ), h.fortune );
+                snprintf( s, N, "%+d: %+d for the skill, %+d by artifacts, %+d by places", heroLuck( h ), h.can( LUCK ), h.gives( GOOD_LUCK ), h.fortune );
             else if ( item == EXPERIENCE ) {
                 if ( h.level < MOST_LEVELS )
                     snprintf( s, N, "Level %u. The next level comes at %d experience: %d more.", h.level, worldExperience( h.level + 1 ), std::max( 0, worldExperience( h.level + 1 ) - h.experience ) );
@@ -308,8 +300,8 @@ namespace h3
             put( b, t.special, h.id, X + 18, Y + 180 );
             textDraw( b, X + 69, Y + 183, "Specialty", inkYellow );
             textDraw( b, X + 69, Y + 203, t.specialty, PAL_WHITE );
-            put( b, t.morale, 3 + moraleOf( h ), X + 181, Y + 182 );
-            put( b, t.luck, 3 + luckOf( h ), X + 239, Y + 182 );
+            put( b, t.morale, 3 + heroMorale( h ), X + 181, Y + 182 );
+            put( b, t.luck, 3 + heroLuck( h ), X + 239, Y + 182 );
             put( b, t.primary, 4, X + 19, Y + 229 );
             textDraw( b, X + 69, Y + 232, "Experience", inkYellow );
             snprintf( s, sizeof s, "%d", h.experience );
@@ -410,6 +402,16 @@ namespace h3
             t.choice = i;
             touch( LX + 20, LY + 310, LW - 40, 140 );
         }
+    }
+
+    int heroLuck( const Hero & h )
+    {
+        return std::max( -3, std::min( h.can( LUCK ) + h.gives( GOOD_LUCK ) + h.fortune, h.gives( NO_LUCK ) ? 0 : 3 ) );
+    }
+
+    int heroMorale( const Hero & h )
+    {
+        return std::max( -3, std::min( armyMorale( h.army, h.gives( GOOD_COMPANY ) ) + h.can( LEADERSHIP ) + h.gives( h3::MORALE ) + h.cheer, h.gives( NO_MORALE ) ? 0 : 3 ) );
     }
 
     bool heroOpen( const Archives & a, const int who )
@@ -583,5 +585,41 @@ namespace h3
     {
         choice = t.choice;
         return t.done;
+    }
+
+    bool heroTip( const int x, const int y, Tip & to )
+    {
+        const int item = itemAt( x, y );
+        const Hero & h = hero();
+        if ( item == NOTHING_HERE )
+            return false;
+        if ( item >= ART_0 )
+            return dollTip( t.doll, item - ART_0, to );
+        if ( item >= HERO_0 && item < HERO_0 + t.count )
+            tipHero( to, world().list[t.list[item - HERO_0]] );
+        else if ( item >= STACK_0 && item < STACK_0 + ARMY )
+            tipBeast( to, h.army[item - STACK_0].who, h.army[item - STACK_0].many, &h, h.army );
+        else if ( item >= ABLE_0 && item < ABLE_0 + ABLE )
+            tipAble( to, h.able[item - ABLE_0].what, h.able[item - ABLE_0].level );
+        else {
+            t.says[0] = 0;
+            tellOf( item );
+            t.told = false;
+            tipText( to, t.title, t.says );
+        }
+        return true;
+    }
+
+    bool levelTip( const int x, const int y, Tip & to )
+    {
+        for ( int i = 0; i < t.rise.choices; ++i )
+            if ( choiceBox( i ).has( x, y ) ) {
+                tipAble( to, t.rise.choice[i].what, t.rise.choice[i].level );
+                return true;
+            }
+        if ( x < LX + 170 || y < LY + 66 || x >= LX + 228 || y >= LY + 130 )
+            return false;
+        tipHero( to, hero() );
+        return true;
     }
 }

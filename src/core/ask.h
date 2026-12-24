@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "scene.h"
+#include "tip.h"
 
 namespace h3
 {
@@ -14,4 +14,5 @@ namespace h3
     void askMouse( int x, int y, bool click, bool held, int wheel = 0 );
     void askKey( char k ); /* u d: a long text */       /* l r: the picture to the left, to the right; \r the tick, 27 the refusal */
     bool askDone( int & option ); /* what worldAnswer() takes */
+    bool askTip( int x, int y, Tip & to, const Archives & a ); /* the right button's; false: nothing */
 }

@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "scene.h"
+#include "tip.h"
 
 namespace h3
 {
@@ -25,4 +25,5 @@ namespace h3
     int townNext();   /* -1: stay, -2: out to the map, -3: into the guild of magic, else another town is chosen; once */
     bool townSays( const char *& title, const char *& text ); /* something to tell, once */
     const Image & townBar();
+    bool townTip( int x, int y, Tip & to ); /* the right button's; false: nothing */
 }

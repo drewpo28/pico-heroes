@@ -4,7 +4,7 @@
  */
 #pragma once
 
-#include "scene.h"
+#include "tip.h"
 
 namespace h3
 {
@@ -24,4 +24,5 @@ namespace h3
     void optionsMouse( int x, int y, bool click, bool held );
     void optionsKey( int byX, int byY, bool enter ); /* the lit one goes, or is pressed */
     int optionsDone(); /* an Option, once; -1 */
+    bool optionsTip( int x, int y, Tip & to, const Archives & a ); /* the right button's; false: nothing */
 }

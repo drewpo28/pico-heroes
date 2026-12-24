@@ -56,6 +56,15 @@ namespace h3
     Cover sceneCover(); /* what is there now */
     /* the same for a window, which hides all that is under it; sceneCover() takes it away */
     void sceneWindow( Cover draw, int x, int y, int w, int h );
+    /* a window over whatever is there, a window too; sceneBack() gives back what sceneOver() has given */
+    struct Under
+    {
+        Cover draw = nullptr;
+        int x = 0, y = 0, w = 0, h = 0;
+        bool there = false;
+    };
+    Under sceneOver( Cover draw, int x, int y, int w, int h );
+    void sceneBack( const Under & was );
     void sceneUnder( const Band & b, Cover under = nullptr ); /* what is seen around the window; under: not the map but that */
     /* before a window is loaded: the cache stays if there is so much memory without it; what is to be given to cacheGive() */
     uint32_t cacheLend( uint32_t need );

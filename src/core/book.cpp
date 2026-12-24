@@ -289,4 +289,25 @@ namespace h3
         text = t.says;
         return told;
     }
+
+    bool bookTip( const int x, const int y, Tip & to )
+    {
+        const auto in = [x, y]( const int l, const int u, const int w, const int h ) { return x >= X + l && x < X + l + w && y >= Y + u && y < Y + u + h; };
+        if ( const int id = spellAt( x, y ); id < SPELLS ) {
+            tipSpell( to, *t.a, id );
+            const size_t n = strlen( to.text );
+            const int hurts = t.fight && worldSpell( id ).power && spellMood( id ) < 0 && id != HYPNOTIZE && t.fight->now >= 0
+                                  ? static_cast<int>( t.fight->spellForce( id, t.fight->grade( t.fight->team( t.fight->now ), id ), t.fight->team( t.fight->now ) ) )
+                                  : 0;
+            if ( hurts > 0 )
+                snprintf( to.text + n, sizeof to.text - n, "\n\nIt does %d damage.", hurts );
+            return true;
+        }
+        static const uint16_t marks[5] = { 454, 457, 455, 456, 458 };
+        for ( int i = 0; i < TABS; ++i )
+            if ( in( 540, MARK_Y[i], 55, 45 ) )
+                return tipHelp( to, *t.a, marks[TAB_AT[i]] );
+        const int line = in( 479, 405, 36, 56 ) ? 460 : in( 221, 405, 36, 56 ) ? 453 : in( 355, 405, 36, 56 ) ? 452 : in( 415, 405, 40, 56 ) ? 459 : in( 97, 77, 33, 39 ) ? 450 : in( 487, 72, 29, 32 ) ? 451 : -1;
+        return line >= 0 && tipHelp( to, *t.a, line );
+    }
 }

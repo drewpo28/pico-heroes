@@ -264,4 +264,30 @@ namespace h3
     {
         return t.done;
     }
+
+    bool meetTip( const int x, const int y, Tip & to )
+    {
+        if ( const int c = cellAt( x, y ); c >= 0 ) {
+            const Force & f = cell( c );
+            if ( f.who == NOBODY )
+                return false;
+            tipBeast( to, f.who, f.many, &hero( c / ARMY ), hero( c / ARMY ).army );
+            return true;
+        }
+        for ( int k = 0; k < 2; ++k ) {
+            const Hero & h = hero( k );
+            if ( x >= FACES_X[k] && x < FACES_X[k] + 58 && y >= FACES_Y && y < FACES_Y + 64 ) {
+                tipHero( to, h );
+                return true;
+            }
+            const int i = x < 32 + 454 * k ? -1 : ( x - 32 - 454 * k ) / 36;
+            if ( y >= 88 && y < 120 && i >= 0 && i < ABLE && h.able[i].level ) {
+                tipAble( to, h.able[i].what, h.able[i].level );
+                return true;
+            }
+            if ( const int at = dollAt( t.doll[k], x, y ); at >= 0 )
+                return dollTip( t.doll[k], at, to );
+        }
+        return false;
+    }
 }

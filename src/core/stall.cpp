@@ -67,7 +67,7 @@ namespace h3
             LESS,
             MORE,
             ALL,
-            PACK,
+            SWEEP,
             SWITCH, /* the altar's other side */
             GUILD,
             HALF, /* a garrison's */
@@ -452,7 +452,7 @@ namespace h3
                 add( SWITCH, t.to[t.arts], 516, 421, !( t.arts ? worldGood( hero() ) : worldEvil( hero() ) ) );
                 add( DEAL, t.deal, t.arts ? 269 : 306, 520, offered() > 0 );
                 if ( t.arts )
-                    add( PACK, t.no, 147, 520, hero().packed > 0 );
+                    add( SWEEP, t.no, 147, 520, hero().packed > 0 );
                 else {
                     add( MOST, t.most, 228, 520, most() > 0 );
                     slider( most() > 0 );
@@ -720,7 +720,7 @@ namespace h3
                 t.half = !t.half;
                 touchWindow();
                 break;
-            case PACK:
+            case SWEEP:
                 layAll( false );
                 touchWindow();
                 break;
@@ -1289,10 +1289,7 @@ namespace h3
                     const int who = dweller( i, many );
                     snprintf( name, sizeof name, "%s.def", CREATURE_DEF[who] );
                     sprite( t.creature[i], name );
-                    for ( int n = 0; n < TOWN_TYPES; ++n )
-                        for ( int l = 0; l < LEVELS; ++l )
-                            if ( TOWNS[n].creature[l][0] == who || TOWNS[n].creature[l][1] == who )
-                                ground = TOWNS[n].creatures;
+                    ground = creatureGround( who );
                 }
                 snprintf( name, sizeof name, "%s.pcx", ground );
                 ok = ok && t.card[0].load( pic, name );
@@ -1467,5 +1464,81 @@ namespace h3
         title = t.title;
         text = t.text;
         return now;
+    }
+
+    bool stallTip( const int x, const int y, Tip & to )
+    {
+        t.mx = x;
+        t.my = y;
+        Button list[BUTTONS];
+        for ( int k = 0, n = buttons( list ); k < n; ++k )
+            if ( x >= list[k].x && y >= list[k].y && x < list[k].x + list[k].s->fullW && y < list[k].y + list[k].s->fullH ) {
+                const uint8_t act = list[k].act;
+                if ( t.is.kind == STALL_ALTAR ) {
+                    const int line = act == OKAY ? 568 : act == DEAL ? ( t.arts ? 584 : 585 ) : act == MOST ? 578 : act == ALL ? ( t.arts ? 571 : 579 ) : act == SWEEP ? 570 : act == SWITCH ? ( t.arts ? 572 : 580 ) : -1;
+                    return line >= 0 && tipHelp( to, *t.a, line );
+                }
+                return t.is.kind == STALL_UNIVERSITY && act == OKAY && tipHelp( to, *t.a, t.want >= 0 ? 631 : 632 );
+            }
+        const Hero & h = hero();
+        int side, many;
+        const int i = cellAt( side );
+        const auto beast = [&]( const Force & f, const Hero * const leader ) {
+            if ( f.who == NOBODY )
+                return false;
+            tipBeast( to, f.who, f.many, leader, nullptr );
+            return true;
+        };
+        if ( t.is.kind == STALL_ALTAR && t.arts ) {
+            if ( const int at = dollAt( t.doll, x, y ); at >= 0 )
+                return dollTip( t.doll, at, to );
+            if ( i >= 0 && t.art[i] )
+                tipArt( to, t.art[i] );
+            return i >= 0 && t.art[i];
+        }
+        if ( i < 0 )
+            return false;
+        switch ( t.is.kind ) {
+        case STALL_FREELANCE:
+            if ( side )
+                break;
+            [[fallthrough]];
+        case STALL_ALTAR:
+        case STALL_FORT:
+            return beast( h.army[i], &h );
+        case STALL_GARRISON:
+            return beast( stands( i ), i < ARMY ? nullptr : &h );
+        case STALL_BLACK:
+            if ( side ) {
+                const int art = worldWare( t.is.thing, i );
+                if ( art )
+                    tipArt( to, static_cast<uint16_t>( art ) );
+                return art;
+            }
+            break;
+        case STALL_UNIVERSITY:
+            if ( t.course[i] >= ABILITIES )
+                return false;
+            tipAble( to, t.course[i], 1 );
+            return true;
+        case STALL_DWELLING:
+            if ( const int who = dweller( i, many ); who < CREATURES ) {
+                tipBeast( to, who, 0, nullptr, nullptr );
+                snprintf( to.text, sizeof to.text, "Available: %d", many );
+                return true;
+            }
+            return false;
+        case STALL_TAVERN:
+            if ( !world().offered[i] )
+                return false;
+            tipHero( to, world().offer[i] );
+            return true;
+        default:
+            break;
+        }
+        if ( !market() )
+            return false;
+        worldResource( i, to.title, sizeof to.title );
+        return true;
     }
 }

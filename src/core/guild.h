@@ -4,7 +4,7 @@
  */
 #pragma once
 
-#include "scene.h"
+#include "tip.h"
 
 namespace h3
 {
@@ -13,4 +13,5 @@ namespace h3
     void guildMouse( int x, int y, bool click, bool held ); /* 800x600 */
     bool guildDone(); /* Okay was pressed */
     bool guildSays( const char *& title, const char *& text ); /* something to tell, once */
+    bool guildTip( int x, int y, Tip & to ); /* the right button's; false: nothing */
 }
