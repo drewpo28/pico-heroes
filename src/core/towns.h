@@ -69,10 +69,25 @@ namespace h3
     extern const char CREATURE_DEF[][9]; /* by the creature's number, "": none */
     const char * creatureGround( int who ); /* the picture behind it in the windows, .pcx */
 
+    enum Craft : uint8_t
+    {
+        CRAFT_NONE,
+        CRAFT_SKILL,   /* 5% of what it gives for each level */
+        CRAFT_BEAST,   /* 5% of its attack and defense for as many levels as its own */
+        CRAFT_FIXED,   /* the same creatures, whatever the level */
+        CRAFT_DRAGONS,
+        CRAFT_SPELL,
+        CRAFT_WEALTH,  /* each day */
+        CRAFT_SPEED,   /* of everybody */
+        CRAFT_BETTER   /* he makes others into these */
+    };
     struct HeroFacts
     {
         uint8_t spell; /* he has a book with it at the start; 255: no book */
         Able able[2]; /* his secondary skills then */
+        Craft craft;  /* what he is a master of, and more so with each level */
+        uint8_t of[2]; /* a skill, a spell, a resource, or a creature and what it becomes */
+        uint8_t attack, defense, harm, quick; /* CRAFT_FIXED, CRAFT_DRAGONS, CRAFT_SPEED */
     };
     extern const HeroFacts HEROES[156];
 }

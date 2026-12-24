@@ -217,7 +217,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    garrison, at the start and weekly: a stand-in until there is a computer player.
    Not there: the computer casts nothing (nor does it for the player), Bloodlust has no picture, what creatures cast (stone
    gaze, curse, poison, blindness, the phoenix...), heroes' specialities and artifacts in the numbers,
-   surrender, creatures that join or flee, sound.
+   surrender, creatures that join or flee (all since stages 4, 10 and 11), sound.
    Levels and secondary skills (`world`; the hero's screen and the level's window are `hero`, in the map's palette): the experience of
    battles and places, the levels by the original's table up to 74, a primary skill and two secondary ones to choose from by the
    chances of the hero's class (`heroes.inc`), wisdom and a school of magic at the latest after so many levels. The map's own skills,
@@ -234,7 +234,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    (opens in 0.45 s) with the new skill, the question about dismissing, the Mercenary Camp, the catapult aimed in a siege that was won.
    NOT hw-tested: the other places and skills, a hero dismissed, the other heroes on the screen, several levels at once.
    On the PC `build-host/h3levels` checks the table, the offers, the skills, the places and both pictures (40 maps, nothing wrong).
-   Not there: heroes' specialties in the numbers, artifacts on the hero's screen, moving stacks there, formations, the University.
+   Not there: heroes' specialties in the numbers, artifacts on the hero's screen, moving stacks there, formations, the University (all there since stages 4, 6 and 11).
    War machines (`fight`, `battle`): ballista, first aid tent, ammo cart, and the catapult in a siege are stacks of one that do not move or
    answer, and can be hit. Those lost in a battle are gone. The ballista (its blow times the hero's attack + 1) and the tent act by
    themselves until the hero has Artillery or First Aid; the cart keeps the shots of all. Bought in a town's blacksmith (S; a visiting
@@ -288,7 +288,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS, the worst frame 2.9 ms while walking): the start of a new game, tiles opening at the hero's steps, the small map,
    the dark's name, saved by the end of a day (38 KB) and loaded. NOT hw-tested: other boards, the places that show more, the lower level, a game of the older format.
    On the PC `h3fog` checks how far each sees, the places, the dark for the pointer, the saves (80 maps, nothing wrong), `h3host` the picture kept while walking.
-   Not there: what other players see, so the cover of darkness only told its text (it does since stage 10; the Necropolis' cover: 11).
+   Not there: what other players see, so the cover of darkness only told its text (it does since stage 10; the Necropolis' cover: 11, done).
 6. **Places without a fight**. **Done**, but for what is named at the end. What a place has is counted from a seed of the game, the week and its number (`mix` in
    `world.cpp`), what was taken lies in its `amount`; numbers and texts are VCMI's and the game's own files. Luck and morale of the swan pond, faerie ring,
    fountains, idol, oasis, rally flag, temple and watering hole last until the next battle (the tomb takes 3 of morale), stables until the week's end; windmill,
@@ -301,7 +301,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    hw-confirmed 2026-12-23 (DV): a game saved before this stage goes on, a shrine, a windmill, joining and hiring at dwellings, a tavern and its hero (a window opens
    in 46 to 138 ms, 125 FPS). NOT hw-tested: the markets', the altar's, the university's and the fort's windows, the other places, other boards.
    On the PC `h3places` puts the hero before each place three times and clicks about in the windows (79 maps, nothing wrong).
-   Not there: the den of thieves (13), the artifact merchants in the towns and selling artifacts (11).
+   Not there: the den of thieves (13), the artifact merchants in the towns and selling artifacts (11, done).
 7. **Places with a fight and with a key**. **Done**, but for what is named at the end. The seven banks, crypt, dragon utopia and pyramid have their guards and their
    treasure by the game's own `crbanks.txt` (the nagas' bank gives sulfur there; gems are the HD mod's), in a battle of theirs: the hero's army in the middle, the
    guards around, no obstacles, no tactics. Who is left after a lost battle waits for the next hero (`Post` in `world.cpp`), so do the troglodytes of an
@@ -315,7 +315,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    the banks' order.
    hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS): the first day's event, a guard of the border, an imp cache lost and won, with its treasure (a window in 48-51 ms,
    the battle in 735), digging where one cannot. NOT hw-tested: the other places of this stage, other boards.
-   Not there: the puzzle and the list of quests (13), what else a grail does in some towns (11).
+   Not there: the puzzle and the list of quests (13), what else a grail does in some towns (11, done).
    With it: a new building appears in the town as in the original (after VCMI: it fades in for half a second, its line glows from white to dark and back, a second more;
    one that takes another's place has the line only), hw-confirmed 2026-12-23 (DV); harpies strike where they flew to and then go home (they were drawn at home for the
    blow; hw-confirmed 2026-12-23, DV); the panel's skills follow the artifacts; the field's lines were written two rows past its picture's memory.
@@ -381,7 +381,22 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     a computer player's boat seen sailing, other boards.
     Not there: the computer never surrenders, casts nothing on the map, does not guard its towns on purpose; giving to allies (13); the right button in the main menu,
     the world view, the high scores and the question at a gate.
-11. **The rest of the rules**: heroes' specialties, the towns' artifact merchants, what creatures cast, special buildings of the towns, the native ground, moving stacks on the hero's screen, formations.
+11. **The rest of the rules** (done). **What creatures do** (`beasts.cpp`): the gazes, curses, poison, disease, blinding, binding, ageing, acid, the death stare, rebirth, fire shields, drained life and mana,
+    fear, hate, regeneration; casters by themselves or told to (genies, ogre magi, faerie dragons with F between a spell and a blow, pit lords raising demons that stay with the army).
+    **Specialties** of all 156 heroes in the numbers (`heroes.inc`), Eagle Eye, Dracon's enchanters and Gelu's sharpshooters, crystals of the dragons, rogues who look, nomads on the sand, no
+    dearer steps on the ground all the creatures come from (an army of neutrals only is at home nowhere, as in VCMI).
+    **Stacks** (`split`): moved, joined, changed and divided with the original's window on the hero's screen, in a town, a garrison and between two heroes; the stack's window with dismissing and
+    upgrading; loose or tight formation, tactics that he can do without.
+    **The towns' special buildings** (`yards.inc`): merchants of artifacts, who buy them too, Magic University, freelancers, Skeleton Transformer, Portal of Summoning in windows over the town;
+    Castle Gate; Mana Vortex, stables, Academy and the four that teach, once for each hero; treasury, Mystic Pond, amplifier, lighthouse, Cover of Darkness each day; in a siege the Brotherhood, the fountain, the clouds,
+    glyphs, obelisk and what a grail adds, the escape tunnel. **Weeks and months** of a creature, the plague, the imps' week, told by the astrologers.
+    Found on the way and mended: over a town a window could find too little memory (the cache of the pictures' pages now waits, and it is tried again).
+    On the PC: `h3rules` (new: weeks, buildings, every hero, ways over all the grounds; 80 maps), `h3town` clicks all the special buildings of all nine towns, also those the map does not have; `h3battle` each creature that does something;
+    all the others as before, nothing wrong; under the sanitizers the new parts, saves and battles.
+    hw-confirmed 2026-12-24 (DV, 504 MHz): a game saved before this stage loaded; the stack's window, the window to divide one (58 ms; closed without dividing), the buttons of the formations seen; with the buildings and the hero put there by the debugger the vortex and the
+    academy with the level after it, the merchants with both sides (0.23 s), the empty portal. RAM 94.24 % on DV.
+    NOT hw-tested: the other buildings, a deal, the gate, the weeks' texts, what creatures cast, other boards (they build).
+    Not there: the wandering creatures of a "month of"; the level a hero gains in a town is told when one leaves it.
 12. **Sound and music**, the animated water and lava.
 13. Overview of the kingdom, puzzle, quest log, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
 
@@ -407,12 +422,12 @@ The rules:
 
 | | There is | There is not (stage) |
 |---|---|---|
-| Hero | levels, 26 of 28 skills, artifacts | specialties (11), Eagle Eye (11) |
-| Movement | ground, roads, the slowest creature, sea, flying and walking on water | the native ground (11) |
+| Hero | levels, all skills, specialties, artifacts | |
+| Movement | ground, roads, the slowest creature, the native ground, sea, flying and walking on water | |
 | Magic | all of battle, all ten of the map, special grounds, the computer's in battle | the computer's on the map |
-| Creatures | 25 qualities, wards against magic | hate, fear, stone gaze, blinding, curses, disease, acid, death stare of numbers, rebirth, fire shield, mana drain, casters (genies, ogre magi, pit lords raising demons, enchanters), crystals of the dragons (11) |
+| Creatures | their qualities, wards against magic, what they do with a blow, casters, crystals of the dragons | |
 | Battle | walls, towers, moat, machines, tactics, the enemy hero's spells, retreat, surrender | a quick battle for the person's own (13) |
-| Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard | Brotherhood of the Sword, stables, fountain of fortune, treasury, Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11) |
+| Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard, all the special ones, weeks and months | creatures that appear in a "month of" |
 | Players | one person, the others' turns by the computer, their ships, allies | giving resources (13) |
 | Screens | high scores, world view | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13) |
 

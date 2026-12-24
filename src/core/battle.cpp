@@ -32,7 +32,8 @@ namespace h3
             GUARD = 4,
             DEATH = 5,
             ATTACK = 11, /* up, straight, down */
-            SHOT = 14
+            SHOT = 14,
+            SPECIAL = 18
         };
         enum Button
         {
@@ -50,6 +51,7 @@ namespace h3
         constexpr int16_t BUTTON_X[BUTTONS] = { 4, 55, 106, 157, 646, 697, 748, 213, 419 };
         constexpr int16_t BUTTON_W[BUTTONS] = { 48, 48, 48, 48, 48, 48, 48, 198, 198 };
         constexpr int BUTTON_Y = 560, BUTTON_H = 36;
+        constexpr int FAERIE = 134, PIT_LORD = 51;
 
         /* what is seen of a stack or of the hero, and what was drawn of it */
         struct Look2
@@ -208,6 +210,8 @@ namespace h3
             Sprite *sight[2], *flies;
             Sprite *laid[4], *blast; /* what lies on the field, and a mine's */
             Sprite * wand;
+            Sprite * omen[SPELLS + BEASTLY][2]; /* what is seen on those whom a creature does something to */
+            bool fists;  /* the faerie dragons are to strike, not to cast */
             Image piece[PIECES], worn[PARTS][2]; /* a siege: whole, then broken a little and wholly; the gate: open and broken */
             uint8_t wall[PARTS];                 /* as they are to be seen now */
             uint8_t stood[FIGHTERS], goes;       /* the hexes where they are seen, and where one goes to */
@@ -224,8 +228,10 @@ namespace h3
             int mouseX, mouseY;
             int armed, over_; /* buttons, -1 */
             char line[2][100], hover[100];
-            char title[40], says[640], ask[200], ending[260];
+            char title[40], says[640], ask[200], ending[420];
             int experience;
+            uint8_t learnt[SPELLS];
+            int spells;
             Force raised; /* by necromancy */
             uint8_t hero0;
             char left[32], right[32];
@@ -278,15 +284,11 @@ namespace h3
         /* whose hero may leave for gold: there is another one to take it */
         bool maySell()
         {
-            return t.own && t.foe && t.fight.canFlee() && !( t.me && t.fight.siege.fort );
+            return t.own && t.foe && t.fight.canFlee( t.me );
         }
         void survivors( const int side, Force * to )
         {
-            for ( int i = 0; i < ARMY; ++i )
-                to[i] = { NOBODY, 0 };
-            for ( int i = 0; i < t.fight.count; ++i )
-                if ( const Fighter & f = t.fight.f[i]; f.side == side && f.many > f.risen && !f.guest )
-                    to[f.slot] = { f.who, static_cast<uint16_t>( f.many - f.risen ) };
+            t.fight.remains( side, to );
         }
 
         const char * nameOf( const int i, const int many )
@@ -402,6 +404,8 @@ namespace h3
             for ( int k = 0; k < CHARMS; ++k )
                 if ( t.fight.f[i].turns[k] )
                     n |= spellMood( SHIELD + k ) < 0 ? 2 : 1;
+            for ( const uint8_t k : t.fight.f[i].ill )
+                n |= k ? 2 : 0;
             return n;
         }
         /* its frame for now; what it was and what it is to be drawn anew, when they differ */
@@ -932,6 +936,21 @@ namespace h3
                 spritesRelease( t.marked );
             t.marked = -1;
         }
+        /* on all whom the blows after this event touch */
+        void onEach( Sprite * const * const p, const bool low, uint32_t from, const uint32_t step )
+        {
+            for ( int e = t.event + 1; e < t.fight.tells && blow( t.fight.tell[e].what ); ++e ) {
+                const Tell & h = t.fight.tell[e];
+                if ( h.what == TOLD_RESIST )
+                    continue;
+                int x, y;
+                const int hex = t.stood[h.whom];
+                corner( hex, x, y );
+                flashAt( p[0], hex, middle( h.whom ) - x, low, from );
+                flashAt( p[1], hex, middle( h.whom ) - x, false, from );
+                from += step;
+            }
+        }
         /* where the spell comes down, from the moment on */
         void sights( const Tell & l, const uint32_t from )
         {
@@ -944,17 +963,7 @@ namespace h3
                     flashAt( p[0], l.to, 0, s.low, from );
             }
             else
-                for ( int e = t.event + 1, n = 0; e < t.fight.tells && blow( t.fight.tell[e].what ); ++e ) {
-                    const Tell & h = t.fight.tell[e];
-                    if ( h.what == TOLD_RESIST )
-                        continue;
-                    int x, y;
-                    const int hex = t.stood[h.whom];
-                    corner( hex, x, y );
-                    const uint32_t when = from + ( l.sum == CHAIN ? 200 * n++ : 0 );
-                    flashAt( p[0], hex, middle( h.whom ) - x, s.low, when );
-                    flashAt( p[1], hex, middle( h.whom ) - x, false, when );
-                }
+                onEach( p, s.low, from, l.sum == CHAIN ? 200 : 0 );
         }
 
         const char * partName( const int p )
@@ -1190,20 +1199,25 @@ namespace h3
                 constexpr uint32_t THROWS = 450; /* when the hero's hand is up */
                 if ( begins ) {
                     const bool right = l.killed;
-                    const char * const name = right ? t.right : t.left;
-                    if ( Actor & hero = right ? t.rival : t.hero; hero.s )
+                    const char * const name = a ? nameOf( l.who, l.many ) : right ? t.right : t.left;
+                    if ( Actor & hero = right ? t.rival : t.hero; !a && hero.s )
                         play( hero, 4, 100 );
+                    if ( a )
+                        play( *a, groupOf( *a, SPECIAL ) ? SPECIAL : groupOf( *a, SHOT + 1 ) ? SHOT + 1 : ATTACK + 1, FRAME_MS );
+                    const char * const verb = a && l.many > 1 ? "cast" : "casts";
                     const int j = l.to < HEXES ? t.fight.at( l.to ) : -1;
-                    if ( j >= 0 && !wideArea( l.sum ) )
-                        say( "%s casts %s on the %s", name, worldSpell( l.sum ).name, nameOf( j, 2 ) );
+                    if ( a && l.sum == ANIMATE_DEAD )
+                        say( "The %s raise%s demons from the dead!", name, l.many > 1 ? "" : "s" );
+                    else if ( j >= 0 && !wideArea( l.sum ) )
+                        say( "%s %s %s on the %s", name, verb, worldSpell( l.sum ).name, nameOf( j, 2 ) );
                     else
-                        say( "%s casts %s", name, worldSpell( l.sum ).name );
+                        say( "%s %s %s", name, verb, worldSpell( l.sum ).name );
                     t.hit = false;
                     t.end = THROWS;
                     if ( t.flies && l.to < HEXES ) {
                         int x, y;
                         corner( l.to, x, y );
-                        t.shot = { true, false, right ? GAME_W - 62 : 62, 60, x + HEX_W / 2, y + ( j >= 0 ? 4 : HEX_H / 2 ), 0, THROWS, THROWS + 450, right, t.flies, 0, 0 };
+                        t.shot = { true, false, a ? middle( l.who ) + HEX_W / 2 : right ? GAME_W - 62 : 62, a ? a->is.y + 210 : 60, x + HEX_W / 2, y + ( j >= 0 ? 4 : HEX_H / 2 ), 0, THROWS, THROWS + 450, right, t.flies, 0, 0 };
                         t.shot.x = -1000; /* not yet */
                         t.end = t.shot.till;
                     }
@@ -1238,6 +1252,42 @@ namespace h3
                 spellDrop();
                 break;
             }
+            case TOLD_KNACK:
+                if ( begins ) {
+                    static const char * const words[BEASTLY] = { "The %s are turned to stone!", "The %s are poisoned!", "The %s are bound and cannot move!", "The %s fall ill", "The %s are paralyzed!",
+                                                                 "The %s grow old!", "", "A bolt of lightning strikes the %s!", "The good spells on the %s are gone", "", "The acid burns the %s: their defense is weaker" };
+                    if ( l.whom >= t.fight.count )
+                        say( "%s cast%s %s", nameOf( l.who, l.many ), l.many == 1 ? "s" : "", worldSpell( l.sum ).name );
+                    else if ( const Tell * const n = next(); n && n->what == TOLD_RESIST )
+                        ;
+                    else if ( l.sum >= SPELLS )
+                        say( words[l.sum - SPELLS], nameOf( l.whom, 2 ) );
+                    else
+                        say( "%s cast%s %s on the %s", nameOf( l.who, t.actor[l.who].is.many ), t.actor[l.who].is.many == 1 ? "s" : "", worldSpell( l.sum ).name, nameOf( l.whom, 2 ) );
+                    onEach( t.omen[l.sum], l.sum == THUNDERBOLT || ( l.sum < SPELLS && SIGHTS[l.sum - QUICKSAND].low ), 0, 0 );
+                    t.end = std::max<uint32_t>( 300, hits( false ) );
+                    for ( int i = 0; i < t.flashes; ++i )
+                        t.end = std::max<uint32_t>( t.end, t.flash[i].s->frames == 1 ? 350 : t.flash[i].each * t.flash[i].s->frames );
+                }
+                flashStep();
+                if ( t.at < t.end )
+                    return false;
+                while ( next() && blow( next()->what ) )
+                    ++t.event;
+                t.flashes = 0;
+                break;
+            case TOLD_LEECH:
+                if ( begins )
+                    say( l.killed ? "%s give%s their hero %d of the enemy's spell points" : "%s drain%s %d spell points of the enemy's hero", nameOf( l.who, l.many ), l.many == 1 ? "s" : "", l.sum );
+                if ( t.at < 300 )
+                    return false;
+                break;
+            case TOLD_FEAR:
+                if ( begins )
+                    say( "The %s %s frozen with fear of the dragon", nameOf( l.who, l.many ), l.many == 1 ? "is" : "are" );
+                if ( t.at < 600 )
+                    return false;
+                break;
             case TOLD_TRAP: {
                 if ( begins ) {
                     say( !l.sum ? t.fight.siege.type == 3 ? "The %s come into the lava" : "The %s come into the moat" : l.sum == QUICKSAND ? "The %s sink into the quicksand" : l.sum == LAND_MINE ? "The %s step on a land mine!" : "The %s are burnt by the wall of fire", nameOf( l.who, 2 ) );
@@ -1272,6 +1322,8 @@ namespace h3
                 break;
             case TOLD_GO:
                 a->hidden = true;
+                if ( t.fight.f[l.who].gone ) /* it became demons */
+                    break;
                 say( "The clone of the %s is no more", nameOf( l.who, 2 ) );
                 break;
             case TOLD_SPOTS:
@@ -1303,35 +1355,16 @@ namespace h3
                 touch( 0, 0, GAME_W, GAME_H );
             }
         }
-        void order( const Order & o )
-        {
-            tellAnew();
-            t.fight.act( o );
-        }
-
-        void spellEnd()
-        {
-            if ( t.spell )
-                touch( 0, 0, GAME_W, GAME_H );
-            t.spell = 0;
-            t.first = NO_HEX;
-        }
-
         Sprite * get( const char * name )
         {
             char s[16];
             snprintf( s, sizeof s, "%s.def", name );
             return spriteLoad( t.a->sprites, s );
         }
-
-        /* all that it needs is loaded, then it is cast */
-        void castNow( const int id, const int hex, const int to )
+        /* the pictures for what happened: newcomers from before on, what creatures do, and the spell that was cast */
+        void dress( const int before )
         {
-            spellEnd();
-            tellAnew();
-            const int before = t.fight.count, by = t.fight.team( t.fight.now ), g = t.fight.grade( by, id );
-            if ( !t.fight.castSpell( id, hex, to ) )
-                return;
+            bool any = before != t.fight.count;
             for ( int i = before; i < t.fight.count; ++i ) {
                 Actor & a = t.actor[i];
                 const int who = t.fight.f[i].who;
@@ -1345,28 +1378,76 @@ namespace h3
                 hold( a );
             }
             readMoves( t.a->pictures, before );
+            const Tell * cast = nullptr;
+            for ( int e = 0; e < t.fight.tells; ++e ) {
+                const Tell & l = t.fight.tell[e];
+                if ( l.what == TOLD_CAST && !cast )
+                    cast = &l;
+                if ( l.what != TOLD_KNACK || t.omen[l.sum][0] )
+                    continue;
+                static const char * const beastly[BEASTLY] = { "", "sp11_", "sp02_", "sp05_", "sp10_", "sp01_", "", "c03spa0", "c05spw", "", "c17spw0" };
+                const char * const first = l.sum < SPELLS ? SIGHTS[l.sum - QUICKSAND].first : beastly[l.sum - SPELLS];
+                const char * const second = l.sum < SPELLS ? SIGHTS[l.sum - QUICKSAND].second : l.sum == THUNDERBOLT ? "c11spa1" : "";
+                any |= first[0] != 0;
+                t.omen[l.sum][0] = first[0] ? get( first ) : nullptr;
+                t.omen[l.sum][1] = second[0] ? get( second ) : nullptr;
+            }
+            if ( cast ) {
+                const int id = cast->sum, hex = cast->to;
+                const Sight & s = SIGHTS[id - QUICKSAND];
+                t.marked = spritesMark();
+                t.sight[0] = s.first[0] ? get( s.first ) : nullptr;
+                t.sight[1] = s.second[0] ? get( s.second ) : nullptr;
+                if ( s.fly[0] && hex < HEXES ) {
+                    const bool beast = cast->who < t.fight.count;
+                    int x, y;
+                    corner( hex, x, y );
+                    char name[9];
+                    strcpy( name, s.fly );
+                    char & last = name[strlen( name ) - 1];
+                    const int from = beast ? middle( cast->who ) + HEX_W / 2 : cast->killed ? GAME_W - 62 : 62, high = beast ? t.actor[cast->who].is.y + 210 : 60;
+                    const double a = std::atan2( std::abs( double( x + HEX_W / 2 - from ) ), double( std::max( 1, y + 4 - high ) ) ); /* from straight down */
+                    if ( last == '0' )
+                        last = a >= 1.5 ? '0' : a >= 1.2 ? '1' : a >= 0.9 ? '2' : a >= 0.6 ? '3' : '4';
+                    else
+                        strcat( name, "0" );
+                    t.flies = get( name );
+                }
+                any = true;
+            }
+            if ( any )
+                swapSync();
+        }
+        void order( const Order & o )
+        {
+            tellAnew();
+            const int before = t.fight.count;
+            t.fight.act( o );
+            dress( before );
+        }
+
+        void spellEnd()
+        {
+            if ( t.spell )
+                touch( 0, 0, GAME_W, GAME_H );
+            t.spell = 0;
+            t.first = NO_HEX;
+        }
+
+        /* all that it needs is loaded, then it is cast */
+        void castNow( const int id, const int hex, const int to )
+        {
+            spellEnd();
+            tellAnew();
+            const int before = t.fight.count, g = t.fight.grade( t.fight.team( t.fight.now ), id );
+            if ( !t.fight.castSpell( id, hex, to ) )
+                return;
             if ( id <= FIRE_WALL ) {
                 t.laid[id - QUICKSAND] = get( id == QUICKSAND ? "c17spe1" : id == LAND_MINE ? "c09spf1" : id == FIRE_WALL ? "c07spf61" : g > 1 ? "c15spe10" : "c15spe1" );
                 if ( id == LAND_MINE )
                     t.blast = get( "c09spf3" );
             }
-            const Sight & s = SIGHTS[id - QUICKSAND];
-            t.marked = spritesMark();
-            t.sight[0] = s.first[0] ? get( s.first ) : nullptr;
-            t.sight[1] = s.second[0] ? get( s.second ) : nullptr;
-            if ( s.fly[0] && hex < HEXES ) {
-                int x, y;
-                corner( hex, x, y );
-                char name[9];
-                strcpy( name, s.fly );
-                char & last = name[strlen( name ) - 1];
-                const double a = std::atan2( double( by ? GAME_W - 62 - x - HEX_W / 2 : x + HEX_W / 2 - 62 ), double( std::max( 1, y + 4 - 60 ) ) ); /* from straight down */
-                if ( last == '0' )
-                    last = a >= 1.5 ? '0' : a >= 1.2 ? '1' : a >= 0.9 ? '2' : a >= 0.6 ? '3' : '4';
-                else
-                    strcat( name, "0" );
-                t.flies = get( name );
-            }
+            dress( before );
             swapSync();
         }
 
@@ -1405,20 +1486,26 @@ namespace h3
             if ( t.spell ) {
                 const bool second = t.first != NO_HEX;
                 if ( at < 0 && ( t.spell == RESURRECTION || t.spell == ANIMATE_DEAD || t.spell == SACRIFICE ) && !second )
-                    a.about = f.lying( hex, 0 );
+                    a.about = f.lying( hex, t.me );
                 if ( !( second ? f.aimsNext( t.spell, t.first, hex ) : f.aims( t.spell, hex ) ) )
                     return;
                 a.act = true;
                 a.frame = static_cast<uint8_t>( SPELL_POINTER + t.clock / 80 % std::max<int>( t.wand->frames, 1 ) );
                 a.order.to = static_cast<uint8_t>( hex );
                 if ( f.wants( t.spell ) == WANTS_HEX )
-                    a.hexes = static_cast<uint8_t>( f.area( t.spell, f.grade( 0, t.spell ), hex, a.area ) );
+                    a.hexes = static_cast<uint8_t>( f.area( t.spell, f.grade( t.me, t.spell ), hex, a.area ) );
                 else if ( at < 0 )
                     a.area[a.hexes++] = static_cast<uint8_t>( hex );
                 return;
             }
             if ( at >= 0 && f.canHeal( at ) ) {
                 a = { 17, true, { DO_HEAL, 0, static_cast<uint8_t>( hex ) }, at, -1, -1, 0, {} };
+                return;
+            }
+            if ( !( t.fists && f.f[now].who == FAERIE ) && f.canTrick( hex ) ) {
+                a = { static_cast<uint8_t>( SPELL_POINTER + t.clock / 80 % std::max<int>( t.wand->frames, 1 ) ), true, { DO_TRICK, 0, static_cast<uint8_t>( hex ) }, at >= 0 ? at : f.lying( hex, t.me ), -1, -1, 0, {} };
+                if ( at < 0 )
+                    a.area[a.hexes++] = static_cast<uint8_t>( hex );
                 return;
             }
             if ( at >= 0 && !f.foe( now, at ) ) {
@@ -1500,6 +1587,15 @@ namespace h3
                 snprintf( s, sizeof s, "Aim the catapult: choose a part of the walls" );
             else if ( a.act && a.order.what == DO_HEAL )
                 snprintf( s, sizeof s, "Apply first aid to the %s", nameOf( a.about, 2 ) );
+            else if ( a.act && a.order.what == DO_TRICK ) {
+                const int id = f.trickSpell( f.now ), who = f.f[f.now].who;
+                if ( who == PIT_LORD )
+                    snprintf( s, sizeof s, "Raise %d demons out of the %s", f.demons( a.about ), nameOf( a.about, 2 ) );
+                else if ( who == FAERIE )
+                    snprintf( s, sizeof s, "Cast a spell on the %s (F: attack them)", nameOf( a.about, 2 ) );
+                else
+                    snprintf( s, sizeof s, "Cast %s on the %s", id ? worldSpell( id ).name : "a spell", nameOf( a.about, 2 ) );
+            }
             else if ( a.act && a.order.what == DO_PICK )
                 snprintf( s, sizeof s, "Place the %s", nameOf( a.about, 2 ) );
             else if ( a.act && a.order.what == DO_MOVE )
@@ -1557,7 +1653,10 @@ namespace h3
                 n += snprintf( t.says + n, sizeof t.says - n, ", shots %u", o.shots );
             n += snprintf( t.says + n, sizeof t.says - n, "\nMorale %+d%s%s", t.fight.spirits( i ), o.defends ? ", defends" : "", o.waited && !o.acted ? ", waits" : "" );
             if ( o.rays )
-                n += snprintf( t.says + n, sizeof t.says - n, "\nDisrupting Ray: defense -%d", o.rays );
+                n += snprintf( t.says + n, sizeof t.says - n, "\nDefense -%d for the whole battle", o.rays );
+            for ( int k = 0; k < ILLS; ++k )
+                if ( o.ill[k] )
+                    n += snprintf( t.says + n, sizeof t.says - n, o.ill[k] == 255 ? "\n%s" : "\n%s: %d round%s", worldSpell( STONE_GAZE + k ).name, o.ill[k], o.ill[k] == 1 ? "" : "s" );
             for ( int k = 0; k < CHARMS && n < static_cast<int>( sizeof t.says ) - 60; ++k )
                 if ( o.turns[k] == 255 )
                     n += snprintf( t.says + n, sizeof t.says - n, "\n%s", worldSpell( SHIELD + k ).name );
@@ -1579,6 +1678,7 @@ namespace h3
             const char * const name = t.me ? t.right : t.left;
             t.experience = won && t.own ? worldLearnt( *t.own, t.experience ) : 0;
             t.raised = { NOBODY, 0 };
+            t.spells = won && t.own ? eagleEye( f, t.me, *t.own, t.learnt ) : 0;
             const int skill = f.side[t.me].can[NECROMANCY], cloak = f.side[t.me].betterDead;
             if ( ( skill || cloak ) && won ) {
                 static const uint8_t DEAD[4] = { SKELETON, 58, 60, 64 }; /* with the cloak: walking dead, wights, liches */
@@ -1587,16 +1687,18 @@ namespace h3
                 for ( int i = 0; i < f.count; ++i )
                     if ( f.f[i].side != t.me && !f.f[i].guest )
                         life += ( f.f[i].was - f.f[i].many + f.f[i].risen ) * std::min<int>( full, worldCreature( f.f[i].who ).hp );
-                const int part = std::min( 10 * skill + f.side[t.me].raising, 100 );
+                const int part = std::min( f.side[t.me].more( NECROMANCY, 10 * skill ) + f.side[t.me].raising, 100 );
                 t.raised = { static_cast<uint16_t>( who ), static_cast<uint16_t>( std::max( 1, std::min( static_cast<int>( int64_t( life ) * part / 100 / full ), 9999 ) ) ) };
             }
             if ( won && !t.own )
                 snprintf( t.ending, sizeof t.ending, f.fled ? "The enemy has fled!" : "A glorious victory!" );
             else if ( won ) {
-                const int n = snprintf( t.ending, sizeof t.ending, "%s\nFor valor in combat, %s receives %d experience.", f.fled ? "The enemy has fled!" : "A glorious victory!", name, t.experience );
+                int n = snprintf( t.ending, sizeof t.ending, "%s\nFor valor in combat, %s receives %d experience.", f.fled ? "The enemy has fled!" : "A glorious victory!", name, t.experience );
                 if ( t.raised.many )
-                    snprintf( t.ending + n, sizeof t.ending - n, "\nNecromancy raises %u of the enemy's dead as %s.", t.raised.many,
+                    n += snprintf( t.ending + n, sizeof t.ending - n, "\nNecromancy raises %u of the enemy's dead as %s.", t.raised.many,
                               t.raised.many == 1 ? worldCreature( t.raised.who ).name : worldCreature( t.raised.who ).plural );
+                for ( int i = 0; i < t.spells && n < static_cast<int>( sizeof t.ending ) - 100; ++i )
+                    n += snprintf( t.ending + n, sizeof t.ending - n, i ? "%s%s" : "\nThrough eagle-eyed observation, %s is able to learn %s", i ? i + 1 == t.spells ? " and " : ", " : name, worldSpell( t.learnt[i] ).name );
             }
             else if ( f.sold )
                 snprintf( t.ending, sizeof t.ending, "%s surrenders to the enemy, and departs in shame.", name );
@@ -1782,6 +1884,7 @@ namespace h3
         t.me = what.mine;
         t.own = t.me ? what.hero : &h;
         FightSide side[2] = { fightSide( h ), what.hero ? fightSide( *what.hero ) : FightSide{} };
+        worldAtHome( side[1], what );
         for ( int s = 0; s < 2; ++s )
             memcpy( side[s].army, what.army[s], sizeof side[s].army );
         side[1].noMagic = what.hush;
@@ -1891,7 +1994,10 @@ namespace h3
             ofPlayer( a.pictures, *t.flag, t.me ? h.owner : world().player );
             if ( what.hero )
                 ofPlayer( a.pictures, *t.flagTheir, what.hero->owner );
-            if ( t.fight.side[0].book || t.fight.side[1].book ) /* the spells' lights: fire, ice, lightning, life */
+            bool lights = t.fight.side[0].book || t.fight.side[1].book;
+            for ( int i = 0; i < t.fight.count; ++i )
+                lights |= t.fight.f[i].casts != 0;
+            if ( lights ) /* the spells' lights: fire, ice, lightning, life */
                 for ( const uint8_t( &c )[3] : LIGHTS )
                     for ( int k = 1; k < 5; ++k )
                         paletteCount( c[0] * k / 4, c[1] * k / 4, c[2] * k / 4, 1500 );
@@ -1970,7 +2076,14 @@ namespace h3
             }
         }
         else
-            t.fight.tells = 0; /* the first round needs no words */
+        {
+            bool any = false;
+            for ( int e = 0; e < t.fight.tells; ++e )
+                any |= t.fight.tell[e].what == TOLD_KNACK || t.fight.tell[e].what == TOLD_LEECH || t.fight.tell[e].what == TOLD_FEAR;
+            if ( !any )
+                t.fight.tells = 0; /* the first round needs no words */
+        }
+        dress( t.fight.count );
         say( "%s against %s", t.left, t.right );
         sceneCover( drawBattle );
         return true;
@@ -2015,7 +2128,9 @@ namespace h3
         for ( int i = -2; i < t.fight.count; ++i ) {
             Actor & a = i == -2 ? t.hero : i == -1 ? t.rival : t.actor[i];
             a.ms += ms;
-            const bool rests = i < 0 ? a.s && !a.once : a.group == HOLDING;
+            if ( i >= 0 && t.fight.ill( i, STONE_GAZE ) && a.group == HOLDING ) /* a stone does not breathe */
+                a.ms -= ms;
+            const bool rests = i < 0 ? a.s && !a.once : a.group == HOLDING && !t.fight.ill( i, STONE_GAZE );
             if ( !rests || a.dead || a.hidden || t.over )
                 continue;
             a.rest = a.rest > ms ? a.rest - ms : 0;
@@ -2164,6 +2279,8 @@ namespace h3
             if ( k != 'a' )
                 return;
         }
+        if ( k == 'f' && battleWaits() )
+            t.fists = !t.fists;
         if ( k == 'c' && battleWaits() && !t.fight.aiming() && !t.fight.arranging ) {
             const FightSide & s = t.fight.side[t.me];
             t.wantsBook = s.book && !t.fight.cast[t.me];
@@ -2178,7 +2295,7 @@ namespace h3
             t.pause = 0;
             touch( 0, FIELD_H, GAME_W, GAME_H - FIELD_H );
         }
-        else if ( k == 'r' && t.fight.winner < 0 && ( !t.fight.canFlee() || !t.own || ( t.me && t.fight.siege.fort ) ) ) {
+        else if ( k == 'r' && t.fight.winner < 0 && ( !t.fight.canFlee( t.me ) || !t.own ) ) {
             snprintf( t.title, sizeof t.title, "%s", t.me ? t.right : t.left );
             snprintf( t.says, sizeof t.says, t.fight.canFlee() ? "There is no way out of the town." : "The Shackles of War let nobody leave this battle." );
             t.told = true;
@@ -2320,6 +2437,11 @@ namespace h3
         touch( 0, 0, GAME_W, GAME_H );
     }
 
+    int battleLearnt( const uint8_t *& spells )
+    {
+        spells = t.learnt;
+        return t.spells;
+    }
     int battleMana( const bool theirs )
     {
         return t.fight.side[t.me ^ theirs].mana;
@@ -2372,6 +2494,9 @@ namespace h3
         to.morale = f.spirits( i );
         to.luck = f.chance( i );
         int n = snprintf( to.text, sizeof to.text, "%u of %u%s%s", o.many, o.was, o.defends ? ", defends" : "", o.waited && !o.acted ? ", waits" : "" );
+        for ( int k = 0; k < ILLS; ++k )
+            if ( o.ill[k] && to.spells < 3 )
+                to.spell[to.spells++] = { static_cast<uint8_t>( STONE_GAZE + k ), o.ill[k] };
         for ( int k = 0; k < CHARMS; ++k )
             if ( o.turns[k] ) {
                 if ( to.spells < 3 )

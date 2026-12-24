@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "../src/core/split.h"
 #include "../src/core/tip.h"
 #include "platform.h"
 
@@ -72,4 +73,29 @@ int hold( const h3::Archives & a, uint8_t ( &out )[N], const std::string & name,
     }
     printf( "the right button on %s: %d windows of %d\n", name.c_str(), shown, tries );
     return bad;
+}
+
+/* the window for a stack to be divided, if the last click has asked for it; gives how many such there were. False in ok: it did not open */
+inline int divides( const h3::Archives & a, bool & ok )
+{
+    static uint32_t r = 7;
+    const auto roll = [&]( const int m ) { return int( ( r = r * 1664525 + 1013904223 ) >> 8 ) % m; };
+    if ( !h3::splitWanted() )
+        return 0;
+    const size_t memory = memoryNow - h3::cacheSize();
+    if ( !h3::splitOpen( a ) ) {
+        printf( "  the window for a stack: %s\n", h3::lastError ? h3::lastError : "no reason" );
+        ok = false;
+        return 1;
+    }
+    for ( int i = roll( 8 ); i; --i )
+        h3::splitKey( "lr0123456789\b"[roll( 13 )] );
+    for ( int i = 0; i < 4 && !h3::splitDone(); ++i )
+        h3::splitMouse( 251 + roll( 298 ), 325 + roll( 16 ), true, true ), h3::splitMouse( 251 + roll( 298 ), 325 + roll( 16 ), false, false, roll( 3 ) - 1 );
+    h3::splitKey( roll( 5 ) ? '\r' : 27 );
+    ok = ok && h3::splitDone();
+    h3::splitClose();
+    if ( memoryNow - h3::cacheSize() != memory )
+        printf( "  the window for a stack: %d bytes of memory, cache %u KB\n", static_cast<int>( memoryNow - h3::cacheSize() - memory ), h3::cacheSize() / 1024 ), ok = false;
+    return 1;
 }

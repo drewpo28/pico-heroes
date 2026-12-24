@@ -4,6 +4,8 @@
  */
 #include "gate.h"
 
+#include "towns.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -17,7 +19,7 @@ namespace h3
         struct State
         {
             bool open, done, held;
-            int mark, x, y, count, chosen, first, town, armed; /* armed: 1 okay, 2 cancel */
+            int from, mark, x, y, count, chosen, first, town, armed; /* armed: 1 okay, 2 cancel */
             uint32_t cache;
             Image back, lit;
             Sprite *okay, *cancel, *bar, *spells;
@@ -41,7 +43,7 @@ namespace h3
             t.back.draw( b, t.x, t.y );
             const int middle = t.x + t.back.w / 2;
             textMiddle( b, middle, t.y + 20, t.title, inkYellow, BIG );
-            draw( b, *t.spells, TOWN_PORTAL, middle - t.spells->fullW / 2, t.y + 78 - t.spells->fullH / 2 );
+            draw( b, *t.spells, t.from < 0 ? int( TOWN_PORTAL ) : int( SPECIAL_3 ), middle - t.spells->fullW / 2, t.y + 78 - t.spells->fullH / 2 );
             textMiddle( b, t.x + 145, t.y + 124, t.text, PAL_WHITE );
             for ( int i = 0; i < ROWS && t.first + i < t.count; ++i ) {
                 if ( t.first + i == t.chosen )
@@ -70,9 +72,13 @@ namespace h3
         }
     }
 
-    bool gateOpen( const Archives & a )
+    bool gateOpen( const Archives & a, const int from )
     {
         t = {};
+        t.from = from;
+        char icons[16] = "spellscr.def";
+        if ( from >= 0 )
+            snprintf( icons, sizeof icons, "%s.def", TOWNS[worldTown( from ).type].icons );
         t.town = -1;
         t.cache = cacheLend( 768 * 1024 );
         t.mark = spritesMark();
@@ -83,7 +89,7 @@ namespace h3
         {
             Sprite ** to;
             const char * name;
-        } list[] = { { &t.okay, "iokay.def" }, { &t.cancel, "icancel.def" }, { &t.bar, "ovbutn2.def" }, { &t.spells, "spellscr.def" } };
+        } list[] = { { &t.okay, "iokay.def" }, { &t.cancel, "icancel.def" }, { &t.bar, "ovbutn2.def" }, { &t.spells, icons } };
         for ( const auto & l : list )
             ok = ok && ( *l.to = spriteLoad( a.sprites, l.name ) );
         if ( !ok || !swapSync() ) {
@@ -96,8 +102,10 @@ namespace h3
         t.lit.remap();
         cacheGive( t.cache );
         snprintf( t.title, sizeof t.title, "%s", worldSpell( TOWN_PORTAL ).name );
+        if ( from >= 0 )
+            worldBuilding( worldTown( from ), SPECIAL_3, t.title, sizeof t.title, nullptr, 0 );
         snprintf( t.text, sizeof t.text, "Select a town to go to." );
-        t.count = worldPortals( t.list, MOST );
+        t.count = from < 0 ? worldPortals( t.list, MOST ) : worldGates( from, t.list, MOST );
         t.x = ( GAME_W - t.back.w ) / 2;
         t.y = ( GAME_H - t.back.h ) / 2;
         sceneWindow( drawGate, t.x, t.y, t.back.w, t.back.h );

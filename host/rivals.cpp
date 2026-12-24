@@ -59,6 +59,7 @@ namespace
         ++attacked;
         check( b.mine == 1 && b.left && b.left->owner != world().player, "it is he who is attacked", b.mine );
         FightSide s[2] = { fightSide( *b.left ), b.hero ? fightSide( *b.hero ) : FightSide{} };
+        worldAtHome( s[1], b );
         for ( int i = 0; i < 2; ++i )
             memcpy( s[i].army, b.army[i], sizeof s[i].army );
         if ( strong )
@@ -72,11 +73,7 @@ namespace
             f.tells = 0;
             if ( sells && i == 5 ) {
                 Force now[ARMY];
-                for ( Force & k : now )
-                    k = { NOBODY, 0 };
-                for ( int k = 0; k < f.count; ++k )
-                    if ( f.f[k].side == 1 && !f.f[k].guest && f.f[k].many > f.f[k].risen )
-                        now[f.f[k].slot] = { f.f[k].who, static_cast<uint16_t>( f.f[k].many - f.f[k].risen ) };
+                f.remains( 1, now );
                 price = worldRansom( *b.hero, now );
                 if ( price <= world().have[GOLD] )
                     f.flee( 1, true );
@@ -92,12 +89,8 @@ namespace
         }
         check( f.winner >= 0, "the battle ends" );
         Force left[2][ARMY];
-        for ( auto & side : left )
-            for ( Force & k : side )
-                k = { NOBODY, 0 };
-        for ( int i = 0; i < f.count; ++i )
-            if ( f.f[i].many > f.f[i].risen && !f.f[i].guest )
-                left[f.f[i].side][f.f[i].slot] = { f.f[i].who, static_cast<uint16_t>( f.f[i].many - f.f[i].risen ) };
+        for ( int i = 0; i < 2; ++i )
+            f.remains( i, left[i] );
         won += f.winner == 1;
         fled += f.fled;
         const int gold = world().have[GOLD], id = b.hero ? b.hero->id : 255;

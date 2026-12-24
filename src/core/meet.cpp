@@ -6,6 +6,7 @@
 
 #include "doll.h"
 #include "panel.h"
+#include "split.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -129,13 +130,14 @@ namespace h3
             const int from = t.from;
             t.from = -1;
             if ( from == c )
-                return;
-            if ( !worldTrade( t.who[0], t.who[1], from, c, t.half ) )
-                status( t.half ? "The half goes to an empty cell" : "A hero must keep at least one stack" );
-            else if ( t.half ) {
-                t.half = false;
+                return troopAsk( cell( c ), t.who[c / ARMY], worldTownOf( t.who[c / ARMY] ) );
+            const bool half = t.half;
+            t.half = false;
+            if ( half )
                 touchHalf();
-            }
+            if ( half ? !splitCells( hero( 0 ).army, true, hero( 1 ).army, true, from, c )
+                      : !worldTrade( t.who[0], t.who[1], from, c ) && !splitCells( hero( 0 ).army, true, hero( 1 ).army, true, from, c ) )
+                status( half ? "Part of it goes to an empty cell, or to creatures of its kind" : "A hero must keep at least one stack" );
         }
     }
 
@@ -236,7 +238,7 @@ namespace h3
                 else if ( in ) {
                     t.half = !t.half;
                     touchHalf();
-                    status( t.half ? "Choose a stack, then an empty cell for the half of it" : "" );
+                    status( t.half ? "Choose a stack, then the cell for a part of it" : "" );
                 }
                 t.armed = NO_ACT;
             }

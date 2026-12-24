@@ -88,7 +88,10 @@ namespace
             return;
         const int round = f.round, mana = f.side[me].mana, price = f.price( me, id );
         const bool done = f.castSpell( id, first, second );
-        check( done && ( f.cast[me] || f.winner >= 0 || f.round > round ) && f.side[me].mana == mana - price, "a spell is cast", number, id );
+        int drained = 0;
+        for ( int i = 0; i < f.tells; ++i )
+            drained += f.tell[i].what == TOLD_LEECH && !f.tell[i].killed && f.f[f.tell[i].who].side != me ? f.tell[i].sum : 0;
+        check( done && ( f.cast[me] || f.winner >= 0 || f.round > round ) && f.side[me].mana == mana - price - drained, "a spell is cast", number, id );
         check( f.tells > 0 && f.tell[0].what == TOLD_CAST && f.tell[0].sum == id, "a spell is told", number, id );
         ++casts[id];
     }
@@ -98,7 +101,7 @@ namespace
         int seen[HEXES] = {};
         for ( int i = 0; i < f.count; ++i ) {
             const Fighter & t = f.f[i];
-            const int full = worldCreature( t.who ).hp;
+            const int full = f.full( i );
             check( t.many <= t.was && t.risen <= t.many && ( t.many ? t.hp > 0 && t.hp <= full : t.hp == 0 ), "a stack's life", number, i );
             if ( !t.many )
                 continue;
@@ -110,7 +113,7 @@ namespace
                 }
         }
         if ( f.now >= 0 )
-            check( f.f[f.now].many && f.f[f.now].who != CATAPULT && f.f[f.now].who != CART && !f.under( f.now, BLIND ) && !f.f[f.now].acted == !f.f[f.now].cheered, "whose turn", number, f.now );
+            check( f.f[f.now].many && f.f[f.now].who != CATAPULT && f.f[f.now].who != CART && !f.still( f.now ) && !f.f[f.now].acted == !f.f[f.now].cheered, "whose turn", number, f.now );
         for ( int i = 0; i < f.spots; ++i )
             for ( int k = 0; k < f.spot[i].hexes; ++k )
                 check( hexField( f.spot[i].hex[k] ) && f.blocked[f.spot[i].hex[k]] == ( f.spot[i].id == FORCE_FIELD ), "a spot", number, f.spot[i].id );
@@ -229,7 +232,14 @@ namespace
                 for ( int i = 0; i < f.count; ++i )
                     if ( f.f[i].many )
                         printf( " %d:%s %d at %d (%d shots)", f.f[i].side, worldCreature( f.f[i].who ).name, f.f[i].many, f.f[i].at, f.f[i].shots );
-                printf( "\n" );
+                for ( int i = 0; i < f.count; ++i )
+                    for ( int c = 0; c < CHARMS + ILLS; ++c )
+                        if ( f.f[i].many && ( c < CHARMS ? f.f[i].turns[c] : f.f[i].ill[c - CHARMS] ) )
+                            printf( " (%d: %s)", i, worldSpell( c < CHARMS ? SHIELD + c : STONE_GAZE + c - CHARMS ).name );
+                for ( int i = 0; i < f.count && f.now >= 0; ++i )
+                    if ( f.f[i].many )
+                        printf( " <%d foe %d strike %d speed %d many %d>", i, f.foe( f.now, i ), f.canStrike( f.f[f.now].at, f.f[i].at ), f.speed( i ), f.f[i].many );
+                printf( "; now %d, think %d\n", f.now, f.now < 0 ? -1 : f.think().what );
             }
         }
         for ( int id = QUICKSAND; id < SPELLS; ++id )
@@ -420,6 +430,181 @@ namespace
         for ( const uint8_t w : f.wall )
             sum -= w;
         check( !f.aiming() && f.now >= 0 && sum == 4, "both of them hit", sum );
+    }
+
+    /* what creatures do beside blows */
+    void beasts()
+    {
+        static Fight f;
+        int d = 0;
+        const auto begin = [&]( const int who, const int many, const int whom, const int size, const uint32_t seed, const bool heroes = false ) {
+            FightSide a = {}, b = {};
+            for ( int i = 0; i < ARMY; ++i )
+                a.army[i] = b.army[i] = { NOBODY, 0 };
+            a.army[0] = { static_cast<uint16_t>( who ), static_cast<uint16_t>( many ) };
+            b.army[0] = { static_cast<uint16_t>( whom ), static_cast<uint16_t>( size ) };
+            a.hero = b.hero = heroes;
+            a.book = b.book = heroes;
+            a.mana = b.mana = heroes ? 100 : 0;
+            memset( a.spells, 255, sizeof a.spells );
+            memset( b.spells, 255, sizeof b.spells );
+            f.begin( a, b, 1, false, seed );
+            d = 1;
+            f.stones = 0;
+            memset( f.blocked, 0, sizeof f.blocked );
+        };
+        const auto told = [&]( const Told what, const int sum = -1 ) {
+            int n = 0;
+            for ( int i = 0; i < f.tells; ++i )
+                n += f.tell[i].what == what && ( sum < 0 || f.tell[i].sum == sum );
+            return n;
+        };
+        /* side by side, the first one strikes once; gives how often of 400 it did it */
+        const auto often = [&]( const int who, const int whom, const int id, const auto & then ) {
+            int n = 0;
+            for ( int k = 0; k < 400; ++k ) {
+                begin( who, 100, whom, 2000, static_cast<uint32_t>( k * 7919 + 3 ) );
+                f.f[0].at = 90;
+                f.f[1].at = static_cast<uint8_t>( f.nature( 1 ).does & WIDE ? 91 : 91 );
+                do
+                    f.act( { DO_DEFEND, 0, 0 } );
+                while ( f.now == 1 );
+                f.f[1].defends = false;
+                f.tells = 0;
+                if ( f.now != 0 || !f.act( { DO_STRIKE, 90, 91 } ) )
+                    continue;
+                if ( told( TOLD_KNACK, id ) ) {
+                    ++n;
+                    then();
+                }
+            }
+            return n;
+        };
+        const auto nothing = [] {};
+        const auto near = [&]( const int n, const int want, const char * what ) { check( std::abs( n - want ) < 40 || ( want == 400 && n > 380 ), what, n, want ); };
+        near( often( 76, 0, STONE_GAZE, [&] { check( f.ill( 1, STONE_GAZE ) == ( f.f[1].ill[0] > 0 ) && !told( TOLD_STRIKE ) == false, "a stone" ); } ), 80, "medusas" );
+        near( often( 24, 0, BLIND, nothing ), 80, "unicorns" );
+        near( often( 24, 58, BLIND, nothing ), 0, "unicorns and the dead" );
+        near( often( 59, 0, DISEASE, [&] { check( f.guard( 1 ) == worldCreature( 0 ).defense - 2, "the ill are weaker", f.guard( 1 ) ); } ), 80, "zombies" );
+        near( often( 59, 56, DISEASE, nothing ), 0, "zombies and the dead" );
+        near( often( 69, 0, AGE, [&] { check( f.full( 1 ) == 5, "the old have half of the life", f.full( 1 ) ); } ), 80, "ghost dragons" );
+        near( often( 81, 0, PARALYZE, nothing ), 80, "scorpicores" );
+        near( often( 93, 0, THUNDERBOLT, nothing ), 80, "thunderbirds" );
+        near( often( 109, 4, POISON, [&] { check( f.f[1].venom >= 10 && f.full( 1 ) < 25, "the poisoned", f.full( 1 ) ); } ), 120, "wyvern monarchs" );
+        near( often( 141, 0, CURSE, nothing ), 200, "mummies" );
+        near( often( 105, 0, WEAKNESS, nothing ), 400, "dragon flies" );
+        near( often( 135, 0, ACID_BREATH, [&] { check( f.f[1].rays >= 3 && f.f[1].rays % 3 == 0, "acid", f.f[1].rays ); } ), 400, "rust dragons" );
+        near( often( 22, 8, BIND, [&] {
+                  check( f.held( 1 ) || !f.f[0].many, "it is bound", f.f[0].many, f.f[0].at );
+                  if ( f.now == 1 ) {
+                      check( !f.canGo( 93 ) && f.canStrike( f.f[1].at, 90 ), "the bound can only strike" );
+                      f.f[0].at = 120;
+                      check( !f.held( 1 ), "till the tree goes away" );
+                  }
+              } ), 400, "dendroids" );
+        /* a stone: nothing is asked of it, a blow does half, and then it is awake */
+        begin( 0, 10, 0, 100, 5 );
+        int low, high, l2, h2;
+        f.guess( 0, 1, false, 0, low, high );
+        f.f[1].ill[0] = 3;
+        f.guess( 0, 1, false, 0, l2, h2 );
+        check( h2 == high / 2, "stones are hard", h2, high );
+        /* the dragon flies take the good spells */
+        begin( 105, 10, 0, 1000, 5 );
+        f.f[0].at = 90;
+        f.f[1].at = 91;
+        f.f[1].turns[BLESS - SHIELD] = 5;
+        while ( f.now == 1 )
+            f.act( { DO_DEFEND, 0, 0 } );
+        f.act( { DO_STRIKE, 90, 91 } );
+        check( !f.under( 1, BLESS ) && f.under( 1, WEAKNESS ), "good spells are gone" );
+        /* wraiths and familiars */
+        begin( 61, 5, 0, 10, 5, true );
+        while ( f.round < 4 )
+            f.act( { DO_DEFEND, 0, 0 } );
+        check( f.side[1].mana <= 94 && f.side[0].mana == 100, "wraiths drain", f.side[1].mana );
+        begin( 43, 5, 0, 10, 5, true );
+        while ( f.now != 1 )
+            f.act( { DO_DEFEND, 0, 0 } );
+        f.side[0].mana = 0;
+        const int price = f.price( 1, FIREBALL );
+        check( f.castSpell( FIREBALL, 20 ) && f.side[0].mana == price / 5, "familiars", f.side[0].mana, price );
+        /* a phoenix */
+        begin( 0, 5000, 131, 10, 5 );
+        f.f[0].at = 90;
+        f.f[1].at = 91;
+        while ( f.now == 1 )
+            f.act( { DO_DEFEND, 0, 0 } );
+        f.tells = 0;
+        check( f.act( { DO_STRIKE, 90, 91 } ) && f.f[1].many == 2 && !f.f[1].casts && told( TOLD_RISE ) == 1 && f.winner < 0, "the phoenix rises", f.f[1].many );
+        while ( f.now == 1 )
+            f.act( { DO_DEFEND, 0, 0 } );
+        check( f.now != 0 || f.act( { DO_STRIKE, 90, static_cast<uint8_t>( f.f[1].at ) } ), "again" );
+        check( f.winner == 0, "but once", f.winner );
+        /* fear */
+        int fear = 0;
+        for ( int k = 0; k < 400; ++k ) {
+            begin( 0, 10, 132, 1, static_cast<uint32_t>( k * 7919 + 3 ) );
+            f.act( { DO_DEFEND, 0, 0 } );
+            fear += told( TOLD_FEAR ) != 0;
+        }
+        check( fear > 20 && fear < 90, "fear of the azure dragon", fear );
+        /* the archangels raise, and may do it once */
+        begin( 13, 2, 0, 10, 5 );
+        f.f[1].side = 0;
+        f.f[1].many = 1;
+        f.f[1].was = 60;
+        f.f[2] = f.f[1];
+        f.f[2].side = 1;
+        f.f[2].at = 95;
+        f.f[2].many = 10;
+        f.count = 3;
+        while ( f.now != 0 )
+            f.act( { DO_DEFEND, 0, 0 } );
+        const int old = f.f[1].many;
+        check( f.canTrick( f.f[1].at ) && f.act( { DO_TRICK, 0, f.f[1].at } ) && f.f[1].many == old + 20 && !f.f[1].risen && !f.tricks( 0 ), "archangels", f.f[1].many );
+        /* demons */
+        begin( 51, 7, 0, 10, 5 );
+        f.f[2] = f.f[1];
+        f.f[1].side = 0;
+        f.f[1].many = 0;
+        f.f[1].hp = 0;
+        f.f[1].was = 60;
+        f.f[2].at = 95;
+        f.count = 3;
+        while ( f.now != 0 )
+            f.act( { DO_DEFEND, 0, 0 } );
+        const int want = std::min( { 60, 600 / 35, 350 / 35 } );
+        check( f.canTrick( f.f[1].at ) && f.think().what == DO_TRICK && f.act( { DO_TRICK, 0, f.f[1].at } ) && f.count == 4 && f.f[3].who == 48 && f.f[3].many == want && f.f[1].gone && f.lying( f.f[1].at, 0 ) != 1, "pit lords", f.f[3].many, want );
+        Force left[ARMY];
+        f.remains( 0, left );
+        check( left[0].who == 51 && left[1].who == 48 && left[1].many == want, "the demons stay", left[1].many );
+        /* the enchanters in the first round */
+        begin( 136, 5, 0, 10, 5 );
+        while ( f.round < 2 )
+            f.act( { DO_DEFEND, 0, 0 } );
+        check( f.f[0].casts == 4, "enchanters", f.f[0].casts );
+        while ( f.round < 5 )
+            f.act( { DO_DEFEND, 0, 0 } );
+        check( f.f[0].casts == 3, "enchanters rest", f.f[0].casts );
+        /* genies, ogres, elementals: on their own; the faerie dragons on the enemy */
+        for ( const int who : { 37, 91, 123, 125, 127, 129, 134 } )
+            for ( int k = 0; k < 40; ++k ) {
+                begin( who, 5, who == 134 ? 58 : 0, 100, static_cast<uint32_t>( k * 77 + 1 ) );
+                f.f[2] = f.f[1];
+                f.f[2].at = 95;
+                f.f[1].side = who == 134;
+                f.count = 3;
+                while ( f.now != 0 )
+                    f.act( { DO_DEFEND, 0, 0 } );
+                f.tells = 0;
+                const int c = f.f[0].casts, life = f.f[1].many + f.f[2].many;
+                check( f.canTrick( f.f[1].at ) && f.act( { DO_TRICK, 0, f.f[1].at } ) && f.f[0].casts == c - 1 && f.tell[0].what == TOLD_CAST && f.tell[0].who == 0, "a spell of its own", who, k );
+                bool any = false;
+                for ( const uint8_t n : f.f[1].turns )
+                    any |= n != 0;
+                check( who == 134 ? f.f[1].many + f.f[2].many <= life : any, "it works", who, k );
+            }
     }
 
     /* war machines and tactics */
@@ -688,6 +873,73 @@ namespace
         battleClose();
         check( memoryNow == memory, "the spell's memory", id, int( memoryNow - memory ) );
         printf( "%s (%d), as %d: palette %.1f dB\n", worldSpell( id ).name, id, grade, palettePsnr() );
+    }
+
+    /* the same on the screen: the computer plays for both */
+    void oneBeast( const Archives & a, const int number )
+    {
+        static const uint8_t who[] = { 22, 24, 59, 67, 69, 76, 81, 93, 105, 107, 109, 135, 136, 141, 13, 37, 51, 91, 125, 131, 132, 134, 61, 43, 53 };
+        const int i = number % static_cast<int>( sizeof who ), it = who[i];
+        Battle w = {};
+        for ( int s = 0; s < 2; ++s )
+            for ( Force & f : w.army[s] )
+                f = { NOBODY, 0 };
+        const int many = std::max( 3, 90000 / static_cast<int>( worldCreature( it ).value ) );
+        w.army[0][0] = { who[i], static_cast<uint16_t>( many ) };
+        w.army[0][2] = { 0, 30 };
+        w.army[0][4] = { 10, 6 };
+        w.army[1][1] = { 16, 1200 };
+        w.army[1][2] = { 28, 40 };
+        w.army[1][5] = { 16, 900 };
+        w.ground = static_cast<uint8_t>( i % 8 );
+        w.seed = static_cast<uint32_t>( number * 7919 + 13 );
+        snprintf( w.name, sizeof w.name, "somebody" );
+        wizard( 1, 0 );
+        const_cast<World &>( world() ).list[world().now].book = false;
+        const size_t memory = memoryNow;
+        if ( !battleOpen( a, w ) )
+            return check( false, lastError, it );
+        touchAll();
+        battleKey( 'a' );
+        const Fight & f = battleFight();
+        /* its dice are thrown before: such ones are taken that it does what it can, soon */
+        static Fight trial;
+        const auto does = [&]( const Fight & g ) {
+            for ( int n = 0; n < g.tells; ++n )
+                if ( const Tell & l = g.tell[n]; l.what == TOLD_KNACK || l.what == TOLD_CAST || l.what == TOLD_FEAR || l.what == TOLD_LEECH || l.what == TOLD_RISE )
+                    return true;
+            return false;
+        };
+        bool found = it == 53 || it == 43 || it == 51 || it == 125; /* there is no hero to take from, and the shield is a simple blow */
+        for ( uint32_t k = 1; k < 60 && !found; ++k ) {
+            trial = f;
+            trial.seed = k * 7919;
+            trial.tells = 0;
+            for ( int n = 0; n < 40 && trial.winner < 0 && !found; ++n ) {
+                trial.tells = 0;
+                trial.act( trial.think() );
+                found = does( trial );
+            }
+            if ( found )
+                const_cast<Fight &>( f ).seed = k * 7919;
+        }
+        check( found || it == 61, "it can do something", it );
+        int seen = 0, steps = 0, saved = 0;
+        for ( ; steps < 30000 && f.winner < 0; ++steps ) {
+            battleStep( 16 );
+            const bool now = does( f );
+            seen += now;
+            if ( now && seen % 12 == 0 && saved < 14 ) {
+                same( "a creature's doing", steps, it );
+                save( "beast" + std::to_string( it ) + "_" + std::to_string( saved++ ) );
+            }
+            if ( steps % 97 == 0 )
+                same( "a creature's battle", steps, it );
+        }
+        check( f.winner >= 0, "it ends", it );
+        battleClose();
+        check( memoryNow == memory, "its memory", it, int( memoryNow - memory ) );
+        printf( "%s: %d steps, %d with its own doings, palette %.1f dB\n", worldCreature( it ).plural, steps, seen, palettePsnr() );
     }
 
     /* harpies fly there, strike where they are seen, and go home: nothing else */
@@ -1039,6 +1291,7 @@ int main( int argc, char ** argv )
         abilities();
         machines();
         spells();
+        beasts();
         walls();
         rules( 3000 );
         memset( casts, 0, sizeof casts );
@@ -1049,7 +1302,9 @@ int main( int argc, char ** argv )
     if ( from < 0 )
         onMap( a, argv[2] );
     for ( int i = from; i >= 0 && i < to; ++i )
-        if ( i >= 300 && i < 500 )
+        if ( i >= 420 && i < 500 )
+            oneBeast( a, i - 420 );
+        else if ( i >= 300 && i < 500 )
             oneSpell( a, QUICKSAND + ( i - 300 ) % 60, i < 360 ? 1 : 3 );
         else
             screen( a, i );

@@ -40,6 +40,7 @@
 #include "../core/world.h"
 #include "../core/panel.h"
 #include "../core/stall.h"
+#include "../core/split.h"
 #include "../core/start.h"
 #include "../core/town.h"
 #include "../two/two.h"
@@ -483,6 +484,70 @@ namespace
         const uint64_t from = time_us_64();
         tipping = h3::tipOpen( archives, tip, input.x, input.y );
         printf( "h3: the right button at %d,%d: %lu ms%s%s\n", input.x, input.y, static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), tipping ? "" : ", ", tipping ? "" : h3::lastError );
+    }
+    /* a stack is divided in a window over whatever there is */
+    bool splitting;
+    void splitBegins()
+    {
+        if ( !h3::splitWanted() )
+            return;
+        const uint64_t from = time_us_64();
+        splitting = h3::splitOpen( archives );
+        printf( "h3: a stack is divided: %lu ms%s%s\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), splitting ? "" : ", ", splitting ? "" : h3::lastError );
+    }
+    void splitControl()
+    {
+        inputPoll( false );
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            if ( k == KEY_LEFT || k == KEY_RIGHT )
+                h3::splitKey( k == KEY_LEFT ? 'l' : 'r' );
+            else if ( k == KEY_ENTER || k == 0x58 || k == KEY_ESC )
+                h3::splitKey( k == KEY_ESC ? 27 : '\r' );
+            else if ( k >= KEY_1 && k <= KEY_0 )
+                h3::splitKey( static_cast<char>( k == KEY_0 ? '0' : '1' + k - KEY_1 ) );
+            else if ( k == KEY_BACKSPACE )
+                h3::splitKey( '\b' );
+        }
+        h3::splitMouse( input.x, input.y, input.click, input.held, input.wheel );
+        if ( !h3::splitDone() )
+            return;
+        h3::splitClose();
+        splitting = false;
+    }
+    /* a window about a stack, with what can be done with it */
+    bool drilling;
+    h3::Troop troop;
+    void troopBegins()
+    {
+        new ( &tip ) h3::Tip();
+        if ( !h3::troopWanted( troop, tip ) )
+            return;
+        drilling = h3::tipOpen( archives, tip, h3::GAME_W / 2, h3::GAME_H / 2 );
+        if ( !drilling )
+            printf( "h3: about a stack: %s\n", h3::lastError );
+    }
+    void troopControl()
+    {
+        inputPoll( false );
+        h3::TipDo what = h3::tipMouse( input.x, input.y, input.click, input.held );
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            what = k == KEY_ESC || k == KEY_ENTER || k == 0x58 ? h3::TIP_OKAY : k == KEY_D ? h3::TIP_DISMISS : k == KEY_U ? h3::TIP_BETTER : what;
+        }
+        if ( what == h3::TIP_NOTHING || !h3::tipMay( what ) )
+            return;
+        h3::tipClose();
+        drilling = false;
+        if ( what == h3::TIP_OKAY )
+            return;
+        const bool better = what == h3::TIP_BETTER;
+        char s[240];
+        h3::troopQuestion( troop, better, s, sizeof s );
+        bool yes = false;
+        windowed( [&] { yes = !menuAsk( better ? "Upgrade" : "Dismiss", s, "Yes", "No", true ); } );
+        if ( yes )
+            h3::troopDo( troop, better );
     }
     /* the rest of the game waits for the button; menu: as inputPoll() has it */
     void tipControl( const bool menu )
@@ -1063,6 +1128,18 @@ namespace
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
     }
 
+    int gateFrom = -1; /* the town whose Castle Gate it is */
+    void openGate( const int from ) /* out of the town, over the map */
+    {
+        leaveTown();
+        cursor = nullptr;
+        show();
+        const uint64_t us = time_us_64();
+        overMap( gating, h3::gateOpen( archives, from ), "the castle gates", us );
+        gateFrom = gating ? from : -1;
+        if ( !gating )
+            enterTown( from );
+    }
     void gateControl()
     {
         inputPoll( false );
@@ -1081,7 +1158,13 @@ namespace
         gating = false;
         h3::gateClose();
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
-        if ( town >= 0 )
+        if ( gateFrom >= 0 ) {
+            const int from = gateFrom;
+            gateFrom = -1;
+            if ( town < 0 || !h3::worldGate( from, town ) )
+                enterTown( from );
+        }
+        else if ( town >= 0 )
             h3::worldPortal( town );
     }
 
@@ -1173,6 +1256,8 @@ namespace
                 h3::battleKey( 'c' );
             else if ( k == KEY_N )
                 h3::battleKey( 'n' );
+            else if ( k == KEY_F )
+                h3::battleKey( 'f' );
             else if ( k == KEY_ENTER || k == KEY_ESC || k == 0x58 )
                 h3::battleKey( k == KEY_ESC ? 27 : '\r' );
         }
@@ -1197,7 +1282,9 @@ namespace
             return STAY;
         cursor = nullptr;
         fighting = false;
-        h3::worldMana( h3::battleMana(), h3::battleMana( true ) );
+        const uint8_t * learnt;
+        const int spells = h3::battleLearnt( learnt );
+        h3::worldMana( h3::battleMana(), h3::battleMana( true ), learnt, spells );
         h3::worldMachines( h3::battleMachines() );
         h3::battleClose();
         h3::worldFought( how, mine, theirs, experience, theirHow );
@@ -1544,6 +1631,8 @@ namespace
             leaveTown();
         else if ( next == -3 )
             enterGuild();
+        else if ( next == -4 )
+            openGate( inTown );
         else if ( next >= 0 )
             enterTown( next );
     }
@@ -1720,7 +1809,7 @@ namespace
         screenPointer( false );
         figures = settings.figures;
         inTown = armed = -1;
-        meeting = inGuild = reading = fighting = inHero = rising = asking = dealing = choosing = gating = viewing = dayBegan = false;
+        meeting = inGuild = reading = fighting = inHero = rising = asking = dealing = choosing = gating = viewing = splitting = drilling = dayBegan = false;
         aiming = -1;
         show();
         screenPalette( h3::palette );
@@ -1735,9 +1824,13 @@ namespace
             const uint64_t now = time_us_64();
             const uint32_t ms = static_cast<uint32_t>( std::min<uint64_t>( ( now - last ) / 1000, 100 ) );
             last += ( now - last ) / 1000 * 1000; /* the rest counts the next time */
-            const bool waits = tipping;
+            const bool waits = tipping || splitting || drilling;
             if ( tipping )
                 tipControl( false );
+            else if ( splitting )
+                splitControl();
+            else if ( drilling )
+                troopControl();
             else if ( reading )
                 bookControl();
             else if ( fighting )
@@ -1762,7 +1855,11 @@ namespace
                 guildControl();
             else if ( inTown >= 0 ) {
                 townControl();
-                h3::townStep( ms );
+                if ( inTown >= 0 && !inGuild )
+                    h3::townStep( ms );
+                static h3::Stall yard;
+                if ( inTown >= 0 && h3::worldStall( yard ) )
+                    placeOpens( yard );
             }
             else {
                 to = control( ms );
@@ -1812,7 +1909,9 @@ namespace
                     }
                 }
             }
-            if ( input.ask && to == STAY && !waits )
+            if ( to == STAY && !waits && ( meeting || inHero || dealing || inTown >= 0 ) )
+                splitBegins(), troopBegins();
+            if ( input.ask && to == STAY && !waits && !splitting && !drilling )
                 ask();
             const uint64_t t = time_us_64();
             show();

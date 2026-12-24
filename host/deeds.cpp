@@ -16,6 +16,7 @@
 #include "../src/core/fight.h"
 #include "../src/core/save.h"
 #include "../src/core/stall.h"
+#include "hold.h"
 #include "platform.h"
 #include "wild.h"
 
@@ -196,6 +197,9 @@ namespace
                 same( "a garrison, held", i );
             stallMouse( x, y, false, false, 0 );
             stallMouse( x + 1, y, false, false, 0 );
+            bool fine = true;
+            divides( *a, fine );
+            check( fine, "the window for a divided stack" );
             if ( i % 5 == 0 )
                 same( "a garrison after a click", i );
             stallSays( title, text );
@@ -826,6 +830,7 @@ namespace
                 home |= worldTown( i ).owner == world().player;
             if ( !home && ++homeless < 7 ) /* how many days he has */
                 ++want;
+            want += world().day % 7 == 0; /* the astrologers */
             const int heard = hear( 0 );
             check( towns ? heard >= std::min( want, 8 ) : heard == std::min( want, 9 ), "the day's events", heard, want );
         }

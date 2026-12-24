@@ -138,6 +138,13 @@ namespace h3
     };
     static_assert( AIR_ELEMENTAL == SPELLS - 1, "the spells' numbers" );
     constexpr int CHARMS = BLIND + 1 - SHIELD; /* those that last on a stack */
+    /* what creatures do to those they strike: these follow the spells in the game's table */
+    enum Knack : uint8_t
+    {
+        STONE_GAZE = SPELLS, POISON, BIND, DISEASE, PARALYZE, AGE, DEATH_CLOUD, THUNDERBOLT, DISPEL_HELPFUL, DEATH_STARE, ACID_BREATH
+    };
+    static_assert( ACID_BREATH == SPELLS + BEASTLY - 1, "the creatures' spells' numbers" );
+    constexpr int ILLS = AGE + 1 - STONE_GAZE; /* those that last */
 
     struct Fighter
     {
@@ -152,6 +159,14 @@ namespace h3
         uint16_t risen; /* of many: only till the end of the battle */
         bool guest;     /* made by magic, or a war machine: not of the army */
         uint8_t stays;  /* a clone: rounds to go; 0: no clone */
+        /* of other creatures: beasts.cpp */
+        uint8_t ill[ILLS]; /* rounds to go, 255: till something ends it */
+        uint8_t venom;     /* %: of its life that the poison has taken */
+        uint8_t holder;    /* who has bound it */
+        uint8_t casts, rests; /* its own spells to go; the round when it may cast again by itself */
+        bool gone;         /* nothing is left of the dead */
+        bool keeps;        /* a guest that stays with the army */
+        uint64_t artful;   /* a bit for each charm that was cast by a master of it */
     };
     struct Spot /* something of magic on the field */
     {
@@ -193,6 +208,9 @@ namespace h3
         TOLD_TOWER,  /* from: the tower, whom, to */
         TOLD_WALL,   /* who: the catapult or the cyclopes; from: the part, to: its hex, sum: how much, killed: what is left of it */
         TOLD_QUAKE,  /* the same, by magic */
+        TOLD_KNACK,  /* who: does sum to whom, or to all of the following; the blows follow */
+        TOLD_LEECH,  /* who: sum spell points; killed: 0 the enemy loses them, 1 its hero gets them */
+        TOLD_FEAR,   /* who: loses its turn */
         TOLD_OVER
     };
     struct Tell
@@ -212,6 +230,7 @@ namespace h3
         DO_DEFEND,
         DO_BREAK, /* target: a hex of the walls */
         DO_HEAL,
+        DO_TRICK, /* target: a creature casts its spell there */
         /* before the first round, by who knows more of tactics: DO_MOVE and these */
         DO_PICK, /* target: another stack is to be moved */
         DO_START
@@ -226,7 +245,8 @@ namespace h3
     struct FightSide
     {
         Force army[ARMY];
-        bool hero;
+        bool hero, tight; /* his stacks begin side by side */
+        bool tunnel;      /* a way out of his town */
         int attack, defense;
         uint8_t can[ABILITIES]; /* 0..3 */
         uint8_t machines;       /* machineBit() */
@@ -246,8 +266,15 @@ namespace h3
         {
             uint8_t id, power;
         } opens[4];
+        /* what he is a master of */
+        uint8_t id, level;
+        uint8_t used[9]; /* bits of the spells he has cast */
+        const HeroFacts & facts() const { return HEROES[hero && id < 156 ? id : 145]; }
+        int more( int what, int value ) const { return facts().craft == CRAFT_SKILL && facts().of[0] == what ? value * ( 100 + 5 * level ) / 100 : value; }
+        bool master( int spell ) const { return facts().craft == CRAFT_SPELL && facts().of[0] == spell; }
     };
     FightSide fightSide( const Hero & h ); /* all but the army */
+    int specialGift( const HeroFacts & h, int level, int who, int what ); /* what his specialty adds to a creature's attack 0, defense 1, speed 2 */
     enum Wants : uint8_t /* what a spell is to be aimed at */
     {
         WANTS_NOTHING, /* it is cast at once */
@@ -295,6 +322,7 @@ namespace h3
         bool act( const Order & o ); /* false: it cannot be done, nothing happened */
         Order think() const;         /* what the computer would do */
         bool canFlee() const { return !side[0].noRetreat && !side[1].noRetreat; }
+        bool canFlee( const int who ) const { return canFlee() && !( who && siege.fort && !side[1].tunnel ); }
         void flee( int who = 0, bool forGold = false ); /* the side's hero leaves the field */
 
         const Nature & nature( int i ) const
@@ -338,6 +366,7 @@ namespace h3
         int spirits( int i ) const; /* its morale */
         int chance( int i ) const;  /* its luck */
         int left( int side ) const; /* stacks alive, without the guests */
+        void remains( int side, Force * to ) const; /* the army after the battle */
         /* ---- magic: cast.cpp ---- */
         bool under( int i, int id ) const
         {
@@ -345,8 +374,21 @@ namespace h3
         }
         int effect( int i, int id ) const /* 0: it is not under it */
         {
-            return under( i, id ) ? worldSpell( id ).effect[f[i].grade[id - SHIELD]] : 0;
+            return under( i, id ) ? worldSpell( id ).effect[f[i].grade[id - SHIELD]] + ( f[i].artful >> ( id - SHIELD ) & 1 ? art( i, id ) : 0 ) : 0;
         }
+        /* ---- what creatures can do beside blows: beasts.cpp ---- */
+        bool ill( int i, int id ) const { return f[i].ill[id - STONE_GAZE] != 0; }
+        bool still( int i ) const { return under( i, BLIND ) || ill( i, STONE_GAZE ) || ill( i, PARALYZE ); } /* it does nothing */
+        bool held( int i ) const;       /* it cannot leave its place */
+        bool tricks( int i ) const;     /* it has a spell that it is told to cast */
+        bool canTrick( int hex ) const; /* the one whose turn it is, there */
+        int demons( int d ) const;      /* that come out of this dead stack */
+        int trickSpell( int i ) const;  /* 0: one of several */
+        int spellBy( int i, int id, int j ) const; /* the damage of a creature's spell */
+        int art( int i, int id ) const; /* how much more a master's spell does on this one */
+        int mastery( int side, int id, int j ) const; /* %: more of its damage, or life */
+        bool gifted( int i ) const; /* its hero is a master of such creatures */
+        int trained( int i, int what ) const; /* so it has more: 0 of attack, 1 of defense */
         int team( int i ) const { return f[i].side ^ under( i, HYPNOTIZE ); } /* who leads it now */
         bool foe( int i, int j ) const { return i != j && ( under( i, BERSERK ) || team( i ) != team( j ) ); }
         int grade( int side, int id ) const; /* 0..3 */
@@ -359,6 +401,7 @@ namespace h3
         int area( int id, int grade, int hex, uint8_t * to ) const;  /* its hexes: at most 19 */
         int lying( int hex, int side ) const; /* the dead or thinned out one there, -1 */
         int spellDamage( int id, int grade, int side, int j ) const;
+        int against( int id, double sum, int j ) const; /* what is left of it, on this one */
         double spellForce( int id, int g, int s ) const; /* the same before it comes to whom it hurts */
         int spotAt( int hex ) const;
 
@@ -389,6 +432,22 @@ namespace h3
         bool takes( int id, int grade, int j ) const;
         bool resists( int j );
         void charm( int j, int id, int turns, int grade );
+        struct Caster
+        {
+            int side, grade, turns;
+            int64_t sum; /* of life */
+            double force; /* of damage */
+            bool hero;
+        };
+        void cause( const Caster & c, int id, int hex, int to, bool all );
+        bool suits( int id, int grade, int j ) const; /* a creature's knack on this one */
+        void afflict( int i, int j, int id, int grade );
+        void afterwards( int i, int j, bool shot );
+        bool wakes( int i ); /* its turn begins; false: it is lost */
+        void reborn( int j );
+        bool trick( int hex );
+        int goodFor( int j, uint8_t * to ) const; /* the spells that a genie may cast on it */
+        double dreams( Order & to ) const; /* what the best place for its spell is worth */
         void wither( int j, int mood ); /* the spells on it: -1 the bad ones, 1 the good ones, 0 all */
         void damage( int i, int j, int sum );
         void raise( int j, int64_t life, bool forNow );
@@ -407,7 +466,10 @@ namespace h3
     void ponderBegin( const Fight & f, bool seen ); /* a spell for the one whose turn it is; seen: more thoroughly */
     bool ponder( const Fight & f, uint64_t until, Cast & to ); /* true: he has thought it over */
     bool hopeless( const Fight & f, int me ); /* his hero better leaves */
+    int eagleEye( const Fight & f, int side, const Hero & h, uint8_t * to ); /* the spells that he learns of the enemy's: at most SPELLS */
 
+    uint8_t beastCasts( int who ); /* how many times it can use a spell of its own in a battle */
+    bool beside( const Fight & t, int i, int hex, int j ); /* would i with its head there stand next to j */
     bool spellLasts( int id ); /* on a stack, for some rounds */
     int spellMood( int id ); /* 1 for his own, -1 against the enemy, 0: neither */
     int hexNear( int hex, int dir ); /* 0 up and left, then clockwise; -1: none */

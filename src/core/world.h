@@ -38,6 +38,7 @@ namespace h3
         uint8_t dir;         /* 0 up, then clockwise */
         bool walking;
         uint16_t done; /* pixels of the 32 between x, y and the next tile */
+        uint8_t tight, plain; /* his stacks stand together at a battle's beginning; he does without his Tactics */
         int points, most; /* of movement: left today, a day's */
         bool sleeps;
         uint8_t id;       /* 0..155: the portrait */
@@ -64,6 +65,8 @@ namespace h3
         uint8_t fly, wade, doors, disguise, visions;
         int gives( int gift, int of = -1 ) const; /* what those he wears do, all together */
         int value( int i ) const;                 /* a primary skill with them */
+        const HeroFacts & facts() const { return HEROES[id < 156 ? id : 145]; } /* who is nobody is a master of nothing */
+        int more( int what, int value ) const; /* what a skill gives him, with his specialty */
         int can( const int what ) const /* 0..3 */
         {
             for ( const Able & a : able )
@@ -98,12 +101,20 @@ namespace h3
         CART,
         FIGHTING /* how many of all that fight */
     };
+    enum : uint16_t /* creatures that do something on the map */
+    {
+        CRYSTAL_DRAGON = 133,
+        SHARPSHOOTER = 137,
+        NOMAD = 142,
+        ROGUE = 143
+    };
+    int creatureHome( int who ); /* the ground its town is at home on; 255: none. fight.cpp */
     constexpr int machineBit( const int who ) /* in what a hero has; the catapult is always there */
     {
         return 1 << ( who - BALLISTA );
     }
 
-    constexpr int SPELLS = 70, GUILD = 5, SCROLLS = 6, BOOK_COST = 500;
+    constexpr int SPELLS = 70, BEASTLY = 11 /* the creatures', after them */, GUILD = 5, SCROLLS = 6, BOOK_COST = 500;
     enum School /* bits */
     {
         EARTH = 1,
@@ -133,6 +144,11 @@ namespace h3
         Force guard[ARMY];
         uint8_t spells[GUILD][SCROLLS]; /* what the guild has or will have, by levels; 255: nothing */
         char name[24];
+        /* what the special buildings have; see yards.inc */
+        uint16_t caller, callers; /* the portal of summoning: who came, how many are left */
+        uint16_t sold;            /* by its merchants of artifacts: a bit a ware, the month above them */
+        uint8_t drained;          /* the mana vortex, this week */
+        uint8_t spring, springs;  /* the mystic pond: which resource, how much */
     };
 
     enum BuildState
@@ -235,19 +251,48 @@ namespace h3
         STALL_DWELLING,
         STALL_TAVERN,
         STALL_GARRISON, /* an army there, or those who found no place in the hero's */
-        STALL_DOCK      /* where boats are built */
+        STALL_DOCK,     /* where boats are built */
+        STALL_RELICS,   /* artifacts for resources: the other side of a town's STALL_BLACK */
+        STALL_BONES     /* creatures become skeletons */
     };
     struct Stall
     {
         StallKind kind;
         int thing;
         char name[40];
+        int town;         /* it is one of the buildings there: worldYardClose() after it; -1 */
+        uint8_t building;
     };
+    /* the towns' special buildings */
+    struct YardIs
+    {
+        StallKind kind;
+        bool guest; /* only for a hero at the gate */
+    };
+    bool worldYard( const Town & t, int building, YardIs & what ); /* it has a window of its own */
+    bool worldYardOpen( int town, int building ); /* worldStall() says it then; false: a hero must be there */
+    void worldYardClose();
+    int worldTownGives( int town, int lines[4] ); /* to the heroes who are there; lines of genrltxt.txt that tell of it: how many */
+    int worldPerk( const Hero & h, int gift );    /* what all his player's heroes have by buildings */
+    void worldPond( const Town & t, int & what, int & many ); /* this week */
+    int worldGates( int from, int * to, int most ); /* the towns a castle gate leads to */
+    bool worldGate( int from, int to );
+    const Force * worldStacks(); /* whom the transformer takes */
+    int worldBones( int who );   /* what one becomes there: himself, a skeleton, a bone dragon */
+    bool worldBonesMake( int cell );
+    bool worldRelicRate( int art, int resource, int & gives, int & gets );
+    bool worldRelicSell( int place, int resource ); /* of the doll */
     constexpr int WARES = 7, STALL_MARKETS = 5; /* its rates are those of so many markets */
     constexpr int TUITION = 2000;
     bool worldStall( Stall & to ); /* once */
     const Force * worldPost( int thing );                  /* who stands there, or waits: 7 cells */
-    bool worldPostMove( int thing, int from, int to, bool half ); /* cells 0..6 there, 7..13 the hero's */
+    /* a stack of the player's; hero, town: whose it is or where he stands, -1 */
+    int worldBetterHere( const Force & f, int hero, int town, int sum[RESOURCES] ); /* what it can become and for how much, NOBODY */
+    bool worldImproveHere( const Force & f, int hero, int town ); /* false: it cannot, or he is too poor */
+    void worldDismissForce( const Force & f );
+    int worldTownOf( int hero ); /* the player's town he is in or at, -1 */
+    bool worldPostMay( int thing, int from, int to ); /* it lets them go, or lets them in */
+    bool worldPostMove( int thing, int from, int to ); /* cells 0..6 there, 7..13 the hero's */
     void worldPostLeave();                                 /* those who wait go away */
     int worldWare( int thing, int n );                 /* the black market's: an artifact, 0: sold */
     int worldWarePrice( int art, int resource );
@@ -390,6 +435,7 @@ namespace h3
         const Hero * hero; /* of army[1]; nullptr */
         const Hero * left; /* of army[0], who attacks */
         uint8_t mine;      /* the person's side: 1 when he is attacked */
+        uint8_t home;      /* 1 + the town whose buildings help army[1], 0 */
     };
     enum Outcome
     {
@@ -398,6 +444,8 @@ namespace h3
         BATTLE_FLED,
         BATTLE_SOLD /* surrendered: for worldRansom() he and his army are free */
     };
+    struct FightSide;
+    void worldAtHome( FightSide & s, const Battle & b ); /* what a town's buildings do for its defenders */
     const Battle * worldBattle(); /* to be fought now, once; nullptr: none */
     /* how it ended: what is left of the two armies, the experience for it */
     /* mine, theirs and how: the person's */
@@ -420,13 +468,15 @@ namespace h3
     int scoreCreature( int points ); /* scores.cpp */
     Result worldResult(); /* as it stands now */
     /* before worldFought(): the mana that is left to the person's hero and to the other one, his war machines */
-    void worldMana( int left, int theirs = -1 );
+    void worldMana( int left, int theirs = -1, const uint8_t * learnt = nullptr, int spells = 0 ); /* learnt: by the person's hero, of the enemy's */
     void worldMachines( int left );
     int worldRansom( const Hero & h, const Force * army ); /* what his surrender costs */
     int worldNext();                          /* the next one that can still go today, -1 */
     int worldMet();                           /* the chosen one came to this one, once; -1 */
     /* stacks between two heroes: cell 0..6 of the first, 7..13 of the second */
-    bool worldTrade( int a, int b, int from, int to, bool half );
+    bool worldTrade( int a, int b, int from, int to );
+    void worldForm( int hero, bool tight, bool plain ); /* how his army stands in a battle */
+    void worldDivide( const Force & from, const Force & to, int there ); /* of the first one's creatures so many in the second, the rest in the first */
     void worldGo();
     void worldStop();
     void worldEndTurn();
@@ -500,8 +550,8 @@ namespace h3
     const Creature & worldCreature( int who );
     int worldGrowth( const Town & t, int level ); /* a week */
     bool worldRecruit( int town, int level, int who, int many ); /* into the garrison, or to the hero at the gate */
-    /* stacks: cell 0..6 the garrison's, 7..13 the hero's at the gate. half: only half of it, to an empty cell */
-    bool worldMove( int town, int from, int to, bool half );
+    /* stacks: cell 0..6 the garrison's, 7..13 the hero's at the gate */
+    bool worldMove( int town, int from, int to );
     void worldIncome( int sum[RESOURCES] ); /* a day, all of it */
     int worldTownIncome( const Town & t );  /* gold */
     void worldSleep( bool yes );

@@ -6,6 +6,7 @@
 
 #include "doll.h"
 #include "panel.h"
+#include "split.h"
 #include "towns.h"
 
 #include <algorithm>
@@ -54,10 +55,17 @@ namespace h3
             LEAVE_GUARDS,
             MAKE_ROOM,
             NO_BOAT,
+            HOLDING,
+            TRANSFORMER,
+            MOVE_THERE,
+            BECOME,
+            ARTS_OF,
+            OFFER_RELIC,
             LINES
         };
         constexpr int CELLS[LINES] = { 158, 160, 161, 162, 163, 164, 165, 169, 268, 270, 271, 273, 314, 315, 316, 317,
-                                       319, 345, 433, 476, 477, 478, 479, 480, 481, 604, 605, 606, 607, 608, 609, 610, 710, 36, 330 };
+                                       319, 345, 433, 476, 477, 478, 479, 480, 481, 604, 605, 606, 607, 608, 609, 610, 710, 36, 330,
+                                       486, 487, 488, 489, 272, 269 };
         enum Act : uint8_t
         {
             NO_ACT,
@@ -71,6 +79,7 @@ namespace h3
             SWITCH, /* the altar's other side */
             GUILD,
             HALF, /* a garrison's */
+            SELLS, /* the merchants' other side */
             RAISE /* + 0..6: a stack at the fort, 7: all */
         };
         struct Button
@@ -97,6 +106,7 @@ namespace h3
             uint16_t art[ALTAR_ARTS];
             uint8_t course[4];
             uint8_t armed;
+            Under before; /* what the window lies over */
             uint32_t sails; /* the boat's picture now */
             bool dealt, says, half;
             Doll doll;
@@ -113,9 +123,13 @@ namespace h3
         {
             return t.is.kind == STALL_FREELANCE || ( t.is.kind == STALL_ALTAR && !t.arts );
         }
+        const Force * stacks()
+        {
+            return t.is.kind == STALL_BONES ? worldStacks() : hero().army;
+        }
         bool market()
         {
-            return t.is.kind <= STALL_ALTAR;
+            return t.is.kind <= STALL_ALTAR || t.is.kind == STALL_RELICS;
         }
         bool slides()
         {
@@ -192,6 +206,10 @@ namespace h3
         {
             if ( t.is.kind == STALL_ALTAR && t.arts )
                 return side ? ALTAR_ARTS : 0;
+            if ( t.is.kind == STALL_BONES )
+                return ARMY;
+            if ( t.is.kind == STALL_RELICS && !side )
+                return 0;
             if ( market() )
                 return 7;
             if ( t.is.kind == STALL_GARRISON )
@@ -210,6 +228,8 @@ namespace h3
         {
             const int last = i == 6 ? 7 : i; /* the seventh in the middle of its row */
             switch ( t.is.kind ) {
+            case STALL_BONES:
+                return { ( side ? 334 : 45 ) + last % 3 * 83, 109 + last / 3 * 98, 59, 64 };
             case STALL_UNIVERSITY:
                 return { 54 + 104 * i, 234, 44, 44 };
             case STALL_GARRISON:
@@ -261,6 +281,8 @@ namespace h3
             gives = gets = 0;
             if ( t.give < 0 || t.want < 0 )
                 return false;
+            if ( t.is.kind == STALL_RELICS )
+                return worldRelicRate( artAt( hero(), t.give ), t.want, gives, gets );
             if ( t.is.kind == STALL_BLACK ) {
                 gets = 1;
                 const int art = worldWare( t.is.thing, t.want );
@@ -446,7 +468,22 @@ namespace h3
                 break;
             case STALL_BLACK:
                 add( DEAL, t.deal, 270, 520, rate( gives, gets ) && world().have[t.give] >= gives );
+                if ( t.is.town >= 0 )
+                    add( SELLS, t.to[0], 18, 520 );
                 break;
+            case STALL_RELICS:
+                add( DEAL, t.deal, 270, 520, rate( gives, gets ) );
+                add( SELLS, t.to[1], 18, 520 );
+                break;
+            case STALL_BONES: {
+                bool any = false;
+                for ( const int n : t.put )
+                    any |= n != 0;
+                add( ALL, t.pack, 146, 416 );
+                add( DEAL, t.deal, 269, 416, any );
+                add( OKAY, t.no, 392, 416 );
+                return n;
+            }
             case STALL_ALTAR:
                 add( ALL, t.arts ? t.all : t.pack, 393, 520 );
                 add( SWITCH, t.to[t.arts], 516, 421, !( t.arts ? worldGood( hero() ) : worldEvil( hero() ) ) );
@@ -523,8 +560,9 @@ namespace h3
             }
             if ( from == i )
                 return;
-            if ( !worldPostMove( t.is.thing, from, i, t.half ) )
-                tell( t.is.name, t.half ? "The half goes to an empty cell." : from < ARMY ? "They do not leave this place." : i < ARMY && stands( i ).who != NOBODY ? "They cannot stay there." : "A hero must keep at least one stack." );
+            const auto divides = [&] { return worldPostMay( t.is.thing, from, i ) && splitCells( worldPost( t.is.thing ), false, hero().army, true, from, i ); };
+            if ( t.half ? !divides() : !worldPostMove( t.is.thing, from, i ) && !divides() )
+                tell( t.is.name, t.half ? "Part of it goes to an empty cell, or to creatures of its kind." : from < ARMY ? "They do not leave this place." : i < ARMY && stands( i ).who != NOBODY ? "They cannot stay there." : "A hero must keep at least one stack." );
             t.half = false;
         }
 
@@ -579,20 +617,42 @@ namespace h3
             touchAll(); /* the bar with the resources too */
         }
 
+        bool ground( const char * name ) /* another one under the window */
+        {
+            const uint32_t cache = cacheLend( 1200 * 1024 ); /* the file, its picture, and the one that is seen */
+            Image other;
+            const bool ok = other.load( t.a->pictures, name );
+            other.remap();
+            if ( ok && other.px ) {
+                t.back.drop();
+                t.back = other;
+            }
+            cacheGive( cache );
+            return ok && other.px;
+        }
+
         void altarSide( const bool arts )
         {
             giveBack();
             dollDrop();
-            Image other;
-            if ( !other.load( t.a->pictures, arts ? "altrart2.pcx" : "altarmon.pcx" ) )
+            if ( !ground( arts ? "altrart2.pcx" : "altarmon.pcx" ) )
                 return;
-            other.remap();
-            t.back.drop();
-            t.back = other;
             t.arts = arts;
             t.give = -1;
             t.many = 0;
             memset( t.put, 0, sizeof t.put );
+            touchWindow();
+        }
+
+        void merchantSide() /* buying, or selling */
+        {
+            const bool sells = t.is.kind == STALL_BLACK;
+            if ( !ground( sells ? "tpmrkass.pcx" : "tpmrkabs.pcx" ) )
+                return;
+            t.is.kind = sells ? STALL_RELICS : STALL_BLACK;
+            t.doll.first = 0;
+            t.dealt = false;
+            t.give = t.want = -1;
             touchWindow();
         }
 
@@ -654,6 +714,18 @@ namespace h3
                 touchAll();
                 break;
             }
+            case STALL_RELICS:
+                if ( worldRelicSell( t.give, t.want ) )
+                    nobodyChosen();
+                touchAll();
+                break;
+            case STALL_BONES:
+                for ( int i = 0; i < ARMY; ++i )
+                    if ( t.put[i] )
+                        worldBonesMake( i );
+                memset( t.put, 0, sizeof t.put );
+                touchAll();
+                break;
             case STALL_TAVERN:
                 t.done = worldInnHire( t.give );
                 touchAll();
@@ -702,7 +774,10 @@ namespace h3
                 setMany( t.many + ( a == LESS ? -1 : 1 ) );
                 break;
             case ALL:
-                if ( t.arts )
+                if ( t.is.kind == STALL_BONES )
+                    for ( int i = 0; i < ARMY; ++i )
+                        t.put[i] = stacks()[i].who == NOBODY ? 0 : stacks()[i].many;
+                else if ( t.arts )
                     layAll( true );
                 else {
                     for ( int i = 0; i < ARMY; ++i )
@@ -715,6 +790,9 @@ namespace h3
                     t.many = t.give < 0 ? 0 : t.put[t.give];
                 }
                 touchWindow();
+                break;
+            case SELLS:
+                merchantSide();
                 break;
             case HALF:
                 t.half = !t.half;
@@ -745,7 +823,7 @@ namespace h3
                 if ( !side )
                     snprintf( s, sizeof s, "%d", world().have[r] );
                 else if ( t.give >= 0 ) {
-                    const bool can = t.is.kind == STALL_FREELANCE ? worldHireling( hero().army[t.give].who, r, gives, gets ) : marketRate( STALL_MARKETS, t.give, r, gives, gets );
+                    const bool can = t.is.kind == STALL_RELICS ? worldRelicRate( artAt( hero(), t.give ), r, gives, gets ) : t.is.kind == STALL_FREELANCE ? worldHireling( hero().army[t.give].who, r, gives, gets ) : marketRate( STALL_MARKETS, t.give, r, gives, gets );
                     if ( !can )
                         snprintf( s, sizeof s, "%.31s", t.line[SAME] );
                     else if ( gives == 1 )
@@ -761,13 +839,14 @@ namespace h3
         void drawCreatures( const Band & b, const int side )
         {
             for ( int i = 0; i < ARMY; ++i ) {
-                const Force & f = hero().army[i];
-                if ( f.who == NOBODY || ( side && !t.put[i] ) )
+                const Force & f = stacks()[i];
+                const bool bones = t.is.kind == STALL_BONES;
+                if ( f.who == NOBODY || ( side && !t.put[i] ) || ( bones && !side && t.put[i] ) )
                     continue;
                 const Cell c = cell( side, i );
                 put( b, t.large, f.who + 2, c.x, c.y );
                 char s[32];
-                if ( side )
+                if ( side && !bones )
                     snprintf( s, sizeof s, "%d exp", worldLearnt( hero(), t.put[i] * worldOffering( f.who ) ) );
                 else
                     snprintf( s, sizeof s, "%u", f.many );
@@ -779,7 +858,7 @@ namespace h3
 
         void drawMarket( const Band & b )
         {
-            const bool hires = t.is.kind == STALL_FREELANCE, black = t.is.kind == STALL_BLACK;
+            const bool hires = t.is.kind == STALL_FREELANCE, black = t.is.kind == STALL_BLACK, sells = t.is.kind == STALL_RELICS;
             char s[400], what[2][40] = {}, n[2][16];
             int gives, gets;
             const bool offer = rate( gives, gets );
@@ -794,12 +873,15 @@ namespace h3
                     worldResource( t.want, what[0], sizeof what[0] );
                 if ( hires )
                     snprintf( what[1], sizeof what[1], "%s", gives == 1 ? worldCreature( hero().army[t.give].who ).name : worldCreature( hero().army[t.give].who ).plural );
+                else if ( sells )
+                    worldArt( artAt( hero(), t.give ), what[1], sizeof what[1] );
                 else
                     worldResource( t.give, what[1], sizeof what[1] );
                 const char * const full[] = { n[0], units( gets ), what[0], n[1], units( gives ), what[1] };
                 const char * const brief[] = { n[0], units( gets ), what[0], n[1], what[1] };
                 const char * const art[] = { what[0], n[1], units( gives ), what[1] };
-                fill( s, sizeof s, t.line[black ? OFFER_ART : hires ? OFFER_CREATURE : OFFER], black ? art : hires ? brief : full, black ? 4 : hires ? 5 : 6 );
+                const char * const relic[] = { n[0], units( gets ), what[0], what[1] };
+                fill( s, sizeof s, t.line[sells ? OFFER_RELIC : black ? OFFER_ART : hires ? OFFER_CREATURE : OFFER], sells ? relic : black ? art : hires ? brief : full, sells || black ? 4 : hires ? 5 : 6 );
             }
             else
                 snprintf( s, sizeof s, "%s", t.line[t.dealt ? THANKS : HELLO] );
@@ -809,6 +891,14 @@ namespace h3
                 fill( s, sizeof s, t.line[CREATURES_OF], &name, 1 );
                 say( b, 155, 103, s );
                 drawCreatures( b, 0 );
+            }
+            else if ( sells ) {
+                const char * const name = hero().name;
+                fill( s, sizeof s, t.line[ARTS_OF], &name, 1 );
+                say( b, 155, 56, s );
+                dollDraw( b, t.doll );
+                if ( t.give >= 0 )
+                    put( b, t.things, artNumber( artAt( hero(), t.give ) ), 135, 470 );
             }
             else {
                 say( b, 156, 148, t.line[OWN] );
@@ -830,19 +920,19 @@ namespace h3
             if ( !black )
                 drawResources( b, 1, 0, 0 );
             if ( offer ) {
-                const int times = black ? 1 : t.many;
+                const int times = black || sells ? 1 : t.many;
                 if ( hires )
                     put( b, t.large, hero().army[t.give].who + 2, 128, 450 );
-                else
+                else if ( !sells )
                     put( b, t.goods, t.give, 141, 457 );
-                number( b, 157, hires ? 526 : 504, times * gives );
+                number( b, 157, hires || sells ? 526 : 504, times * gives );
                 if ( black )
                     put( b, t.things, worldWare( t.is.thing, t.want ), 423, 449 );
                 else
                     put( b, t.goods, t.want, 429, 457 );
                 number( b, 445, 504, times * gets );
             }
-            if ( !black )
+            if ( !black && !sells )
                 drawSlider( b );
         }
 
@@ -890,6 +980,15 @@ namespace h3
             drawSlider( b );
         }
 
+        void drawBones( const Band & b )
+        {
+            say( b, 153, 29, t.line[HOLDING], inkYellow );
+            say( b, 448, 29, t.line[TRANSFORMER], inkYellow );
+            speech( b, 26, 60, 255, 36, t.line[MOVE_THERE], inkYellow );
+            speech( b, 320, 60, 255, 36, t.line[BECOME], inkYellow );
+            drawCreatures( b, 0 );
+            drawCreatures( b, 1 );
+        }
         void drawUniversity( const Band & b )
         {
             char s[400], name[40];
@@ -912,7 +1011,9 @@ namespace h3
                 return;
             }
             say( b, 231, 26, t.is.name, inkYellow, MEDIUM );
-            if ( t.house ) {
+            if ( t.is.town >= 0 )
+                put( b, t.house, t.is.building, 232 - t.house->fullW / 2, 76 - t.house->fullH / 2 );
+            else if ( t.house ) {
                 const Frame & f = t.house->frame[0];
                 draw( b, *t.house, 0, t.x + 232 - f.x - f.w / 2, t.y + 76 - f.y - f.h / 2 );
             }
@@ -1103,7 +1204,7 @@ namespace h3
 
         void drawStall( const Band & b )
         {
-            sceneUnder( b );
+            sceneUnder( b, t.before.draw );
             textCover( t.x, t.y, t.back.w + 8, t.back.h + 8 );
             t.back.draw( b, t.x, t.y );
             for ( const Band & c : { b.cut( t.x + t.back.w, t.y + 8, 8, t.back.h ), b.cut( t.x + 8, t.y + t.back.h, t.back.w - 8, 8 ) } ) /* its shadow */
@@ -1113,6 +1214,9 @@ namespace h3
             switch ( t.is.kind ) {
             case STALL_ALTAR:
                 drawAltar( b );
+                break;
+            case STALL_BONES:
+                drawBones( b );
                 break;
             case STALL_UNIVERSITY:
                 drawUniversity( b );
@@ -1168,6 +1272,28 @@ namespace h3
                 else if ( t.art[i] && artGive( hero(), t.art[i] ) )
                     t.art[i] = 0;
                 touchWindow();
+                return;
+            }
+            if ( t.is.kind == STALL_RELICS )
+                if ( const int at = dollAt( t.doll, t.mx, t.my ); at >= 0 ) {
+                    if ( at == DOLL_LEFT || at == DOLL_RIGHT ) {
+                        dollClick( &t.doll, 1, 0, at );
+                        t.give = -1;
+                    }
+                    else if ( const uint16_t art = artAt( hero(), at ); art && !( art & ART_LOCK ) && worldRelic( art ) )
+                        t.give = at;
+                    else if ( art )
+                        tell( t.is.name, "This item cannot be traded." );
+                    touchWindow();
+                    return;
+                }
+            if ( i >= 0 && t.is.kind == STALL_BONES ) {
+                const Force & f = stacks()[i];
+                if ( f.who != NOBODY && !side && !t.put[i] && worldBones( f.who ) == f.who )
+                    tell( t.is.name, "These are undead already." );
+                else if ( f.who != NOBODY && side == ( t.put[i] != 0 ) )
+                    t.put[i] = side ? 0 : f.many;
+                touchWindow();
             }
             else if ( i >= 0 )
                 choose( side, i );
@@ -1178,7 +1304,15 @@ namespace h3
             char s[96] = "", name[64];
             int side, many;
             const int i = cellAt( side );
-            if ( t.is.kind == STALL_ALTAR && t.arts ) {
+            if ( t.is.kind == STALL_RELICS && i < 0 ) {
+                if ( const int at = dollAt( t.doll, t.mx, t.my ); at >= 0 )
+                    dollName( t.doll, at, s, sizeof s );
+            }
+            else if ( t.is.kind == STALL_BONES && i >= 0 ) {
+                if ( const Force & f = stacks()[i]; f.who != NOBODY && side == ( t.put[i] != 0 ) )
+                    snprintf( s, sizeof s, "%s", worldCreature( side ? worldBones( f.who ) : f.who ).plural );
+            }
+            else if ( t.is.kind == STALL_ALTAR && t.arts ) {
                 if ( const int at = dollAt( t.doll, t.mx, t.my ); at >= 0 )
                     dollName( t.doll, at, s, sizeof s );
                 else if ( i >= 0 && t.art[i] )
@@ -1223,32 +1357,45 @@ namespace h3
         bool loadAll()
         {
             const Lod &pic = t.a->pictures, &spr = t.a->sprites;
-            static const char * const backs[] = { "tpmrkres.pcx", "tpmrkabs.pcx", "tpmrkcrs.pcx", "altarmon.pcx", "univers1.pcx", "aphlftbk.pcx", "tprcrt.pcx", "tptavern.pcx", "garrison.pcx", "tpship.pcx" };
+            static const char * const backs[] = { "tpmrkres.pcx", "tpmrkabs.pcx", "tpmrkcrs.pcx", "altarmon.pcx", "univers1.pcx", "aphlftbk.pcx", "tprcrt.pcx", "tptavern.pcx", "garrison.pcx", "tpship.pcx", "tpmrkass.pcx", "sktrnbk.pcx" };
             t.arts = t.is.kind == STALL_ALTAR && worldGood( hero() );
             if ( !t.back.load( pic, t.arts ? "altrart2.pcx" : backs[t.is.kind] ) )
                 return false;
             bool ok = true;
             const auto sprite = [&]( Sprite *& to, const char * name ) { ok = ok && ( to = spriteLoad( spr, name ) ); };
-            char name[24];
+            char name[24], icons[16] = "";
+            if ( t.is.town >= 0 )
+                snprintf( icons, sizeof icons, "%s.def", TOWNS[worldTown( t.is.town ).type].icons );
             if ( market() ) {
                 sprite( t.goods, "resource.def" );
                 sprite( t.okay, "iok6432.def" );
                 sprite( t.deal, t.is.kind == STALL_ALTAR ? "altsacr.def" : "tpmrkb.def" );
             }
-            if ( t.is.kind != STALL_BLACK && ( market() || t.is.kind == STALL_DWELLING ) ) {
+            if ( t.is.kind != STALL_BLACK && t.is.kind != STALL_RELICS && ( market() || t.is.kind == STALL_DWELLING ) ) {
                 sprite( t.most, "ircbtns.def" );
                 sprite( t.slider, "igpcrdiv.def" );
             }
-            if ( t.is.kind == STALL_FREELANCE || t.is.kind == STALL_ALTAR || t.is.kind == STALL_FORT || t.is.kind == STALL_GARRISON )
+            if ( t.is.kind == STALL_FREELANCE || t.is.kind == STALL_ALTAR || t.is.kind == STALL_FORT || t.is.kind == STALL_GARRISON || t.is.kind == STALL_BONES )
                 sprite( t.large, "twcrport.def" );
-            if ( t.is.kind == STALL_BLACK || t.is.kind == STALL_ALTAR )
+            if ( t.is.kind == STALL_BLACK || t.is.kind == STALL_ALTAR || t.is.kind == STALL_RELICS )
                 sprite( t.things, "artifact.def" );
+            if ( t.is.town >= 0 && ( t.is.kind == STALL_BLACK || t.is.kind == STALL_RELICS ) ) {
+                sprite( t.to[0], "tpmrkbu3.def" );
+                sprite( t.to[1], "tpmrkbu2.def" );
+                ok = ok && dollLoad( *t.a );
+                t.doll = { world().now, t.x - 361, t.y + 46, 0 };
+            }
             const auto face = [&]( const int i, const Hero & h ) {
                 portraitName( h.id, name, sizeof name, true );
                 t.face[i].load( pic, name );
             };
             const Kind & k = map().kind[map().thing[t.is.thing].kind];
             switch ( t.is.kind ) {
+            case STALL_BONES:
+                sprite( t.pack, "altarmy.def" );
+                sprite( t.deal, "altsacr.def" );
+                sprite( t.no, "icancel.def" );
+                break;
             case STALL_ALTAR:
                 sprite( t.all, "altfill.def" );
                 sprite( t.pack, "altarmy.def" );
@@ -1265,7 +1412,7 @@ namespace h3
                 sprite( t.okay, "iokay.def" );
                 sprite( t.deal, "iby6432.def" );
                 sprite( t.no, "icancel.def" );
-                sprite( t.house, k.def );
+                sprite( t.house, t.is.town < 0 ? k.def : icons );
                 ok = ok && t.bar[0].load( pic, "univgold.pcx" ) && t.bar[1].load( pic, "univgren.pcx" ) && t.bar[2].load( pic, "univred.pcx" );
                 break;
             case STALL_FORT:
@@ -1334,7 +1481,8 @@ namespace h3
         Image * const images[] = { &t.back, &t.card[0], &t.card[1], &t.bar[0], &t.bar[1], &t.bar[2], &t.face[0], &t.face[1] };
     }
 
-    bool stallOpen( const Archives & a, const Stall & s )
+    void stallShut();
+    static bool stallTry( const Archives & a, const Stall & s )
     {
         t = {};
         t.a = &a;
@@ -1344,30 +1492,52 @@ namespace h3
         t.mark = spritesMark();
         t.open = true;
         lastError = nullptr;
-        static const int16_t sizes[][2] = { { 601, 593 }, { 601, 593 }, { 601, 593 }, { 601, 595 }, { 465, 388 }, { 652, 348 }, { 485, 395 }, { 395, 504 }, { 549, 396 }, { 328, 389 } };
+        static const int16_t sizes[][2] = { { 601, 593 }, { 601, 593 }, { 601, 593 }, { 601, 595 }, { 465, 388 }, { 652, 348 }, { 485, 395 }, { 395, 504 }, { 549, 396 }, { 328, 389 }, { 601, 593 }, { 600, 485 } };
         t.x = ( GAME_W - sizes[s.kind][0] ) / 2;
         t.y = ( GAME_H - sizes[s.kind][1] ) / 2;
         worldLine( a.pictures, CELLS, LINES, t.line[0], sizeof t.line[0] );
         if ( !loadAll() || !swapSync() ) {
             const char * const why = lastError;
-            stallClose();
+            stallShut();
             lastError = why ? why : "a picture of the place is missing";
             return false;
         }
         for ( Image * i : images )
             i->remap();
         if ( !t.back.px ) {
-            stallClose();
+            stallShut();
             lastError = "no memory for the window of the place";
             return false;
         }
         cacheGive( t.cache );
-        sceneWindow( drawStall, t.x, t.y, t.back.w, t.back.h );
+        t.before = sceneOver( drawStall, t.x, t.y, t.back.w, t.back.h );
         touchWindow(); /* its shadow lies on the map, beyond it */
         return true;
     }
 
+    bool stallOpen( const Archives & a, const Stall & s )
+    {
+        const uint32_t cache = cacheSize();
+        bool ok = stallTry( a, s );
+        if ( !ok && cacheSize() ) {
+            cacheSize( 0 ); /* a town leaves little: the cache of the pictures' pages waits */
+            ok = stallTry( a, s );
+            cacheGive( cache );
+        }
+        if ( !ok && s.town >= 0 )
+            worldYardClose();
+        return ok;
+    }
+
     void stallClose()
+    {
+        const bool yard = t.open && t.is.town >= 0;
+        stallShut();
+        if ( yard )
+            worldYardClose();
+    }
+
+    void stallShut() /* the building of a town stays chosen: it may be tried again */
     {
         if ( !t.open )
             return;
@@ -1379,7 +1549,14 @@ namespace h3
         }
         else if ( t.is.kind == STALL_GARRISON )
             worldPostLeave();
-        sceneCover( nullptr );
+        else if ( t.is.town >= 0 && ( t.is.kind == STALL_BLACK || t.is.kind == STALL_RELICS ) )
+            dollStop();
+        if ( t.before.there )
+            sceneBack( t.before );
+        else if ( t.is.town < 0 )
+            sceneCover( nullptr );
+        if ( t.is.town >= 0 )
+            touchAll();
         for ( Image * i : images )
             i->drop();
         spritesRelease( t.mark );
@@ -1496,6 +1673,9 @@ namespace h3
                 tipArt( to, t.art[i] );
             return i >= 0 && t.art[i];
         }
+        if ( t.is.kind == STALL_RELICS )
+            if ( const int at = dollAt( t.doll, x, y ); at >= 0 )
+                return dollTip( t.doll, at, to );
         if ( i < 0 )
             return false;
         switch ( t.is.kind ) {
@@ -1506,6 +1686,12 @@ namespace h3
         case STALL_ALTAR:
         case STALL_FORT:
             return beast( h.army[i], &h );
+        case STALL_BONES:
+            if ( const Force & f = stacks()[i]; f.who != NOBODY && side == ( t.put[i] != 0 ) ) {
+                tipBeast( to, side ? worldBones( f.who ) : f.who, f.many, nullptr, nullptr );
+                return true;
+            }
+            return false;
         case STALL_GARRISON:
             return beast( stands( i ), i < ARMY ? nullptr : &h );
         case STALL_BLACK:

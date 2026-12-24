@@ -5,10 +5,14 @@
  */
 #include <cstdio>
 #include <cstring>
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "../src/core/ask.h"
+#include "../src/core/fight.h"
 #include "../src/core/hero.h"
+#include "../src/core/split.h"
 #include "../src/core/towns.h"
 #include "hear.h"
 #include "hold.h"
@@ -127,6 +131,7 @@ namespace
     {
         const Hero kept = me();
         Hero & h = me();
+        h.id = 145; /* a master of nothing */
         memset( h.able, 0, sizeof h.able );
         h.skill[3] = 10;
         check( worldManaMost( h ) == 100 && worldLearnt( h, 1000 ) == 1000, "without skills" );
@@ -306,6 +311,171 @@ namespace
         printf( "; %d questions\n", asked );
     }
 
+    /* the stacks on the hero's screen: chosen, moved, divided in their own window; how they stand in a battle */
+    void armies( const Archives & a )
+    {
+        while ( heroShown() != world().now )
+            heroNext( 1 );
+        Hero & h = me();
+        const auto click = [&]( const int x, const int y ) {
+            heroMouse( x, y, false, false );
+            heroMouse( x, y, true, true );
+            heroMouse( x, y, false, false );
+        };
+        const auto stack = [&]( const int i ) { click( 64 + 15 + 66 * i + 20, 7 + 485 + 20 ); };
+        const auto set = [&]( const std::initializer_list<Force> l ) {
+            for ( Force & f : h.army )
+                f = { NOBODY, 0 };
+            std::copy( l.begin(), l.end(), h.army );
+            touchAll();
+        };
+        const auto is = [&]( const int i, const int who, const int many ) { return h.army[i].who == who && ( who == NOBODY || h.army[i].many == many ); };
+        heroNext( 0 ); /* nothing is chosen, */
+        splitWanted(); /* nothing is asked */
+        Troop troop;
+        static Tip tip;
+        troopWanted( troop, tip );
+        set( { { 0, 41 }, { 7, 9 }, { 0, 5 } } );
+        stack( 0 );
+        show();
+        save( "stack" );
+        stack( 4 );
+        check( is( 0, NOBODY, 0 ) && is( 4, 0, 41 ), "a stack goes to an empty cell" );
+        stack( 4 ), stack( 1 );
+        check( is( 1, 0, 41 ) && is( 4, 7, 9 ), "two stacks change places" );
+        stack( 1 ), stack( 2 );
+        check( is( 1, NOBODY, 0 ) && is( 2, 0, 46 ), "two stacks of a kind are one" );
+        check( !splitWanted(), "nobody wants to divide" );
+        const auto order = [&]( const int i ) { click( 64 + ( i < 2 ? 500 : 560 ), 7 + ( i & 1 ? 530 : 495 ) ); };
+        order( 3 ); /* nothing is chosen: it does nothing */
+        stack( 2 ), order( 3 );
+        same( "the hero's screen, a stack to be divided" );
+        stack( 6 );
+        check( splitWanted() && splitOpen( a ), "the window", 0, 0 );
+        show();
+        save( "split0" );
+        const auto at = [&]( const int x, const int y, const bool down, const bool held ) { splitMouse( 251 + x, 131 + y, down, held ); };
+        for ( const char c : { '1', '7', 'r', 'r', 'l' } )
+            splitKey( c );
+        same( "the window of a divided stack" );
+        at( 270, 200, true, true ), at( 270, 200, false, false );
+        for ( int i = 0; i < 300; ++i ) {
+            at( roll( 300 ), 190 + roll( 24 ), roll( 2 ), roll( 2 ) );
+            if ( i % 20 == 0 )
+                same( "the window of a divided stack" );
+        }
+        at( 0, 0, false, false );
+        at( 100, 200, true, true ), at( 400, 200, false, true );
+        at( 400, 200, false, false );
+        show();
+        save( "split" );
+        check( is( 2, 0, 46 ) && !splitDone(), "nothing before the tick" );
+        for ( const char c : { '\b', '\b', '1', '8' } )
+            splitKey( c );
+        at( 40, 270, true, true ), at( 40, 270, false, false );
+        check( splitDone() && is( 2, 0, 28 ) && is( 6, 0, 18 ), "18 of 46", h.army[2].many, h.army[6].many );
+        splitClose();
+        same( "the hero's screen after the window" );
+        stack( 2 ), order( 3 ), stack( 6 );
+        check( splitWanted() && splitOpen( a ), "the window for two stacks" );
+        splitKey( 27 );
+        check( splitDone() && is( 2, 0, 28 ) && is( 6, 0, 18 ), "he thinks better of it" );
+        splitClose();
+        /* the same stack twice: the window about it, with its buttons */
+        const auto drill = [&]( const int i, const TipDo what, const char * picture ) {
+            stack( i ), stack( i );
+            check( troopWanted( troop, tip ) && tip.stays, "a stack is asked about", i );
+            check( !troopWanted( troop, tip ), "once" );
+            if ( !tipOpen( a, tip, GAME_W / 2, GAME_H / 2 ) )
+                return check( false, lastError );
+            show();
+            if ( picture )
+                save( picture );
+            const int x = ( GAME_W - 298 ) / 2 + ( what == TIP_OKAY ? 240 : what == TIP_DISMISS ? 40 : 95 ), y = ( GAME_H - 311 ) / 2 + 250;
+            check( tipMouse( x, y, false, false ) == TIP_NOTHING && tipMouse( x, y, true, true ) == TIP_NOTHING, "it waits for the button" );
+            same( "a stack's window, held" );
+            const bool may = tipMay( what );
+            check( tipMouse( x, y, false, false ) == ( may ? what : TIP_NOTHING ), "the button", what, may );
+            same( "a stack's window" );
+            tipClose();
+            if ( may && what != TIP_OKAY ) {
+                char s[240];
+                troopQuestion( troop, what == TIP_BETTER, s, sizeof s );
+                printf( "%s\n", s );
+                troopDo( troop, what == TIP_BETTER );
+            }
+            same( "the hero's screen after a stack's window" );
+        };
+        World & w = const_cast<World &>( world() );
+        const int id = h.id;
+        int had[RESOURCES];
+        for ( int r = 0; r < RESOURCES; ++r )
+            had[r] = w.have[r];
+        const auto have = [&]( const int gold ) {
+            for ( int r = 0; r < RESOURCES; ++r )
+                w.have[r] = r == GOLD ? gold : 20;
+        };
+        h.id = 148;
+        set( { { 18, 20 }, { 2, 10 }, { 5, 1 } } );
+        have( 100000 );
+        int sum[RESOURCES];
+        check( worldBetterHere( h.army[0], world().now, -1, sum ) == SHARPSHOOTER && worldBetterHere( h.army[2], world().now, -1, sum ) == NOBODY, "whom Gelu teaches" );
+        check( worldBetterHere( h.army[0], -1, -1, sum ) == NOBODY, "nobody else teaches them" );
+        worldBetterHere( h.army[0], world().now, -1, sum );
+        drill( 0, TIP_BETTER, "troop" );
+        check( is( 0, SHARPSHOOTER, 20 ) && w.have[GOLD] == 100000 - sum[GOLD] && sum[GOLD] == 20 * ( worldCreature( SHARPSHOOTER ).cost[GOLD] - worldCreature( 18 ).cost[GOLD] ), "they are sharpshooters", sum[GOLD], w.have[GOLD] );
+        have( 100 );
+        drill( 1, TIP_BETTER, "troop1" );
+        check( is( 1, 2, 10 ) && w.have[GOLD] == 100, "he is too poor" );
+        drill( 1, TIP_OKAY, nullptr );
+        drill( 0, TIP_DISMISS, nullptr );
+        drill( 1, TIP_DISMISS, nullptr );
+        check( is( 0, NOBODY, 0 ) && is( 1, NOBODY, 0 ) && is( 2, 5, 1 ), "they are dismissed" );
+        drill( 2, TIP_DISMISS, nullptr );
+        check( is( 2, 5, 1 ), "the last one stays" );
+        h.id = 147;
+        set( { { 34, 3 } } );
+        check( worldBetterHere( h.army[0], world().now, -1, sum ) == 136, "whom Dracon teaches" );
+        h.id = static_cast<uint8_t>( id );
+        for ( int t = 0; t < worldTowns(); ++t ) { /* in a town: those whose better dwelling stands there */
+            Town & o = const_cast<Town &>( worldTown( t ) );
+            const uint64_t has = o.has;
+            const Force f = { TOWNS[o.type].creature[4][0], 7 }, better = { TOWNS[o.type].creature[4][1], 7 };
+            o.has &= ~( 1ull << ( DWELLING_UP + 4 ) );
+            check( worldBetterHere( f, -1, t, sum ) == NOBODY, "without the dwelling", t );
+            o.has |= 1ull << ( DWELLING_UP + 4 );
+            check( worldBetterHere( f, -1, t, sum ) == better.who && worldBetterHere( better, -1, t, sum ) == NOBODY, "with it", t );
+            o.has = has;
+        }
+        for ( int r = 0; r < RESOURCES; ++r )
+            w.have[r] = had[r];
+        h.able[7] = { TACTICS, 2 };
+        for ( int i = 0; i < 8; ++i ) {
+            order( i % 3 == 0 ? 1 : i % 3 == 1 ? 2 : 0 );
+            const FightSide s = fightSide( h );
+            check( s.tight == ( i % 3 != 2 ) && ( s.can[TACTICS] == 0 ) == ( h.plain != 0 ), "the orders", i );
+            same( "the hero's screen, the orders" );
+        }
+        show();
+        save( "orders" );
+        set( { { 0, 10 }, { 0, 10 }, { 2, 10 }, { 7, 3 } } );
+        for ( const bool tight : { false, true } ) {
+            worldForm( world().now, tight, false );
+            static Fight f;
+            FightSide s = fightSide( h );
+            memcpy( s.army, h.army, sizeof h.army );
+            f.begin( s, s, 2, 0, 5 );
+            static const uint8_t rows[2][4] = { { 0, 4, 6, 10 }, { 2, 4, 6, 8 } };
+            int n[2] = {};
+            for ( int i = 0; i < f.count; ++i )
+                if ( f.f[i].who < CREATURES )
+                    check( f.f[i].at / HEX_COLS == rows[tight][n[f.f[i].side]++], "where they stand", i, f.f[i].at );
+        }
+        worldForm( world().now, false, false );
+        h.able[7] = {};
+        touchAll();
+    }
+
     void screens( const Archives & a )
     {
         Hero & h = me();
@@ -319,6 +489,7 @@ namespace
         show();
         static uint8_t map0[sizeof out];
         memcpy( map0, out, sizeof out );
+        const std::vector<Hero> all( world().list, world().list + world().heroes );
         size_t memory = memoryNow;
         memoryPeak = 0;
         if ( !heroOpen( a, world().now ) )
@@ -343,8 +514,10 @@ namespace
             if ( i % 200 == 199 )
                 heroNext( 1 );
         }
+        armies( a );
         heroDismissed();
         heroClose();
+        std::copy( all.begin(), all.end(), const_cast<Hero *>( world().list ) );
         touchAll();
         show();
         check( !memcmp( map0, out, sizeof out ) && memoryNow == memory, "the map after the hero's screen", int( memoryNow - memory ) );

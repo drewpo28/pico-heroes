@@ -32,6 +32,8 @@ namespace h3
             uint8_t id, turns; /* turns 255: till the end of the battle */
         } spell[3] = {};
         int spells = 0;
+        bool stays = false; /* no tip but a window with buttons: Okay, and these two; 0: not there, 1: it works, 2: not now */
+        uint8_t dismiss = 0, better = 0;
     };
 
     void tipText( Tip & t, const char * title, const char * text );
@@ -44,9 +46,20 @@ namespace h3
     void tipAble( Tip & t, int what, int level );
     void tipArt( Tip & t, uint16_t art );
 
+    void cardDraw( const Band & b, const Image & card, Sprite * creature, int x, int y ); /* a creature before its town's country, 100x130 */
+
     bool tipBar( Tip & t, const Archives & a, int x, int y, int first, int step, int date ); /* the lowest line of a screen, as resourcesDraw() has it */
     bool mapTip( Tip & t, const Archives & a, int x, int y ); /* the adventure screen: a hero, a town, the names of the rest, the panel */
 
     bool tipOpen( const Archives & a, const Tip & t, int x, int y ); /* near this point; false: lastError, and nothing changed */
     void tipClose();
+    enum TipDo
+    {
+        TIP_NOTHING = -1,
+        TIP_OKAY,
+        TIP_DISMISS,
+        TIP_BETTER
+    };
+    TipDo tipMouse( int x, int y, bool click, bool held ); /* of one that stays */
+    bool tipMay( TipDo what );
 }

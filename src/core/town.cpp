@@ -5,6 +5,7 @@
 #include "town.h"
 
 #include "panel.h"
+#include "split.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -759,7 +760,7 @@ namespace h3
                 break;
             case SPLIT:
                 t.half = !t.half;
-                status( t.half ? "Choose a stack, then an empty cell for the half of it" : "" );
+                status( t.half ? "Choose a stack, then the cell for a part of it" : "" );
                 break;
             case LIST_UP:
             case LIST_DOWN:
@@ -862,13 +863,17 @@ namespace h3
             const int from = t.from;
             t.from = -1;
             if ( from == c )
-                return;
-            if ( !worldMove( t.number, from, c, t.half ) )
-                status( t.half ? "The half goes to an empty cell" : "The hero must keep at least one stack" );
-            else if ( t.half ) {
-                t.half = false;
+                return troopAsk( cell( c ), c < ARMY ? worldKeeper( here() ) : worldVisitor( here() ), t.number );
+            const bool half = t.half;
+            t.half = false;
+            if ( half )
                 touch( 744, 382, 48, 28 );
-            }
+            const int guest = worldVisitor( here() );
+            const auto divides = [&] {
+                return splitCells( worldGuard( here() ), worldKeeper( here() ) >= 0, guest < 0 ? nullptr : world().list[guest].army, true, from, c );
+            };
+            if ( half ? !divides() : !worldMove( t.number, from, c ) && !divides() )
+                status( half ? "Part of it goes to an empty cell, or to creatures of its kind" : "The hero must keep at least one stack" );
         }
 
         void clickFace( const int row )
@@ -881,6 +886,55 @@ namespace h3
                 t.row = t.row < 0 && heroIn( row ) >= 0 ? row : -1;
                 status( t.row < 0 ? "" : t.row ? "Choose the place above: the hero goes into the garrison" : "Choose the place below: the hero goes to the gate" );
             }
+        }
+
+        void fill( char * to, uint32_t size, const char * text, const char * const * with, int count );
+        /* what the buildings give to those who are here */
+        void gifts()
+        {
+            int lines[4];
+            const int n = worldTownGives( t.number, lines );
+            if ( !n )
+                return;
+            static char text[4][300] H3_COLD;
+            worldLine( t.a->pictures, lines, n, text[0], sizeof text[0] );
+            t.says[0] = 0;
+            for ( int i = 0; i < n; ++i ) {
+                const size_t k = strlen( t.says );
+                snprintf( t.says + k, sizeof t.says - k, "%s%s", i ? "\n\n" : "", text[i] );
+            }
+            tell( here().name, t.says );
+        }
+
+        /* the special ones with a window of their own; false: it has none */
+        bool yard( const int id, const char * name )
+        {
+            YardIs is;
+            int many;
+            const bool gate = here().type == 3 && id == SPECIAL_3;
+            if ( !gate && !worldYard( here(), id, is ) )
+                return false;
+            const int guest = worldVisitor( here() );
+            char s[160];
+            if ( guest < 0 && ( gate || is.guest ) ) {
+                const int line = gate ? 127 : 274;
+                char text[120];
+                worldLine( t.a->pictures, &line, 1, text, sizeof text );
+                fill( s, sizeof s, text, &name, 1 );
+                tell( name, s );
+            }
+            else if ( gate ) {
+                int one;
+                if ( worldGates( t.number, &one, 1 ) )
+                    t.next = -4;
+                else
+                    tell( name, "There is no other town with a Castle Gate where a hero can go." );
+            }
+            else if ( is.kind == STALL_DWELLING && ( worldDwelling( here().thing, 0, many ) == NOBODY || !many ) )
+                tell( name, "No creatures wait here: they come each week from the dwellings outside that are yours." );
+            else
+                worldYardOpen( t.number, id );
+            return true;
         }
 
         void clickBuilding( const int id )
@@ -920,7 +974,21 @@ namespace h3
             }
             char name[64], about[480];
             worldBuilding( here(), id, name, sizeof name, about, sizeof about );
+            if ( yard( id, name ) )
+                return;
             snprintf( t.says, sizeof t.says, "%s", about );
+            if ( int what, many; here().type == 1 && ( id == SPECIAL_1 || id == SPECIAL_2 ) ) { /* the mystic pond, under the fountain too */
+                worldPond( here(), what, many );
+                char s[96], n[8], kind[24];
+                const int line = many ? 679 : 678;
+                worldLine( t.a->pictures, &line, 1, s, sizeof s );
+                snprintf( n, sizeof n, "%d", many );
+                worldResource( what, kind, sizeof kind );
+                const char * const with[] = { n, kind };
+                const size_t k = strlen( t.says );
+                snprintf( t.says + k, sizeof t.says - k, "\n\n" );
+                fill( t.says + k + 2, static_cast<uint32_t>( sizeof t.says - k - 2 ), s, with, 2 );
+            }
             tell( name, t.says );
         }
 
@@ -1696,6 +1764,8 @@ namespace h3
         }
         if ( was / 120 == t.ms / 120 )
             return;
+        if ( !t.told && t.grows < 0 && t.view == STREET && t.window == NONE )
+            gifts(); /* on coming in, after building, hiring and changing places */
         if ( t.window == HIRE )
             touch( HIRE_X + 132, HIRE_Y + 64, 222, 132 );
         if ( t.window == SMITH || t.window == HARBOUR )

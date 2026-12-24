@@ -95,6 +95,10 @@ namespace h3
             low *= side[f[i].side].attack + 1;
             high *= side[f[i].side].attack + 1;
         }
+        if ( side[f[i].side].facts().craft == CRAFT_FIXED && gifted( i ) ) {
+            low += side[f[i].side].facts().harm;
+            high += side[f[i].side].facts().harm;
+        }
         if ( under( i, BLESS ) )
             low = high = high + effect( i, BLESS );
         else if ( under( i, CURSE ) )
@@ -103,12 +107,12 @@ namespace h3
 
     int Fight::guard( const int i ) const
     {
-        return std::max( 0, worldCreature( f[i].who ).defense + side[f[i].side].defense + ( dragon( i ) ? side[f[i].side].dragons : 0 ) + effect( i, STONE_SKIN ) + effect( i, PRAYER ) - f[i].rays - ( siege.fort > 1 && ( wet( i, f[i].at ) || ( tail( i ) >= 0 && wet( i, tail( i ) ) ) ) ? 3 : 0 ) );
+        return std::max( 0, worldCreature( f[i].who ).defense + trained( i, 1 ) - ( ill( i, DISEASE ) ? 2 : 0 ) + side[f[i].side].defense + ( dragon( i ) ? side[f[i].side].dragons : 0 ) + effect( i, STONE_SKIN ) + effect( i, PRAYER ) - f[i].rays - ( siege.fort > 1 && ( wet( i, f[i].at ) || ( tail( i ) >= 0 && wet( i, tail( i ) ) ) ) ? 3 : 0 ) );
     }
 
     int Fight::strength( const int i, const int j, const bool shot ) const
     {
-        int n = worldCreature( f[i].who ).attack + side[f[i].side].attack + ( dragon( i ) ? side[f[i].side].dragons : 0 ) + effect( i, PRAYER ) - effect( i, WEAKNESS ) + effect( i, shot ? PRECISION : BLOODLUST );
+        int n = worldCreature( f[i].who ).attack + trained( i, 0 ) - ( ill( i, DISEASE ) ? 2 : 0 ) + side[f[i].side].attack + ( dragon( i ) ? side[f[i].side].dragons : 0 ) + effect( i, PRAYER ) - effect( i, WEAKNESS ) + effect( i, shot ? PRECISION : BLOODLUST );
         if ( under( i, FRENZY ) )
             n += guard( i ) * effect( i, FRENZY ) / 100;
         if ( under( i, SLAYER ) && nature( j ).king && nature( j ).king - 1 <= f[i].grade[SLAYER - SHIELD] )
@@ -117,6 +121,16 @@ namespace h3
     }
 
     /* ---- the hero ---- */
+
+    int Fight::art( const int i, const int id ) const
+    {
+        const int level = nature( i ).level;
+        return id == SLAYER ? std::max( 5 - level, 0 ) : id == FORTUNE ? 3 - worldSpell( id ).effect[f[i].grade[id - SHIELD]] : id == BLESS ? 0 : level < 3 ? 3 : level < 5 ? 2 : level < 7 ? 1 : 0;
+    }
+    int Fight::mastery( const int s, const int id, const int j ) const
+    {
+        return !side[s].master( id ) ? 0 : id == FIRE_WALL ? 100 : id == MAGIC_ARROW ? 50 : 3 * side[s].level / std::max<int>( nature( j ).level, 1 );
+    }
 
     int Fight::grade( const int s, const int id ) const
     {
@@ -241,7 +255,7 @@ namespace h3
         if ( i >= 0 )
             return f[i].side == s && !f[i].guest && f[i].many < f[i].was ? i : -1;
         for ( int k = count - 1; k >= 0; --k )
-            if ( !f[k].many && f[k].side == s && !f[k].guest && ( f[k].at == hex || tail( k ) == hex ) && stands( k, f[k].at ) )
+            if ( !f[k].many && f[k].side == s && !f[k].guest && !f[k].gone && ( f[k].at == hex || tail( k ) == hex ) && stands( k, f[k].at ) )
                 return k;
         return -1;
     }
@@ -317,7 +331,7 @@ namespace h3
             }
             if ( id == HYPNOTIZE && j >= 0 ) {
                 const FightSide & s = side[mine()];
-                if ( ( f[j].many - 1 ) * full( j ) + f[j].hp > s.power * worldSpell( id ).power + worldSpell( id ).effect[g] )
+                if ( ( f[j].many - 1 ) * full( j ) + f[j].hp > ( s.power * worldSpell( id ).power + worldSpell( id ).effect[g] ) * ( 100 + mastery( mine(), id, j ) ) / 100 )
                     return false;
             }
             return j >= 0 && ( team( j ) == mine() ) == ( ( m.traits & GOOD ) != 0 ) && takes( id, g, j );
@@ -329,12 +343,14 @@ namespace h3
             bool ill = f[j].hp < full( j );
             for ( int k = 0; k < CHARMS; ++k )
                 ill |= f[j].turns[k] && magic( SHIELD + k ).traits & BAD;
+            for ( const int k : { POISON, DISEASE, PARALYZE, AGE } )
+                ill |= this->ill( j, k );
             return ill;
         }
         case RAISE: {
             const int d = lying( hex, mine() );
             const Creature * const c = d < 0 ? nullptr : &worldCreature( f[d].who );
-            const int life = side[mine()].power * worldSpell( id ).power + worldSpell( id ).effect[g];
+            const int life = ( side[mine()].power * worldSpell( id ).power + worldSpell( id ).effect[g] ) * ( 100 + ( d < 0 ? 0 : mastery( mine(), id, d ) ) ) / 100;
             return c && takes( id, g, d ) && ( f[d].many ? full( d ) - f[d].hp : 0 ) + life >= full( d );
         }
         case TRADE: {
@@ -378,7 +394,7 @@ namespace h3
     double Fight::spellForce( const int id, const int g, const int s ) const
     {
         const Spell & p = worldSpell( id );
-        const double sum = ( side[s].power * p.power + p.effect[g] ) * ( 100 + 5 * side[s].can[SORCERY] ) / 100.0;
+        const double sum = ( side[s].power * p.power + p.effect[g] ) * ( 100 + side[s].more( SORCERY, 5 * side[s].can[SORCERY] ) ) / 100.0;
         int more = 0;
         for ( int k = 0; k < 4; ++k )
             if ( p.schools >> k & 1 )
@@ -388,11 +404,13 @@ namespace h3
 
     int Fight::spellDamage( const int id, const int g, const int s, const int j ) const
     {
+        return g == TOWN_MINE ? static_cast<int>( SIEGES[siege.type].hurts ) : against( id, spellForce( id, g, s ) * ( 100 + mastery( s, id, j ) ) / 100, j );
+    }
+
+    int Fight::against( const int id, double sum, const int j ) const
+    {
         const Spell & p = worldSpell( id );
         const Nature & n = nature( j );
-        if ( g == TOWN_MINE )
-            return SIEGES[siege.type].hurts;
-        double sum = spellForce( id, g, s );
         static const uint8_t from[4] = { FROM_EARTH, FROM_WATER, FROM_FIRE, FROM_AIR };
         int part = 100;
         for ( int k = 0; k < 4; ++k )
@@ -410,7 +428,7 @@ namespace h3
         static const uint8_t percent[4] = { 0, 5, 10, 20 };
         if ( side[0].bare || side[1].bare )
             return false;
-        int n = nature( j ).resist + percent[side[f[j].side].can[RESISTANCE]] + side[f[j].side].resisting, aura = 0;
+        int n = nature( j ).resist + side[f[j].side].more( RESISTANCE, percent[side[f[j].side].can[RESISTANCE]] ) + side[f[j].side].resisting, aura = 0;
         for ( int k = 0; k < count; ++k )
             if ( k != j && f[k].many && f[k].side == f[j].side && nature( k ).ward & AURA )
                 for ( const int a : { static_cast<int>( f[j].at ), tail( j ) } )
@@ -435,6 +453,11 @@ namespace h3
         for ( int k = 0; k < CHARMS; ++k )
             if ( !mood || magic( SHIELD + k ).traits & ( mood < 0 ? BAD : GOOD ) )
                 f[j].turns[k] = 0;
+        for ( const int k : { STONE_GAZE, POISON, DISEASE, PARALYZE, AGE } ) /* who is bound stays so */
+            if ( !mood || ( mood < 0 && k != STONE_GAZE ) )
+                f[j].ill[k - STONE_GAZE] = 0;
+        if ( mood <= 0 )
+            f[j].venom = 0;
     }
 
     void Fight::charm( const int j, const int id, const int turns, const int g )
@@ -453,6 +476,7 @@ namespace h3
             if ( id == COUNTERSTRIKE && t.answers != HERE_ALL )
                 t.answers = static_cast<uint8_t>( t.answers + std::max( 0, worldSpell( id ).effect[g] - effect( j, id ) ) );
             t.turns[id - SHIELD] = static_cast<uint8_t>( turns );
+            t.artful &= ~( uint64_t( 1 ) << ( id - SHIELD ) );
             t.grade[id - SHIELD] = static_cast<uint8_t>( g );
         }
         add( TOLD_CHARM, -1, j, 0, 0, id );
@@ -461,13 +485,15 @@ namespace h3
     void Fight::raise( const int j, const int64_t life, const bool forNow )
     {
         Fighter & t = f[j];
-        const int full = this->full( j ), before = t.many;
-        const int64_t had = t.many ? int64_t( t.many - 1 ) * full + t.hp : 0, all = std::min( had + life, int64_t( t.was ) * full );
         if ( !t.many ) {
             memset( t.turns, 0, sizeof t.turns );
+            memset( t.ill, 0, sizeof t.ill );
+            t.venom = 0;
             t.rays = 0;
             t.defends = false;
         }
+        const int full = this->full( j ), before = t.many;
+        const int64_t had = t.many ? int64_t( t.many - 1 ) * full + t.hp : 0, all = std::min( had + life, int64_t( t.was ) * full );
         t.many = static_cast<uint16_t>( ( all + full - 1 ) / full );
         t.hp = static_cast<int16_t>( all - int64_t( t.many - 1 ) * full );
         if ( forNow )
@@ -496,6 +522,7 @@ namespace h3
         t.at = static_cast<uint8_t>( best );
         t.slot = NO_HEX;
         t.shots = static_cast<uint8_t>( std::min<int>( worldCreature( who ).shots, 255 ) );
+        t.casts = beastCasts( who );
         t.answers = nature( i ).does & ANSWERS_ALL ? HERE_ALL : nature( i ).does & ANSWERS_TWICE ? 2 : 1;
         t.guest = true;
         add( TOLD_COME, i, -1, 0, best );
@@ -543,6 +570,12 @@ namespace h3
             for ( int k = 0; k < CHARMS; ++k )
                 if ( t.turns[k] && t.turns[k] != 255 && !--t.turns[k] )
                     add( TOLD_FADE, i, -1, 0, 0, SHIELD + k );
+            for ( int k = 0; k < ILLS; ++k )
+                if ( t.ill[k] && t.ill[k] != 255 && !--t.ill[k] ) {
+                    if ( k == POISON - STONE_GAZE )
+                        t.venom = 0;
+                    add( TOLD_FADE, i, -1, 0, 0, STONE_GAZE + k );
+                }
             if ( t.stays && !--t.stays ) {
                 t.many = 0;
                 t.hp = 0;
@@ -582,15 +615,46 @@ namespace h3
         const Wants w = wants( id );
         if ( ( w != WANTS_NOTHING && !aims( id, hex ) ) || ( w == WANTS_TWO && !aimsNext( id, hex, to ) ) )
             return false;
-        const int me = mine(), g = grade( me, id );
+        const int me = mine(), g = grade( me, id ), cost = price( me, id );
+        const Spell & s = worldSpell( id );
+        FightSide & hero = side[me];
+        hero.mana -= cost;
+        cast[me] = true;
+        hero.used[id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
+        add( TOLD_CAST, -1, -1, to, w == WANTS_NOTHING ? static_cast<int>( NO_HEX ) : hex, id, me );
+        cause( { me, g, std::max( 1, std::min( hero.power + hero.lasting, 250 ) ), hero.power * s.power + s.effect[g], spellForce( id, g, me ), true }, id, hex, to, w == WANTS_NOTHING );
+        for ( int i = 0; i < count; ++i ) /* the familiars catch some of it for their hero */
+            if ( f[i].who == 43 && f[i].many && f[i].side != me && side[!me].hero && cost >= 5 ) {
+                side[!me].mana += cost / 5;
+                add( TOLD_LEECH, i, -1, 0, 0, cost / 5, 1 );
+                break;
+            }
+        if ( over() )
+            return true;
+        if ( !f[now].many || still( now ) ) { /* the one whose turn it was cannot go on */
+            f[now].acted = true;
+            advance();
+        }
+        else
+            reach();
+        return true;
+    }
+
+    void Fight::cause( const Caster & c, const int id, const int hex, const int to, const bool everyone )
+    {
+        const int me = c.side, g = c.grade, turns = c.turns;
         const Spell & s = worldSpell( id );
         const Magic & m = magic( id );
-        FightSide & hero = side[me];
-        const int turns = std::max( 1, std::min( hero.power + hero.lasting, 250 ) ), sum = hero.power * s.power + s.effect[g];
-        hero.mana -= price( me, id );
-        cast[me] = true;
-        add( TOLD_CAST, -1, -1, to, w == WANTS_NOTHING ? static_cast<int>( NO_HEX ) : hex, id, me );
         uint8_t all[32];
+        const auto hits = [&]( const int j ) { return c.hero ? spellDamage( id, g, me, j ) : against( id, c.force, j ); };
+        const auto life = [&]( const int j ) { return c.hero ? c.sum * ( 100 + mastery( me, id, j ) ) / 100 : c.sum; };
+        const auto lay = [&]( const int j, const int n ) {
+            charm( j, id, n, g );
+            if ( c.hero && side[me].master( id ) && id >= SHIELD )
+                f[j].artful |= uint64_t( 1 ) << ( id - SHIELD );
+            if ( c.hero && side[me].master( id ) && id == DISRUPTING_RAY )
+                f[j].rays = static_cast<int16_t>( f[j].rays + 2 );
+        };
         const auto clear = [&]( const int n ) {
             for ( int k = 0; k < spot[n].hexes && spot[n].id == FORCE_FIELD; ++k )
                 blocked[spot[n].hex[k]] = false;
@@ -616,7 +680,7 @@ namespace h3
                 }
             }
             if ( !resists( j ) )
-                damage( -1, j, spellDamage( id, g, me, j ) );
+                damage( -1, j, hits( j ) );
             break;
         }
         case LEAPS: {
@@ -626,7 +690,7 @@ namespace h3
                 met |= 1u << j;
                 const int from = f[j].at;
                 if ( !resists( j ) )
-                    damage( -1, j, std::max( 1, spellDamage( id, g, me, j ) / part ) );
+                    damage( -1, j, std::max( 1, hits( j ) / part ) );
                 j = -1;
                 for ( int i = 0; i < count; ++i )
                     if ( f[i].many && !( met >> i & 1 ) && takes( id, g, i ) && ( j < 0 || hexFar( from, f[i].at ) < hexFar( from, f[j].at ) ) )
@@ -641,17 +705,17 @@ namespace h3
                     met |= 1u << j;
             for ( int j = 0; j < count; ++j )
                 if ( met >> j & 1 && takes( id, g, j ) && !resists( j ) )
-                    damage( -1, j, spellDamage( id, g, me, j ) );
+                    damage( -1, j, hits( j ) );
             break;
         }
         case EVERY:
             for ( int j = 0; j < count; ++j )
                 if ( f[j].many && takes( id, g, j ) && !resists( j ) )
-                    damage( -1, j, spellDamage( id, g, me, j ) );
+                    damage( -1, j, hits( j ) );
             break;
         case LASTS: {
             uint32_t met = 0;
-            if ( w == WANTS_NOTHING ) {
+            if ( everyone ) {
                 for ( int j = 0; j < count; ++j )
                     if ( f[j].many && ( team( j ) == me ) == ( ( m.traits & GOOD ) != 0 ) )
                         met |= 1u << j;
@@ -662,31 +726,31 @@ namespace h3
                         met |= 1u << j;
             for ( int j = 0; j < count; ++j )
                 if ( met >> j & 1 && takes( id, g, j ) && !( m.traits & BAD && resists( j ) ) )
-                    charm( j, id, id == FRENZY || id == BERSERK ? 255 : turns, g );
+                    lay( j, id == FRENZY || id == BERSERK ? 255 : turns );
             break;
         }
         case UNDO:
             for ( int j = 0; j < count; ++j )
-                if ( f[j].many && ( w == WANTS_NOTHING || j == at( hex ) ) ) {
+                if ( f[j].many && ( everyone || j == at( hex ) ) ) {
                     wither( j, 0 );
                     add( TOLD_CHARM, -1, j, 0, 0, id );
                 }
-            while ( w == WANTS_NOTHING && spots )
+            while ( everyone && spots )
                 clear( spots - 1 );
             break;
         case HEAL:
             for ( int j = 0; j < count; ++j )
-                if ( f[j].many && ( w == WANTS_NOTHING ? team( j ) == me && takes( id, g, j ) : j == at( hex ) ) ) {
+                if ( f[j].many && ( everyone ? team( j ) == me && takes( id, g, j ) : j == at( hex ) ) ) {
                     wither( j, -1 );
-                    raise( j, std::min( sum, full( j ) - f[j].hp ), false );
+                    raise( j, std::min<int64_t>( life( j ), full( j ) - f[j].hp ), false );
                 }
             break;
         case RAISE:
-            raise( lying( hex, me ), sum, id == RESURRECTION && g < 2 );
+            raise( lying( hex, me ), life( lying( hex, me ) ), id == RESURRECTION && g < 2 );
             break;
         case TRADE: {
             const int j = at( to ), d = lying( hex, me );
-            const int64_t life = int64_t( hero.power + full( j ) + s.effect[g] ) * f[j].many;
+            const int64_t life = int64_t( side[me].power + full( j ) + s.effect[g] ) * f[j].many;
             const int gone = f[j].many;
             f[j].many = 0;
             f[j].hp = 0;
@@ -723,7 +787,7 @@ namespace h3
         }
         case SUMMON: {
             static const uint8_t who[4] = { 114, 113, 115, 112 };
-            newcomer( who[id - FIRE_ELEMENTAL], hero.power * s.effect[g], me, HEX_COLS * 5 + ( me ? 15 : 1 ) );
+            newcomer( who[id - FIRE_ELEMENTAL], side[me].power * s.effect[g], me, HEX_COLS * 5 + ( me ? 15 : 1 ) );
             summons = static_cast<uint8_t>( id );
             break;
         }
@@ -762,14 +826,5 @@ namespace h3
             }
             break;
         }
-        if ( over() )
-            return true;
-        if ( !f[now].many || under( now, BLIND ) ) { /* the one whose turn it was cannot go on */
-            f[now].acted = true;
-            advance();
-        }
-        else
-            reach();
-        return true;
     }
 }

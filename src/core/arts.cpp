@@ -85,12 +85,17 @@ namespace h3
         for ( const uint16_t a : worn )
             if ( const int number = artNumber( a ) )
                 n += artGives( number, static_cast<Gift>( what ), of );
-        return n;
+        return n + ( what == MORALE || what == GOOD_LUCK || what == RAISING ? worldPerk( *this, what ) : 0 );
     }
 
     int Hero::value( const int i ) const
     {
         return std::max( i > 1 ? 1 : 0, skill[i] + gives( SKILL, i ) );
+    }
+
+    int Hero::more( const int what, const int much ) const
+    {
+        return facts().craft == CRAFT_SKILL && facts().of[0] == what ? much * ( 100 + 5 * level ) / 100 : much;
     }
 
     uint16_t artAt( const Hero & h, const int place )

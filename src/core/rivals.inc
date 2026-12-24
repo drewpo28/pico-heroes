@@ -607,7 +607,7 @@ namespace h3
             }
             static const uint8_t wish[] = { TOWN_HALL, DWELLING, DWELLING + 1, TAVERN, DWELLING + 2, MAGE_GUILD, CITY_HALL, DWELLING + 3, CITADEL, MAGE_GUILD + 1, DWELLING + 4, CAPITOL, DWELLING + 5, CASTLE,
                                             MAGE_GUILD + 2, DWELLING + 6, HORDE_1, HORDE_2,
-                                            DWELLING_UP + 6, DWELLING_UP + 5, DWELLING_UP + 4, DWELLING_UP + 3, DWELLING_UP + 2, DWELLING_UP + 1, DWELLING_UP, SILO, MAGE_GUILD + 3, MARKETPLACE, BLACKSMITH, MAGE_GUILD + 4 };
+                                            DWELLING_UP + 6, DWELLING_UP + 5, DWELLING_UP + 4, DWELLING_UP + 3, DWELLING_UP + 2, DWELLING_UP + 1, DWELLING_UP, SILO, MAGE_GUILD + 3, MARKETPLACE, BLACKSMITH, MAGE_GUILD + 4, SPECIAL_4, SPECIAL_1, SPECIAL_2, SPECIAL_3 };
             for ( const int id : wish )
                 if ( const int what = buildable( town[n], id ); what != NOTHING ) {
                     sceneThing( town[n].thing ); /* a fort is seen */
@@ -627,6 +627,12 @@ namespace h3
                         many = std::min( many, std::max( w->have[r] - ( r == GOLD ? keep : 0 ), 0 ) / creature[who].cost[r] );
                 worldRecruit( n, l, who, many );
             }
+            for ( const Force & f : town[n].guard ) /* the others learn */
+                worldImproveHere( f, -1, n );
+            for ( int i = 0; i < w->heroes; ++i )
+                if ( worldTownOf( i ) == n )
+                    for ( const Force & f : w->list[i].army )
+                        worldImproveHere( f, i, n );
         }
         void heroIn( const int n )
         {
@@ -671,6 +677,20 @@ namespace h3
                     std::swap( f, *least );
             }
             field.good = false;
+        }
+        /* a rich one buys an artifact for the strongest hero */
+        void trinket( const int n )
+        {
+            YardIs is;
+            if ( chief() != w->now || !worldYard( town[n], SPECIAL_1, is ) || is.kind != STALL_BLACK || !worldYardOpen( n, SPECIAL_1 ) )
+                return;
+            stalls = false;
+            for ( int i = WARES; i--; )
+                if ( const int art = worldWare( town[n].thing, i ); art && worldWarePrice( art, GOLD ) + 6000 < w->have[GOLD] ) {
+                    worldWareBuy( town[n].thing, i, GOLD );
+                    break;
+                }
+            worldYardClose();
         }
         /* two of them meet: the stronger one leads the army, the other keeps a creature */
         void share( Hero & a, Hero & b )
@@ -761,6 +781,9 @@ namespace h3
                     buildIn( n );
                     hireIn( n );
                     gather( n );
+                    int lines[4];
+                    worldTownGives( n, lines );
+                    trinket( n );
                     if ( w->have[GOLD] >= 1500 )
                         worldBuyBook( w->now );
                 }
@@ -783,6 +806,7 @@ namespace h3
         {
             if ( !quicks ) {
                 FightSide s[2] = { fightSide( me() ), battle.hero ? fightSide( *battle.hero ) : FightSide{} };
+                worldAtHome( s[1], battle );
                 for ( int i = 0; i < 2; ++i ) {
                     memcpy( s[i].army, battle.army[i], sizeof s[i].army );
                 }
@@ -821,12 +845,13 @@ namespace h3
             noArmy( left[0] );
             noArmy( left[1] );
             const bool won = quick.winner == 0;
-            for ( int i = 0; i < quick.count; ++i )
-                if ( const Fighter & f = quick.f[i]; !f.guest && f.many > f.risen && f.side == !won )
-                    left[f.side][f.slot] = { f.who, static_cast<uint16_t>( f.many - f.risen ) };
+            quick.remains( !won, left[!won] );
             const int gained = bounty( battle.army[won], left[won] );
-            if ( battle.hero )
-                spent( quick.side[0].mana, quick.side[1].mana );
+            if ( battle.hero ) {
+                uint8_t learnt[SPELLS];
+                const int n = eagleEye( quick, !won, won ? me() : *battle.hero, learnt );
+                spent( quick.side[0].mana, quick.side[1].mana, won, learnt, n );
+            }
             else
                 me().mana = quick.side[0].mana;
             const Outcome lost = quick.fled ? BATTLE_FLED : BATTLE_LOST;

@@ -161,7 +161,7 @@ int main( int argc, char ** argv )
         viewHero();
         touchAll();
         show();
-        /* the palette is made anew of what is on the map now, so the colours are a little others */
+        /* the palette is made anew of what is on the map now, so the colours are a little others; what moves (ice on the water, a mill) is in another moment */
         long off = 0, far = 0;
         for ( size_t i = 0; i < sizeof out; ++i ) {
             int d = 0;
@@ -178,7 +178,7 @@ int main( int argc, char ** argv )
             memcpy( palette, colours, sizeof colours );
             save( "before" );
         }
-        check( off < 26l * static_cast<long>( sizeof out ) && far < 9000, "it looks the same", off / static_cast<long>( sizeof out ), far );
+        check( off < 40l * static_cast<long>( sizeof out ) && far < 20000, "it looks the same", off / static_cast<long>( sizeof out ), far );
         r = from;
         play( a, 600 );
         const std::vector<uint8_t> again = keep();

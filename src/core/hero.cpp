@@ -7,6 +7,7 @@
 #include "doll.h"
 #include "fight.h"
 #include "panel.h"
+#include "split.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -28,6 +29,7 @@ namespace h3
             }
         };
         constexpr Box EXIT = { X + 609, Y + 516, 52, 36 }, DISMISS = { X + 454, Y + 429, 52, 36 }, OKAY = { LX + 297, LY + 413, 64, 30 };
+        constexpr Box ORDER[4] = { { X + 481, Y + 483, 54, 32 }, { X + 481, Y + 519, 54, 32 }, { X + 539, Y + 483, 54, 32 }, { X + 539, Y + 519, 54, 32 } };
         const char * const PRIMARY[4] = { "Attack", "Defense", "Power", "Knowledge" };
 
         enum Item /* what is under the pointer on the hero's screen */
@@ -46,6 +48,10 @@ namespace h3
             HERO_0 = 48,
             LEAVES = 64,
             GOES,
+            LOOSE, /* the buttons under his army */
+            TIGHT,
+            ARRANGES,
+            SPLITS,
             ART_0 = 100 /* + a place of the doll, or its arrows */
         };
 
@@ -60,7 +66,10 @@ namespace h3
             bool wrong; /* it does not go there */
             Image back, face, small[WANDERING];
             Sprite *primary, *abilities, *special, *morale, *luck, *army, *things, *exit, *dismiss, *okay, *crest;
-            char specialty[40];
+            char specialty[40], mastery[64], does[240];
+            int from; /* the chosen stack, -1 */
+            bool half;
+            Sprite * order[4]; /* LOOSE and what follows */
             char title[64], says[700];
             /* the level's */
             Rise rise;
@@ -140,27 +149,18 @@ namespace h3
 
         void readSpecialty()
         {
-            /* herospec.txt: a line for each hero after two of titles */
-            uint32_t n = 0;
-            t.specialty[0] = 0;
-            uint8_t * const p = t.a->pictures.load( "herospec.txt", n );
-            uint32_t i = 0;
-            bool quoted = false;
-            for ( int line = 2 + hero().id; p && i < n && line; ++i ) {
-                quoted ^= p[i] == '"';
-                line -= p[i] == '\n' && !quoted;
-            }
-            for ( uint32_t k = 0; p && i < n && k + 1 < sizeof t.specialty && p[i] != '\t' && p[i] != '\r' && p[i] != '\n'; ++i )
-                if ( p[i] != '"' ) {
-                    t.specialty[k++] = static_cast<char>( p[i] );
-                    t.specialty[k] = 0;
-                }
-            bigFree( p );
+            /* a line for each hero after two of titles: in short, the title, what it does */
+            char * const to[3] = { t.specialty, t.mastery, t.does };
+            const uint32_t size[3] = { sizeof t.specialty, sizeof t.mastery, sizeof t.does };
+            for ( int i = 0; i < 3; ++i )
+                worldCell( t.a->pictures, "herospec.txt", 2 + hero().id, i, to[i], size[i] );
         }
 
         void showHero( const int who )
         {
             t.who = who;
+            t.from = -1;
+            t.half = false;
             t.doll = { who, X - 65, Y - 8, 0 };
             dollDrop();
             face( t.face, true, hero().id );
@@ -188,7 +188,7 @@ namespace h3
                 if ( hero().able[i].level && ableBox( i ).has( x, y ) )
                     return ABLE_0 + i;
             for ( int i = 0; i < ARMY; ++i )
-                if ( hero().army[i].who != NOBODY && in( 15 + 66 * i, 485, 58, 64 ) )
+                if ( ( hero().army[i].who != NOBODY || t.from >= 0 ) && in( 15 + 66 * i, 485, 58, 64 ) )
                     return STACK_0 + i;
             for ( int i = 0; i < 5; ++i )
                 if ( worn( i ) && in( CELLS[i][0], CELLS[i][1], ICON, ICON ) )
@@ -198,6 +198,9 @@ namespace h3
                     return HERO_0 + i;
             if ( const int at = dollAt( t.doll, x, y ); at >= 0 )
                 return ART_0 + at;
+            for ( int i = 0; i < 4; ++i )
+                if ( ORDER[i].has( x, y ) )
+                    return LOOSE + i;
             return EXIT.has( x, y ) ? LEAVES : DISMISS.has( x, y ) ? GOES : NOTHING_HERE;
         }
 
@@ -212,7 +215,19 @@ namespace h3
                 snprintf( to, size, "%s, %s", world().list[t.list[item - HERO_0]].name, world().list[t.list[item - HERO_0]].rank );
             else if ( item >= STACK_0 && item < STACK_0 + ARMY ) {
                 const Force & f = h.army[item - STACK_0];
-                snprintf( to, size, "%u %s", f.many, f.many == 1 ? worldCreature( f.who ).name : worldCreature( f.who ).plural );
+                const char * const name = f.who == NOBODY ? "" : f.many == 1 ? worldCreature( f.who ).name : worldCreature( f.who ).plural;
+                if ( t.from < 0 )
+                    snprintf( to, size, "%u %s", f.many, name );
+                else {
+                    const Force & o = h.army[t.from];
+                    const char * const his = worldCreature( o.who ).plural;
+                    if ( item - STACK_0 == t.from )
+                        snprintf( to, size, "%u %s: about them", f.many, name );
+                    else if ( f.who != NOBODY && f.who != o.who )
+                        snprintf( to, size, "Exchange %s with %s", his, worldCreature( f.who ).plural );
+                    else
+                        snprintf( to, size, "%s %s", t.half ? "Split" : f.who == NOBODY ? "Move" : "Combine", his );
+                }
             }
             else if ( item >= MACHINE_0 && item <= BOOK_HERE )
                 snprintf( to, size, "%s", item == BOOK_HERE ? "Spell Book" : worldCreature( CATAPULT + item - MACHINE_0 ).name );
@@ -222,7 +237,8 @@ namespace h3
                 snprintf( to, size, "%s: %d", PRIMARY[item], h.value( item ) );
             else {
                 static const char * const names[] = { "Specialty", "Morale", "Luck", "Experience", "Spell points" };
-                const char * const s = item >= SPECIALTY && item <= POINTS ? names[item - SPECIALTY] : item == LEAVES ? "Back to the map" : item == GOES ? "Dismiss the hero" : "";
+                const char * const s = item >= SPECIALTY && item <= POINTS ? names[item - SPECIALTY] : item == LEAVES ? "Back to the map" : item == GOES ? "Dismiss the hero" : item == LOOSE ? "Set army combat formation to 'Loose'"
+                                       : item == TIGHT ? "Set army combat formation to 'Tight'" : item == ARRANGES ? h.plain ? "Enable Tactics formation" : "Disable Tactics formation" : item == SPLITS ? "Split a stack" : "";
                 snprintf( to, size, "%s", s );
             }
         }
@@ -259,7 +275,14 @@ namespace h3
                 snprintf( s, N, more ? "%s\n\n%u of the hero's own, %+d by artifacts." : "%s", what[item], h.skill[item], more );
             }
             else if ( item == SPECIALTY )
-                snprintf( s, N, "%s\n\nThe heroes' specialties do nothing yet in this version.", t.specialty );
+                snprintf( t.title, sizeof t.title, "%s", t.mastery ), snprintf( s, N, "%s", t.does );
+            else if ( item >= LOOSE && item <= SPLITS ) {
+                static const char * const what[4] = { "'Loose' spreads the troops across the hero's side of the battlefield at the beginning of a battle.",
+                                                      "'Tight' groups the troops together on the hero's side of the battlefield at the beginning of a battle.",
+                                                      "With it the troops can be arranged before a battle. The hero must have the skill of Tactics.",
+                                                      "Choose a stack, then this, then the cell for a part of it: an empty one, or one with creatures of its kind." };
+                snprintf( s, N, "%s", what[item - LOOSE] );
+            }
             else if ( item == MORALE )
                 snprintf( s, N, "%+d: %+d for the creatures and how they get on, %+d for leadership, %+d by artifacts, %+d by places", heroMorale( h ), armyMorale( h.army, h.gives( GOOD_COMPANY ) ), h.can( LEADERSHIP ),
                           h.gives( MORALE ), h.cheer );
@@ -273,7 +296,7 @@ namespace h3
             }
             else if ( item == POINTS )
                 snprintf( s, N, "%d of %d. A day gives back %d, a night in a town with a guild of magic all of them.\nMovement: %d of %d today.", h.mana, worldManaMost( h ),
-                          h.gives( ALL_MANA ) ? worldManaMost( h ) : 1 + h.can( MYSTICISM ) + h.gives( MANA ), h.points, h.most );
+                          h.gives( ALL_MANA ) ? worldManaMost( h ) : 1 + h.more( MYSTICISM, h.can( MYSTICISM ) ) + h.gives( MANA ), h.points, h.most );
             else
                 return;
             t.told = true;
@@ -327,6 +350,8 @@ namespace h3
                 if ( f.who == NOBODY )
                     continue;
                 put( b, t.army, f.who + 2, X + 15 + 66 * i, Y + 485 );
+                if ( i == t.from )
+                    put( b, t.army, 1, X + 15 + 66 * i, Y + 485 );
                 snprintf( s, sizeof s, "%u", f.many );
                 textDraw( b, X + 15 + 66 * i + 56 - textWidth( s ), Y + 485 + 50, s, PAL_WHITE );
             }
@@ -344,12 +369,48 @@ namespace h3
             };
             button( t.exit, EXIT, LEAVES, false );
             button( t.dismiss, DISMISS, GOES, false );
+            for ( int i = 0; i < 4; ++i ) {
+                const int item = LOOSE + i;
+                const bool chosen = item == LOOSE ? !h.tight : item == TIGHT ? h.tight : item == ARRANGES ? !h.plain : t.half, off = item == ARRANGES ? !h.can( TACTICS ) : item == SPLITS && t.from < 0;
+                put( b, t.order[i], off ? 2 : t.armed == item && t.inside ? 1 : chosen ? 3 : 0, ORDER[i].x, ORDER[i].y );
+            }
             textBox( b, X + 508, Y + 429, 80, 36, "Dismiss", PAL_WHITE );
             if ( t.wrong )
                 snprintf( s, sizeof s, "It is not worn there" );
             else
                 hint( t.under, s, sizeof s );
             textMiddle( b, X + 337, Y + 562, s, PAL_WHITE );
+        }
+
+        void clickStack( const int i )
+        {
+            const Force * const army = hero().army;
+            const int from = t.from;
+            touch( X + 7, Y + 480, 660, 104 );
+            touch( X + 170, Y + 176, 120, 50 ); /* the morale, */
+            touch( X + W, 0, GAME_W - X - W, GAME_H ); /* and the panel */
+            if ( from < 0 ) {
+                t.from = i;
+                return;
+            }
+            t.from = -1;
+            const bool half = t.half;
+            t.half = false;
+            if ( i == from )
+                troopAsk( army[i], t.who, worldTownOf( t.who ) );
+            else if ( !half || !splitCells( army, true, nullptr, false, from, i ) )
+                worldTrade( t.who, t.who, from, i );
+        }
+        void order( const int item ) /* a button under his army */
+        {
+            const Hero & h = hero();
+            if ( item == LOOSE || item == TIGHT )
+                worldForm( t.who, item == TIGHT, h.plain );
+            else if ( item == ARRANGES && h.can( TACTICS ) )
+                worldForm( t.who, h.tight, !h.plain );
+            else if ( item == SPLITS && t.from >= 0 )
+                t.half = !t.half;
+            touch( X + 475, Y + 480, 125, 104 );
         }
 
         /* ---- a new level ---- */
@@ -424,7 +485,8 @@ namespace h3
             Sprite ** to;
             const char * name;
         } list[] = { { &t.primary, "pskil42.def" }, { &t.abilities, "secskill.def" }, { &t.special, "un44.def" }, { &t.morale, "imrl42.def" }, { &t.luck, "ilck42.def" },
-                     { &t.army, "twcrport.def" }, { &t.things, "artifact.def" }, { &t.exit, "hsbtns.def" }, { &t.dismiss, "hsbtns2.def" }, { &t.crest, "crest58.def" } };
+                     { &t.army, "twcrport.def" }, { &t.things, "artifact.def" }, { &t.exit, "hsbtns.def" }, { &t.dismiss, "hsbtns2.def" }, { &t.crest, "crest58.def" },
+                     { &t.order[0], "hsbtns6.def" }, { &t.order[1], "hsbtns7.def" }, { &t.order[2], "hsbtns8.def" }, { &t.order[3], "hsbtns9.def" } };
         for ( const auto & l : list )
             ok = ok && ( *l.to = spriteLoad( a.sprites, l.name ) );
         ok = ok && dollLoad( a ) && swapSync();
@@ -462,10 +524,10 @@ namespace h3
     {
         const int under = itemAt( x, y );
         const auto look = [] {
-            const Box & o = t.armed == LEAVES ? EXIT : DISMISS;
+            const Box & o = t.armed == LEAVES ? EXIT : t.armed == GOES ? DISMISS : ORDER[t.armed - LOOSE];
             touch( o.x, o.y, o.w, o.h );
         };
-        if ( click && ( under == LEAVES || under == GOES ) ) {
+        if ( click && under >= LEAVES && under <= SPLITS ) {
             t.armed = under;
             t.inside = true;
             look();
@@ -477,6 +539,8 @@ namespace h3
         }
         else if ( click && under >= HERO_0 )
             showHero( t.list[under - HERO_0] );
+        else if ( click && under >= STACK_0 && under < STACK_0 + ARMY )
+            clickStack( under - STACK_0 );
         else if ( click )
             tellOf( under );
         else if ( t.armed >= 0 ) {
@@ -485,7 +549,9 @@ namespace h3
                 look();
             t.inside = in;
             if ( !held ) {
-                if ( in )
+                if ( in && t.armed >= LOOSE )
+                    order( t.armed );
+                else if ( in )
                     ( t.armed == LEAVES ? t.done : t.dismissed ) = true;
                 t.armed = NOTHING_HERE;
             }

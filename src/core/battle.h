@@ -19,6 +19,7 @@ namespace h3
     int battlePointer( int & x, int & y ); /* the frame of crcombat.def, from SPELL_POINTER on of crspell.def, and its point */
     bool battleBook();         /* once: he wants the book; bookOpen() with battleFight() */
     void battleCast( int id ); /* a spell was chosen in it */
+    int battleLearnt( const uint8_t *& spells ); /* of the enemy's, by the eagle eye */
     int battleMana( bool theirs = false ); /* what is left of it */
     int battleMachines();      /* those of the hero that still stand: machineBit() */
     bool battleAsks( const char *& title, const char *& text ); /* once: shall he retreat, or surrender? */

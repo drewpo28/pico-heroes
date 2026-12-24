@@ -8,7 +8,7 @@
 
 namespace h3
 {
-    bool gateOpen( const Archives & a ); /* false: lastError, and the map is back */
+    bool gateOpen( const Archives & a, int from = -1 ); /* from: a town whose Castle Gate it is; false: lastError, and the map is back */
     void gateClose();
     void gateMouse( int x, int y, bool click, bool held, int wheel ); /* 800x600 */
     void gateMove( int by );

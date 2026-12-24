@@ -9,7 +9,10 @@
 #include <cstring>
 #include <string>
 
+#include "../src/core/doll.h"
+#include "../src/core/gate.h"
 #include "../src/core/panel.h"
+#include "../src/core/stall.h"
 #include "../src/core/town.h"
 #include "hold.h"
 #include "platform.h"
@@ -51,6 +54,10 @@ namespace
         show();
         for ( size_t k = 0; k < sizeof out; ++k )
             if ( out[k] != before[k] ) {
+                save( "wrong-anew" );
+                std::swap( out, before );
+                save( "wrong-was" );
+                std::swap( out, before );
                 size_t n = 0, x1 = 0, y1 = 0;
                 for ( size_t m = k; m < sizeof out; ++m )
                     if ( out[m] != before[m] )
@@ -200,6 +207,239 @@ namespace
         printf( "  market: %d deals of 42, %d markets; memory %+lld KB\n", deals, worldMarkets(), ( (long long)memoryNow - before ) / 1024 );
         return bad;
     }
+
+    /* the special buildings, all of them, with a hero at the gate: each is clicked in the picture, the windows over the town
+     * are clicked about, nothing is had for nothing, and all is as before afterwards */
+    int yards( const h3::Archives & a, const int town, const std::string & n, const bool lent = false )
+    {
+        using namespace h3;
+        World & w = const_cast<World &>( world() );
+        Town & t = const_cast<Town &>( worldTown( town ) );
+        if ( !w.heroes )
+            return printf( "  no hero\n" ), 0;
+        static uint32_t seed = 5;
+        const auto roll = [&]( const int m ) { return int( ( seed = seed * 1664525 + 1013904223 ) >> 8 ) % m; };
+        const Town was = t;
+        const Hero kept = w.list[0];
+        const int chosen = w.now;
+        int bad = 0;
+        const auto check = [&]( const bool ok, const char * what, const int x = 0, const int y = 0 ) {
+            if ( !ok )
+                printf( "  WRONG %s: %s (%d, %d)\n", n.c_str(), what, x, y ), ++bad;
+            return ok;
+        };
+        const char *title, *text;
+        t.owner = w.player;
+        for ( int id = 0; id < BUILDINGS; ++id ) /* all but the boat, the lower dwellings stay beside the upper ones */
+            if ( char name[64], about[8]; worldBuilding( t, id, name, sizeof name, about, sizeof about ), name[0] && id != SHIP && id != GRAIL )
+                t.has |= 1ull << id;
+        Hero & h = w.list[0];
+        for ( int i = 0; i < w.heroes; ++i ) /* nobody else at the gate */
+            if ( i && w.list[i].x == t.x && w.list[i].y == t.y && w.list[i].z == t.z )
+                return t = was, printf( "  the gate is taken\n" ), 0;
+        h.x = t.x, h.y = t.y, h.z = t.z;
+        h.stables = false;
+        h.boat = 0;
+        h.mana = 1;
+        const Hero before = h;
+        for ( int i = 0; i < ARMY; ++i )
+            h.army[i] = { static_cast<uint16_t>( i == 1 ? 27 : roll( 8 ) * 14 + i * 2 ), static_cast<uint16_t>( 1 + roll( 30 ) ) };
+        for ( int i = 0; i < 6; ++i )
+            artGive( h, static_cast<uint16_t>( 10 + roll( 100 ) ) );
+        t.drained = 0;
+        townClose();
+        if ( !townOpen( a, town ) )
+            return check( false, lastError ), bad;
+        /* what they give at once, and only once */
+        std::string gave;
+        for ( int time = 0; time < 2; ++time ) {
+            townStep( 130 );
+            const bool says = townSays( title, text );
+            if ( !time && says )
+                gave = text;
+            check( !time || !says, "they give once" );
+        }
+        const auto sum = [&] { return h.skill[0] + h.skill[1] + h.skill[2] + h.skill[3]; };
+        static const char * const GIFT[TOWN_TYPES] = { "able", "", "able", "able", "", "able", "able", "able", "" };
+        if ( GIFT[t.type][0] && !lent ) /* a lent town may have given it as another */
+            check( !gave.empty(), "they give something" );
+        printf( "  gives: %s | skills %+d, experience %+d, mana %d, moves %+d\n", gave.c_str(), sum() - before.skill[0] - before.skill[1] - before.skill[2] - before.skill[3],
+                h.experience - before.experience, h.mana, h.points - before.points );
+        h.experience = before.experience;
+        for ( int & r : w.have )
+            r = 50000;
+        if ( t.type == 5 ) {
+            int many;
+            for ( int i = 0; i < map().things; ++i ) /* a dwelling outside is his */
+                if ( map().kind[map().thing[i].kind].id == 17 && worldDwelling( i, 0, many ) < CREATURES ) {
+                    const_cast<Thing &>( map().thing[i] ).owner = w.player;
+                    break;
+                }
+            worldEndTurn(); /* it is counted then */
+            touchAll();
+            for ( t.callers = 9, t.caller = 0; t.caller < CREATURES && worldDwelling( t.thing, 0, many ) == NOBODY; )
+                ++t.caller;
+            printf( "  through the portal: %d\n", t.caller );
+        }
+        const bool portal = t.type != 5 || t.caller < CREATURES;
+        int windows = 0;
+        uint32_t opened = 0;
+        std::string told;
+        touchAll();
+        same( "all built", 0 );
+        save( n + "-all" );
+        for ( int y = 4; y < 372; y += 9 )
+            for ( int x = 4; x < 800; x += 9 ) {
+                click( x, y );
+                Stall s;
+                const int go = townNext();
+                if ( go == -4 && told.find( "[gate]" ) == std::string::npos )
+                    told += " [gate]";
+                if ( !worldStall( s ) ) {
+                    if ( townSays( title, text ) && told.find( title ) == std::string::npos )
+                        told += std::string( " " ) + title + ";", check( !strstr( text, "%s" ) && !strstr( text, "%d" ) && text[0], text );
+                    townBack();
+                    townNext();
+                    continue;
+                }
+                if ( opened >> s.building & 1 ) {
+                    worldYardClose();
+                    continue;
+                }
+                opened |= 1u << s.building;
+                ++windows;
+                check( s.town == town && s.name[0], "the window knows its town", s.town, s.building );
+                touchAll();
+                show();
+                static uint8_t street[sizeof out];
+                memcpy( street, out, sizeof out );
+                const size_t memory = memoryNow;
+                const uint32_t cache = cacheSize();
+                const std::string file = n + "-yard" + std::to_string( s.building );
+                int had = 0, art = 0;
+                const auto soldiers = [&] { int k = 0; for ( const Force & f : h.army ) k += f.who == NOBODY ? 0 : f.many; return k; };
+                const auto arts = [&] { int k = h.packed; for ( const uint16_t c : h.worn ) k += c && !( c & ART_LOCK ); return k; };
+                had = soldiers();
+                art = arts();
+                memoryPeak = 0;
+                if ( !stallOpen( a, s ) ) {
+                    check( false, lastError ? lastError : "no window", s.building );
+                    worldYardClose();
+                    continue;
+                }
+                touchAll();
+                bad += !same( "a window over the town", s.building );
+                save( file );
+                bad += hold( a, out, file, 40, [&]( const int x, const int y, h3::Tip & t ) { return stallTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
+                bool asks;
+                int again = 0;
+                if ( s.kind == STALL_BONES ) { /* all of them, then the deal */
+                    const auto push = [&]( const int x, const int y ) { stallMouse( x, y, false, false, 0 ), stallMouse( x, y, true, true, 0 ), stallMouse( x, y, false, false, 0 ); };
+                    push( 100 + 170, 57 + 430 );
+                    bad += !same( "all go to the transformer", 0 );
+                    save( file + "all" );
+                    push( 100 + 295, 57 + 430 );
+                    bad += !same( "they are transformed", 0 );
+                    save( file + "done" );
+                }
+                for ( int i = 0; i < 500 && bad < 9; ++i ) {
+                    const int gold = w.have[GOLD], cx = 100 + roll( 600 ), cy = roll( 600 );
+                    stallMouse( cx, cy, false, false, 0 );
+                    stallMouse( cx, cy, true, true, 0 );
+                    if ( !( i % 9 ) )
+                        bad += !same( "held in a window over the town", s.building );
+                    stallMouse( cx, cy, false, false, roll( 9 ) ? 0 : 1 );
+                    if ( !( i % 9 ) )
+                        bad += !same( "clicked in a window over the town", s.building );
+                    if ( i == 20 || i == 120 )
+                        save( file + ( i == 20 ? "b" : "c" ) );
+                    if ( stallSays( title, text ) )
+                        check( title[0] && text[0], "what it tells", s.building );
+                    if ( dollSays( title, text, asks ) && asks )
+                        dollAnswer( roll( 2 ) ), touchAll();
+                    for ( const int r : w.have )
+                        check( r >= 0, "nothing below zero", r );
+                    if ( s.kind == STALL_BLACK && arts() > art )
+                        check( w.have[GOLD] <= gold, "nothing for nothing" );
+                    if ( stallDone() ) {
+                        stallClose();
+                        check( worldYardOpen( town, s.building ) && worldStall( s ), "it opens again" );
+                        if ( !stallOpen( a, s ) )
+                            return check( false, lastError ), bad;
+                        ++again;
+                    }
+                }
+                stallClose();
+                check( w.now == chosen, "the chosen hero stays", w.now, chosen );
+                check( memoryNow - cacheSize() == memory - cache, "the window's memory", int( memoryNow - memory ) / 1024 );
+                if ( s.kind == STALL_BONES ) {
+                    check( soldiers() == had, "as many skeletons", soldiers(), had );
+                    int bones = 0;
+                    for ( const Force & f : h.army )
+                        bones += f.who == 56 || f.who == 68 || f.who == NOBODY || worldBones( f.who ) == f.who;
+                    check( bones == ARMY && h.army[1].who == 68, "skeletons and dragons", h.army[1].who );
+                }
+                printf( "  %s: kind %d, soldiers %d to %d, artifacts %d to %d, opened again %d, peak %zu KB\n", s.name, s.kind, had, soldiers(), art, arts(), again, memoryPeak / 1024 );
+                show();
+                if ( s.kind != STALL_DWELLING && memcmp( street, out, sizeof out ) ) { /* the strip below has the hero's army: only above */
+                    check( !memcmp( street, out, OUT_W * 290 ), "the town after the window", s.building );
+                }
+                bad += !same( "the town after a window", s.building );
+            }
+        printf( "  %d windows; told:%s\n", windows, told.c_str() );
+        static const int WINDOWS[TOWN_TYPES] = { 0, 0, 1, 0, 1, 2, 1, 0, 2 };
+        check( windows == WINDOWS[t.type] - !portal, "a window for each", windows, WINDOWS[t.type] );
+        if ( t.type == 3 ) { /* the castle gate, to another Inferno */
+            int to[4], other = -1;
+            check( !worldGates( town, to, 4 ) || worldTowns() > 1, "no gate to itself" );
+            for ( int i = 0; i < worldTowns() && other < 0; ++i )
+                if ( i != town )
+                    other = i;
+            if ( other >= 0 ) {
+                Town & o = const_cast<Town &>( worldTown( other ) );
+                const Town keeps = o;
+                o.type = 3;
+                o.owner = w.player;
+                o.has = t.has;
+                if ( worldVisitor( o ) < 0 ) {
+                    check( worldGates( town, to, 4 ) >= 1 && std::find( to, to + 4, other ) != to + 4, "the other gate is there" );
+                    bool asked = false;
+                    for ( int y = 4; y < 372 && !asked; y += 9 )
+                        for ( int x = 4; x < 800 && !asked; x += 9 ) {
+                            click( x, y );
+                            asked = townNext() == -4;
+                            townSays( title, text );
+                            townBack();
+                            townNext();
+                        }
+                    check( asked, "the gate is asked for by a click" );
+                    townClose();
+                    touchAll();
+                    show();
+                    if ( check( gateOpen( a, town ), "the gates' window" ) ) {
+                        bad += !same( "the gates", 0 );
+                        save( n + "-gates" );
+                        gateClose();
+                        bad += !same( "after the gates", 0 );
+                    }
+                    check( worldGate( town, other ) && worldVisitor( o ) == 0 && h.x == o.x && h.y == o.y, "through the gate", h.x, h.y );
+                    check( worldEntered() == other, "and into the town" );
+                    if ( !townOpen( a, town ) )
+                        return check( false, lastError ), bad;
+                }
+                o = keeps;
+            }
+        }
+        w.list[0] = kept;
+        t = was;
+        worldSelect( chosen );
+        w.now = chosen;
+        townClose();
+        touchAll();
+        if ( !townOpen( a, town ) )
+            check( false, lastError );
+        return bad;
+    }
 }
 
 int main( int argc, char ** argv )
@@ -297,6 +537,7 @@ int main( int argc, char ** argv )
             save( n + "-yard" );
         }
         bad += market( a, i, n );
+        bad += yards( a, i, n );
         uint32_t r = 1;
         const auto random = [&]( const int m ) { return int( ( r = r * 1664525 + 1013904223 ) >> 8 ) % m; };
         int said = 0;
@@ -327,6 +568,19 @@ int main( int argc, char ** argv )
         if ( memoryNow != memory )
             printf( "  WRONG: %zu bytes of memory became %zu\n", memory, memoryNow ), ++bad;
         show();
+    }
+    for ( int type = 0; type < h3::TOWN_TYPES && h3::worldTowns(); ++type ) { /* those the map does not have: only their special buildings */
+        h3::Town & t = const_cast<h3::Town &>( h3::worldTown( 0 ) );
+        if ( done[type] )
+            continue;
+        const h3::Town was = t;
+        t.type = static_cast<uint8_t>( type );
+        if ( !h3::townOpen( a, 0 ) )
+            printf( "town of type %d: %s\n", type, h3::lastError ), ++bad;
+        else
+            bad += yards( a, 0, "t" + std::to_string( type ), true );
+        h3::townClose();
+        t = was;
     }
     h3::present( out, band, h3::SCALED, 0, 0, strip, nullptr, 0 );
     save( "map-after" );

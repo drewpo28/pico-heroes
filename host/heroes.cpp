@@ -12,6 +12,7 @@
 #include "../src/core/panel.h"
 #include "../src/core/town.h"
 #include "fight.h"
+#include "hold.h"
 #include "platform.h"
 
 namespace
@@ -50,10 +51,16 @@ namespace
             }
         return true;
     }
+    const h3::Archives * files;
+    int divided;
+    void check( bool good, const char * what );
     void click( const int x, const int y, const bool town = true )
     {
         for ( const int down : { 0, 1, 0 } )
             town ? h3::townMouse( x, y, down, down, 0 ) : h3::meetMouse( x, y, down, down );
+        bool fine = true;
+        divided += divides( *files, fine );
+        check( fine, "the window for a divided stack" );
     }
     /* all creatures of the player's heroes and towns */
     long creatures()
@@ -99,6 +106,7 @@ int main( int argc, char ** argv )
     where = argv[3];
     memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
     h3::Archives a;
+    files = &a;
     h3::worldDifficulty( 0 );
     if ( !a.open( argv[1] ) || !h3::swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures )
          || !h3::screenLoad( a, h3::ADVENTURE, argv[2], true ) || !h3::cacheSize( 2048 * 1024 ) )
@@ -132,6 +140,13 @@ int main( int argc, char ** argv )
             int in = 0;
             for ( const h3::Force & f : w.offer[k & 1].army )
                 in += f.who == h3::NOBODY ? 0 : f.many;
+            for ( int i = 0; i < 40; ++i ) {
+                click( 305 + random( 434 ), ( random( 2 ) ? 387 : 483 ) + random( 64 ) );
+                if ( random( 6 ) == 0 )
+                    click( 760, 395 );
+                check( creatures() == was, "creatures moved in the town" );
+            }
+            same( "the town's stacks", k );
             h3::townTavern();
             click( 202 + 72 + 90 * ( k & 1 ) + 20, 34 + 320 );
             same( "tavern", k );
@@ -221,7 +236,7 @@ int main( int argc, char ** argv )
         same( "map", k );
     }
     save( "map" );
-    printf( "%d on the map, %d in all, %d meetings, %d days, %d times too many\n%d wrong\n", h3::worldWanderers(), w.heroes, met, days, full, bad );
+    printf( "%d on the map, %d in all, %d meetings, %d stacks divided, %d days, %d times too many\n%d wrong\n", h3::worldWanderers(), w.heroes, met, divided, days, full, bad );
     h3::screenDrop();
     return bad;
 }

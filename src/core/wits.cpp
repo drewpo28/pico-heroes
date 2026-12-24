@@ -258,6 +258,20 @@ namespace h3
             have[f.f[i].side] += alive( f, i );
         for ( int s = 0; s < 2; ++s )
             have[s] *= ( 1 + 0.05 * f.side[s].attack ) * ( 1 + 0.05 * f.side[s].defense );
-        return f.side[me].hero && f.canFlee() && !( me && f.siege.fort ) && have[me] < 10000 && have[me] < 0.3 * have[!me];
+        return f.side[me].hero && f.canFlee( me ) && have[me] < 10000 && have[me] < 0.3 * have[!me];
+    }
+
+    int eagleEye( const Fight & f, const int me, const Hero & h, uint8_t * to )
+    {
+        static const uint8_t chance[4] = { 0, 40, 50, 60 };
+        const int skill = f.side[me].can[EAGLE_EYE], most = f.side[me].more( EAGLE_EYE, chance[skill] );
+        uint32_t dice = f.seed | 1;
+        int n = 0;
+        for ( int id = QUICKSAND; id < SPELLS && skill && h.book; ++id ) {
+            dice = dice * 69069 + 12345;
+            if ( f.side[!me].used[id / 8] >> id % 8 & 1 && worldSpell( id ).level <= skill + 1 && !( h.spells[id / 8] >> id % 8 & 1 ) && static_cast<int>( ( dice >> 8 ) % 100 ) < most )
+                to[n++] = static_cast<uint8_t>( id );
+        }
+        return n;
     }
 }

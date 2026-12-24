@@ -27,6 +27,9 @@ namespace h3
             Image back, face, card;
             Sprite *frame, *army, *town, *halls, *forts, *morale, *luck, *creature, *spells;
             char can[400]; /* what a creature is able to do */
+            Sprite * button[3];
+            int armed;
+            bool inside;
         };
         State t H3_COLD;
 
@@ -101,23 +104,14 @@ namespace h3
                 armyDraw( b, t.army, x, y, t.is.army, t.is.close );
         }
 
+        constexpr int16_t BUTTON[3][4] = { { 215, 237, 64, 30 }, { 21, 237, 46, 32 }, { 76, 237, 46, 32 } }; /* TipDo */
         void drawBeast( const Band & b )
         {
             constexpr int CARD_X = 20, CARD_Y = 47, CARD_W = 100, CARD_H = 130;
             const Tip & o = t.is;
             const Creature & c = worldCreature( o.who );
             t.back.draw( b, t.x, t.y );
-            const Band p = b.cut( t.x + CARD_X, t.y + CARD_Y, CARD_W, CARD_H );
-            if ( p.w && p.h ) {
-                t.card.draw( p, p.x < 0 ? 0 : t.x + CARD_X, t.y + CARD_Y );
-                const Group * g = t.creature ? t.creature->find( 2 ) : nullptr;
-                if ( !g || !g->count )
-                    g = t.creature ? t.creature->find( 0 ) : nullptr;
-                if ( g && g->count ) {
-                    const Frame & f = t.creature->frame[g->first];
-                    draw( p, *t.creature, g->first, t.x + CARD_X + CARD_W / 2 - f.x - f.w / 2, t.y + CARD_Y - 155 );
-                }
-            }
+            cardDraw( b, t.card, t.creature, t.x + CARD_X, t.y + CARD_Y );
             char s[80];
             if ( o.many ) {
                 snprintf( s, sizeof s, "%d", o.many );
@@ -157,8 +151,14 @@ namespace h3
                     textDraw( b, x + 46 - textWidth( s ), y + 36 - textHeight( SMALL ), s, PAL_WHITE );
                 }
             }
-            textBox( b, t.x + 22, t.y + 232, 254, 42, t.can, PAL_WHITE );
-            textMiddle( b, t.x + 149, t.y + 287, o.text, PAL_WHITE );
+            if ( !o.stays ) {
+                textBox( b, t.x + 22, t.y + 232, 254, 42, t.can, PAL_WHITE );
+                textMiddle( b, t.x + 149, t.y + 287, o.text, PAL_WHITE );
+                return;
+            }
+            for ( int i = 0; i < 3; ++i )
+                put( b, t.button[i], !tipMay( static_cast<TipDo>( i ) ) ? 2 : t.armed == i && t.inside, t.x + BUTTON[i][0], t.y + BUTTON[i][1] );
+            textMiddle( b, t.x + 149, t.y + 287, textWidth( t.can ) < 270 ? t.can : "", PAL_WHITE );
         }
 
         void drawTip( const Band & b )
@@ -183,6 +183,22 @@ namespace h3
                 break;
             }
             t.h = std::max( 2 * CORNER, std::min( t.h, GAME_H ) );
+        }
+    }
+
+    void cardDraw( const Band & b, const Image & card, Sprite * const creature, const int x, const int y )
+    {
+        constexpr int W = 100, H = 130;
+        const Band p = b.cut( x, y, W, H );
+        if ( !p.w || !p.h )
+            return;
+        card.draw( p, p.x < 0 ? 0 : x, y );
+        const Group * g = creature ? creature->find( 2 ) : nullptr;
+        if ( !g || !g->count )
+            g = creature ? creature->find( 0 ) : nullptr;
+        if ( g && g->count ) {
+            const Frame & f = creature->frame[g->first];
+            draw( p, *creature, g->first, x + W / 2 - f.x - f.w / 2, y - 155 );
         }
     }
 
@@ -234,14 +250,15 @@ namespace h3
         to.kind = Tip::BEAST;
         to.who = static_cast<uint16_t>( who );
         to.many = many;
+        const auto gift = [&]( const int what ) { return h ? specialGift( h->facts(), h->level, who, what ) : 0; };
         const int blows = h && who == BALLISTA ? h->value( 0 ) + 1 : 1;
-        to.attack = c.attack + ( h ? h->value( 0 ) : 0 );
-        to.defense = c.defense + ( h ? h->value( 1 ) : 0 );
+        to.attack = c.attack + ( h ? h->value( 0 ) : 0 ) + gift( 0 );
+        to.defense = c.defense + ( h ? h->value( 1 ) : 0 ) + gift( 1 );
         to.low = c.low * blows;
         to.high = c.high * blows;
         to.shots = c.shots;
         to.health = c.hp;
-        to.speed = c.speed;
+        to.speed = c.speed + gift( 2 );
         const bool dead = who < CREATURES && NATURES[who].does & ( UNDEAD | LIFELESS );
         if ( dead )
             return;
@@ -306,7 +323,7 @@ namespace h3
         return item >= 0 ? panelTip( archives, item, tip ) : tipBar( tip, archives, x, y, 36, 85, 610 );
     }
 
-    bool tipOpen( const Archives & a, const Tip & is, const int x, const int y )
+    static bool tipTry( const Archives & a, const Tip & is, const int x, const int y )
     {
         new ( &t ) State();
         t.is = is;
@@ -353,6 +370,13 @@ namespace h3
             sprite( t.luck, "ilck42.def" );
             if ( is.spells )
                 sprite( t.spells, "spellint.def" );
+            if ( is.stays )
+                sprite( t.button[TIP_OKAY], "iokay.def" );
+            if ( is.stays && is.dismiss )
+                sprite( t.button[TIP_DISMISS], "iviewcr2.def" );
+            if ( is.stays && is.better )
+                sprite( t.button[TIP_BETTER], "iviewcr.def" );
+            t.armed = -1;
             worldCreatureAbout( a.pictures, is.who, t.can, sizeof t.can );
             break;
         }
@@ -371,6 +395,19 @@ namespace h3
         return true;
     }
 
+    bool tipOpen( const Archives & a, const Tip & is, const int x, const int y )
+    {
+        const uint32_t cache = cacheSize();
+        if ( tipTry( a, is, x, y ) )
+            return true;
+        if ( !cacheSize() )
+            return false;
+        cacheSize( 0 ); /* over a window over a town there is little left: the cache of the pictures' pages waits */
+        const bool ok = tipTry( a, is, x, y );
+        cacheGive( cache );
+        return ok;
+    }
+
     void tipClose()
     {
         if ( !t.open )
@@ -382,5 +419,28 @@ namespace h3
             i->drop();
         spritesRelease( t.mark );
         cacheGive( t.cache );
+    }
+
+    bool tipMay( const TipDo what )
+    {
+        return what == TIP_OKAY || ( what == TIP_DISMISS ? t.is.dismiss : t.is.better ) == 1;
+    }
+
+    TipDo tipMouse( const int x, const int y, const bool click, const bool held )
+    {
+        int under = -1;
+        for ( int i = 0; i < 3; ++i )
+            if ( tipMay( static_cast<TipDo>( i ) ) && x >= t.x + BUTTON[i][0] && x < t.x + BUTTON[i][0] + BUTTON[i][2] && y >= t.y + BUTTON[i][1] && y < t.y + BUTTON[i][1] + BUTTON[i][3] )
+                under = i;
+        const int was = t.armed;
+        const bool in = t.inside;
+        if ( click )
+            t.armed = under;
+        t.inside = under == t.armed;
+        if ( !click && !held )
+            t.armed = -1;
+        if ( was != t.armed || in != t.inside )
+            touch( t.x + 15, t.y + 230, t.w - 30, 45 );
+        return !click && !held && was >= 0 && under == was ? static_cast<TipDo>( was ) : TIP_NOTHING;
     }
 }
