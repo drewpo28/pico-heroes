@@ -154,8 +154,8 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    open. The beginnings of the 159 maps are read once, 2.5 s, and kept in `/pico-heroes3/maps.bin`
    (11 ms) till the files change. `build-host/h3choose` checks it on the PC. Seen on the board: a size,
    an order, a difficulty, a letter, End, a row, a double click, the list's slider (its arrow and a click
-   on its way), Begin, Back, and there from a game; dragging the slider NOT hw-tested. Not there: the advanced options (the player is the
-   first a person may be), a random map. The special victory and loss conditions are shown; the game
+   on its way), Begin, Back, and there from a game; dragging the slider NOT hw-tested. The advanced options
+   came with stage 13; a random map is not there. The special victory and loss conditions are shown; the game
    knows them since stage 8.
    Several heroes and the tavern (`world`, `meet`, `town`): hw-confirmed 2026-12-23 (DV, 252 MHz): the
    tavern, hiring, a hero into the garrison and out of it, two on the map, their meeting and a stack given
@@ -417,7 +417,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     `diboxbck.pcx`, the frame `dialgbox.def`, the tick and the cross, the letters of the other windows; a button works when it is let go. Read once at the start (`skinLoad`, 70 KB). Without HoMM3's files
     on the card the painted ones stay.
     **The main menu's second page** (drew): New Game and Load Game lead to Single Scenario, Multiplayer, Campaign, Tutorial, Back, under the page's title (`mainmenu`, places by VCMI); the right button tells the
-    game's `help.txt`. Tutorial plays `Maps/Tutorial.tut`; Multiplayer and Campaign say that they are not there yet (13). The menu opens in 3.3 s (2.2 before: twice as many buttons).
+    game's `help.txt`. Tutorial plays `Maps/Tutorial.tut`; Campaign says that it is not there yet (13), Multiplayer too till 13's second part. The menu opens in 3.3 s (2.2 before: twice as many buttons).
     hw-confirmed 2026-12-24 (DV, 504 MHz): both pages, the help, the tutorial begun, the questions of Restart, Quit and Main Menu, the board's settings with a question over them. On the PC `h3start` draws them all and
     compares what is kept with what is new. NOT hw-tested: the questions about clocks and the date, other boards (they build).
 13. Overview of the kingdom, puzzle, quest log, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
@@ -431,7 +431,18 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       the world view; the thieves out of a town's tavern. The puzzle's map was stripes there at first: the sprites' cache had been given away before it was drawn.
       NOT hw-tested: a den and a tavern on the map, a filled quest log, moving artifacts and stacks in the overview, other boards.
     - Known: "Personality" of a computer player is empty where the map leaves it to chance.
-    - Not there yet: advanced options, several persons, campaigns, random maps.
+    - The second part, done on the PC, NOT hw-tested on any board: the advanced options and several persons by turns at one board (`seats.inc`, the tab and the names in `scenario`).
+      The options: each player's flag, town, hero and bonus, as far as the map leaves them open, and how long a turn may be; pictures and texts are the game's. What was chosen is a `Setup`;
+      without one a game begins as before.
+      Several persons: Multiplayer asks for their names, a flag in the options gives a player to a person. "X's turn." stands over a black screen when the board changes hands.
+      Each has his own seen map, place on it, messages and tavern (`INNS` in the save, only then). Attacked by another person, he fights from the same screen; by a computer player, too,
+      the notice comes first. Who is beaten leaves, the others go on. STAT in the saves is at stage 11; older games go on.
+    - On the PC: `h3seats` (new) on all 159 maps, 3 or 4 persons, 8 to 24 days, 32 of the maps with the duels drawn; one map with 6 persons to a victory; 18 maps with the sanitizers. `h3choose` checks the options
+      and the names. The five boards build; Z0 is the tightest, 96.61 % of the SRAM.
+    - To see on the board: the options and the names, how long the change of hands takes, the autosave with several persons, a duel, the turn's limit.
+    - Known: Multiplayer goes to the names at once, there is no choice of a network; all saved games are in one list; the handicap is shown and cannot be changed;
+      the computer players' turns between two persons are shown as the last person sees the map.
+    - Not there yet: campaigns, random maps.
 
 ### Against VCMI, point by point
 

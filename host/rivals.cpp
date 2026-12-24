@@ -238,7 +238,7 @@ namespace
                 uint32_t each, count;
                 memcpy( &each, &all[i + 4], 4 );
                 memcpy( &count, &all[i + 8], 4 );
-                if ( !memcmp( &all[i], "KEPT", 4 ) && count == 48 )
+                if ( !memcmp( &all[i], "KEPT", 4 ) && count >= 48 )
                     for ( uint32_t k = 0; k < count; ++k ) {
                         const uint8_t * const at = &all[i + 12 + k * each];
                         if ( *at != p )

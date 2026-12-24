@@ -21,6 +21,7 @@ namespace h3
     void battleCast( int id ); /* a spell was chosen in it */
     int battleLearnt( const uint8_t *& spells ); /* of the enemy's, by the eagle eye */
     int battleMana( bool theirs = false ); /* what is left of it */
+    int battleSide(); /* whose the result is: for worldSide() */
     int battleMachines();      /* those of the hero that still stand: machineBit() */
     bool battleAsks( const char *& title, const char *& text ); /* once: shall he retreat, or surrender? */
     void battleAnswer( bool yes );

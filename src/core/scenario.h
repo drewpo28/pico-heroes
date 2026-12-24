@@ -12,7 +12,9 @@ namespace h3
 {
     /* heads stay the caller's and in their place; chosen: a number among them; difficulty 0..4. The swap is open.
      * false: lastError. A screen of its own: screenDrop() before, scenarioClose() after */
-    bool scenarioOpen( const Archives & a, const char * dir, const MapHead * heads, int count, int chosen, int difficulty );
+    /* persons: their names are in it, and a map's settings come into it as soon as they are looked at or it begins; several: the
+     * names are asked for first, and only maps for as many are in the list */
+    bool scenarioOpen( const Archives & a, const char * dir, const MapHead * heads, int count, int chosen, int difficulty, Setup * persons = nullptr, bool several = false );
     /* games: the caller's; chosen: -1, none. over: the adventure screen stays under it */
     bool savesOpen( const Archives & a, const char * dir, const SavedGame * games, int count, int chosen, bool over );
     /* the same to save the game now being played, over it; name: the first to be offered */
@@ -21,6 +23,9 @@ namespace h3
     void scenarioCount( int count );      /* the caller's list is another */
     void scenarioType( char c );          /* the name of a game to save: a letter, or 8: the last one goes */
     const char * scenarioName();
+    bool scenarioNames();                 /* the names of the persons are typed now: scenarioType(), scenarioMove(); scenarioAccept() */
+    void scenarioAccept();
+    void scenarioSeat();                  /* the settings of the chosen map are in persons */
     void scenarioMouse( int x, int y, bool click, bool held, int wheel ); /* of 800x600 */
     void scenarioStep( uint32_t ms );
     void scenarioMove( int rows );     /* the choice goes up or down the list */

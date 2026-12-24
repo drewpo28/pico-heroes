@@ -178,6 +178,53 @@ namespace h3
         uint32_t messageMs; /* for how long yet */
     };
 
+    /* ---- what is chosen before a game ---- */
+    constexpr uint8_t ANYONE = 255, NO_ONE = 254, NO_PLAYER = 255;
+    enum Bonus : uint8_t
+    {
+        BONUS_ANY,
+        BONUS_ART,
+        BONUS_GOLD,
+        BONUS_GOODS,
+        BONUSES
+    };
+    struct Setup /* it is saved as it lies; all of it 0: nothing was chosen */
+    {
+        uint8_t who[8];   /* 0: the computer, else the number of a person */
+        uint8_t town[8];  /* its kind; ANYONE: any */
+        uint8_t hero[8];  /* ANYONE, NO_ONE */
+        uint8_t bonus[8]; /* Bonus */
+        char name[8][16]; /* the persons' */
+        uint8_t limit;    /* minutes for a turn of a person, 0: as many as he likes */
+        uint8_t kept[3];
+    };
+    enum SetupPart
+    {
+        SETUP_TOWN,
+        SETUP_HERO,
+        SETUP_BONUS
+    };
+    constexpr int worldRare( const int type ) /* what a town of this kind gives as a bonus; RESOURCES: wood and ore */
+    {
+        constexpr uint8_t is[TOWN_TYPES] = { RESOURCES, CRYSTAL, GEMS, MERCURY, RESOURCES, SULFUR, RESOURCES, RESOURCES, MERCURY };
+        return is[type % TOWN_TYPES];
+    }
+    Setup setupUsual( const Seats & s, uint8_t persons, const Setup * names = nullptr );
+    bool setupMay( const Setup & now, const Seats & s, int player, SetupPart part ); /* there is something to choose */
+    void setupNext( Setup & to, const Seats & s, int player, SetupPart part, int by );  /* by: -1, 1 */
+    void setupTake( Setup & to, const Seats & s, int player ); /* the next person plays this one; who did goes where that one was */
+    int setupPersons( const Setup & s );
+    void worldSetup( const Setup * s, int first = NO_PLAYER ); /* for the next worldStart(); nullptr: nothing is chosen. first: who of the persons is at the board */
+    const Setup & worldSetup();
+    bool saveSetup( const uint8_t * save, uint32_t n, Setup & to, int & player ); /* of a saved game; false: nothing was chosen for it */
+    /* several persons at one board: when the turn comes to another of them, worldHanded() says so once; the one at the
+     * board is he then, and all that was drawn for the other one is not right any more */
+    bool worldSeveral();
+    bool worldHanded();
+    bool worldMorning(); /* he looks at it: what the new day has for him; false: nothing new */
+    bool worldLeaves();  /* he is out of the game, the others play on: worldEndTurn() */
+    const char * worldPersonName( int player );
+
     /* before the sprites are loaded: random things become real ones, the first player gets the map's heroes, or one.
      * false: nobody to play for (the map can still be looked at) */
     bool worldStart( Map & map, const Lod & texts, uint32_t seed );
@@ -437,6 +484,7 @@ namespace h3
         const Hero * hero; /* of army[1]; nullptr */
         const Hero * left; /* of army[0], who attacks */
         uint8_t mine;      /* the person's side: 1 when he is attacked */
+        bool both;         /* both sides are persons at this board */
         uint8_t home;      /* 1 + the town whose buildings help army[1], 0 */
     };
     enum Outcome
@@ -451,6 +499,8 @@ namespace h3
     const Battle * worldBattle(); /* to be fought now, once; nullptr: none */
     /* how it ended: what is left of the two armies, the experience for it */
     /* mine, theirs and how: the person's */
+    int worldGold( int player );
+    void worldSide( int side ); /* before all these, when both are persons: whose the result is */
     void worldFought( Outcome how, const Force * mine, const Force * theirs, int experience, Outcome theirHow = BATTLE_LOST ); /* theirHow: when he won */
     /* ---- the end of the game ---- */
     enum Ending : uint8_t

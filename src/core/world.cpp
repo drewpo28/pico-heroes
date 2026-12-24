@@ -27,6 +27,7 @@ namespace h3
     {
         void othersBegin();
         void othersStep( uint32_t ms );
+        void morning();
         const int DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
         constexpr uint32_t FAR = 0xFFFFFFFF;
 
@@ -321,9 +322,28 @@ namespace h3
             uint16_t thing;
             alignas( 4 ) uint8_t hero[WAY + sizeof( Hero ) - BEHIND];
         };
-        constexpr int KEPT = 48;
+        constexpr int KEPT = 128;
         Kept kept[KEPT] H3_COLD;
         uint16_t standsAs[2][MOST_HEROES + 1]; /* the thing of each in person's and in other's list, NO_EXTRA */
+        /* ---- several persons, see seats.inc ---- */
+        Setup setup H3_COLD;
+        bool planned;              /* it says something */
+        uint8_t starts = NO_PLAYER; /* who is at the board first */
+        uint8_t persons;          /* bits: */
+        uint8_t unheard;          /* those who do not know of the new day yet */
+        uint8_t dayFirst;         /* the day begins with this player */
+        uint8_t began;            /* bits: those who had something at the start */
+        uint8_t lossOwner;        /* whose the town or hero of the map's defeat was then; 255 */
+        uint8_t typeOf[8];        /* the kind of town each has */
+        bool handed, leaves, duel, starting;
+        bool vacant;                 /* nobody is in person */
+        uint8_t boardOf = NO_PLAYER; /* who is to have the board back after a battle */
+        struct Tavern
+        {
+            Hero offer[OFFERS];
+            bool offered[OFFERS];
+        };
+        Tavern inns[8] H3_COLD; /* of those who are not at the board */
         inline const Hero & front( const Kept & k ) /* only what is before the way */
         {
             return *reinterpret_cast<const Hero *>( k.hero );
@@ -408,13 +428,25 @@ namespace h3
             return false;
         }
 
-        inline bool playing( const int p ) /* a computer player still in the game */
+        inline bool human( const int p )
+        {
+            return p < 8 && persons >> p & 1;
+        }
+        inline bool absent( const int p ) /* a person, but not the one at the board */
+        {
+            return human( p ) && p != person.player && ( w == &person || p != w->player );
+        }
+        inline bool several()
+        {
+            return __builtin_popcount( persons & ~outs ) > 1;
+        }
+        inline bool playing( const int p ) /* one of the others, still in the game */
         {
             return others && p != person.player && sights[p] && !( outs >> p & 1 );
         }
         inline uint8_t everyone() /* of the player's heroes, in Been */
         {
-            return w == &person ? 255 : static_cast<uint8_t>( 240 + w->player );
+            return static_cast<uint8_t>( 240 + w->player );
         }
         /* another player's hero on this tile: his thing, -1 */
         int figureAt( const int x, const int y, const int z )
@@ -422,7 +454,7 @@ namespace h3
             for ( const Kept & k : kept )
                 if ( k.player < 8 && front( k ).x == x && front( k ).y == y && front( k ).z == z )
                     return k.thing;
-            for ( int i = 0; turning && w == &other && i < person.heroes; ++i )
+            for ( int i = 0; w == &other && i < person.heroes; ++i )
                 if ( person.list[i].x == x && person.list[i].y == y && person.list[i].z == z )
                     return standsAs[0][i];
             return -1;
@@ -1508,6 +1540,13 @@ namespace h3
             for ( int i = 0; w != &person && i < OFFERS; ++i )
                 if ( person.offered[i] && person.offer[i].id == id )
                     return true;
+            for ( int p = 0; p < 8; ++p )
+                for ( int i = 0; i < OFFERS && absent( p ); ++i )
+                    if ( inns[p].offered[i] && inns[p].offer[i].id == id )
+                        return true;
+            for ( int p = 0; p < 8 && starting && planned; ++p ) /* he is to come yet */
+                if ( setup.hero[p] == id )
+                    return true;
             for ( int i = 0; i < m->things; ++i ) {
                 const Thing & t = m->thing[i];
                 const uint8_t kind = m->kind[t.kind].id;
@@ -2009,6 +2048,24 @@ namespace h3
                 left += k.player == 255;
             return w->heroes == MOST_HEROES || ( w == &other && w->heroes >= std::min<int>( left, WANDERING ) );
         }
+        /* the hero chosen for a player before the game: one at the gate of his main town, or the first random one the map has for him */
+        bool wished( Hero & h, const int thing, const int owner )
+        {
+            const int id = planned && owner < 8 ? setup.hero[owner] : ANYONE;
+            if ( id >= 156 || m->seat[owner].hero == id )
+                return false;
+            const bool gate = m->seat[owner].newHero && m->seat[owner].mainTown;
+            if ( gate != ( thing < 0 ) )
+                return false;
+            for ( int i = 0; i < thing; ++i )
+                if ( m->thing[i].owner == owner && m->kind[m->thing[i].kind].id == ANY_HERO )
+                    return false;
+            if ( thing >= 0 && m->kind[m->thing[thing].kind].id != ANY_HERO )
+                return false;
+            h.id = static_cast<uint8_t>( id );
+            h.type = static_cast<uint8_t>( id < 144 ? id / 8 : h.type );
+            return true;
+        }
         /* another player's hero as the map has him: each time he is made the same */
         Hero rival H3_COLD;
         const Hero & rivalMade( const int i )
@@ -2021,9 +2078,10 @@ namespace h3
             memset( &rival, 0, sizeof rival );
             rival.owner = t.owner;
             rival.town = NOWHERE;
-            rival.type = static_cast<uint8_t>( k.id == HERO && k.sub < 18 ? k.sub : random( 16 ) );
             const Extra * const e = t.extra == NO_EXTRA ? nullptr : &m->extra[t.extra];
-            whoIs( rival, e, k.id == HERO );
+            rival.type = static_cast<uint8_t>( k.id == HERO && k.sub < 18 ? k.sub : typeOf[t.owner & 7] * 2 + random( 2 ) );
+            if ( !wished( rival, i, t.owner ) )
+                whoIs( rival, e, k.id == HERO );
             makeHero( rival, e, true );
             if ( const Post * const p = postOf( i ) )
                 memcpy( rival.army, p->army, sizeof rival.army );
@@ -2098,11 +2156,30 @@ namespace h3
                     return i;
             return -1;
         }
+        const Kept * keptKeeper( const int n ) /* the same of a person who is not at the board; nullptr */
+        {
+            for ( const Kept & k : kept )
+                if ( k.player < 8 && k.player == town[n].owner && human( k.player ) && front( k ).town == n )
+                    return &k;
+            return nullptr;
+        }
+        void takeBoard( int p );
+        void dropPerson();
 
         /* with wild creatures, or for a town; at: the tile it is about */
         void attack( const int i, const int x, const int y, const bool here )
         {
             const Thing & t = m->thing[i];
+            if ( absent( t.owner ) && others ) { /* he comes to the board for it */
+                if ( w == &person ) { /* and the one who attacks sits where the computer does */
+                    memcpy( &other, &person, sizeof other );
+                    memcpy( standsAs[1], standsAs[0], sizeof standsAs[1] );
+                    duel = true;
+                    w = &other;
+                    dropPerson();
+                }
+                takeBoard( t.owner );
+            }
             const Kind & k = m->kind[t.kind];
             const int n = townOf( i );
             memset( &battle, 0, sizeof battle );
@@ -2110,6 +2187,7 @@ namespace h3
             memcpy( battle.army[0], me().army, sizeof battle.army[0] );
             battle.left = &me();
             battle.mine = w == &other && t.owner == person.player;
+            battle.both = duel;
             if ( n >= 0 ) {
                 const int k = keeperOf( n );
                 if ( k >= 0 )
@@ -4193,7 +4271,7 @@ namespace h3
                 ends( 252, town[n].name );
                 return true;
             }
-            if ( m->loss == LOSS_HERO && lossHero != 255 ) {
+            if ( m->loss == LOSS_HERO && lossHero != 255 && lossOwner == w->player ) {
                 for ( int i = 0; i < w->heroes; ++i )
                     if ( w->list[i].id == lossHero )
                         return false;
@@ -4224,7 +4302,7 @@ namespace h3
                     continue;
                 const uint8_t whose = n < 0 ? w->player : town[n].owner;
                 const bool mine = whose == w->player;
-                if ( whose > 7 || !( d.players >> whose & 1 ) || !( whose == person.player ? d.human : d.computer ) || ( !mine && ( w != &person || playing( whose ) ) ) )
+                if ( whose > 7 || !( d.players >> whose & 1 ) || !( human( whose ) ? d.human : d.computer ) || ( !mine && ( w != &person || playing( whose ) ) ) )
                     continue;
                 if ( mine ) {
                     says( n < 0 ? -1 : int( town[n].thing ), 0 );
@@ -4681,7 +4759,7 @@ namespace h3
                     teach();
                     offerGrail( n );
                 }
-                else if ( guarded( town[n].guard ) || keeperOf( n ) >= 0 )
+                else if ( guarded( town[n].guard ) || keeperOf( n ) >= 0 || keptKeeper( n ) )
                     attack( i, x, y, false );
                 else
                     capture( n );
@@ -4880,6 +4958,10 @@ namespace h3
         place.kind = 0;
         memset( seat, 0, sizeof seat );
         turning = waits = false;
+        handed = leaves = duel = starting = vacant = false;
+        boardOf = NO_PLAYER;
+        persons = unheard = 0;
+        memset( inns, 0, sizeof inns );
         w = &person;
         for ( Kept & k : kept )
             k.player = 255;
@@ -4951,6 +5033,168 @@ namespace h3
             entered = met = -1;
             spare.thing = NO_EXTRA;
         }
+        /* what the end of the game is for the one at the board */
+        void sides()
+        {
+            rivals = 0;
+            for ( int p = 0; p < 8; ++p )
+                rivals |= static_cast<uint8_t>( ( began >> p & 1 && p != person.player && ( m->team[p] == 255 || m->team[p] != m->team[person.player] ) ) << p );
+            lossHeld = m->loss == LOSS_TOWN && lossOwner < 8 && ( lossOwner == person.player || ( m->team[lossOwner] != 255 && m->team[lossOwner] == m->team[person.player] ) );
+        }
+        void dropPerson()
+        {
+            vacant = true;
+        }
+        void innTo( World & to, const Tavern & from )
+        {
+            memcpy( to.offer, from.offer, sizeof to.offer );
+            memcpy( to.offered, from.offered, sizeof to.offered );
+        }
+        void innFrom( Tavern & to, const World & from )
+        {
+            memcpy( to.offer, from.offer, sizeof to.offer );
+            memcpy( to.offered, from.offered, sizeof to.offered );
+        }
+        void nobody( World & of ) /* its last hero, and who is chosen */
+        {
+            Hero & none = of.list[MOST_HEROES];
+            none.x = none.y = none.z = none.town = NOWHERE;
+            none.most = 1500;
+            noArmy( none.army );
+            of.now = MOST_HEROES;
+            for ( int i = of.heroes; i--; )
+                if ( of.list[i].z != NOWHERE )
+                    of.now = i;
+        }
+        void putAway() /* the person: he waits with the others, his heroes stand on the map */
+        {
+            const int p = person.player;
+            for ( int i = 0; i < person.heroes; ++i )
+                keep( person.list[i], standsAs[0][i], p );
+            memset( standsAs[0], 0xFF, sizeof standsAs[0] );
+            memcpy( seat[p].have, person.have, sizeof person.have );
+            innFrom( inns[p], person );
+            vacant = true;
+        }
+        /* another person comes to the board; his heroes are on the map as things still */
+        void takeBoard( const int p )
+        {
+            const int day = vacant ? other.day : person.day;
+            if ( !vacant ) {
+                if ( turning && boardOf == NO_PLAYER )
+                    boardOf = person.player;
+                putAway();
+            }
+            memset( &person, 0, sizeof person );
+            person.player = static_cast<uint8_t>( p );
+            person.day = day;
+            memcpy( person.have, seat[p].have, sizeof person.have );
+            innTo( person, inns[p] );
+            for ( Kept & k : kept )
+                if ( k.player == p && person.heroes < MOST_HEROES ) {
+                    unpack( person.list[person.heroes], k );
+                    standsAs[0][person.heroes++] = k.thing;
+                    k.player = 255;
+                }
+            nobody( person );
+            vacant = false;
+            if ( w == &person ) {
+                seen = sights[p];
+                field.good = false;
+                countHomes();
+            }
+            judged.day = -1;
+            sides();
+        }
+        void offMap() /* the person's heroes are themselves, not things */
+        {
+            for ( int i = 0; i < person.heroes; ++i )
+                if ( const uint16_t t = standsAs[0][i]; t != NO_EXTRA )
+                    m->thing[t].z = NOWHERE;
+        }
+        void boardBack() /* a battle is over in which another person came to the board */
+        {
+            if ( duel ) {
+                duel = false;
+                putAway();
+                memcpy( &person, &other, sizeof person );
+                memcpy( standsAs[0], standsAs[1], sizeof standsAs[0] );
+                memset( standsAs[1], 0xFF, sizeof standsAs[1] );
+                vacant = false;
+                w = &person;
+                seen = sights[person.player];
+                field.good = false;
+                countHomes();
+                judged.day = -1;
+                sides();
+                for ( int z = 0; z < m->levels; ++z )
+                    for ( int y = 0; y < m->size; ++y )
+                        sceneSeen( y, 0, m->size - 1, z );
+                makeGround();
+            }
+            else if ( boardOf != NO_PLAYER ) {
+                const int p = boardOf;
+                boardOf = NO_PLAYER;
+                takeBoard( p );
+                boardOf = NO_PLAYER;
+            }
+        }
+        /* at whose gate a new hero of his comes when the game begins: a town, -1: he has none to come */
+        int gateOf( const int p, const bool some )
+        {
+            const Seat & s = m->seat[p];
+            const auto free = [&]( const Town & t ) { return figureAt( t.x, t.y, t.z ) < 0 && heroAt( t.x, t.y, t.z, -1 ) < 0; };
+            for ( int i = 0; i < towns && s.mainTown && s.newHero; ++i )
+                if ( const Town & t = town[i]; t.owner == p && t.x == s.at[0] && t.y == s.at[1] && t.z == s.at[2] )
+                    return free( t ) ? i : -1;
+            for ( int i = 0; i < towns && !some; ++i )
+                if ( town[i].owner == p && free( town[i] ) )
+                    return i;
+            return -1;
+        }
+        void comes( const int p, const int n ) /* he, there, to the one played for */
+        {
+            static Hero h H3_COLD;
+            memset( &h, 0, sizeof h );
+            h.x = town[n].x;
+            h.y = town[n].y;
+            h.z = town[n].z;
+            h.type = static_cast<uint8_t>( town[n].type * 2 + random( 2 ) );
+            h.dir = 4;
+            if ( !wished( h, -1, p ) )
+                whoIs( h, nullptr, true );
+            makeHero( h, nullptr, true );
+            addHero( h );
+        }
+        /* what one gets at the start; the numbers are VCMI's. To the one played for */
+        void bonus()
+        {
+            const int p = w->player;
+            const uint32_t luck = mix( 60000 + p, 1 ), sum = mix( 60000 + p, 2 );
+            int what = setup.bonus[p];
+            if ( what == BONUS_ANY || what >= BONUSES )
+                what = BONUS_ART + luck % 3;
+            if ( what == BONUS_ART && !w->heroes )
+                what = BONUS_GOLD;
+            const uint8_t type = m->seat[p].mainTown || w->heroes == 0 ? static_cast<uint8_t>( ownType() ) : static_cast<uint8_t>( w->list[0].type / 2 );
+            const int rare = worldRare( type );
+            if ( what == BONUS_GOLD )
+                w->have[GOLD] += 500 + static_cast<int>( sum % 6 ) * 100;
+            else if ( what == BONUS_ART ) {
+                int id = 0, sub = 0;
+                const uint32_t was = seed;
+                seed = sum;
+                if ( choose( ANY_ARTIFACT + 1, id, sub ) )
+                    artGive( w->list[0], static_cast<uint16_t>( sub ) );
+                seed = was;
+            }
+            else if ( rare == RESOURCES ) {
+                w->have[WOOD] += 5 + static_cast<int>( sum % 6 );
+                w->have[ORE] += 5 + static_cast<int>( sum / 6 % 6 );
+            }
+            else
+                w->have[rare] += 3 + static_cast<int>( sum % 4 );
+        }
         /* the turn of a computer player: all that the rules do is for him now */
         void sitDown( const int p )
         {
@@ -4968,12 +5212,9 @@ namespace h3
                         m->thing[k.thing].z = NOWHERE;
                     k.player = 255;
                 }
-            Hero & none = w->list[MOST_HEROES];
-            none.x = none.y = none.z = none.town = NOWHERE;
-            none.most = 1500;
-            noArmy( none.army );
-            int list[MOST_HEROES];
-            w->now = wanderers( list ) ? list[0] : MOST_HEROES;
+            nobody( other );
+            if ( human( p ) )
+                innTo( other, inns[p] );
             seen = sights[p];
             field.good = false;
             countHomes();
@@ -4985,12 +5226,16 @@ namespace h3
             for ( int i = 0; i < w->heroes; ++i )
                 keep( w->list[i], standsAs[1][i], p );
             memcpy( seat[p].have, w->have, sizeof w->have );
+            if ( human( p ) )
+                innFrom( inns[p], other );
             memset( standsAs[1], 0xFF, sizeof standsAs[1] );
             w = &person;
             seen = sights[w->player];
             field.good = false;
             countHomes();
         }
+        const int START[5][RESOURCES] = { /* a person's */
+            { 30, 15, 30, 15, 15, 15, 30000 }, { 20, 10, 20, 10, 10, 10, 20000 }, { 15, 7, 15, 7, 7, 7, 15000 }, { 10, 4, 10, 4, 4, 4, 10000 }, {} };
         void takeSeats() /* the others begin to play */
         {
             static const int start[5][3] = { { 5, 2, 5000 }, { 10, 4, 7500 }, { 15, 7, 10000 }, { 15, 7, 10000 }, { 15, 7, 10000 } }; /* wood and ore, the rare ones, gold */
@@ -5002,22 +5247,22 @@ namespace h3
                     continue; /* no memory: he only stands there */
                 memset( sights[p], 0, bits );
                 for ( int r = 0; r < RESOURCES; ++r )
-                    seat[p].have[r] = start[difficulty][r == GOLD ? 2 : r == WOOD || r == ORE ? 0 : 1];
+                    seat[p].have[r] = human( p ) ? START[difficulty][r] : start[difficulty][r == GOLD ? 2 : r == WOOD || r == ORE ? 0 : 1];
                 sitDown( p );
-                for ( int i = 0; i < towns && !w->heroes; ++i )
-                    if ( town[i].owner == p && figureAt( town[i].x, town[i].y, town[i].z ) < 0 ) {
-                        Hero & h = w->offer[0];
-                        h.x = town[i].x;
-                        h.y = town[i].y;
-                        h.z = town[i].z;
-                        h.type = static_cast<uint8_t>( town[i].type * 2 + random( 2 ) );
-                        h.dir = 4;
-                        whoIs( h, nullptr, true );
-                        makeHero( h, nullptr, true );
-                        addHero( h );
-                    }
+                if ( const int n = gateOf( p, w->heroes > 0 ); n >= 0 && w->heroes < WANDERING )
+                    comes( p, n );
+                if ( planned )
+                    bonus();
                 lookAround();
-                dayBrings();
+                if ( human( p ) ) {
+                    for ( int i = 0; i < w->heroes; ++i )
+                        if ( lossThing != NO_EXTRA && standsAs[1][i] == lossThing )
+                            lossHero = w->list[i].id;
+                    newWeek();
+                    unheard |= static_cast<uint8_t>( 1 << p );
+                }
+                else
+                    dayBrings();
                 standUp();
             }
             makeGround();
@@ -5059,6 +5304,16 @@ namespace h3
         for ( int i = 0; i < map.size * map.size; ++i )
             hasSea |= map.tile[i].terrain == 8;
 
+        starting = true;
+        for ( int p = 0; p < 8; ++p ) { /* all his random towns are of one kind */
+            const Seat & s = map.seat[p];
+            const uint16_t may = s.towns ? s.towns : 255;
+            int n = s.anyTown ? static_cast<int>( mix( 61000 + p, 1 ) % static_cast<uint32_t>( __builtin_popcount( may ) ) ) : 0, kind = 0;
+            while ( !( may >> kind & 1 ) || n-- )
+                ++kind;
+            typeOf[p] = planned && s.anyTown && setup.town[p] < TOWN_TYPES ? setup.town[p] : static_cast<uint8_t>( kind );
+        }
+
         Templates all = {};
         all.list.load( lod, "objects.txt" );
         for ( int n = 0; n < 2 * map.things; ++n ) { /* the dwellings after the towns they may be like */
@@ -5071,6 +5326,8 @@ namespace h3
             Kind k;
             if ( !choose( map.kind[t.kind].id, id, sub ) && !chooseHome( t, id, sub ) )
                 continue;
+            if ( id == TOWN && t.owner < 8 )
+                sub = typeOf[t.owner];
             if ( id == DWELLING_1 )
                 t.amount = 0;
             int known = -1;
@@ -5088,6 +5345,7 @@ namespace h3
         }
         all.list.drop();
         findTargets();
+        lossOwner = lossThing == NO_EXTRA ? uint8_t( NO_PLAYER ) : map.thing[lossThing].owner;
         for ( int i = 0; i < map.things; ++i )
             map.thing[i].phase = static_cast<uint16_t>( i * 7 );
 
@@ -5117,35 +5375,43 @@ namespace h3
         memset( seen, 0, bits );
         lossHero = 255;
 
-        /* the first player a person may have: the heroes of the map, or one at the gate of a town */
+        /* the first person, or the first player one may have: the heroes of the map, or one at the gate of a town */
         static Hero h H3_COLD;
-        for ( int p = 0; p < 8 && !plays; ++p )
-            for ( int pass = 0; pass < 2 && !plays && map.humans >> p & 1; ++pass )
-                for ( int i = 0; i < map.things && w->heroes < ( pass ? 1 : WANDERING ); ++i ) {
+        uint8_t may = map.humans;
+        for ( int p = 0; p < 8 && planned; ++p )
+            may = static_cast<uint8_t>( ( p ? may : 0 ) | ( setup.who[p] != 0 ) << p );
+        for ( int n = -1; n < 8 && !plays; ++n )
+            if ( const int p = n < 0 ? int( starts ) : n; p < 8 && may >> p & 1 ) {
+                w->player = static_cast<uint8_t>( p );
+                for ( int i = 0; i < map.things && w->heroes < WANDERING; ++i ) {
                     Thing & t = map.thing[i];
                     const Kind & k = map.kind[t.kind];
                     int x, y;
-                    if ( t.owner != p || !( pass ? k.id == TOWN : k.id == HERO || k.id == ANY_HERO ) || !entrance( t, x, y ) )
+                    if ( t.owner != p || !hero( k.id ) || !entrance( t, x, y ) )
                         continue;
                     memset( &h, 0, sizeof h );
-                    w->player = static_cast<uint8_t>( p );
                     h.x = static_cast<uint8_t>( x );
                     h.y = static_cast<uint8_t>( y );
                     h.z = t.z;
-                    h.type = static_cast<uint8_t>( k.id == HERO && k.sub < 18 ? k.sub : k.id == TOWN && k.sub < 9 ? k.sub * 2 + random( 2 ) : random( 16 ) );
-                    h.dir = pass ? 4 : 2;
-                    if ( !pass && wet( x, y, t.z ) )
+                    h.type = static_cast<uint8_t>( k.id == HERO && k.sub < 18 ? k.sub : typeOf[p] * 2 + random( 2 ) );
+                    h.dir = 2;
+                    if ( wet( x, y, t.z ) )
                         h.boat = static_cast<uint8_t>( 1 + boatOf( h.type / 2 ) );
-                    if ( !pass )
-                        t.z = NOWHERE; /* it is the player's own now, not the map's */
-                    const Extra * const e = t.extra == NO_EXTRA || pass ? nullptr : &map.extra[t.extra];
-                    whoIs( h, e, k.id == HERO || pass );
+                    t.z = NOWHERE; /* it is the player's own now, not the map's */
+                    const Extra * const e = t.extra == NO_EXTRA ? nullptr : &map.extra[t.extra];
+                    if ( !wished( h, i, p ) )
+                        whoIs( h, e, k.id == HERO );
                     makeHero( h, e, true );
                     if ( i == lossThing )
                         lossHero = h.id;
                     addHero( h );
-                    plays = true;
                 }
+                if ( const int g = gateOf( p, w->heroes > 0 ); g >= 0 && w->heroes < WANDERING )
+                    comes( p, g );
+                plays = w->heroes > 0;
+            }
+        persons = planned ? may : static_cast<uint8_t>( 1 << w->player );
+        dayFirst = static_cast<uint8_t>( persons ? __builtin_ctz( persons ) : 0 );
         herds( false );
         placesStart();
         std::swap( seed, riseSeed );
@@ -5171,9 +5437,9 @@ namespace h3
                     rivalGuard( town[i] );
         }
         outs = 0;
-        static const int start[5][RESOURCES] = {
-            { 30, 15, 30, 15, 15, 15, 30000 }, { 20, 10, 20, 10, 10, 10, 20000 }, { 15, 7, 15, 7, 7, 7, 15000 }, { 10, 4, 10, 4, 4, 4, 10000 }, {} };
-        memcpy( w->have, start[difficulty], sizeof w->have );
+        memcpy( w->have, START[difficulty], sizeof w->have );
+        if ( plays && planned )
+            bonus();
         sights[w->player & 7] = seen;
         if ( plays )
             lookAround();
@@ -5184,21 +5450,19 @@ namespace h3
             dayBrings();
         bool towned[8], manned[8];
         townOrHero( towned, manned );
-        rivals = outs = 0;
-        for ( int p = 0; p < 8; ++p ) {
-            const bool any = map.players >> p & 1 && ( towned[p] || manned[p] );
-            rivals |= static_cast<uint8_t>( ( any && !friendly( p ) ) << p );
-            outs |= static_cast<uint8_t>( !any << p );
-        }
+        began = 0;
+        for ( int p = 0; p < 8; ++p )
+            began |= static_cast<uint8_t>( ( map.players >> p & 1 && ( towned[p] || manned[p] ) ) << p );
+        outs = static_cast<uint8_t>( ~began );
         memset( bare, 0, sizeof bare );
-        const int n = lossThing == NO_EXTRA ? -1 : townOf( lossThing );
-        lossHeld = n >= 0 && friendly( town[n].owner );
+        sides();
         judged.day = -1;
         spareThings( true );
         if ( plays ) {
             keepRivals();
             takeSeats();
         }
+        starting = false;
         return plays;
     }
 
@@ -5369,7 +5633,8 @@ namespace h3
                     yardsWeek( t, w->day );
             }
             lookAround();
-            dayBrings();
+            if ( !human( w->player ) )
+                dayBrings(); /* a person gets it when he sees it: morning() */
         }
         void newDay()
         {
@@ -5396,18 +5661,28 @@ namespace h3
             for ( int p = 0; p < 8; ++p )
                 if ( playing( p ) ) {
                     sitDown( p );
+                    if ( week && human( p ) )
+                        newWeek();
                     dawn();
                     standUp();
                     alive();
                 }
             dawn();
-            if ( week )
-                proclaim( person.day );
             bool towned[8], manned[8];
             townOrHero( towned, manned );
             for ( int p = 0; p < 8; ++p )
                 bare[p] = static_cast<uint8_t>( towned[p] ? 0 : std::min( bare[p] + 1, WEEK_WITHOUT ) );
-            if ( const int days = WEEK_WITHOUT - bare[w->player]; days > 0 && days < WEEK_WITHOUT && manned[w->player] ) {
+            unheard |= persons;
+        }
+        void morning() /* the one at the board hears of the new day */
+        {
+            const bool week = person.day && person.day % 7 == 0;
+            dayBrings();
+            if ( !person.day )
+                return;
+            if ( week )
+                proclaim( person.day );
+            if ( const int days = WEEK_WITHOUT - bare[w->player]; days > 0 && days < WEEK_WITHOUT && w->heroes ) {
                 says( -1, days > 1 ? 128 : 129 );
                 place.file = "arraytxt.txt";
                 place.bare = true;
@@ -5424,10 +5699,12 @@ namespace h3
     {
         if ( !plays || turning || me().walking || fights )
             return;
+        leaves = false;
         for ( int p = 0; p < 8; ++p )
             if ( playing( p ) )
                 return othersBegin();
         newDay();
+        worldMorning();
     }
 
     bool worldTurning()
@@ -5831,7 +6108,7 @@ namespace h3
         /* he waits there, alone but for one creature, or with his army if it was paid for */
         void toTavern( const int owner, const Hero & h, const Force * army = nullptr )
         {
-            World * const of = owner == person.player ? &person : nullptr;
+            World * const of = owner == person.player ? &person : human( owner ) && owner == w->player ? w : nullptr;
             Kept * room = nullptr;
             for ( Kept & k : kept )
                 if ( k.player == 255 )
@@ -6014,11 +6291,27 @@ namespace h3
     void worldFought( const Outcome how, const Force * mine, const Force * theirs, const int experience, const Outcome theirHow )
     {
         waits = false;
+        const bool goesOn = duel && arrived && ( battle.mine ? how != BATTLE_WON : how == BATTLE_WON );
+        arrived &= !duel;
         if ( !battle.mine )
-            return fought( how, mine, theirs, experience, 0, theirHow );
-        if ( how == BATTLE_WON )
-            return fought( theirHow, theirs, mine, 0, experience, BATTLE_WON );
-        fought( BATTLE_WON, theirs, mine, worldLearnt( me(), bounty( battle.army[1], mine ) ), 0, how );
+            fought( how, mine, theirs, experience, 0, theirHow );
+        else if ( how == BATTLE_WON )
+            fought( theirHow, theirs, mine, 0, experience, BATTLE_WON );
+        else
+            fought( BATTLE_WON, theirs, mine, worldLearnt( me(), bounty( battle.army[1], mine ) ), 0, how );
+        if ( !fights )
+            boardBack();
+        if ( goesOn )
+            arrive( comeX, comeY );
+    }
+    int worldGold( const int player )
+    {
+        return purse( player );
+    }
+    void worldSide( const int side )
+    {
+        if ( battle.both )
+            battle.mine = static_cast<uint8_t>( side );
     }
 
     /* ---- artifacts ---- */
@@ -6355,9 +6648,18 @@ namespace h3
                 char s[12];
                 colourName( w->player, s, sizeof s );
                 ends( 8, s );
-                ended = LOST;
+                if ( !several() )
+                    ended = LOST;
+                else if ( !leaves ) { /* the other persons go on */
+                    while ( w->heroes )
+                        dismiss( 0 );
+                    outs |= static_cast<uint8_t>( 1 << w->player );
+                    leaves = true;
+                }
             }
         }
+        if ( leaves )
+            return queued || place.tells;
         if ( !ended && wonSpecially( looked ) )
             ended = WON;
         if ( !ended && rivals && !( rivals & ~outs ) && ( m->win == 255 || m->alsoUsual || m->win == WIN_HERO ) ) {
@@ -7545,6 +7847,8 @@ namespace h3
             uint8_t keys, grail[4];
             uint8_t arts[sizeof artsOut];
             uint8_t outs, bare[8], lossHero; /* from stage 8 on */
+            uint8_t unheard, dayFirst;       /* from stage 11 on: the persons */
+            Setup setup;
         };
         constexpr uint32_t tag( const char ( &s )[5] )
         {
@@ -7625,7 +7929,10 @@ namespace h3
         memcpy( s.seeds, seeds, sizeof seeds );
         s.player = w->player;
         s.placeSeed = placeSeed;
-        s.stage = 10;
+        s.stage = 11;
+        s.unheard = unheard;
+        s.dayFirst = dayFirst;
+        s.setup = setup;
         s.outs = outs;
         memcpy( s.bare, bare, sizeof bare );
         s.lossHero = lossHero;
@@ -7639,7 +7946,7 @@ namespace h3
                   && piece( tag( "THNG" ), m->thing, sizeof( Thing ), m->things ) && piece( tag( "BEEN" ), been, sizeof( Been ), beens )
                   && piece( tag( "POST" ), post, sizeof( Post ), posts ) && piece( tag( "HOLE" ), hole, 3, holes ) && piece( tag( "BOAT" ), boat, sizeof( WorldBoat ), boats )
                   && piece( tag( "SEEN" ), seen, 1, ( m->size * m->size * m->levels + 7 ) / 8 ) && piece( tag( "SEAT" ), seat, sizeof seat[0], 8 )
-                  && piece( tag( "KEPT" ), kept, sizeof( Kept ), KEPT );
+                  && piece( tag( "KEPT" ), kept, sizeof( Kept ), KEPT ) && ( !several() || piece( tag( "INNS" ), inns, sizeof( Tavern ), 8 ) );
         for ( int p = 0; p < 8; ++p )
             if ( p != person.player && sights[p] )
                 ok = ok && piece( eyes( p ), sights[p], 1, ( m->size * m->size * m->levels + 7 ) / 8 );
@@ -7682,6 +7989,10 @@ namespace h3
              || ( a && ( armies.each != sizeof( Post ) || armies.count > POSTS ) ) || ( d && ( dug.each != 3 || dug.count > HOLES ) ) || ( f && ( fleet.each != sizeof( WorldBoat ) || fleet.count > BOATS ) )
              || ( c && ( seats.each != sizeof seat[0] || seats.count != 8 ) ) || ( r && ( those.each != sizeof( Kept ) || those.count > KEPT ) ) || !c != !r )
             return false;
+        Chunk rooms;
+        const uint8_t * const q = pieceOf( p, n, tag( "INNS" ), rooms );
+        if ( q && ( rooms.each != sizeof( Tavern ) || rooms.count != 8 ) )
+            return false;
         lastError = "the map is not the one the game was saved on";
         if ( !plays || things.count + ( c ? 0 : SPARE_THINGS ) != static_cast<uint32_t>( m->things ) || places.count != static_cast<uint32_t>( towns )
              || ( e && ( known.each != 1 || known.count != static_cast<uint32_t>( m->size * m->size * m->levels + 7 ) / 8 ) ) )
@@ -7696,7 +8007,7 @@ namespace h3
         State now;
         copy( &now, sizeof now, s, stat );
         lastError = "this is no saved game, or the file is spoiled";
-        if ( now.heroes < 0 || now.heroes > MOST_HEROES || now.now < 0 || now.now > MOST_HEROES || now.player > 7 )
+        if ( now.heroes < 0 || now.heroes > MOST_HEROES || now.now < 0 || now.now > MOST_HEROES || now.player > 7 || ( now.stage >= 11 && now.player != person.player ) )
             return false;
         for ( uint32_t i = 0; i < things.count; ++i ) {
             Thing a = {};
@@ -7756,6 +8067,17 @@ namespace h3
         }
         else if ( lossHero != 255 && ( lossThing == NO_EXTRA || m->thing[lossThing].extra == NO_EXTRA || m->extra[m->thing[lossThing].extra].hero > 155 ) )
             lossHero = 255; /* who he was is not known */
+        if ( now.stage >= 11 ) {
+            unheard = now.unheard;
+            dayFirst = now.dayFirst & 7;
+        }
+        else
+            unheard = 0;
+        if ( q )
+            memcpy( inns, q, sizeof inns );
+        for ( int i = 0; i < beens; ++i )
+            if ( been[i].hero == 255 )
+                been[i].hero = static_cast<uint8_t>( 240 + now.player );
         ended = GOES_ON;
         judged.day = -1;
         spare.thing = NO_EXTRA;
@@ -7827,3 +8149,5 @@ namespace h3
 #include "yards.inc"
 
 #include "rivals.inc"
+
+#include "seats.inc"

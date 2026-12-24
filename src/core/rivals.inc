@@ -78,6 +78,10 @@ namespace h3
         double townPower( const int n )
         {
             const int k = keeperOf( n );
+            if ( const Kept * const he = keptKeeper( n ) ) {
+                unpack( rival, *he );
+                return seems( rival ) * walls( town[n] );
+            }
             return ( k >= 0 ? seems( person.list[k] ) : armyStrength( town[n].guard ) ) * walls( town[n] );
         }
         double heroPower( const int i )
@@ -855,6 +859,8 @@ namespace h3
                 me().mana = quick.side[0].mana;
             const Outcome lost = quick.fled ? BATTLE_FLED : BATTLE_LOST;
             fought( won ? BATTLE_WON : lost, left[0], left[1], won ? worldLearnt( me(), gained ) : 0, won ? 0 : gained, won ? lost : BATTLE_WON );
+            if ( !fights )
+                boardBack();
         }
 
         /* ---- the turn ---- */
@@ -867,13 +873,18 @@ namespace h3
         }
         void nextOne() /* a player; after the last one a new day */
         {
-            do
+            bool dawns = false;
+            int n = 0;
+            do {
                 turn = ( turn + 1 ) % 8;
-            while ( turn != person.player && !playing( turn ) );
-            if ( turn == person.player ) {
-                for ( int i = 0; i < person.heroes; ++i ) /* they are themselves again */
-                    if ( const uint16_t t = standsAs[0][i]; t != NO_EXTRA )
-                        m->thing[t].z = NOWHERE;
+                dawns |= turn == dayFirst;
+            } while ( !( turn == person.player && !( outs >> turn & 1 ) ) && !playing( turn ) && ++n < 8 );
+            if ( human( turn ) ) {
+                const bool another = turn != person.player;
+                if ( another )
+                    takeBoard( turn );
+                boardOf = NO_PLAYER;
+                offMap();
                 turning = false;
                 for ( int i = 0; i < 8; ++i ) /* what one's friends know */
                     if ( playing( i ) && friendly( i ) )
@@ -885,12 +896,18 @@ namespace h3
                                         see( x, y );
                             sightEnd();
                         }
-                newDay();
+                if ( dawns )
+                    newDay();
+                handed = another || several();
+                if ( !handed )
+                    worldMorning();
                 makeGround();
                 sameWay();
                 ++changes;
                 return;
             }
+            if ( dawns ) /* the first of the persons is out of the game */
+                newDay();
             sitDown( turn );
             lookAround(); /* a cover of darkness may have hidden it */
             ai = {};

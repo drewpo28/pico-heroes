@@ -123,6 +123,76 @@ int main( int argc, char ** argv )
             ++bad;
         }
     }
+    if ( const int left = bad; !left ) { /* the settings, of one person and of several */
+        static h3::Setup setup;
+        for ( const bool several : { false, true } ) {
+            h3::scenarioClose();
+            setup = {};
+            snprintf( setup.name[0], sizeof setup.name[0], "Player" );
+            if ( !h3::scenarioOpen( a, argv[2], heads.data(), static_cast<int>( heads.size() ), 40, 1, &setup, several ) )
+                return printf( "%s\n", h3::lastError ), 1;
+            printf( "with the settings: %zu KB, palette %.1f dB\n", memoryNow / 1024, h3::palettePsnr() );
+            if ( several ) {
+                show();
+                h3::scenarioMove( 1 );
+                h3::scenarioType( 'A' );
+                h3::scenarioType( 'x' );
+                h3::scenarioType( 8 );
+                save( "names" );
+                h3::scenarioMove( 1 );
+                h3::scenarioMove( 1 );
+                h3::scenarioType( 'B' );
+                bad += !h3::scenarioNames();
+                click( 218 + 120, 96 + 350 );
+                if ( h3::scenarioNames() || strcmp( setup.name[1], "A" ) || strcmp( setup.name[2], "B" ) || setup.name[3][0] )
+                    printf( "WRONG names: %s, %s, %s\n", setup.name[0], setup.name[1], setup.name[2] ), ++bad;
+            }
+            click( 393 + 60, 525 );
+            for ( int k = 0; k < 9; ++k ) { /* a town, a hero of it, a bonus for the first two */
+                click( 57 + 168 + 5, 128 + 10 + 50 * ( k & 1 ) );
+                click( 57 + ( k > 5 ? 320 : 244 ) + 5, 128 + 10 + 50 * ( k & 1 ) );
+            }
+            save( several ? "settings-several" : "settings" );
+            for ( int k = 0; k < 2500 && !bad; ++k ) {
+                const int what = random( 12 );
+                if ( what < 7 )
+                    click( 10 + random( 390 ), 120 + random( 460 ) );
+                else if ( what < 10 )
+                    h3::scenarioMouse( random( 800 ), random( 600 ), random( 2 ), random( 2 ), 0 );
+                else if ( what == 10 && !random( 8 ) )
+                    h3::scenarioMove( random( 41 ) - 20 );
+                else if ( !random( 8 ) )
+                    click( 393 + 60, random( 2 ) ? 525 : 95 );
+                h3::scenarioStep( 50 );
+                h3::scenarioNext();
+                show();
+                memcpy( kept, out, sizeof out );
+                h3::touchAll();
+                show();
+                if ( memcmp( kept, out, sizeof out ) )
+                    for ( size_t i = 0; i < sizeof out; ++i )
+                        if ( kept[i] != out[i] ) {
+                            printf( "WRONG: settings, step %d (%d) differs at %zu,%zu\n", k, what, i % 640, i / 640 ), ++bad;
+                            break;
+                        }
+            }
+            click( 393 + 60, 525 );
+            save( several ? "settings-several-2" : "settings-2" );
+            const h3::MapHead & h = heads[h3::scenarioChosen()];
+            int persons = 0;
+            for ( int p = 0; p < 8; ++p )
+                if ( setup.who[p] ) {
+                    ++persons;
+                    if ( !( h.humans >> p & 1 ) )
+                        printf( "WRONG: a person plays %d of %s\n", p, h.name ), ++bad;
+                }
+            if ( persons != ( several ? 3 : 1 ) )
+                printf( "WRONG: %d persons on %s\n", persons, h.name ), ++bad;
+            bad += hold( a, out, several ? "settings-s" : "settings", 60, [&]( const int x, const int y, h3::Tip & t ) { return h3::scenarioTip( x, y, t, a ); }, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
+        }
+        h3::scenarioClose();
+        open( 40 );
+    }
     bad += hold( a, out, "choose", 60, [&]( const int x, const int y, h3::Tip & t ) { return h3::scenarioTip( x, y, t, a ); }, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
     printf( "clicked about: %d choices, begun %d times\n", changes, begun );
     h3::scenarioClose();

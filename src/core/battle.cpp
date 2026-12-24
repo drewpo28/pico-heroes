@@ -175,6 +175,7 @@ namespace h3
             const Hero * foe;        /* the other side's hero, nullptr */
             int ransom;
             int me; /* the person's side */
+            bool both; /* the other side is a person too: me is who commands now */
             const Hero * own; /* his hero; nullptr: a town without one */
             void * palette;
             int mark;
@@ -1703,9 +1704,20 @@ namespace h3
         }
 
         constexpr int SKELETON = 56;
+        /* both sides are persons: the one whose stack it is commands */
+        void sits( const int side )
+        {
+            if ( side == t.me )
+                return;
+            t.me = side;
+            std::swap( t.own, t.foe );
+            touch( 0, FIELD_H, GAME_W, GAME_H - FIELD_H );
+        }
         void finish()
         {
             Fight & f = t.fight;
+            if ( t.both )
+                sits( f.winner );
             t.over = true;
             t.experience = 0;
             for ( int i = 0; i < f.count; ++i )
@@ -1920,6 +1932,7 @@ namespace h3
         t.aim.about = t.aim.hex = t.aim.tail = -1;
         const Hero & h = what.left ? *what.left : world().hero();
         t.me = what.mine;
+        t.both = what.both;
         t.own = t.me ? what.hero : &h;
         FightSide side[2] = { fightSide( h ), what.hero ? fightSide( *what.hero ) : FightSide{} };
         worldAtHome( side[1], what );
@@ -2196,6 +2209,8 @@ namespace h3
                 finish();
         }
         const bool aims = t.fight.aiming();
+        if ( t.both && quiet && t.fight.winner < 0 && ( aims || t.fight.now >= 0 ) )
+            sits( aims ? 0 : t.fight.team( t.fight.now ) );
         bool idle = quiet && !t.automatic && ( ( aims && !t.me ) || ( t.fight.now >= 0 && t.fight.team( t.fight.now ) == t.me && t.fight.led( t.fight.now ) && !t.fight.under( t.fight.now, BERSERK ) ) );
         if ( quiet && ( aims || t.fight.now >= 0 ) && !idle ) {
             t.pause += real;
@@ -2359,7 +2374,7 @@ namespace h3
                 else
                     t.ask[n++] = *p;
             t.ask[n] = 0;
-            if ( world().have[GOLD] < t.ransom ) {
+            if ( worldGold( t.own->owner ) < t.ransom ) {
                 snprintf( t.title, sizeof t.title, "%s", t.me ? t.right : t.left );
                 snprintf( t.says, sizeof t.says, "%s\n\n%s", t.ask, line[1] );
                 t.told = true;
@@ -2485,6 +2500,11 @@ namespace h3
     int battleMana( const bool theirs )
     {
         return t.fight.side[t.me ^ theirs].mana;
+    }
+
+    int battleSide()
+    {
+        return t.me;
     }
 
     int battleMachines()

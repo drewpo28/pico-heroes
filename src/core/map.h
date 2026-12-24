@@ -180,6 +180,24 @@ namespace h3
         LOSS_TIME
     };
 
+    /* what the map's head says of a player */
+    struct Seat
+    {
+        bool human, computer; /* who may play him; neither: there is none */
+        bool anyTown;         /* his kind of town may be left to chance, or chosen */
+        uint16_t towns;       /* bits: the kinds he may have */
+        bool mainTown, newHero, anyHero; /* he has a main town; a hero comes to its gate; he has a random one on the map */
+        uint8_t at[3];        /* the main town's x, y, z */
+        uint8_t hero;         /* the main one, 255: none; */
+        char name[24];        /* if the map calls him otherwise */
+    };
+    struct Seats
+    {
+        Seat of[8];
+        uint8_t heroes[20]; /* bits: those that may be chosen */
+        uint8_t closed[156]; /* bits: the players a hero is not for */
+    };
+
     struct Map
     {
         uint32_t version = 0;
@@ -194,8 +212,10 @@ namespace h3
         uint8_t winAt[3] = {}, lossAt[3] = {}; /* x, y, z of the town, the hero, the monster */
         uint16_t lossDays = 0;
         uint8_t team[8] = {};   /* 255: nobody's friend */
+        Seat seat[8] = {};
         uint8_t manner[8] = {}; /* how the computer plays for each: 1 warrior, 2 builder, 3 explorer, 0 any */
         uint8_t heroes[20] = {}; /* a bit for each that may be hired */
+        uint8_t named[20] = {};  /* and for each that stands on the map for a player */
         uint8_t noSpells[9] = {}; /* a bit for each that is not in this game */
         uint32_t noAble = 0;      /* and for each secondary skill */
         uint8_t noArts[18] = {};  /* and for each artifact */
@@ -246,4 +266,5 @@ namespace h3
     };
     /* the beginning of a map's file; about: what the author says of it, may be nullptr. false: not a map */
     bool mapHead( const char * path, MapHead & to, char * about = nullptr, uint32_t aboutSize = 0 );
+    bool mapSeats( const char * path, Seats & to ); /* its players */
 }

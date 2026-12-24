@@ -55,7 +55,7 @@ namespace h3
                 for ( int j = 0; j < k && first; ++j )
                     first = been[j].thing != been[k].thing;
                 const auto theirs = [&]( const Been & o ) {
-                    const int who = o.hero == 255 ? person.player : o.hero - 240;
+                    const int who = o.hero - 240;
                     return who >= 0 && who < 8 && sameSide( who, p );
                 };
                 bool any = false;

@@ -387,6 +387,7 @@ namespace
         MAIN_MENU,
         RESTART,
         LOAD, /* the game named in wanted */
+        HAND, /* to another person at this board: the game is in passed */
         OVER, /* won or lost: outcome */
         QUIT  /* to the choice of the two games */
     };
@@ -403,6 +404,14 @@ namespace
     int gameCount;
     h3::SavedGame playing; /* its name: what it was saved as last */
     char wanted[h3::SAVE_NAME];
+    h3::Setup planned FRANK_PSRAM_BSS; /* who plays whom in playing, */
+    bool isPlanned;                    /* if it was chosen */
+    bool many;                         /* several persons: their names are asked for */
+    struct
+    {
+        uint8_t * p;
+        uint32_t n, room;
+    } passed; /* a game kept in the memory while the board changes hands */
 
     void savePath( const char * name, char * to, const size_t size )
     {
@@ -598,8 +607,12 @@ namespace
             inputPoll( true );
             for ( int i = 0; i < input.keyCount; ++i ) {
                 const uint8_t k = input.keys[i];
-                const bool letter = k >= KEY_A && k <= KEY_Z, digit = k >= KEY_1 && k <= KEY_0;
+                const bool letter = k >= KEY_A && k <= KEY_Z, digit = k >= KEY_1 && k <= KEY_0, names = h3::scenarioNames(), types = toSave || names;
                 switch ( k ) {
+                case KEY_TAB:
+                    if ( names )
+                        h3::scenarioMove( 1 );
+                    break;
                 case KEY_UP:
                 case KEY_DOWN:
                     h3::scenarioMove( k == KEY_UP ? -1 : 1 );
@@ -618,21 +631,23 @@ namespace
                     break;
                 case KEY_ENTER:
                 case 0x58:
-                    if ( toSave ? h3::scenarioName()[0] != 0 : h3::scenarioChosen() >= 0 )
+                    if ( names )
+                        h3::scenarioAccept();
+                    else if ( toSave ? h3::scenarioName()[0] != 0 : h3::scenarioChosen() >= 0 )
                         to = h3::SCENARIO_BEGIN;
                     break;
                 case KEY_ESC:
                     to = h3::SCENARIO_BACK;
                     break;
                 default:
-                    if ( toSave && ( letter || digit || k == KEY_SPACE || k == KEY_MINUS || k == KEY_BACKSPACE ) ) {
+                    if ( types && ( letter || digit || k == KEY_SPACE || k == KEY_MINUS || k == KEY_BACKSPACE ) ) {
                         const char * const s = h3::scenarioName();
                         const bool first = !s[0] || s[strlen( s ) - 1] == ' '; /* of a word */
                         h3::scenarioType( static_cast<char>( letter ? ( first ? 'A' : 'a' ) + k - KEY_A : k == KEY_0 ? '0' : digit ? '1' + k - KEY_1 : k == KEY_SPACE ? ' ' : k == KEY_MINUS ? '-' : 8 ) );
                     }
-                    else if ( letter )
+                    else if ( letter && !names )
                         h3::scenarioLetter( static_cast<char>( 'a' + k - KEY_A ) );
-                    else if ( k == KEY_DELETE )
+                    else if ( k == KEY_DELETE && !names )
                         to = h3::SCENARIO_DELETE;
                     break;
                 }
@@ -1296,6 +1311,8 @@ namespace
 
     void fight( const h3::Battle & b )
     {
+        if ( h3::worldSeveral() && b.mine && !b.both ) /* another person than the one before the board may be meant */
+            say( h3::worldPersonName( h3::world().player ), "Your forces are attacked. It is you who commands them now." );
         cursor = nullptr;
         show();
         h3::cuesStep( h3::CUE_BATTLE );
@@ -1359,6 +1376,7 @@ namespace
         fighting = false;
         const uint8_t * learnt;
         const int spells = h3::battleLearnt( learnt );
+        h3::worldSide( h3::battleSide() );
         h3::worldMana( h3::battleMana(), h3::battleMana( true ), learnt, spells );
         h3::worldMachines( h3::battleMachines() );
         h3::battleClose();
@@ -1836,6 +1854,25 @@ namespace
     }
 
     /* the map of playing; game: its name, nullptr: from the beginning. false: lastError */
+    bool passKeep()
+    {
+        h3::cacheSize( 0 );
+        passed = {};
+        const auto count = []( const void *, const uint32_t n ) {
+            passed.room += n;
+            return true;
+        };
+        if ( !h3::worldSave( playing.head.map, playing.head.when, count ) || !( passed.p = static_cast<uint8_t *>( h3::bigAlloc( passed.room ) ) ) )
+            return false;
+        return h3::worldSave( playing.head.map, playing.head.when, []( const void * p, const uint32_t n ) {
+            if ( passed.n + n > passed.room )
+                return false;
+            memcpy( passed.p + passed.n, p, n );
+            passed.n += n;
+            return true;
+        } );
+    }
+
     bool loadMap( const char * game )
     {
         char file[120];
@@ -1845,7 +1882,13 @@ namespace
         h3::cacheSize( 0 ); /* its memory is lent to the loading */
         h3::stats = {};
         const uint64_t t = time_us_64();
-        if ( game ) {
+        if ( passed.p ) {
+            saved = passed.p;
+            bytes = passed.n;
+            passed = {};
+            memcpy( &playing.head, saved, sizeof playing.head );
+        }
+        else if ( game ) {
             savePath( game, file, sizeof file );
             UINT done = 0;
             bool ok = f_open( &saving, file, FA_READ ) == FR_OK;
@@ -1874,6 +1917,13 @@ namespace
             h3::lastError = "The map of this game is not on the card.";
             return false;
         }
+        int first = 0;
+        if ( saved )
+            isPlanned = h3::saveSetup( saved, bytes, planned, first );
+        else
+            while ( isPlanned && first < 7 && !planned.who[first] )
+                ++first;
+        h3::worldSetup( isPlanned ? &planned : nullptr, first );
         h3::sceneSaved( saved, bytes );
         const bool ok = h3::screenLoad( archives, h3::ADVENTURE, file, true );
         h3::sceneSaved( nullptr, 0 );
@@ -1911,7 +1961,7 @@ namespace
                  : inTown >= 0 ? h3::townTip( x, y, tip )
                                : !h3::worldTurning() && !h3::world().hero().walking && h3::mapTip( tip, archives, x, y ) );
     }
-    Leave game()
+    Leave game( const bool came ) /* came: the board was handed on */
     {
         static const uint8_t black[256][3] = {};
         screenPalette( black );
@@ -1922,8 +1972,22 @@ namespace
         ruling = NO_REALM;
         h3::kingdomForget();
         aiming = -1;
+        if ( h3::worldSeveral() ) { /* nothing is shown till he sits there */
+            char line[60], s[80];
+            h3::worldCell( archives.pictures, "genrltxt.txt", 14, 0, line, sizeof line );
+            const char * const at = strstr( line, "%s" );
+            snprintf( s, sizeof s, "%.*s%s%s", static_cast<int>( at ? at - line : 0 ), line, h3::worldPersonName( h3::world().player ), at ? at + 2 : "'s turn" );
+            memset( h3screen, h3::PAL_BLACK, h3::OUT_W * h3::OUT_H );
+            screenPalette( h3::palette );
+            menuAsk( "", s );
+            screenPointer( false );
+            screenPalette( black );
+            h3::touchAll();
+        }
+        dayBegan = h3::worldMorning() && came;
         show();
         screenPalette( h3::palette );
+        uint32_t spentMs = 0; /* of his turn */
         uint64_t last = time_us_64(), second = last;
         uint32_t frames = 0, drawUs = 0, worst = 0;
         Leave to = STAY;
@@ -1936,6 +2000,9 @@ namespace
             const uint32_t ms = static_cast<uint32_t>( std::min<uint64_t>( ( now - last ) / 1000, 100 ) );
             last += ( now - last ) / 1000 * 1000; /* the rest counts the next time */
             const bool waits = tipping || splitting || drilling;
+            spentMs += fighting ? 0 : ms;
+            if ( const uint32_t limit = h3::worldSetup().limit * 60000u; limit > 60000 && spentMs >= limit - 60000 && spentMs - ms < limit - 60000 )
+                h3::screenHint( "One minute is left of this turn" );
             if ( tipping )
                 tipControl( false );
             else if ( splitting )
@@ -1985,6 +2052,8 @@ namespace
                     h3::screenStep( ms );
                     if ( since )
                         most = std::max( most, static_cast<uint32_t>( time_us_64() - t ) );
+                    if ( h3::worldTurning() )
+                        spentMs = 0;
                     if ( since && !h3::worldTurning() ) {
                         printf( "h3: the others' turn: %lu ms, the longest share %lu ms\n", static_cast<uint32_t>( ( time_us_64() - since ) / 1000 ), most / 1000 );
                         since = 0;
@@ -1992,6 +2061,17 @@ namespace
                 }
                 static h3::Ask q;
                 static h3::Stall s;
+                if ( h3::worldHanded() ) {
+                    cursor = nullptr;
+                    if ( passKeep() )
+                        to = HAND;
+                    else {
+                        h3::bigFree( passed.p );
+                        passed = {};
+                        refuse( "No memory to hand the board on. The game is in the list as it was at the turn's beginning." );
+                        to = MAIN_MENU;
+                    }
+                }
                 if ( to != STAY || inTown >= 0 || inHero || reading || choosing || viewing || ruling )
                     ;
                 else if ( const h3::Battle * const b = h3::worldBattle() )
@@ -2004,6 +2084,11 @@ namespace
                     newLevel( *n );
                 else if ( h3::worldJudge() )
                     ; /* it is told the next time */
+                else if ( h3::worldLeaves() ) {
+                    h3::worldEndTurn();
+                    dayBegan = true;
+                    continue;
+                }
                 else if ( const h3::Ending e = h3::worldEnding(); e != h3::GOES_ON ) {
                     outcome.won = e == h3::WON;
                     outcome.result = h3::worldResult();
@@ -2020,6 +2105,16 @@ namespace
                         dayBegan = false;
                         saveGame( AUTOSAVE );
                     }
+                    else if ( const uint32_t limit = h3::worldSetup().limit * 60000u; limit && spentMs >= limit && h3::worldCalm() ) {
+                        static const int line = 202;
+                        char text[120];
+                        h3::worldLine( archives.pictures, &line, 1, text, sizeof text );
+                        say( "", text );
+                        spentMs = 0;
+                        h3::worldEndTurn();
+                        dayBegan = true;
+                        continue;
+                    }
                 }
             }
             if ( to == STAY && !waits && ( meeting || inHero || dealing || inTown >= 0 || ruling == REALM_KINGDOM ) )
@@ -2029,7 +2124,8 @@ namespace
             if ( to == STAY )
                 h3::cuesStep( fighting ? h3::CUE_BATTLE : inTown >= 0 ? h3::CUE_TOWN : h3::CUE_MAP, inTown );
             const uint64_t t = time_us_64();
-            show();
+            if ( to != HAND ) /* what the next one sees is not for this one */
+                show();
             const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
             drawUs += us;
             worst = std::max( worst, us );
@@ -2065,7 +2161,12 @@ namespace
         cursor = nullptr;
         figures = false;
         inTown = -1;
-        if ( !h3::scenarioOpen( archives, MAPS, heads, mapCount, std::min( settings.map, mapCount - 1 ), settings.difficulty ) ) {
+        if ( !many )
+            memset( planned.name, 0, sizeof planned.name );
+        planned.limit = 0;
+        if ( !planned.name[0][0] )
+            snprintf( planned.name[0], sizeof planned.name[0], "%.15s", scores.last[0] ? scores.last : "Player" );
+        if ( !h3::scenarioOpen( archives, MAPS, heads, mapCount, std::min( settings.map, mapCount - 1 ), settings.difficulty, &planned, many ) ) {
             refuse( h3::lastError );
             return false;
         }
@@ -2076,6 +2177,9 @@ namespace
         do
             to = listRun( false );
         while ( to == h3::SCENARIO_DELETE ); /* not the maps */
+        if ( to == h3::SCENARIO_BEGIN )
+            h3::scenarioSeat();
+        isPlanned = to == h3::SCENARIO_BEGIN && h3::setupPersons( planned );
         if ( h3::scenarioChosen() >= 0 )
             settings.map = h3::scenarioChosen();
         settings.difficulty = h3::scenarioDifficulty();
@@ -2134,8 +2238,9 @@ namespace
     }
 
     /* the main menu is on. false: it still is; true: it is gone, and the list of scenarios comes */
-    bool newGame()
+    bool newGame( const bool several )
     {
+        many = several;
         const char * const none = "There are no maps on the card. Copy Maps/*.h3m of the original game to /heroes3/maps";
         if ( !mapCount ) {
             menuAsk( "Heroes III", none );
@@ -2143,7 +2248,7 @@ namespace
         }
         const auto menuBack = [] {
             h3::menuTouch();
-            h3::menuDraw( h3screen, h3::KIND_SINGLE, false );
+            h3::menuDraw( h3screen, many ? h3::KIND_MULTI : h3::KIND_SINGLE, false );
         };
         if ( !prepare( menuBack ) )
             return false;
@@ -2180,6 +2285,7 @@ namespace
         playing.head.map = head;
         strcpy( playing.head.map.file, file );
         taught = true;
+        isPlanned = false;
         return true;
     }
 
@@ -2256,11 +2362,12 @@ namespace
                     listSaves(); /* the newest one's time */
                     nameByMap();
                 }
-                while ( to == LOAD || to == RESTART ) {
+                while ( to == LOAD || to == RESTART || to == HAND ) {
+                    const bool came = to == HAND;
                     h3::worldDifficulty( playing.head.difficulty );
                     h3::worldRivals( true );
                     if ( loadMap( to == LOAD ? wanted : nullptr ) )
-                        to = game();
+                        to = game( came );
                     else {
                         refuse( h3::lastError ? h3::lastError : "The map could not be loaded." );
                         to = MAIN_MENU;
@@ -2335,7 +2442,10 @@ namespace
                 if ( !first ) {
                     switch ( item ) {
                     case h3::KIND_SINGLE:
-                        gone = h3::menuPage() == h3::PAGE_NEW ? newGame() : oldGame();
+                        gone = h3::menuPage() == h3::PAGE_NEW ? newGame( false ) : oldGame();
+                        break;
+                    case h3::KIND_MULTI:
+                        gone = h3::menuPage() == h3::PAGE_NEW ? newGame( true ) : oldGame();
                         break;
                     case h3::KIND_BACK:
                         page( h3::PAGE_MAIN );
@@ -2343,10 +2453,8 @@ namespace
                     case h3::KIND_TUTORIAL:
                         gone = h3::menuPage() == h3::PAGE_NEW ? tutorial() : oldGame(); /* all the games are in one list */
                         break;
-                    default: {
-                        static const char * const names[2] = { "Multiplayer", "Campaign" };
-                        menuAsk( names[item - h3::KIND_MULTI], "This version does not have it yet." );
-                    }
+                    default:
+                        menuAsk( "Campaign", "This version does not have it yet." );
                     }
                     continue;
                 }

@@ -25,6 +25,7 @@ namespace h3
             Map * map = nullptr; /* for its texts */
             bool some = false;   /* something is guarded or given there */
             bool linked = false; /* its phase is a number that quests know */
+            uint8_t * closed = nullptr; /* rules() reads only who may be chosen, and this: see Seats */
 
             void skip( const uint32_t n )
             {
@@ -463,19 +464,37 @@ namespace h3
                     map.humans |= static_cast<uint8_t>( 1 << i );
                 if ( person || machine )
                     map.players |= static_cast<uint8_t>( 1 << i );
+                Seat & s = map.seat[i];
+                s = {};
+                if ( !person && !machine ) {
+                    skip( sod ? 13 : ab ? 12 : 6 );
+                    continue;
+                }
                 map.manner[i] = static_cast<uint8_t>( u8() );
-                skip( ( sod ? 1 : 0 ) + ( ab ? 2 : 1 ) + 1 );
-                if ( flag() )
-                    skip( ( ab ? 2 : 0 ) + 3 );
-                skip( 1 );
-                if ( u8() != 0xFF ) {
+                s.human = person;
+                s.computer = machine;
+                skip( sod ? 1 : 0 );
+                s.towns = static_cast<uint16_t>( ( ab ? u16() : u8() ) & 511 );
+                s.anyTown = flag();
+                s.mainTown = flag();
+                if ( s.mainTown ) {
+                    s.newHero = !ab || flag();
+                    skip( ab ? 1 : 0 );
+                    for ( uint8_t & k : s.at )
+                        k = static_cast<uint8_t>( u8() );
+                }
+                s.anyHero = flag();
+                s.hero = static_cast<uint8_t>( u8() );
+                if ( s.hero != 0xFF ) {
                     skip( 1 );
-                    text();
+                    text( s.name, sizeof s.name );
                 }
                 if ( ab ) {
                     skip( 1 );
                     for ( uint32_t k = u32(); k && !bad; --k ) {
-                        skip( 1 );
+                        const uint32_t who = u8();
+                        if ( who < 156 )
+                            map.named[who / 8] |= static_cast<uint8_t>( 1 << who % 8 );
                         text();
                     }
                 }
@@ -521,10 +540,15 @@ namespace h3
                 skip( u32() );
             if ( sod )
                 for ( uint32_t k = u8(); k && !bad; --k ) {
-                    skip( 2 );
-                    text();
+                    const uint32_t who = u8();
                     skip( 1 );
+                    text();
+                    const uint32_t whose = u8();
+                    if ( closed && who < 156 )
+                        closed[who] = static_cast<uint8_t>( ~whose );
                 }
+            if ( closed ) /* no more is wanted */
+                return;
             skip( 31 );
             if ( ab )
                 for ( int i = 0; i < ( sod ? 18 : 17 ); ++i )
@@ -795,7 +819,9 @@ namespace h3
         return at;
     }
 
-    bool mapHead( const char * path, MapHead & to, char * about, const uint32_t aboutSize )
+    /* the first pieces of the file, till read() is content with what it got of them */
+    template<class F>
+    static bool headOf( const char * path, const F & read )
     {
         constexpr uint32_t OUT = 32768;
         File * f = fileOpen( path, false );
@@ -825,25 +851,7 @@ namespace h3
                     r.header( m );
                 else
                     r.bad = true;
-                if ( !r.bad && m.size >= 36 && m.size <= 144 ) {
-                    good = true;
-                    memset( &to, 0, sizeof to );
-                    const char * const file = strrchr( path, '/' );
-                    snprintf( to.file, sizeof to.file, "%s", file ? file + 1 : path );
-                    snprintf( to.name, sizeof to.name, "%.47s", m.name[0] ? m.name : to.file );
-                    to.version = static_cast<uint8_t>( m.version );
-                    to.size = static_cast<uint8_t>( m.size );
-                    to.levels = static_cast<uint8_t>( m.levels );
-                    to.difficulty = m.difficulty;
-                    to.humans = m.humans;
-                    to.players = m.players;
-                    to.win = m.win;
-                    to.loss = m.loss;
-                    to.alsoUsual = m.alsoUsual;
-                    memcpy( to.team, m.team, sizeof to.team );
-                    if ( about && aboutSize )
-                        snprintf( about, aboutSize, "%s", m.about ? m.about : "" );
-                }
+                good = !r.bad && m.size >= 36 && m.size <= 144 && read( r, m );
                 m.drop();
             }
             if ( part == size || n > 100000 )
@@ -854,6 +862,42 @@ namespace h3
         if ( !good )
             lastError = "not a RoE, AB or SoD map";
         return good;
+    }
+
+    bool mapHead( const char * path, MapHead & to, char * about, const uint32_t aboutSize )
+    {
+        return headOf( path, [&]( Reader &, const Map & m ) {
+            memset( &to, 0, sizeof to );
+            const char * const file = strrchr( path, '/' );
+            snprintf( to.file, sizeof to.file, "%s", file ? file + 1 : path );
+            snprintf( to.name, sizeof to.name, "%.47s", m.name[0] ? m.name : to.file );
+            to.version = static_cast<uint8_t>( m.version );
+            to.size = static_cast<uint8_t>( m.size );
+            to.levels = static_cast<uint8_t>( m.levels );
+            to.difficulty = m.difficulty;
+            to.humans = m.humans;
+            to.players = m.players;
+            to.win = m.win;
+            to.loss = m.loss;
+            to.alsoUsual = m.alsoUsual;
+            memcpy( to.team, m.team, sizeof to.team );
+            if ( about && aboutSize )
+                snprintf( about, aboutSize, "%s", m.about ? m.about : "" );
+            return true;
+        } );
+    }
+
+    bool mapSeats( const char * path, Seats & to )
+    {
+        return headOf( path, [&]( Reader & r, Map & m ) {
+            memset( &to, 0, sizeof to );
+            r.closed = to.closed;
+            r.rules( m );
+            memcpy( to.of, m.seat, sizeof to.of );
+            for ( uint32_t i = 0; i < sizeof to.heroes; ++i )
+                to.heroes[i] = static_cast<uint8_t>( m.heroes[i] & ~m.named[i] );
+            return !r.bad;
+        } );
     }
 
     bool Map::parse( const uint8_t * data, const uint32_t n )
