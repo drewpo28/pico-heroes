@@ -3,13 +3,13 @@
 Heroes of Might and Magic III on RP2350 boards with 8 MB of PSRAM, a microSD card and HDMI,
 on top of [murr-sdk](https://github.com/rh1tech/murr).
 
-**There is no game yet.** What is here is a test firmware: it reads the original game's
-archives and maps, shows four of its screens (adventure map, town, battle, hero) and measures
-how fast that is with the sprites in a swap file on the card.
+A scenario can be played against the computer: the map, towns, heroes, battles with spells and sieges, the sea, saved games,
+victory and defeat. There is no sound yet, and the computer's heroes cast no spells and do not sail; what else is missing is
+in the plan. A second firmware measures how fast the original's pictures are drawn from a swap file on the card.
 
 - `src/core`: the formats (LOD, DEF, PCX, FNT, H3M), the palette, the sprite swap and cache,
-  the screens. Portable.
-- `src/test`: the test firmware. `host/`: the same core on the PC.
+  the rules, the screens. Portable.
+- `src/app`: the firmware with the game. `src/test`: the test firmware. `host/`: the same core on the PC.
 
 The plan and the measurements are in [docs/plan.md](docs/plan.md).
 
@@ -87,6 +87,7 @@ places without a fight and their windows: `build-host/h3places DATA-DIR FILE.h3m
 places with a fight and with a key, events, the grail: `build-host/h3deeds DATA-DIR FILE.h3m OUT-DIR`;
 boats, the sea and the spells for the map: `build-host/h3sea DATA-DIR FILE.h3m OUT-DIR`;
 victories and defeats: `build-host/h3ends DATA-DIR FILE.h3m OUT-DIR`;
+the computer players: `build-host/h3rivals DATA-DIR MAPS-DIR FILE.h3m OUT-DIR [DAYS]`;
 the high scores and the films: `build-host/h3scores DATA-DIR OUT-DIR`.
 
 ## Licence

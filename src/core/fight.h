@@ -295,7 +295,7 @@ namespace h3
         bool act( const Order & o ); /* false: it cannot be done, nothing happened */
         Order think() const;         /* what the computer would do */
         bool canFlee() const { return !side[0].noRetreat && !side[1].noRetreat; }
-        void flee();                 /* the attacker leaves the field */
+        void flee( int who = 0 );    /* the side's hero leaves the field */
 
         const Nature & nature( int i ) const
         {

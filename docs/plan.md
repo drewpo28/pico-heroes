@@ -288,7 +288,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS, the worst frame 2.9 ms while walking): the start of a new game, tiles opening at the hero's steps, the small map,
    the dark's name, saved by the end of a day (38 KB) and loaded. NOT hw-tested: other boards, the places that show more, the lower level, a game of the older format.
    On the PC `h3fog` checks how far each sees, the places, the dark for the pointer, the saves (80 maps, nothing wrong), `h3host` the picture kept while walking.
-   Not there: what other players see, so the cover of darkness only tells its text (stage 10; the Necropolis' cover: 11).
+   Not there: what other players see, so the cover of darkness only told its text (it does since stage 10; the Necropolis' cover: 11).
 6. **Places without a fight**. **Done**, but for what is named at the end. What a place has is counted from a seed of the game, the week and its number (`mix` in
    `world.cpp`), what was taken lies in its `amount`; numbers and texts are VCMI's and the game's own files. Luck and morale of the swan pond, faerie ring,
    fountains, idol, oasis, rally flag, temple and watering hole last until the next battle (the tomb takes 3 of morale), stables until the week's end; windmill,
@@ -347,10 +347,25 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    hw-confirmed 2026-12-24 (DV, 252 MHz, 125 FPS): the book, View Earth (opens in 983 ms, the worst frame while scrolling 35 ms), Dimension Door, Summon Boat, boarding,
    sailing, Disguise, a game saved before this stage loaded, another loaded and its day ended. The points, the spells and the skill were written into the memory by the probe.
    NOT hw-tested: the shipyards' windows, Town Portal's list, whirlpools and what floats, battles on ships, a game saved with a boat, the other spells, other boards.
-   Not there: whom Disguise deceives (10), the puzzle's button in the world view (13). Known: with an artifact for flying or walking on water a crossing longer than
+   Not there: the puzzle's button in the world view (13). Known: with an artifact for flying or walking on water a crossing longer than
    what is left of the day may show no way until the next day.
-10. **The computer players**: their heroes and towns, the turn of each, allies, their moves on the map (after VCMI's Nullkiller in small), casting and moving in
-    battles after VCMI's BattleAI; surrender; creatures that join or flee, Diplomacy.
+10. **The computer players**. **The first part is done** (`rivals.inc`, `world`, `scene`, `battle`): each colour has its turn after the person's: resources and mines,
+    towns that are built up (after a list of wishes) and hire each week, two to five heroes with armies, levels, artifacts and a sight of their own; allies share
+    what they see. A hero's way after VCMI's Nullkiller in small: everything he can come to is worth something (as if in gold), over the way to it; what he does not
+    know yet is worth something too; he attacks what he can beat, monsters, other players and the person. Their battles are fought by the rules without a picture,
+    against the person on the battlefield, where the person is on the right, with the book, the retreat, and the walls of a town. One sees them walk, where it is
+    not dark, with the original's line and hourglass. Whom Disguise deceives, what a cover of darkness hides.
+    Only one player's heroes are in full in the memory (`World`), the others' are kept without their ways (`Kept`, 48 at most, 8 a player); a turn is done in shares of
+    6 ms a frame. In the saves the pieces SEAT, KEPT and EYE0 to 7; older games go on, the others begin to play then.
+    Found on the way and mended: a hero going up was for one step drawn over what should hide him; `host/build.sh` did not see changes in `*.inc`.
+    On the PC `h3rivals` plays 4 to 8 weeks (all 159 maps, nothing wrong; 27 under the sanitizers): what stands where, garrisons, resources, the picture while they
+    walk, a game saved in the middle and loaded is the same; the person is attacked on 45 maps of 159 in eight weeks if he only waits. `h3battle` from 1000 on: the person defends.
+    hw-confirmed 2026-12-24 (DV, 252 MHz): a turn of three to five others takes 0.1 to 1.1 s on small and middle maps, 2 to 8 s on an XL map with eight players (the longest
+    share 0.3 s, the picture stands still for it), 2 s where an ally is seen walking; the view after him and back, the hourglass; a town besieged and lost, the defeat;
+    games saved before this stage loaded and gone on with, a new one of 149 KB saved and loaded; a town entered on the XL map (6.5 MB of 8 in use).
+    NOT hw-tested: retreat and the book in defence, a victory in defence, other boards.
+    Not there, the second part: the computer's heroes cast nothing in battle nor on the map, do not go to sea (on islands they stay at home) and do not
+    guard their towns on purpose; surrender; creatures that join or flee, Diplomacy; giving to allies.
 11. **The rest of the rules**: heroes' specialties, the towns' artifact merchants, what creatures cast, special buildings of the towns, the native ground, moving stacks on the hero's screen, formations.
 12. **Sound and music**, the animated water and lava.
 13. Overview of the kingdom, puzzle, quest log, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
@@ -379,11 +394,11 @@ The rules:
 |---|---|---|
 | Hero | levels, 26 of 28 skills, artifacts | specialties (11), Diplomacy in full (10), Eagle Eye (11) |
 | Movement | ground, roads, the slowest creature, sea, flying and walking on water | the native ground (11) |
-| Magic | all of battle, all ten of the map, special grounds | whom Disguise deceives (10) |
+| Magic | all of battle, all ten of the map, special grounds | the computer's (10) |
 | Creatures | 25 qualities, wards against magic | hate, fear, stone gaze, blinding, curses, disease, acid, death stare of numbers, rebirth, fire shield, mana drain, casters (genies, ogre magi, pit lords raising demons, enchanters), crystals of the dragons (11) |
-| Battle | walls, towers, moat, machines, tactics | the enemy hero's spells, surrender (10), a quick battle by the rules alone (10) |
+| Battle | walls, towers, moat, machines, tactics | the enemy hero's spells, surrender (10), a quick battle for the person's own (13) |
 | Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard | Brotherhood of the Sword, stables, fountain of fortune, treasury, Wall of Knowledge, Order of Fire, brimstone clouds, castle gate, cover of darkness, amplifier, transformer, mana vortex, portal of summoning, academy, escape tunnel, Hall of Valhalla, cage, glyphs, blood obelisk, university (11) |
-| Players | one person; other colours' towns and heroes only stand there | turns of others, allies, giving resources (10) |
+| Players | one person, the others' turns by the computer, allies | their ships and spells, giving resources (10) |
 | Screens | high scores, world view | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13) |
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps

@@ -69,6 +69,7 @@ namespace h3
         {
             Sprite * s;
             int before; /* the first visible thing drawn over it */
+            uint8_t owner, row; /* row: what decides which these are */
         };
         struct
         {
@@ -81,7 +82,8 @@ namespace h3
             int actors;
             int have[RESOURCES], day, points;
         } shown = {};
-        constexpr int ACTORS = 3 * WANDERING + BOATS;
+        constexpr int SHOWN = 24; /* other players' heroes in the view */
+        constexpr int ACTORS = 3 * ( WANDERING + SHOWN ) + BOATS;
         Actor shownActor[ACTORS] H3_COLD;
 
         /* places the view goes to by itself, each for a while, and back */
@@ -99,9 +101,12 @@ namespace h3
         const Archives * archives;
         const uint8_t * saved; /* the game that the next map goes on with */
         uint32_t savedBytes;
-        Sprite *heroSprite[HERO_TYPES], *flagSprite, *arrows;
-        Sprite *boatSprite[3], *foam[3], *boatFlag[3]; /* by its type; a boat with a hero has all three */
-        uint32_t boatTried;
+        Sprite *heroSprite[HERO_TYPES], *flagSprite[8], *arrows;
+        Stranger figure[STRANGERS] H3_COLD; /* the heroes of the others */
+        int figures;
+        uint32_t flagTried;
+        Sprite *boatSprite[3], *foam[3], *boatFlag[3][8]; /* by its type; a boat with a hero has all three */
+        uint32_t boatTried, boatFlagTried;
         Sprite *darkness, *edges; /* where the player has not been: all of a tile, a part of it */
         uint32_t heroTried;
         Actor actor[ACTORS] H3_COLD;
@@ -171,35 +176,61 @@ namespace h3
         {
             int list[WANDERING];
             bool some = false;
-            for ( int i = 0, n = worldWanderers( list ); i < n; ++i ) {
-                const int type = world().list[list[i]].type % HERO_TYPES;
-                if ( heroTried >> type & 1 || !archives )
-                    continue;
-                char name[16];
-                snprintf( name, sizeof name, "ah%02d_.def", type );
-                heroSprite[type] = spriteLoad( archives->sprites, name );
-                heroTried |= 1u << type;
-                some = true;
-            }
-            const auto boat = [&]( const int type ) {
-                if ( boatTried >> type & 1 || !archives )
+            figures = worldStrangers( figure );
+            const auto type = [&]( const int n ) {
+                if ( heroTried >> n & 1 || !archives )
                     return;
-                boatTried |= 1u << type;
                 char name[16];
-                snprintf( name, sizeof name, "ab0%d_.def", type + 1 );
-                boatSprite[type] = spriteLoad( archives->sprites, name );
-                snprintf( name, sizeof name, "abm0%d_.def", type + 1 );
-                foam[type] = spriteLoad( archives->sprites, name );
-                snprintf( name, sizeof name, "abf0%d%c.def", type + 1, "lgrdbpwk"[world().player & 7] );
-                boatFlag[type] = spriteLoad( archives->sprites, name );
+                snprintf( name, sizeof name, "ah%02d_.def", n );
+                heroSprite[n] = spriteLoad( archives->sprites, name );
+                heroTried |= 1u << n;
                 some = true;
             };
+            const auto flag = [&]( const int player ) {
+                if ( flagTried >> player & 1 || !archives )
+                    return;
+                char name[16];
+                snprintf( name, sizeof name, "af%02d.def", player );
+                flagSprite[player] = spriteLoad( archives->sprites, name );
+                flagTried |= 1u << player;
+                some = true;
+            };
+            const auto boat = [&]( const int type, const int player ) { /* player -1: nobody is in it */
+                char name[16];
+                if ( !archives )
+                    return;
+                if ( !( boatTried >> type & 1 ) ) {
+                    boatTried |= 1u << type;
+                    snprintf( name, sizeof name, "ab0%d_.def", type + 1 );
+                    boatSprite[type] = spriteLoad( archives->sprites, name );
+                    snprintf( name, sizeof name, "abm0%d_.def", type + 1 );
+                    foam[type] = spriteLoad( archives->sprites, name );
+                    some = true;
+                }
+                if ( player < 0 || boatFlagTried >> ( type * 8 + player ) & 1 )
+                    return;
+                boatFlagTried |= 1u << ( type * 8 + player );
+                snprintf( name, sizeof name, "abf0%d%c.def", type + 1, "lgrdbpwk"[player] );
+                boatFlag[type][player] = spriteLoad( archives->sprites, name );
+                some = true;
+            };
+            const int own = world().player & 7;
+            flag( own );
             const WorldBoat * boats;
             for ( int i = 0, n = worldBoats( boats ); i < n; ++i )
-                boat( boats[i].type % 3 );
-            for ( int i = 0, n = worldWanderers( list ); i < n; ++i )
-                if ( const Hero & h = world().list[list[i]]; h.boat )
-                    boat( ( h.boat - 1 ) % 3 );
+                boat( boats[i].type % 3, -1 );
+            for ( int i = 0, n = worldWanderers( list ); i < n; ++i ) {
+                const Hero & h = world().list[list[i]];
+                type( h.type % HERO_TYPES );
+                if ( h.boat )
+                    boat( ( h.boat - 1 ) % 3, own );
+            }
+            for ( int i = 0; i < figures; ++i ) {
+                type( figure[i].type % HERO_TYPES );
+                flag( figure[i].owner & 7 );
+                if ( figure[i].boat )
+                    boat( ( figure[i].boat - 1 ) % 3, figure[i].owner & 7 );
+            }
             if ( some )
                 swapSync();
         }
@@ -212,11 +243,8 @@ namespace h3
                 worldLands( a.sprites );
                 if ( saved && !worldLoad( saved, savedBytes ) )
                     return false;
-                char name[16];
                 archives = &a;
                 loadHeroes();
-                snprintf( name, sizeof name, "af%02d.def", world().player );
-                flagSprite = spriteLoad( a.sprites, name );
                 arrows = spriteLoad( a.sprites, "adag.def" );
                 darkness = spriteLoad( a.sprites, "tshrc.def" );
                 edges = spriteLoad( a.sprites, "tshre.def" );
@@ -246,7 +274,7 @@ namespace h3
             /* only what stands on the map: a template may be listed and not used */
             for ( int i = 0; i < theMap.things; ++i ) {
                 Kind & k = theMap.kind[theMap.thing[i].kind];
-                if ( !k.sprite )
+                if ( !k.sprite && k.id != 34 && k.id != 70 ) /* heroes are drawn by themselves */
                     k.sprite = spriteLoad( a.sprites, k.def );
             }
             if ( !back.load( a.pictures, "advmap.pcx" ) )
@@ -434,7 +462,7 @@ namespace h3
             touch( l, t, std::min( right, MAP_X + MAP_W ) - l, std::min( bottom, MAP_Y + MAP_H ) - t );
         }
 
-        void placeActor( Sprite * s, const int group, const bool mirror, const int phase, const int x, const int y )
+        void placeActor( Sprite * s, const int group, const bool mirror, const int phase, const int x, const int y, const int owner )
         {
             const Group * g = s ? s->find( group ) : nullptr;
             if ( !g || !g->count )
@@ -443,6 +471,7 @@ namespace h3
             v.s = s;
             v.frame = static_cast<uint16_t>( g->first + phase % g->count );
             v.thing = mirror;
+            v.owner = static_cast<uint8_t>( owner );
             const Frame & f = s->frame[v.frame];
             v.x = static_cast<int16_t>( x );
             v.y = static_cast<int16_t>( y );
@@ -456,7 +485,7 @@ namespace h3
         void placeActors()
         {
             actors = 0;
-            if ( !worldPlays() || !flagSprite )
+            if ( !worldPlays() )
                 return;
             const auto behind = [&]( const int from, const int row ) { /* what they are drawn before */
                 int before = 0;
@@ -466,11 +495,12 @@ namespace h3
                         break;
                 }
                 for ( int k = from; k < actors; ++k )
-                    actor[k].before = before;
+                    actor[k].before = before, actor[k].row = static_cast<uint8_t>( row );
             };
             static const int8_t DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
             const World & w = world();
-            int list[WANDERING + BOATS], rows[WANDERING + BOATS], n = 0;
+            constexpr int MOST = WANDERING + SHOWN + BOATS, FREE = 1000, THEIRS = 500;
+            int list[MOST], rows[MOST], n = 0;
             const auto sorted = [&]( const int number, const int row ) {
                 int at = n++;
                 for ( ; at && rows[at - 1] > row; --at ) {
@@ -483,7 +513,7 @@ namespace h3
             const WorldBoat * boats;
             for ( int i = 0, all = worldBoats( boats ); i < all; ++i ) /* only those in the view */
                 if ( const WorldBoat & o = boats[i]; o.z == camZ && worldSeen( o.x, o.y, o.z ) && ( o.x + 2 ) * 32 > camX && ( o.x - 1 ) * 32 < camX + MAP_W && ( o.y + 1 ) * 32 > camY && ( o.y - 1 ) * 32 < camY + MAP_H )
-                    sorted( WANDERING + MOST_HEROES + i, o.y );
+                    sorted( FREE + i, o.y );
             int who[WANDERING];
             for ( int i = 0, all = worldWanderers( who ); i < all; ++i ) {
                 const int number = who[i];
@@ -493,30 +523,41 @@ namespace h3
                 const int row = h.y + ( h.done && DY[h.dir] > 0 );
                 sorted( number, row );
             }
+            for ( int i = 0, some = 0; i < figures && some < SHOWN; ++i )
+                if ( const Stranger & o = figure[i]; o.z == camZ && ( o.x + 3 ) * 32 > camX && ( o.x - 2 ) * 32 < camX + MAP_W && ( o.y + 2 ) * 32 > camY && ( o.y - 2 ) * 32 < camY + MAP_H ) {
+                    sorted( THEIRS + i, o.y + ( o.done && DY[o.dir] > 0 ) );
+                    ++some;
+                }
             for ( int i = 0; i < n; ++i ) {
-                if ( list[i] >= WANDERING + MOST_HEROES ) {
-                    const WorldBoat & o = boats[list[i] - WANDERING - MOST_HEROES];
+                if ( list[i] >= FREE ) {
+                    const WorldBoat & o = boats[list[i] - FREE];
                     const bool mirror = o.dir > 4;
                     const int first = actors;
-                    placeActor( boatSprite[o.type % 3], mirror ? 8 - o.dir : o.dir, mirror, 0, ( o.x - 1 ) * 32 - camX + MAP_X, ( o.y - 1 ) * 32 - camY + MAP_Y );
+                    placeActor( boatSprite[o.type % 3], mirror ? 8 - o.dir : o.dir, mirror, 0, ( o.x - 1 ) * 32 - camX + MAP_X, ( o.y - 1 ) * 32 - camY + MAP_Y, w.player );
                     behind( first, rows[i] );
                     continue;
                 }
-                const Hero & h = w.list[list[i]];
-                const bool mirror = h.dir > 4, follow = follows && list[i] == w.now;
+                Stranger h;
+                if ( list[i] >= THEIRS )
+                    h = figure[list[i] - THEIRS];
+                else {
+                    const Hero & o = w.list[list[i]];
+                    h = { o.x, o.y, o.z, o.dir, o.type, w.player, o.boat, o.walking, o.done };
+                }
+                const bool mirror = h.dir > 4, follow = follows && ( worldTurning() ? h.walking : list[i] == w.now );
                 const int group = ( mirror ? 8 - h.dir : h.dir ) + ( h.walking ? 5 : 0 ), first = actors;
                 /* against the exact view: the drawn one goes in fives, and the hero would tremble */
                 const int x = ( h.x - 1 ) * 32 + DX[h.dir] * h.done - ( follow ? exactX : camX ) + MAP_X;
                 const int y = ( h.y - 1 ) * 32 + DY[h.dir] * h.done - ( follow ? exactY : camY ) + MAP_Y;
                 const int flutter = static_cast<int>( clockMs / 100 ), type = ( h.boat - 1 ) % 3;
                 if ( h.boat ) {
-                    placeActor( boatFlag[type], group, mirror, flutter, x, y );
-                    placeActor( boatSprite[type], group, mirror, h.done / 4, x, y );
-                    placeActor( foam[type], group, mirror, h.done / 4, x, y );
+                    placeActor( boatFlag[type][h.owner & 7], group, mirror, flutter, x, y, h.owner );
+                    placeActor( boatSprite[type], group, mirror, h.done / 4, x, y, h.owner );
+                    placeActor( foam[type], group, mirror, h.done / 4, x, y, h.owner );
                 }
                 else {
-                    placeActor( flagSprite, group, mirror, flutter, x, y );
-                    placeActor( heroSprite[h.type % HERO_TYPES], group, mirror, h.done / 4, x, y );
+                    placeActor( flagSprite[h.owner & 7], group, mirror, flutter, x, y, h.owner );
+                    placeActor( heroSprite[h.type % HERO_TYPES], group, mirror, h.done / 4, x, y, h.owner );
                 }
                 behind( first, rows[i] );
             }
@@ -534,7 +575,7 @@ namespace h3
             for ( int i = 0; i < std::max( actors, shown.actors ); ++i ) {
                 const Actor &a = actor[i], &b = shownActor[i];
                 const bool is = i < actors, was = i < shown.actors;
-                if ( is && was && a.x == b.x + dx && a.y == b.y + dy && a.frame == b.frame && a.thing == b.thing && a.s == b.s )
+                if ( is && was && a.x == b.x + dx && a.y == b.y + dy && a.frame == b.frame && a.thing == b.thing && a.s == b.s && a.owner == b.owner && a.row == b.row )
                     continue;
                 if ( is )
                     touchMap( a.left, a.top, a.right, a.bottom );
@@ -573,7 +614,7 @@ namespace h3
                     continue;
                 Look look;
                 look.mirrorX = v.thing;
-                look.flag = static_cast<uint8_t>( PAL_PLAYER + world().player );
+                look.flag = static_cast<uint8_t>( PAL_PLAYER + ( v.owner & 7 ) );
                 draw( b, *v.s, v.frame, v.x, v.y, look );
             }
             return i;
@@ -822,9 +863,12 @@ namespace h3
         for ( Sprite *& s : heroSprite )
             s = nullptr;
         for ( int i = 0; i < 3; ++i )
-            boatSprite[i] = foam[i] = boatFlag[i] = nullptr;
-        boatTried = 0;
-        flagSprite = arrows = darkness = edges = nullptr;
+            boatSprite[i] = foam[i] = nullptr;
+        memset( boatFlag, 0, sizeof boatFlag );
+        memset( flagSprite, 0, sizeof flagSprite );
+        boatTried = boatFlagTried = flagTried = 0;
+        figures = 0;
+        arrows = darkness = edges = nullptr;
         shows = showing = 0;
         showMs = 0;
         archives = nullptr;
@@ -909,6 +953,8 @@ namespace h3
         return theMap;
     }
 
+    static void viewOf( const Hero & h );
+
     void screenStep( const uint32_t ms )
     {
         clockMs += ms;
@@ -920,6 +966,7 @@ namespace h3
         const uint8_t x = h.x, y = h.y, z = h.z;
         const bool was = h.walking;
         worldStep( ms );
+        figures = worldStrangers( figure );
         if ( shows && !cover ) { /* after the window that speaks of them */
             const bool first = !showing && !showMs;
             showMs += ms;
@@ -935,18 +982,23 @@ namespace h3
                     viewSet( show[showing].x * 32 - 281, show[showing].y * 32 - 257, show[showing].z );
             }
         }
-        if ( h.walking || was )
+        static bool turned;
+        if ( const Hero * const o = worldMover() )
+            viewOf( *o );
+        else if ( turned && !worldTurning() )
+            viewHero();
+        else if ( h.walking || was )
             viewHero();
         else if ( x != h.x || y != h.y || z != h.z )
             viewHero();
-        follows = h.walking;
+        turned = worldTurning();
+        follows = h.walking || worldMover();
     }
 
     /* On a tile the view is in whole fives, and between two tiles it goes evenly: the hero stands
      * where it is drawn at both ends, without a jump. */
     void viewHero()
     {
-        static const int8_t DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
         const Hero & h = world().hero();
         if ( h.z == NOWHERE ) {
             for ( int i = 0; i < worldTowns(); ++i ) /* nobody left: a town of his */
@@ -956,6 +1008,11 @@ namespace h3
                 }
             return;
         }
+        viewOf( h );
+    }
+    static void viewOf( const Hero & h )
+    {
+        static const int8_t DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
         const int most[2] = { ( theMap.size * 32 - MAP_W + 4 ) / 5 * 5, ( theMap.size * 32 - MAP_H + 4 ) / 5 * 5 };
         const auto rest = [&]( const int tile, const int axis ) {
             return std::max( 0, std::min( most[axis], ( tile * 32 + 16 - ( axis ? MAP_H : MAP_W ) / 2 ) / 5 * 5 ) );
@@ -1095,6 +1152,8 @@ namespace h3
     int pointerFrame( const int x, const int y )
     {
         constexpr int SIDE = 4;
+        if ( now == ADVENTURE && !cover && worldTurning() )
+            return 1; /* the hourglass */
         if ( now != ADVENTURE || cover || world().hero().walking )
             return 0;
         const int right = ( x > GAME_W - 1 - SIDE ) - ( x < SIDE ), down = ( y > GAME_H - 1 - SIDE ) - ( y < SIDE );

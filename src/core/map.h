@@ -156,6 +156,7 @@ namespace h3
         Sprite * sprite;
     };
 
+    constexpr int SPARE_THINGS = 56; /* room for heroes that are not of the map */
     enum Win : uint8_t /* the format's numbers */
     {
         WIN_ART,

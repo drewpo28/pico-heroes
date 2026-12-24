@@ -1116,7 +1116,7 @@ namespace
         if ( fighting )
             return;
         say( b.name, h3::lastError ? h3::lastError : "The battle could not be shown." );
-        h3::worldFought( h3::BATTLE_FLED, b.army[0], b.army[1], 0 );
+        h3::worldFought( h3::BATTLE_FLED, b.army[b.mine], b.army[!b.mine], 0 );
     }
 
     Leave battleControl( const uint32_t ms )
@@ -1514,6 +1514,12 @@ namespace
     Leave control( const uint32_t ms )
     {
         inputPoll( false );
+        if ( h3::worldTurning() ) { /* the others play */
+            armed = -1;
+            h3::panelPress( -1 );
+            h3::screenHint( "" );
+            return STAY;
+        }
         Leave to = STAY;
         for ( int i = 0, n = input.keyCount; i < n && to == STAY; ++i ) {
             const uint8_t k = input.keys[i];
@@ -1701,8 +1707,20 @@ namespace
             }
             else {
                 to = control( ms );
-                if ( inTown < 0 )
+                if ( inTown < 0 ) {
+                    static uint64_t since; /* the others' turn, 0: it is his */
+                    static uint32_t most;
+                    const uint64_t t = time_us_64();
+                    if ( !since && h3::worldTurning() )
+                        since = t, most = 0;
                     h3::screenStep( ms );
+                    if ( since )
+                        most = std::max( most, static_cast<uint32_t>( time_us_64() - t ) );
+                    if ( since && !h3::worldTurning() ) {
+                        printf( "h3: the others' turn: %lu ms, the longest share %lu ms\n", static_cast<uint32_t>( ( time_us_64() - since ) / 1000 ), most / 1000 );
+                        since = 0;
+                    }
+                }
                 static h3::Ask q;
                 static h3::Stall s;
                 if ( to != STAY || inTown >= 0 || inHero || reading || choosing || viewing )
@@ -1896,6 +1914,7 @@ namespace
                 }
                 while ( to == LOAD || to == RESTART ) {
                     h3::worldDifficulty( playing.head.difficulty );
+                    h3::worldRivals( true );
                     if ( loadMap( to == LOAD ? wanted : nullptr ) )
                         to = game();
                     else {

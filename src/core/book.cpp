@@ -4,6 +4,8 @@
  */
 #include "book.h"
 
+#include "battle.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -24,6 +26,7 @@ namespace h3
         {
             bool open, done, told, battle;
             const Fight * fight;
+            const Hero * reader;
             Cover before;
             int chosen, mana;
             int tab, page, under; /* the spell under the pointer, 255 */
@@ -70,7 +73,7 @@ namespace h3
             for ( int l = 1; l <= GUILD; ++l )
                 for ( int i = 0; i < SPELLS; ++i ) {
                     const Spell & s = worldSpell( i );
-                    if ( s.level == l && s.battle == t.battle && s.schools & SCHOOL[t.tab] && worldKnows( world().hero(), i ) )
+                    if ( s.level == l && s.battle == t.battle && s.schools & SCHOOL[t.tab] && worldKnows( *t.reader, i ) )
                         t.list[t.count++] = static_cast<uint8_t>( i );
                 }
             t.page = 0;
@@ -139,12 +142,14 @@ namespace h3
         t.open = true;
         t.a = &a;
         t.tab = 4;
+        const int side = fight && fight->now >= 0 ? fight->team( fight->now ) : 0;
+        t.reader = fight && battleHero() ? battleHero() : &world().hero();
         for ( int i = 0; i < SPELLS; ++i )
-            t.price[i] = static_cast<uint8_t>( fight ? fight->price( 0, i ) : worldSpell( i ).cost[worldMastery( world().hero(), i )] );
+            t.price[i] = static_cast<uint8_t>( fight ? fight->price( side, i ) : worldSpell( i ).cost[worldMastery( world().hero(), i )] );
         t.fight = fight;
         t.battle = fight != nullptr;
         t.chosen = -1;
-        t.mana = fight ? fight->side[0].mana : world().hero().mana;
+        t.mana = fight ? fight->side[side].mana : world().hero().mana;
         t.before = sceneCover();
         lastError = nullptr;
         bool ok = t.back.load( a.pictures, "spelback.pcx" );

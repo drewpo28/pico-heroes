@@ -747,8 +747,11 @@ namespace
     }
 
     /* number: also the ground and the way it is played: by clicks at random places, or by the computer */
-    void screen( const Archives & a, const int number )
+    /* from 1000 on the same ones, but the person is the one who is attacked */
+    void screen( const Archives & a, const int told )
     {
+        const bool defends = told >= 1000;
+        const int number = told % 1000;
         Battle w = {};
         FightSide l = {}, r = {};
         const double value = 2000.0 * ( 1 + roll( 30 ) );
@@ -795,6 +798,15 @@ namespace
             rival.owner = static_cast<uint8_t>( number / 3 % 8 );
             w.hero = &rival;
         }
+        if ( defends ) {
+            rival = chief;
+            rival.type = static_cast<uint8_t>( number / 3 % 18 );
+            rival.id = static_cast<uint8_t>( number * 5 % 128 );
+            rival.owner = static_cast<uint8_t>( number / 3 % 8 );
+            w.left = &rival;
+            w.hero = number % 5 == 4 ? nullptr : &chief; /* a garrison alone */
+            w.mine = 1;
+        }
         const size_t memory = memoryNow;
         static uint8_t map[sizeof out];
         touchAll();
@@ -837,7 +849,7 @@ namespace
                 }
             }
             battleStep( number >= 200 && !siege ? 8 : 16 );
-            if ( battleWaits() && magic && !battleFight().arranging && !battleFight().cast[0] && !roll( 30 ) ) {
+            if ( battleWaits() && magic && battleHero() && !battleFight().arranging && !battleFight().cast[defends] && !roll( 30 ) ) {
                 const int id = fromBook( a, number, !spells );
                 if ( id >= 0 ) {
                     ++spells;
@@ -896,15 +908,15 @@ namespace
         int left[2] = {};
         for ( int i = 0; i < ARMY; ++i )
             left[0] += mine[i].who != NOBODY, left[1] += theirs[i].who != NOBODY;
-        if ( how == BATTLE_WON && number % 3 ) {
+        if ( how == BATTLE_WON && number % 3 && ( !defends || w.hero ) ) {
             int dead = 0, had = 0;
             for ( const Force & f : mine )
                 dead += f.who == 56 || f.who == 57 ? f.many : 0;
             for ( int i = 0; i < battleFight().count; ++i )
-                had += battleFight().f[i].side == 0 && ( battleFight().f[i].who == 56 || battleFight().f[i].who == 57 ) ? battleFight().f[i].many : 0;
+                had += battleFight().f[i].side == defends && ( battleFight().f[i].who == 56 || battleFight().f[i].who == 57 ) ? battleFight().f[i].many : 0;
             check( dead > had || left[0] == ARMY, "necromancy", dead, had );
         }
-        check( how == BATTLE_WON ? left[0] && !left[1] && experience > 0 : !left[0] && ( left[1] || magic ), "what is left", left[0], left[1] );
+        check( how == BATTLE_WON ? left[0] && !left[1] && ( experience > 0 ) == ( !defends || w.hero ) : !left[0] && ( left[1] || magic ), "what is left", left[0], left[1] );
         printf( "battle %d on %d (%d): %s, %d stacks, %d rounds, %d steps, %d clicks, %d spells, %.0f%% of the picture a step, palette %.1f dB, memory %zu KB at most; aims", number, w.ground,
                 w.field, how == BATTLE_WON ? "won" : "lost", battleFight().count, battleFight().round, steps, clicks, spells, part * 100, palettePsnr(), peak / 1024 );
         for ( int i = 0; i < 20; ++i )

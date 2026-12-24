@@ -1128,12 +1128,12 @@ namespace h3
         return true;
     }
 
-    void Fight::flee()
+    void Fight::flee( const int who )
     {
         if ( winner >= 0 || !canFlee() )
             return;
         fled = true;
-        winner = 1;
+        winner = !who;
         now = -1;
         add( TOLD_OVER, -1, -1, 0, 0, winner );
     }

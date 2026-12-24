@@ -136,8 +136,9 @@ namespace
                     /* the pointer promises what the click does */
                     if ( stands && !w.hero().walking && aim != h3::AIM_TOWN && x >= 0 && y >= 0 && x < size && y < size
                          && h3::worldSeen( x, y, w.hero().z ) ) { /* a click into the dark does nothing at all */
-                        const bool way = aim == h3::AIM_MOVE || aim == h3::AIM_ATTACK || aim == h3::AIM_VISIT || aim == h3::AIM_MEET;
-                        if ( way != ( w.hero().steps > 0 ) || ( way && w.hero().steps < 256 && w.hero().path[w.hero().steps - 1].turn != turn ) ) {
+                        const bool way = aim == h3::AIM_MOVE || aim == h3::AIM_ATTACK || aim == h3::AIM_VISIT || aim == h3::AIM_MEET || aim == h3::AIM_SAIL || aim == h3::AIM_LAND || aim == h3::AIM_FLOATING;
+                        const bool old = aim == h3::AIM_NOTHING && w.hero().steps && ( w.hero().path[w.hero().steps - 1].x != x || w.hero().path[w.hero().steps - 1].y != y ); /* a town whose gate is in the dark: nothing happens */
+                        if ( way != ( w.hero().steps > 0 && !old ) || ( way && w.hero().steps < 256 && w.hero().path[w.hero().steps - 1].turn != turn ) ) {
                             printf( "  WRONG: the pointer says %d in %d days at %d,%d, the path has %d steps\n", aim, turn, x, y, w.hero().steps );
                             return false;
                         }

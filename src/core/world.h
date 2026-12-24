@@ -167,6 +167,7 @@ namespace h3
     bool worldStart( Map & map, const Lod & texts, uint32_t seed );
     void worldDifficulty( int level ); /* 0 easy .. 4 impossible: what the next worldStart() gives */
     void worldDrop();
+    void worldRivals( bool play ); /* the computer plays for the others from the next worldStart() on; else they only stand there */
     const World & world();
     bool worldPlays();
     constexpr int MOST_LEVELS = 74;
@@ -377,7 +378,7 @@ namespace h3
     };
     struct Battle
     {
-        Force army[2][ARMY]; /* the chosen hero's and the other side's */
+        Force army[2][ARMY]; /* who attacks and who defends */
         int thing;           /* the wild creatures, or the town */
         uint8_t ground;      /* where it is */
         uint8_t field;       /* Field */
@@ -386,7 +387,9 @@ namespace h3
         char name[64]; /* of the other side */
         bool around;   /* they stand around the hero's army */
         bool hush;     /* no magic there */
-        const Hero * hero; /* theirs; nullptr */
+        const Hero * hero; /* of army[1]; nullptr */
+        const Hero * left; /* of army[0], who attacks */
+        uint8_t mine;      /* the person's side: 1 when he is attacked */
     };
     enum Outcome
     {
@@ -396,6 +399,7 @@ namespace h3
     };
     const Battle * worldBattle(); /* to be fought now, once; nullptr: none */
     /* how it ended: what is left of the two armies, the experience for it */
+    /* mine, theirs and how: the person's */
     void worldFought( Outcome how, const Force * mine, const Force * theirs, int experience );
     /* ---- the end of the game ---- */
     enum Ending : uint8_t
@@ -423,6 +427,17 @@ namespace h3
     void worldGo();
     void worldStop();
     void worldEndTurn();
+    bool worldTurning(); /* the others play: worldStep() does it, till the new day */
+    /* another player's hero, as far as the person sees him */
+    struct Stranger
+    {
+        uint8_t x, y, z, dir, type, owner, boat; /* the last three as in Hero */
+        bool walking;
+        uint16_t done;
+    };
+    constexpr int STRANGERS = 56;
+    int worldStrangers( Stranger * to );
+    const Hero * worldMover(); /* the one of them who walks where the person sees it; nullptr */
     bool worldSeen( int x, int y, int z ); /* the player knows the tile; one outside of the map: false */
     void worldLookAround(); /* what is seen from all that the player has: at once for the heroes' steps, this is for any other change */
     void worldName( int x, int y, int z, char * to, uint32_t size ); /* what stands there */

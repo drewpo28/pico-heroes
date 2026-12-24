@@ -720,8 +720,8 @@ namespace
                 uint32_t each;
                 memcpy( &each, file.data() + i + 4, 4 );
                 const uint8_t * const end = file.data() + i + 12 + each;
-                for ( const uint8_t * p = end - 6 - 3 - 28; p <= end - 6 - 28; ++p ) /* 28: the artifacts that came out already, the end of the game */
-                    if ( p[0] == 9 && p[5] == 1 ) {
+                const uint8_t * const p = end - 36; /* before the artifacts that came out already and the end of the game */
+                    if ( p[0] == 10 && p[5] == 1 ) {
                         gx = p[2];
                         gy = p[3];
                         gz = p[4];

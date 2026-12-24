@@ -28,6 +28,7 @@ namespace h3
     /* it is over and was looked at: what came out of it */
     bool battleDone( Outcome & how, Force * mine, Force * theirs, int & experience );
     const Fight & battleFight();
+    const Hero * battleHero(); /* the person's; nullptr: a town fights without one, or there is no battle */
     int battleSeen( int who ); /* the hex a stack is shown on now; the rules have it at the end of what is told already */
     bool battleWaits(); /* for the player's order */
 }
