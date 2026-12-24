@@ -54,6 +54,7 @@ namespace h3
         int visibleCount;
         bool stale;
         bool shrinking, bare; /* the map is drawn in small, and without the dark */
+        bool wild; /* and as sceneBare() has it */
         uint8_t * lent; /* the band the picture is made in */
         /* the same by rows of blocks: going through all of them for each piece drawn takes longer than the drawing */
         uint8_t rowsOf[MAX_VISIBLE][2];
@@ -374,6 +375,7 @@ namespace h3
                 if ( !k.sprite && k.id != 34 && k.id != 70 ) /* heroes are drawn by themselves */
                     k.sprite = spriteLoad( a.sprites, k.def );
             }
+            liveryOf( a.pictures, worldPlays() ? world().player : -1 );
             if ( !back.load( a.pictures, "advmap.pcx" ) )
                 return false;
             bar.load( a.pictures, "aresbar.pcx" );
@@ -537,7 +539,9 @@ namespace h3
                 if ( right <= -32 || bottom <= -32 || right > MAP_W + 288 || bottom > MAP_H + 224 )
                     continue;
                 const Sprite * s = theMap.kind[t.kind].sprite;
-                if ( s && s->group[0].count && !( darkness && ( !bare || visited( theMap.kind[t.kind] ) ) && hidden( t, *s ) ) )
+                if ( wild && visited( theMap.kind[t.kind] ) )
+                    continue;
+                if ( s && s->group[0].count && !( darkness && !wild && ( !bare || visited( theMap.kind[t.kind] ) ) && hidden( t, *s ) ) )
                     visible[visibleCount++].thing = static_cast<uint16_t>( i );
             }
         }
@@ -823,17 +827,17 @@ namespace h3
                     if ( const int f = flowRiver( t.river ); f >= 0 )
                         flowTo( flow[f], shrinking ? 0 : flowOf[y] );
                     drawTile( b, terrain[t.terrain % 10], t.view, x * 32 - ox, y * 32 - oy, t.mirror );
-                    if ( t.river )
+                    if ( t.river && !wild )
                         drawTile( b, rivers[t.river % 5], t.riverDir, x * 32 - ox, y * 32 - oy, t.mirror >> 2 );
                 }
             /* roads lie half a tile lower */
             for ( int y = std::max( 0, ( b.y + oy - 16 ) >> 5 ); y <= std::min( ( b.y + b.h - 17 + oy ) >> 5, theMap.size - 1 ); ++y )
                 for ( int x = std::max( 0, x0 ); x <= std::min( x1, theMap.size - 1 ); ++x ) {
                     const Tile & t = theMap.at( x, y, camZ );
-                    if ( t.road )
+                    if ( t.road && !wild )
                         drawTile( b, roads[t.road & 3], t.roadDir, x * 32 - ox, y * 32 - oy + 16, t.mirror >> 4 );
                 }
-            if ( pits ) { /* those who looked for the grail left them */
+            if ( pits && !wild ) { /* those who looked for the grail left them */
                 const uint8_t ( *at )[3];
                 for ( int i = 0, n = worldHoles( at ); i < n; ++i )
                     if ( Sprite * const s = at[i][2] == camZ ? pit[theMap.at( at[i][0], at[i][1], camZ ).terrain & 7] : nullptr )
@@ -957,6 +961,7 @@ namespace h3
     void screenDrop()
     {
         now = SCREENS;
+        liveryOf( Lod(), -1 );
         cover = nullptr;
         window = {};
         panelDrop();
@@ -1265,6 +1270,35 @@ namespace h3
         camY = keptY;
         shown.whole = whole;
         shrinking = bare = false;
+        stale = true;
+    }
+
+    void sceneBare( uint8_t * const to, const int stride, const int x, const int y, const int z, const int w, const int h )
+    {
+        const int keptX = camX, keptY = camY, keptZ = camZ;
+        const bool whole = shown.whole;
+        if ( !lent )
+            return;
+        shrinking = bare = wild = true;
+        shown.whole = false; /* nothing is to be touched */
+        actors = 0;
+        camX = x;
+        camY = y;
+        camZ = z;
+        stale = true;
+        placeVisible();
+        for ( int from = 0; from < h; from += BAND_H ) {
+            const int rows = std::min( BAND_H, h - from );
+            drawMap( { lent, w, MAP_X, MAP_Y + from, w, rows } );
+            for ( int i = 0; i < rows; ++i )
+                memcpy( to + ( from + i ) * stride, lent + i * w, w );
+            alive();
+        }
+        camX = keptX;
+        camY = keptY;
+        camZ = keptZ;
+        shown.whole = whole;
+        shrinking = bare = wild = false;
         stale = true;
     }
 

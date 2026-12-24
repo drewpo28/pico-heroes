@@ -183,6 +183,12 @@ namespace h3
         return t.from < 0 || !t.things ? 0 : artNumber( artAt( world().list[t.hero], t.from ) );
     }
 
+    bool dollHolds( const int hero, const int place )
+    {
+        const Hero & h = world().list[hero];
+        return t.from >= 0 && t.hero == hero && ( t.from == place || ( place < WORN && h.worn[place] & ART_LOCK && ( h.worn[place] & 31 ) == t.from ) );
+    }
+
     int dollFrom()
     {
         return t.from;

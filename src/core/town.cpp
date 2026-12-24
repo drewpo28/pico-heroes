@@ -779,7 +779,7 @@ namespace h3
                 openWindow( NONE );
                 break;
             case GUILD:
-                tell( "Thieves' guild", "There is none yet in this version: it would tell of the other players." );
+                t.next = -5;
                 break;
             case MOST:
                 setMany( most() );

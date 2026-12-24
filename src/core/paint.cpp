@@ -67,7 +67,7 @@ namespace h3::paint
         bool loadFrame( const Lod & sprites )
         {
             constexpr uint32_t PIECES = SIDE * SIDE * FRAMES, BUTTON = SKIN_BUTTON_W * SKIN_BUTTON_H * 3, W5 = SKIN_BUTTON_W / 4 * 5, H5 = SKIN_BUTTON_H / 4 * 5;
-            skin.frame = static_cast<uint8_t *>( bigAlloc( PIECES + 768 + 2 * TICKS * BUTTON ) );
+            skin.frame = static_cast<uint8_t *>( bigAlloc( PIECES + 768 + 2 * TICKS * BUTTON + 768 ) );
             uint8_t * const full = static_cast<uint8_t *>( bigAlloc( 64 * 30 ) );
             uint32_t size = 0;
             uint8_t * def = sprites.load( "dialgbox.def", size );
@@ -75,7 +75,7 @@ namespace h3::paint
             for ( uint32_t i = 0; good && i < FRAMES; ++i )
                 good = defFrame( def, size, i, skin.frame + i * SIDE * SIDE, SIDE, SIDE );
             if ( good )
-                memcpy( skin.frame + PIECES, def + 16, 768 );
+                memcpy( skin.frame + PIECES + 768 + 2 * TICKS * BUTTON, def + 16, 768 );
             bigFree( def );
             skin.button = skin.frame + PIECES + 768;
             for ( uint32_t b = 0; good && b < 2; ++b ) {
@@ -91,8 +91,19 @@ namespace h3::paint
                 bigFree( def );
             }
             bigFree( full );
+            if ( good )
+                skinDress();
             return good;
         }
+    }
+
+    void skinDress()
+    {
+        if ( !skin.frame )
+            return;
+        uint8_t * const pal = skin.frame + SIDE * SIDE * FRAMES;
+        memcpy( pal, pal + 768 + 2 * TICKS * SKIN_BUTTON_W * SKIN_BUTTON_H * 3, 768 );
+        livery( pal );
     }
 
     bool skinLoad( const Lod * heroes3, const char * heroes2, const Lod * sprites )

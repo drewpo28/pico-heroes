@@ -301,7 +301,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    hw-confirmed 2026-12-23 (DV): a game saved before this stage goes on, a shrine, a windmill, joining and hiring at dwellings, a tavern and its hero (a window opens
    in 46 to 138 ms, 125 FPS). NOT hw-tested: the markets', the altar's, the university's and the fort's windows, the other places, other boards.
    On the PC `h3places` puts the hero before each place three times and clicks about in the windows (79 maps, nothing wrong).
-   Not there: the den of thieves (13), the artifact merchants in the towns and selling artifacts (11, done).
+   Not there: the den of thieves (13, done), the artifact merchants in the towns and selling artifacts (11, done).
 7. **Places with a fight and with a key**. **Done**, but for what is named at the end. The seven banks, crypt, dragon utopia and pyramid have their guards and their
    treasure by the game's own `crbanks.txt` (the nagas' bank gives sulfur there; gems are the HD mod's), in a battle of theirs: the hero's army in the middle, the
    guards around, no obstacles, no tactics. Who is left after a lost battle waits for the next hero (`Post` in `world.cpp`), so do the troglodytes of an
@@ -315,7 +315,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    the banks' order.
    hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS): the first day's event, a guard of the border, an imp cache lost and won, with its treasure (a window in 48-51 ms,
    the battle in 735), digging where one cannot. NOT hw-tested: the other places of this stage, other boards.
-   Not there: the puzzle and the list of quests (13), what else a grail does in some towns (11, done).
+   Not there: the puzzle and the list of quests (13, done), what else a grail does in some towns (11, done).
    With it: a new building appears in the town as in the original (after VCMI: it fades in for half a second, its line glows from white to dark and back, a second more;
    one that takes another's place has the line only), hw-confirmed 2026-12-23 (DV); harpies strike where they flew to and then go home (they were drawn at home for the
    blow; hw-confirmed 2026-12-23, DV); the panel's skills follow the artifacts; the field's lines were written two rows past its picture's memory.
@@ -347,7 +347,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    hw-confirmed 2026-12-24 (DV, 252 MHz, 125 FPS): the book, View Earth (opens in 983 ms, the worst frame while scrolling 35 ms), Dimension Door, Summon Boat, boarding,
    sailing, Disguise, a game saved before this stage loaded, another loaded and its day ended. The points, the spells and the skill were written into the memory by the probe.
    NOT hw-tested: the shipyards' windows, Town Portal's list, whirlpools and what floats, battles on ships, a game saved with a boat, the other spells, other boards.
-   Not there: the puzzle's button in the world view (13). Known: with an artifact for flying or walking on water a crossing longer than
+   Not there: the puzzle's button in the world view (13, done). Known: with an artifact for flying or walking on water a crossing longer than
    what is left of the day may show no way until the next day.
 10. **The computer players** (done). The first part (`rivals.inc`, `world`, `scene`, `battle`): each colour has its turn after the person's: resources and mines,
     towns that are built up (after a list of wishes) and hire each week, two to five heroes with armies, levels, artifacts and a sight of their own; allies share
@@ -415,12 +415,23 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     NOT hw-tested: 252 MHz, the films' sound, the other settings of the window, the steps and the enemies' turns by ear, other boards (they build; Z0 is the tightest, 96.42 % of the SRAM).
     **All windows are the original's** (drew, 2026-12-24): what was painted by `core/dialog.cpp` (questions, messages, the board's settings, the loading notice) now has the game's leather
     `diboxbck.pcx`, the frame `dialgbox.def`, the tick and the cross, the letters of the other windows; a button works when it is let go. Read once at the start (`skinLoad`, 70 KB). Without HoMM3's files
-    on the card the painted ones stay. The kingdom's list of towns is such a window till its real one comes (13).
+    on the card the painted ones stay.
     **The main menu's second page** (drew): New Game and Load Game lead to Single Scenario, Multiplayer, Campaign, Tutorial, Back, under the page's title (`mainmenu`, places by VCMI); the right button tells the
     game's `help.txt`. Tutorial plays `Maps/Tutorial.tut`; Multiplayer and Campaign say that they are not there yet (13). The menu opens in 3.3 s (2.2 before: twice as many buttons).
     hw-confirmed 2026-12-24 (DV, 504 MHz): both pages, the help, the tutorial begun, the questions of Restart, Quit and Main Menu, the board's settings with a question over them. On the PC `h3start` draws them all and
     compares what is kept with what is new. NOT hw-tested: the questions about clocks and the date, other boards (they build).
 13. Overview of the kingdom, puzzle, quest log, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
+    - The first part, done: the four windows, all with the game's own pictures (`kingdom`, `quests`, `puzzle`, `thieves`; what they show comes from `realm.inc`).
+      The overview: heroes with their artifacts, towns with both armies, what else he owns, the income; stacks and artifacts move there, a click on a hero or a town goes there
+      and comes back. The quest log is of the seers and guards he met; a click shows the place. The puzzle's pieces go with the obelisks (of allies too), also from the world view.
+      The thieves tell more with each tavern he has; a den on the map tells all. Panels, frames and bars wear the player's colour (`liveryOf`).
+    - A frame of more than 64 KB (`ovslot.def`) is packed now: its rows' numbers keep their lower halves only (`rowAt` in sprite.cpp).
+    - On the PC: `h3realm` (new; some 40 maps, 6 of them with the sanitizers), also the puzzle with as little memory as the board has.
+    - hw-confirmed 2026-12-24 on DV: overview 0.6 s (1.5 the first time), quest log 0.1, puzzle 1.1, thieves 0.6-0.8; hero and town out of the overview and back; the puzzle out of
+      the world view; the thieves out of a town's tavern. The puzzle's map was stripes there at first: the sprites' cache had been given away before it was drawn.
+      NOT hw-tested: a den and a tavern on the map, a filled quest log, moving artifacts and stacks in the overview, other boards.
+    - Known: "Personality" of a computer player is empty where the map leaves it to chance.
+    - Not there yet: advanced options, several persons, campaigns, random maps.
 
 ### Against VCMI, point by point
 
@@ -433,7 +444,7 @@ What a hero can come to and only reads "nothing happens yet", or that does not w
 |---|---|
 | 4 | spell scroll 21/100 (done) |
 | 5 | observatory 94/284, cartographer 65/104, cover of darkness 50/105, eye 46/173 and hut 44/106 of the magi, pillar of fire 37/70 (done) |
-| 6 (done but the den of thieves) | black market 105/154, altar of sacrifice 88/177, freelancers' guild 40/86, dwellings 115/1980 (four kinds at once 38/80, random ones 75/1326 and 22/276), well 145/915, windmill 145/780, idol 133/563, scholar 131/694, shrines 126/530 + 113/375 + 109/338, water wheel 118/430, temple 117/409, fountain of fortune 115/385, den of thieves 107/227, mystical garden 103/286, faerie ring 102/255, refugee camp 101/321, fountain of youth 100/271, rally flag 91/331, trading post 87/204 (snow 27/33), corpse 82/321, warrior's tomb 82/261, university 75/143, wagon 74/163, swan pond 73/183, sanctuary 71/127, hill fort 69/146, stables 65/143, sign 65/327, lean-to 57/101, tavern 47/93, watering hole 43/55, magic spring 39/70, oasis 37/55 |
+| 6 (done) | black market 105/154, altar of sacrifice 88/177, freelancers' guild 40/86, dwellings 115/1980 (four kinds at once 38/80, random ones 75/1326 and 22/276), well 145/915, windmill 145/780, idol 133/563, scholar 131/694, shrines 126/530 + 113/375 + 109/338, water wheel 118/430, temple 117/409, fountain of fortune 115/385, den of thieves 107/227, mystical garden 103/286, faerie ring 102/255, refugee camp 101/321, fountain of youth 100/271, rally flag 91/331, trading post 87/204 (snow 27/33), corpse 82/321, warrior's tomb 82/261, university 75/143, wagon 74/163, swan pond 73/183, sanctuary 71/127, hill fort 69/146, stables 65/143, sign 65/327, lean-to 57/101, tavern 47/93, watering hole 43/55, magic spring 39/70, oasis 37/55 |
 | 7 (done) | creature bank 143/1215, obelisk 126/1050, crypt 97/277, keymaster 87/280, border guard 73/217, event 67/484, seer 66/265, dragon utopia 55/74, garrison 53/168 + 25/70, pyramid 41/60, border gate 32/72, abandoned mine 32/94, quest guard 31/114, Pandora's box 20/46, grail 20/20 |
 | 9 (done) | flotsam 90/2019, shipyard 81/330, sea chest 80/826, survivor 72/362, shipwreck 69/401, whirlpool 62/224, mermaid 59/133, one-way monoliths 59/193 (on land, with stage 6), derelict ship 58/170, sirens 57/107, buoy 56/209, lighthouse 54/83, boat 41/118, bottle 15/29, cursed ground 53/382, magic plains 41/413 |
 
@@ -451,7 +462,7 @@ The rules:
 | Battle | walls, towers, moat, machines, tactics, the enemy hero's spells, retreat, surrender | a quick battle for the person's own (13) |
 | Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard, all the special ones, weeks and months | creatures that appear in a "month of" |
 | Players | one person, the others' turns by the computer, their ships, allies | giving resources (13) |
-| Screens | high scores, world view | kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps (13) |
+| Screens | high scores, world view, kingdom, puzzle, quests, thieves' guild | options, campaigns, random maps (13) |
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

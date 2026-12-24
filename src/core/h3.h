@@ -153,6 +153,11 @@ namespace h3
     void draw( const Band & b, Sprite & s, int frame, int x, int y, const Look & look = Look() );
     bool spriteHit( Sprite & s, int frame, int x, int y ); /* is there anything at this point of the full size */
 
+    /* The last 32 colours of many windows' pictures are a player's; in the files they are the second one's. From now on
+     * they are this one's in all that is loaded; -1: as they are */
+    void liveryOf( const Lod & pictures, int player );
+    void livery( uint8_t * pal ); /* of 256 colours, in place: if it is such a one */
+
     /* ---- whole pictures (PCX), 8 bits a pixel in PSRAM ---- */
     struct Image
     {

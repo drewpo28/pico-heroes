@@ -463,7 +463,8 @@ namespace h3
                     map.humans |= static_cast<uint8_t>( 1 << i );
                 if ( person || machine )
                     map.players |= static_cast<uint8_t>( 1 << i );
-                skip( 1 + ( sod ? 1 : 0 ) + ( ab ? 2 : 1 ) + 1 );
+                map.manner[i] = static_cast<uint8_t>( u8() );
+                skip( ( sod ? 1 : 0 ) + ( ab ? 2 : 1 ) + 1 );
                 if ( flag() )
                     skip( ( ab ? 2 : 0 ) + 3 );
                 skip( 1 );

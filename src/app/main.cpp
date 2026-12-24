@@ -31,10 +31,13 @@
 #include "../core/guild.h"
 #include "../core/doll.h"
 #include "../core/hero.h"
+#include "../core/kingdom.h"
 #include "../core/mainmenu.h"
 #include "../core/meet.h"
 #include "../core/options.h"
 #include "../core/paint.h"
+#include "../core/puzzle.h"
+#include "../core/quests.h"
 #include "../core/save.h"
 #include "../core/scenario.h"
 #include "../core/scene.h"
@@ -43,6 +46,7 @@
 #include "../core/panel.h"
 #include "../core/prefs.h"
 #include "../core/stall.h"
+#include "../core/thieves.h"
 #include "../core/sound.h"
 #include "../core/split.h"
 #include "../core/start.h"
@@ -209,6 +213,15 @@ namespace
     bool choosing;   /* the game's menu */
     bool gating;     /* the towns a spell can go to, over the map */
     bool viewing;    /* the world from above, over the map */
+    enum Realm : uint8_t /* the screens about the kingdom, over the map; that of the thieves also over a town, or a tavern */
+    {
+        NO_REALM,
+        REALM_KINGDOM,
+        REALM_QUESTS,
+        REALM_PUZZLE,
+        REALM_THIEVES
+    } ruling;
+    bool returns;    /* out of a town or a hero's screen to the overview they were chosen in */
     int aiming = -1; /* a spell that wants a place on the map */
     bool dayBegan;   /* it is saved as soon as nothing waits */
     h3::Figure strip[] = { { "FPS", "", 80 }, { "Processor", "", 126 }, { "Picture", "", 110 }, { "Memory", "", 126 }, { "Card", "", 118 }, { "", "", 80 } };
@@ -218,7 +231,7 @@ namespace
     h3::Sprite * pointerSprite( int & frame )
     {
         h3::Sprite * things = nullptr;
-        if ( ( inHero || meeting || dealing ) && ( frame = h3::dollHeld( things ) ) )
+        if ( ( inHero || meeting || dealing || ruling == REALM_KINGDOM ) && ( frame = h3::dollHeld( things ) ) )
             return things;
         frame = pointing % h3::SPELL_POINTER;
         return pointing >= h3::SPELL_POINTER ? wand : cursor;
@@ -240,7 +253,7 @@ namespace
 
     void over( const h3::Band & b )
     {
-        if ( figures && !meeting && !inGuild && !fighting )
+        if ( figures && !meeting && !inGuild && !fighting && ( !ruling || ruling == REALM_QUESTS ) )
             h3::stripDraw( b, inTown >= 0 ? h3::townBar() : h3::sceneBar(), strip, sizeof strip / sizeof strip[0] );
         if ( cursor ) {
             int x, y, frame;
@@ -270,7 +283,7 @@ namespace
         if ( cursor ) {
             static int was, wasFrame;
             int x, y, frame;
-            pointing = inTown >= 0 || meeting || reading || inHero || rising || asking || dealing || choosing || gating || viewing ? 0 : fighting ? h3::battlePointer( x, y ) : aiming >= 0 ? aimPointer() : h3::pointerFrame( input.x, input.y );
+            pointing = inTown >= 0 || ruling || meeting || reading || inHero || rising || asking || dealing || choosing || gating || viewing ? 0 : fighting ? h3::battlePointer( x, y ) : aiming >= 0 ? aimPointer() : h3::pointerFrame( input.x, input.y );
             pointerPoint( x, y );
             h3::Sprite * const s = pointerSprite( frame );
             const h3::Frame & f = s->frame[frame];
@@ -279,7 +292,7 @@ namespace
             was = pointing;
             wasFrame = frame;
         }
-        const bool strips = figures && !meeting && !inGuild && !fighting; /* there it would need the other palette's bar */
+        const bool strips = figures && !meeting && !inGuild && !fighting && ( !ruling || ruling == REALM_QUESTS ); /* there it would need the other palette's bar */
         if ( strips || had )
             o[n++] = { 0, 0, SCREEN_W, h3::STRIP_H, stripNew || had != strips };
         had = strips;
@@ -793,56 +806,6 @@ namespace
         return STAY;
     }
 
-    int listTown( int i ) /* the player's i-th town; -1: no more */
-    {
-        for ( int k = 0; k < h3::worldTowns(); ++k )
-            if ( h3::worldTown( k ).owner == h3::world().player && i-- == 0 )
-                return k;
-        return -1;
-    }
-
-    /* the towns and what they bring; a town is entered from here */
-    void kingdom()
-    {
-        static const char * const names[h3::RESOURCES] = { "wood", "mercury", "ore", "sulfur", "crystal", "gems", "gold" };
-        int sum[h3::RESOURCES], towns = 0, to = -1;
-        while ( listTown( towns ) >= 0 )
-            ++towns;
-        h3::worldIncome( sum );
-        char text[200];
-        int n = snprintf( text, sizeof text, "%s\nA day brings %d gold", towns ? "Towns and their gold a day" : "There are no towns yet", sum[h3::GOLD] );
-        for ( int i = 0; i < h3::GOLD; ++i )
-            if ( sum[i] )
-                n += snprintf( text + n, sizeof text - n, ", %d %s", sum[i], names[i] );
-        windowed( [&] {
-            h3::DialogLook l;
-            l.w = 420;
-            l.title = "Kingdom overview";
-            l.text = text;
-            l.rows = towns;
-            l.visible = std::min( towns, 10 );
-            l.row = []( const int i, h3::DialogRow & r ) {
-                const h3::Town & t = h3::worldTown( listTown( i ) );
-                snprintf( r.name, sizeof r.name, "%s%s", t.name, h3::worldVisitor( t ) >= 0 || h3::worldKeeper( t ) >= 0 ? " (a hero is here)" : "" );
-                snprintf( r.value, sizeof r.value, "%d", h3::worldTownIncome( t ) );
-            };
-            l.buttons[0] = "Okay";
-            l.focus = l.rows;
-            h3::Dialog d;
-            if ( !d.open( l, h3screen ) )
-                return;
-            MenuAct a;
-            do
-                a = menuWait( d, l );
-            while ( a.what == MenuAct::STEP );
-            if ( a.what == MenuAct::PICK && a.item < towns )
-                to = listTown( a.item );
-            d.close( h3screen );
-        } );
-        if ( to >= 0 )
-            enterTown( to );
-    }
-
     void scenario()
     {
         const int size = h3::map().size;
@@ -870,14 +833,35 @@ namespace
             say( "Hero", h3::lastError ? h3::lastError : "The hero could not be shown." );
     }
 
-    void heroWindow()
+    void heroWindow( const int number )
     {
-        if ( h3::world().now == h3::MOST_HEROES )
+        if ( number == h3::MOST_HEROES )
             return;
         cursor = nullptr;
         show();
         const uint64_t from = time_us_64();
-        overMap( inHero, h3::heroOpen( archives, h3::world().now ), "the hero's screen", from );
+        overMap( inHero, h3::heroOpen( archives, number ), "the hero's screen", from );
+    }
+
+    /* ---- the screens about the kingdom ---- */
+    void openRealm( const Realm which, const int taverns = 0 )
+    {
+        static const char * const names[] = { "", "Kingdom overview", "Quest log", "Puzzle map", "Thieves' guild" };
+        cursor = nullptr;
+        if ( which == REALM_KINGDOM )
+            returns = false;
+        show();
+        const uint64_t from = time_us_64();
+        const bool ok = which == REALM_KINGDOM ? h3::kingdomOpen( archives )
+                        : which == REALM_QUESTS ? h3::questsOpen( archives )
+                        : which == REALM_PUZZLE ? h3::puzzleOpen( archives )
+                                                : h3::thievesOpen( archives, taverns );
+        printf( "h3: %s: %lu ms, cache %lu KB%s%s\n", names[which], static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), h3::cacheSize() / 1024, ok ? "" : ", ", ok ? "" : h3::lastError );
+        ruling = ok ? which : NO_REALM;
+        h3::touchAll();
+        showNew();
+        if ( !ok )
+            say( names[which], h3::lastError ? h3::lastError : "It could not be shown." );
     }
 
     /* what an artifact has to say, and to ask */
@@ -895,6 +879,66 @@ namespace
         }
         else
             say( title, text );
+    }
+
+    void realmControl( const uint32_t ms )
+    {
+        inputPoll( false );
+        const Realm is = ruling;
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            const int by = k == KEY_UP ? -1 : k == KEY_DOWN ? 1 : k == KEY_PAGE_UP ? -4 : k == KEY_PAGE_DOWN ? 4 : k == KEY_HOME ? -99 : k == KEY_END ? 99 : 0;
+            if ( k == KEY_ESC || k == KEY_ENTER || k == 0x58 )
+                is == REALM_KINGDOM ? h3::kingdomEnd() : is == REALM_QUESTS ? h3::questsEnd() : is == REALM_PUZZLE ? h3::puzzleEnd() : h3::thievesEnd();
+            else if ( by && is == REALM_KINGDOM )
+                h3::kingdomMove( by );
+            else if ( by && is == REALM_QUESTS )
+                h3::questsMove( by );
+            else if ( is == REALM_KINGDOM && ( k == KEY_TAB || k == KEY_LEFT || k == KEY_RIGHT ) )
+                h3::kingdomTab( -1 );
+        }
+        bool done;
+        int number = 0, x = 0, y = 0, z = -1;
+        h3::KingdomTo to = h3::KINGDOM_MAP;
+        switch ( is ) {
+        case REALM_KINGDOM: {
+            h3::kingdomMouse( input.x, input.y, input.click, input.held, input.wheel );
+            const char *title, *text;
+            if ( h3::kingdomSays( title, text ) )
+                say( title, text );
+            dollTalk();
+            done = h3::kingdomDone( to, number );
+            break;
+        }
+        case REALM_QUESTS:
+            h3::questsMouse( input.x, input.y, input.click, input.held, input.wheel );
+            done = h3::questsDone( x, y, z );
+            break;
+        case REALM_PUZZLE:
+            h3::puzzleMouse( input.x, input.y, input.click, input.held );
+            h3::puzzleStep( ms );
+            done = h3::puzzleDone();
+            break;
+        default:
+            h3::thievesMouse( input.x, input.y, input.click, input.held );
+            done = h3::thievesDone();
+            break;
+        }
+        if ( !done )
+            return;
+        cursor = nullptr;
+        ruling = NO_REALM;
+        is == REALM_KINGDOM ? h3::kingdomClose() : is == REALM_QUESTS ? h3::questsClose() : is == REALM_PUZZLE ? h3::puzzleClose() : h3::thievesClose();
+        if ( z >= 0 )
+            h3::viewSet( x * 32 - 297, y * 32 - 273, z );
+        h3::touchAll();
+        showNew();
+        if ( to == h3::KINGDOM_HERO )
+            heroWindow( number );
+        else if ( to == h3::KINGDOM_TOWN )
+            enterTown( number );
+        if ( is == REALM_KINGDOM )
+            returns = to == h3::KINGDOM_HERO ? inHero : to == h3::KINGDOM_TOWN && inTown >= 0;
     }
 
     /* MAIN_MENU: the player has nothing left */
@@ -926,12 +970,16 @@ namespace
         inHero = false;
         h3::heroClose();
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
-        if ( who != h3::world().now )
+        const bool from = returns;
+        returns = false;
+        if ( who != h3::world().now && !from )
             chooseHero( who );
         if ( dismiss && !h3::worldDismiss( who ) )
             say( h3::world().hero().name, "This hero is the last thing you have." );
         else if ( dismiss )
             h3::panelChoose( -1 );
+        if ( from )
+            openRealm( REALM_KINGDOM );
         return STAY;
     }
 
@@ -1003,6 +1051,8 @@ namespace
     /* a place on the map with a window of its own */
     void placeOpens( const h3::Stall & s )
     {
+        if ( s.kind == h3::STALL_THIEVES || s.kind == h3::STALL_PUZZLE )
+            return openRealm( s.kind == h3::STALL_PUZZLE ? REALM_PUZZLE : REALM_THIEVES, h3::DEN_KNOWS );
         cursor = nullptr;
         show();
         const uint64_t from = time_us_64();
@@ -1023,6 +1073,8 @@ namespace
         const char *title, *text;
         if ( h3::stallSays( title, text ) )
             say( title, text );
+        if ( h3::stallThieves() )
+            return openRealm( REALM_THIEVES, h3::worldTaverns() );
         dollTalk();
         if ( !h3::stallDone() )
             return;
@@ -1143,8 +1195,11 @@ namespace
             return;
         cursor = nullptr;
         viewing = false;
+        const bool puzzle = h3::atlasPuzzle();
         h3::atlasClose();
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+        if ( puzzle )
+            openRealm( REALM_PUZZLE );
     }
 
     int gateFrom = -1; /* the town whose Castle Gate it is */
@@ -1480,13 +1535,13 @@ namespace
             return STAY;
         switch ( item ) {
         case h3::PANEL_KINGDOM:
-            kingdom();
+            openRealm( REALM_KINGDOM );
             break;
         case h3::PANEL_LEVEL:
             h3::viewSet( h3::viewX(), h3::viewY(), !h3::viewZ() );
             break;
         case h3::PANEL_QUESTS:
-            say( "Quest log", "There are no quests: this version has none yet." );
+            openRealm( REALM_QUESTS );
             break;
         case h3::PANEL_SLEEP:
             h3::worldSleep( !h3::world().hero().sleeps );
@@ -1560,6 +1615,14 @@ namespace
             if ( h3::worldPlays() && h3::worldCalm() )
                 openAtlas( -1 );
             break;
+        case KEY_K:
+            return press( h3::PANEL_KINGDOM );
+        case KEY_Q:
+            return press( h3::PANEL_QUESTS );
+        case KEY_P:
+            if ( h3::worldPlays() && h3::worldCalm() )
+                openRealm( REALM_PUZZLE );
+            break;
         case KEY_F:
         case KEY_F12:
             figures = !figures;
@@ -1588,7 +1651,7 @@ namespace
         else if ( ( item >= h3::PANEL_HERO && item < h3::PANEL_TOWN ) || ( item == h3::PANEL_BOX && h3::panelChosen() < 0 ) ) {
             const int number = item == h3::PANEL_BOX ? h3::world().now : item - h3::PANEL_HERO;
             if ( h3::panelChosen() < 0 && number == h3::world().now ) /* once chooses, again shows */
-                heroWindow();
+                heroWindow( number );
             else
                 chooseHero( number );
         }
@@ -1656,12 +1719,17 @@ namespace
         if ( h3::townSays( title, text ) )
             say( title, text );
         const int next = h3::townNext();
-        if ( next == -2 )
+        if ( next == -2 ) {
             leaveTown();
+            if ( returns )
+                openRealm( REALM_KINGDOM );
+        }
         else if ( next == -3 )
             enterGuild();
         else if ( next == -4 )
-            openGate( inTown );
+            returns = false, openGate( inTown );
+        else if ( next == -5 )
+            openRealm( REALM_THIEVES, h3::worldTaverns() );
         else if ( next >= 0 )
             enterTown( next );
     }
@@ -1830,6 +1898,7 @@ namespace
         new ( &tip ) h3::Tip();
         tipShow( reading       ? h3::bookTip( x, y, tip )
                  : fighting    ? h3::battleTip( x, y, tip )
+                 : ruling      ? ruling == REALM_KINGDOM ? h3::kingdomTip( x, y, tip ) : ruling == REALM_THIEVES && h3::thievesTip( x, y, tip )
                  : meeting     ? h3::meetTip( x, y, tip )
                  : inHero      ? h3::heroTip( x, y, tip )
                  : rising      ? h3::levelTip( x, y, tip )
@@ -1849,7 +1918,9 @@ namespace
         screenPointer( false );
         figures = settings.figures;
         inTown = armed = -1;
-        meeting = inGuild = reading = fighting = inHero = rising = asking = dealing = choosing = gating = viewing = splitting = drilling = dayBegan = false;
+        meeting = inGuild = reading = fighting = inHero = rising = asking = dealing = choosing = gating = viewing = splitting = drilling = dayBegan = returns = false;
+        ruling = NO_REALM;
+        h3::kingdomForget();
         aiming = -1;
         show();
         screenPalette( h3::palette );
@@ -1875,6 +1946,8 @@ namespace
                 bookControl();
             else if ( fighting )
                 to = battleControl( ms );
+            else if ( ruling )
+                realmControl( ms );
             else if ( meeting )
                 meetControl();
             else if ( inHero )
@@ -1919,7 +1992,7 @@ namespace
                 }
                 static h3::Ask q;
                 static h3::Stall s;
-                if ( to != STAY || inTown >= 0 || inHero || reading || choosing || viewing )
+                if ( to != STAY || inTown >= 0 || inHero || reading || choosing || viewing || ruling )
                     ;
                 else if ( const h3::Battle * const b = h3::worldBattle() )
                     fight( *b );
@@ -1949,7 +2022,7 @@ namespace
                     }
                 }
             }
-            if ( to == STAY && !waits && ( meeting || inHero || dealing || inTown >= 0 ) )
+            if ( to == STAY && !waits && ( meeting || inHero || dealing || inTown >= 0 || ruling == REALM_KINGDOM ) )
                 splitBegins(), troopBegins();
             if ( input.ask && to == STAY && !waits && !splitting && !drilling )
                 ask();

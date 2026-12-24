@@ -22,9 +22,9 @@ namespace h3
 
         struct State
         {
-            bool open, done, bare;
+            bool open, done, bare, riddle;
             int spell, zoom, x, y; /* the first tile */
-            int oldX, oldY, oldZ, mark, marks, armed; /* armed: 1 the level, 2 the end */
+            int oldX, oldY, oldZ, mark, marks, armed; /* armed: 1 the level, 2 the end, 3 the puzzle */
             uint32_t cache;
             uint8_t * small;
             Mark * sign;
@@ -114,7 +114,7 @@ namespace h3
                 draw( b, *t.signs, own + 12 + i, PX + 154, PY + 183 + 20 * i );
                 textMiddle( b, PX + 96, PY + 191 + 20 * i, t.line[8 + i], PAL_WHITE );
             }
-            draw( b, *t.puzzle, std::min( 2, t.puzzle->frames - 1 ), PX + 5, PY + 343 ); /* there is none yet */
+            draw( b, *t.puzzle, t.armed == 3, PX + 5, PY + 343 );
             if ( map().levels > 1 )
                 draw( b, *t.level[viewZ()], t.armed == 1, PX + 79, PY + 343 );
             draw( b, *t.okay, t.armed == 2, PX + 119, PY + 343 );
@@ -160,7 +160,7 @@ namespace h3
         void arm( const int what )
         {
             if ( what != t.armed )
-                touch( PX + 75, PY + 340, 115, 38 );
+                touch( PX + 1, PY + 340, 189, 38 );
             if ( what && what != t.armed )
                 buttonSound();
             t.armed = what;
@@ -265,7 +265,7 @@ namespace h3
     void atlasMouse( const int x, const int y, const bool click, const bool held, const int wheel )
     {
         const auto in = [x, y]( const int l, const int u, const int w, const int h ) { return x >= l && x < l + w && y >= u && y < u + h; };
-        const int button = in( PX + 79, PY + 343, 32, 32 ) ? 1 : in( PX + 119, PY + 343, 66, 32 ) ? 2 : 0;
+        const int button = in( PX + 79, PY + 343, 32, 32 ) ? 1 : in( PX + 119, PY + 343, 66, 32 ) ? 2 : in( PX + 5, PY + 343, 66, 32 ) ? 3 : 0;
         if ( wheel )
             atlasZoom( t.zoom + ( wheel > 0 ? 1 : -1 ) );
         if ( click ) {
@@ -283,9 +283,16 @@ namespace h3
             arm( 0 );
             if ( button == was && was == 1 )
                 atlasLevel();
-            else if ( button == was )
+            else if ( button == was ) {
+                t.riddle = was == 3;
                 atlasEnd();
+            }
         }
+    }
+
+    bool atlasPuzzle()
+    {
+        return t.riddle;
     }
 
     bool atlasDone()

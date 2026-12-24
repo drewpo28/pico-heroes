@@ -380,6 +380,7 @@ namespace h3::paint
     constexpr int SKIN_BUTTON_W = 52, SKIN_BUTTON_H = 24;
     extern Skin skin;
     /* H3bitmap.lod or nullptr, HEROES2.AGG, H3sprite.lod for the windows; false: no letters */
+    void skinDress(); /* the frame in the player's colour, see livery() */
     bool skinLoad( const Lod * heroes3, const char * heroes2, const Lod * sprites = nullptr );
     void windowDraw( const Rect & r );                                     /* the game's leather in its frame; sides of fours */
     void buttonDraw( int x, int y, bool no, int look );                    /* the tick or the cross: as it is, pressed, off, chosen */

@@ -121,6 +121,7 @@ namespace h3
             LEARNING_STONE = 100,
             CHEST = 101,
             TREE = 102,
+            DEN = 97, /* of thieves */
             GATE = 103,
             UNIVERSITY = 104,
             WAGON = 105,
@@ -309,7 +310,7 @@ namespace h3
         bool waits;          /* the person fights in it */
         struct
         {
-            int32_t have[RESOURCES];
+            int have[RESOURCES];
             uint8_t keys; /* bits: the keymasters' tents he was in */
         } seat[8];
         /* their heroes as long as it is not their turn: all but the way. They stand on the map as things */
@@ -3869,6 +3870,11 @@ namespace h3
             const int line = 2 + 5 * ( d->errand - 1 );
             const bool first = !( t.amount & MET ), done = errandDone( *d );
             t.amount |= MET;
+            bool told = false; /* it is in the quest log */
+            for ( int k = 0; k < beens && !told; ++k )
+                told = been[k].thing == i && been[k].hero == everyone();
+            if ( !told )
+                learnt( i, true );
             if ( first || !done ) {
                 speaks( line + !first, d->said[!first] );
                 errandSaid( *d );
@@ -3946,8 +3952,10 @@ namespace h3
                     here |= been[k].thing == i;
                 }
             says( i, here ? 97 : 96 );
-            if ( !here )
+            if ( !here ) {
                 learnt( i, true );
+                openStall( STALL_PUZZLE, i ); /* what is seen of the puzzle now */
+            }
             snprintf( found, sizeof found, "(%d of %d)", was + !here, all );
             place.more = found;
         }
@@ -4396,6 +4404,9 @@ namespace h3
                 break;
             case OBELISK:
                 visitObelisk( i );
+                break;
+            case DEN:
+                openStall( STALL_THIEVES, i );
                 break;
             case HERO:
             case ANY_HERO:
@@ -7098,40 +7109,6 @@ namespace h3
                + ( t.has & bit( GRAIL ) ? 5000 : 0 );
     }
 
-    void worldIncome( int sum[RESOURCES] )
-    {
-        static const uint8_t bring[RESOURCES] = { 2, 1, 2, 1, 1, 1, 10 };
-        memset( sum, 0, RESOURCES * sizeof( int ) );
-        for ( int i = 0; i < m->things; ++i ) {
-            const Thing & t = m->thing[i];
-            const Kind & k = m->kind[t.kind];
-            if ( t.owner != w->player || t.z == NOWHERE || ( k.id != MINE && k.id != ABANDONED ) )
-                continue;
-            const int what = abandoned( k ) ? std::max( t.amount - 1, 0 ) % RESOURCES : k.sub;
-            sum[what] += what == GOLD ? 1000 : bring[what];
-        }
-        for ( int i = 0; i < towns; ++i ) {
-            const Town & t = town[i];
-            if ( t.owner != w->player )
-                continue;
-            sum[GOLD] += worldTownIncome( t );
-            if ( t.has & bit( SILO ) ) {
-                const int what = TOWNS[t.type].primary;
-                ++sum[what ? what : static_cast<int>( WOOD )];
-                sum[ORE] += !what;
-            }
-        }
-        for ( int i = 0; i < w->heroes; ++i )
-            if ( const int level = w->list[i].can( ESTATES ) )
-                sum[GOLD] += w->list[i].more( ESTATES, 125 << ( level - 1 ) );
-        for ( int i = 0; i < w->heroes; ++i )
-            if ( const HeroFacts & f = w->list[i].facts(); f.craft == CRAFT_WEALTH )
-                sum[f.of[0]] += f.of[0] == GOLD ? 350 : 1;
-        for ( int i = 0; i < w->heroes; ++i )
-            for ( int r = 0; r < RESOURCES; ++r )
-                sum[r] += w->list[i].gives( INCOME, r );
-    }
-
     const Force * worldPost( const int thing )
     {
         const Post * const p = spare.thing != NO_EXTRA ? &spare : postMake( thing );
@@ -7844,6 +7821,8 @@ namespace h3
         return true;
     }
 }
+
+#include "realm.inc"
 
 #include "yards.inc"
 

@@ -109,7 +109,7 @@ namespace h3
             uint8_t armed;
             Under before; /* what the window lies over */
             uint32_t sails; /* the boat's picture now */
-            bool dealt, says, half;
+            bool dealt, says, half, thieves;
             Doll doll;
             char line[LINES][240];
             char status[96], title[40], text[400], rumor[400];
@@ -532,6 +532,9 @@ namespace h3
                 add( DEAL, t.deal, 272, 355, worldInnState( t.give ) == HIRE_CAN );
                 add( OKAY, t.no, 310, 428 );
                 return n;
+            case STALL_THIEVES: /* screens of their own */
+            case STALL_PUZZLE:
+                return n;
             }
             add( OKAY, t.okay, 516, 520 );
             return n;
@@ -807,7 +810,7 @@ namespace h3
                 altarSide( !t.arts );
                 break;
             case GUILD:
-                tell( "Thieves' guild", "There is none yet in this version: it would tell of the other players." );
+                t.thieves = true;
                 break;
             default:
                 break;
@@ -1518,6 +1521,10 @@ namespace h3
 
     bool stallOpen( const Archives & a, const Stall & s )
     {
+        if ( s.kind == STALL_THIEVES || s.kind == STALL_PUZZLE ) {
+            lastError = "this place has a screen of its own";
+            return false;
+        }
         const uint32_t cache = cacheSize();
         bool ok = stallTry( a, s );
         if ( !ok && cacheSize() ) {
@@ -1634,6 +1641,13 @@ namespace h3
     bool stallDone()
     {
         return t.done;
+    }
+
+    bool stallThieves()
+    {
+        const bool now = t.thieves;
+        t.thieves = false;
+        return now;
     }
 
     bool stallSays( const char *& title, const char *& text )

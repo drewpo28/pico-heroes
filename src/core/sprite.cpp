@@ -12,6 +12,7 @@
 #include <strings.h>
 
 #include "h3.h"
+#include "paint.h"
 
 namespace h3
 {
@@ -227,6 +228,14 @@ namespace h3
                     for ( int n = op & 63; n; --n, ++p )
                         *p = lut[*p];
             }
+        }
+
+        /* where a row begins, after the table of them. A frame of more than 64 KB has only the lower halves of the numbers: its
+         * rows are about the same length, so a small one in the lower half of the picture is a large one */
+        inline uint32_t rowAt( const uint8_t * const data, const Frame & f, const int i )
+        {
+            const uint32_t at = data[i * 2] | static_cast<uint32_t>( data[i * 2 + 1] ) << 8;
+            return f.h * 2u + at + ( f.bytes > 65536u + f.h * 2u && i > f.h >> 1 && at < 32768 ? 65536u : 0u );
         }
 
         const uint8_t * fetch( Sprite & s, Frame & f )
@@ -559,7 +568,7 @@ namespace h3
                     if ( !r.row( static_cast<int>( y ), row ) )
                         memset( row, 0, w );
                     const uint32_t got = packRow( row, static_cast<int>( w ), kind, s->used, packed );
-                    if ( len + got > 65535 + rows * 2 || fill + len + got > ROOM ) {
+                    if ( fill + len + got > ROOM ) {
                         ok = false;
                         lastError = "DEF frame too big";
                         break;
@@ -570,6 +579,16 @@ namespace h3
                     len += got;
                 }
                 f.bytes = len;
+                if ( ok && len > 65535 ) { /* is each row found? */
+                    for ( uint32_t y = 0, at = rows * 2; y < rows && ok; ++y ) {
+                        ok = rowAt( out + fill, f, static_cast<int>( y ) ) == at;
+                        for ( ; out[fill + at]; ++at )
+                            at += out[fill + at] >> 6 == COPY ? out[fill + at] & 63 : 0;
+                        ++at;
+                    }
+                    if ( !ok )
+                        lastError = "DEF frame too big";
+                }
                 fill += len;
             }
             p += 16 + n * 17;
@@ -644,6 +663,7 @@ namespace h3
             s->groups = r->groups;
             s->frame = reinterpret_cast<Frame *>( s + 1 );
             s->group = reinterpret_cast<Group *>( s->frame + s->frames );
+            livery( r->rgb[0] );
             memcpy( s->rgb, r->rgb, sizeof s->rgb );
             memcpy( s->frame, r + 1, extra );
             for ( int i = 0; i < 256; ++i )
@@ -685,10 +705,9 @@ namespace h3
         const uint8_t * data = fetch( s, f );
         if ( !data )
             return;
-        const uint16_t * rows = reinterpret_cast<const uint16_t *>( data );
         const int from = top < 0 ? -top : 0, to = top + f.h > b.h ? b.h - top : f.h;
         for ( int i = from; i < to; ++i ) {
-            const uint8_t * p = data + f.h * 2 + rows[look.mirrorY ? f.h - 1 - i : i];
+            const uint8_t * p = data + rowAt( data, f, look.mirrorY ? f.h - 1 - i : i );
             uint8_t * line = b.px + ( top + i ) * b.stride;
             if ( s.flows )
                 look.mirrorX ? drawFlow<true>( p, line, left + f.w - 1, b.w, s.lut ) : drawFlow<false>( p, line, left, b.w, s.lut );
@@ -706,7 +725,7 @@ namespace h3
         const uint8_t * data = at >= 0 && at < f.w && row >= 0 && row < f.h ? fetch( s, f ) : nullptr;
         if ( !data )
             return false;
-        const uint8_t * p = data + f.h * 2 + reinterpret_cast<const uint16_t *>( data )[row];
+        const uint8_t * p = data + rowAt( data, f, row );
         for ( int to = 0; *p; ) {
             const uint8_t op = *p++;
             const int kind = op >> 6, n = kind == SHADOW ? op & 31 : op & 63;
@@ -725,6 +744,31 @@ namespace h3
     static bool isHole( const uint8_t * rgb )
     {
         return !rgb[0] && rgb[1] == 255 && rgb[2] == 255;
+    }
+
+    static uint8_t dress[2][32][3] H3_COLD; /* the file's, the player's */
+    static bool dressed;
+
+    void liveryOf( const Lod & pictures, const int player )
+    {
+        dressed = false;
+        uint32_t n = 0;
+        uint8_t * const p = player >= 0 && player < 8 && player != 1 ? pictures.load( "players.pal", n ) : nullptr;
+        if ( p && n >= 24 + 8 * 32 * 4 ) {
+            for ( int i = 0; i < 32; ++i ) {
+                memcpy( dress[0][i], p + 24 + ( 32 + i ) * 4, 3 );
+                memcpy( dress[1][i], p + 24 + ( player * 32 + i ) * 4, 3 );
+            }
+            dressed = true;
+        }
+        bigFree( p );
+        paint::skinDress();
+    }
+
+    void livery( uint8_t * const pal )
+    {
+        if ( dressed && !memcmp( pal + 224 * 3, dress[0], sizeof dress[0] ) )
+            memcpy( pal + 224 * 3, dress[1], sizeof dress[1] );
     }
 
     bool Image::load( const Lod & lod, const char * name, const bool withHoles )
@@ -758,6 +802,7 @@ namespace h3
             }
         else {
             static uint32_t used[256] H3_COLD;
+            livery( raw + 12 + n );
             memset( used, 0, sizeof used );
             for ( uint32_t i = 0; i < n; ++i )
                 ++used[p[i]];

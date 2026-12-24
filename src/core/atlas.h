@@ -17,4 +17,5 @@ namespace h3
     void atlasLevel();                /* the other one */
     void atlasEnd();
     bool atlasDone();
+    bool atlasPuzzle(); /* once done: the puzzle is wanted */
 }

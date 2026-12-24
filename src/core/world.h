@@ -253,7 +253,9 @@ namespace h3
         STALL_GARRISON, /* an army there, or those who found no place in the hero's */
         STALL_DOCK,     /* where boats are built */
         STALL_RELICS,   /* artifacts for resources: the other side of a town's STALL_BLACK */
-        STALL_BONES     /* creatures become skeletons */
+        STALL_BONES,    /* creatures become skeletons */
+        STALL_THIEVES,  /* a den of them: what is known of the players. This one and the next have no stall.cpp */
+        STALL_PUZZLE    /* another obelisk was seen */
     };
     struct Stall
     {
@@ -554,6 +556,55 @@ namespace h3
     bool worldMove( int town, int from, int to );
     void worldIncome( int sum[RESOURCES] ); /* a day, all of it */
     int worldTownIncome( const Town & t );  /* gold */
+    /* ---- the windows about the kingdom: realm.inc ---- */
+    struct Quest /* one that a seer or a guard told of */
+    {
+        uint8_t x, y, z;
+        int days; /* left, 0: as many as he likes */
+        char text[200], limit[80]; /* what is wanted; till when */
+    };
+    int worldQuests( uint16_t * to, int most ); /* their things, in the order they were told */
+    void worldQuest( int thing, Quest & to );
+    void worldObelisks( int & seen, int & all ); /* seen: by him and his allies */
+    bool worldGrailAt( int & x, int & y, int & z ); /* where it was buried; false: nowhere */
+    struct Holding /* what he owns beside towns and mines */
+    {
+        uint8_t picture; /* of flagport.def */
+        uint8_t count;
+        uint16_t thing; /* one of them */
+    };
+    int worldHoldings( int mines[RESOURCES], Holding * to, int most );
+    void worldHoldingName( const Holding & of, char * to, uint32_t size );
+    int worldTaverns(); /* in his towns: so well the thieves tell of the others */
+    enum Rank : uint8_t
+    {
+        RANK_TOWNS,
+        RANK_HEROES,
+        RANK_GOLD,
+        RANK_COMMON, /* wood and ore */
+        RANK_RARE,
+        RANK_OBELISKS,
+        RANK_ARTS,
+        RANK_ARMY,
+        RANK_INCOME,
+        RANK_KINDS
+    };
+    struct Best /* of a player's */
+    {
+        int hero, who;    /* a hero's id, a creature; -1 */
+        uint8_t skill[4];
+        uint8_t manner;   /* 1 warrior, 2 builder, 3 explorer, 4 a person, 0 none */
+        char name[24];
+    };
+    struct Ranks
+    {
+        int players;
+        uint8_t who[8];           /* their colours */
+        uint8_t place[RANK_KINDS][8];  /* of each: 0 the first */
+        int64_t value[RANK_KINDS][8];
+        Best best[8];
+    };
+    void worldRanks( Ranks & to );
     void worldSleep( bool yes );
     void worldDig(); /* the chosen hero, for the grail: a whole day */
     int worldHoles( const uint8_t ( *&at )[3] ); /* x, y, z of those dug */

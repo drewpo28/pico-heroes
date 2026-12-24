@@ -194,6 +194,7 @@ namespace h3
         uint8_t winAt[3] = {}, lossAt[3] = {}; /* x, y, z of the town, the hero, the monster */
         uint16_t lossDays = 0;
         uint8_t team[8] = {};   /* 255: nobody's friend */
+        uint8_t manner[8] = {}; /* how the computer plays for each: 1 warrior, 2 builder, 3 explorer, 0 any */
         uint8_t heroes[20] = {}; /* a bit for each that may be hired */
         uint8_t noSpells[9] = {}; /* a bit for each that is not in this game */
         uint32_t noAble = 0;      /* and for each secondary skill */

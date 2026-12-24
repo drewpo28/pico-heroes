@@ -27,6 +27,7 @@ namespace h3
     bool dollTip( const Doll & d, int at, Tip & to ); /* the right button's */
     bool dollClick( Doll * dolls, int count, int which, int at );
     int dollHeld( Sprite *& things ); /* the frame at the pointer; 0: none is */
+    bool dollHolds( int hero, int place ); /* it is what hangs there, or a lock of it */
     int dollFrom();                         /* the place it was on, -1 */
     void dollDrop();                        /* it stays where it was */
     /* once: something to be told; asks: yes or no is wanted, for dollAnswer() */
