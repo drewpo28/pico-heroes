@@ -69,7 +69,7 @@ int main( int argc, char ** argv )
 
     memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
     h3::Archives a;
-    if ( !a.open( argv[1] ) || !h3::swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures ) || !h3::paint::skinLoad( &a.pictures, "" ) )
+    if ( !a.open( argv[1] ) || !h3::swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures ) || !h3::paint::skinLoad( &a.pictures, "", &a.sprites ) )
         return printf( "%s\n", h3::lastError ), 1;
     const auto open = [&]( const int chosen ) { return h3::scenarioOpen( a, argv[2], heads.data(), static_cast<int>( heads.size() ), chosen, 1 ); };
     /* the tables of the sprites and of the colours are made once and stay */

@@ -59,7 +59,7 @@ int main( int argc, char ** argv )
     where = argv[2];
     memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
     Archives a;
-    if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !paint::skinLoad( &a.pictures, "" ) )
+    if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !paint::skinLoad( &a.pictures, "", &a.sprites ) )
         return printf( "%s\n", lastError ), 1;
     /* a round film: its last frame leads to the first one nearly, and the round ends with the same picture */
     {

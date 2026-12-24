@@ -1,5 +1,6 @@
 /*
- * pico-heroes3 - HoMM3's own main menu: its picture and its five buttons, 800x600 made 640x480.
+ * pico-heroes3 - HoMM3's own main menu: its picture and its five buttons, 800x600 made 640x480; and the second one
+ * that New Game and Load Game lead to, with five of its own under its title.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once
@@ -17,10 +18,28 @@ namespace h3
         MENU_QUIT,
         MENU_ITEMS
     };
+    enum MenuPage
+    {
+        PAGE_MAIN,
+        PAGE_NEW,
+        PAGE_LOAD,
+        MENU_PAGES
+    };
+    enum MenuKind /* the buttons of the other two pages, as many */
+    {
+        KIND_SINGLE,
+        KIND_MULTI,
+        KIND_CAMPAIGN,
+        KIND_TUTORIAL,
+        KIND_BACK
+    };
 
-    /* after skinLoad(); makes the palette. Till menuDrop() 1.3 MB of PSRAM, 2.8 while loading. false: lastError */
+    /* after skinLoad(); makes the palette. Till menuDrop() 2.3 MB of PSRAM, 3.8 while loading. false: lastError */
     bool menuLoad( const Lod & sprites, const Lod & pictures );
     void menuDrop();
+    void menuShow( MenuPage page ); /* menuLoad() begins with the first; the next menuDraw() draws all */
+    MenuPage menuPage();
+    int menuHelp( int item ); /* the row of help.txt about a button seen */
     void menuDraw( uint8_t * out, int chosen, bool pressed ); /* 640x480; draws what changed since; chosen -1: none */
     void menuTouch();                                         /* all of it is to be drawn */
     int menuAt( int x, int y );                               /* a button under a point of 640x480; -1: none */

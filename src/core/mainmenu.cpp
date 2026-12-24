@@ -26,50 +26,26 @@ namespace h3
             int16_t x, y;       /* of 800x600 */
             Rect r;             /* of 640x480 */
             uint8_t * px;       /* STATES pictures, RGB and how much of the pixel is there */
-        } button[MENU_ITEMS] = { { "mmenung.def", 540, 10, {}, nullptr },
+        } buttons[2][MENU_ITEMS] = { { { "mmenung.def", 540, 10, {}, nullptr },
                                  { "mmenulg.def", 532, 132, {}, nullptr },
                                  { "mmenuhs.def", 524, 251, {}, nullptr },
                                  { "mmenucr.def", 557, 359, {}, nullptr },
-                                 { "mmenuqt.def", 586, 468, {}, nullptr } };
+                                 { "mmenuqt.def", 586, 468, {}, nullptr } },
+                                 { { "gtsingl.def", 545, 4, {}, nullptr },
+                                 { "gtmulti.def", 568, 120, {}, nullptr },
+                                 { "gtcampn.def", 541, 233, {}, nullptr },
+                                 { "gttutor.def", 545, 358, {}, nullptr },
+                                 { "gtback.def", 582, 464, {}, nullptr } } };
+        Button * button = buttons[0]; /* of the page seen */
+        MenuPage seen;
+        /* the pages' titles: what of the picture is another there, the first page's as it is */
+        constexpr int TITLE_X = 114, TITLE_Y = 312, TITLE_W = 300, TITLE_H = 48;
+        constexpr Rect TITLE = { TITLE_X * 4 / 5, TITLE_Y * 4 / 5, ( TITLE_X + TITLE_W ) * 4 / 5 + 1 - TITLE_X * 4 / 5, ( TITLE_Y + TITLE_H ) * 4 / 5 + 1 - TITLE_Y * 4 / 5 };
+        constexpr int TITLE_BYTES = TITLE.w * TITLE.h * 3;
+        uint8_t * titles;
         Canvas page;
         int state[MENU_ITEMS]; /* what is shown */
         bool whole;
-
-        /* a frame of an unpacked DEF into full[]: a colour's number a pixel, 0 a hole */
-        bool unpack( const uint8_t * def, const uint32_t size, const uint32_t index, uint8_t * full, const uint32_t w, const uint32_t h )
-        {
-            memset( full, 0, w * h );
-            const uint32_t count = le( def + 788 ), offsets = 800 + count * 13;
-            if ( index >= count || offsets + count * 4 > size )
-                return false;
-            const uint32_t at = le( def + offsets + index * 4 );
-            if ( at + 32 > size || le( def + at + 4 ) != 1 )
-                return false;
-            const uint32_t fw = le( def + at + 16 ), fh = le( def + at + 20 ), fx = le( def + at + 24 ), fy = le( def + at + 28 ), rows = at + 32;
-            if ( fw > w || fh > h || fx > w - fw || fy > h - fh || rows + fh * 4 > size )
-                return false;
-            for ( uint32_t y = 0; y < fh; ++y ) {
-                uint32_t p = rows + le( def + rows + y * 4 );
-                uint8_t * to = full + ( fy + y ) * w + fx;
-                for ( uint32_t x = 0; x < fw; ) {
-                    if ( p + 2 > size )
-                        return false;
-                    const uint8_t code = def[p];
-                    const uint32_t n = def[p + 1] + 1u;
-                    p += 2;
-                    if ( x + n > fw || ( code == 255 && p + n > size ) )
-                        return false;
-                    if ( code == 255 ) {
-                        memcpy( to + x, def + p, n );
-                        p += n;
-                    }
-                    else
-                        memset( to + x, code, n );
-                    x += n;
-                }
-            }
-            return true;
-        }
 
         bool loadButton( Button & b, const Lod & lod )
         {
@@ -86,7 +62,7 @@ namespace h3
             good = good && b.px;
             uint8_t * to = b.px;
             for ( uint32_t s = 0; good && s < STATES; ++s ) {
-                good = unpack( def, size, s, full, w, h );
+                good = defFrame( def, size, s, full, w, h );
                 const uint8_t * const pal = def + 16;
                 for ( int v = 0; good && v < b.r.h; ++v )
                     for ( int u = 0; u < b.r.w; ++u, to += 4 ) {
@@ -118,6 +94,27 @@ namespace h3
             }
             bigFree( full );
             bigFree( def );
+            return good;
+        }
+
+        /* art with the title over it, as small as the page */
+        bool loadTitle( uint8_t * to, const Lod & pictures, const char * name, const Picture & art )
+        {
+            Picture t;
+            const bool good = t.pcx( pictures, name ) && t.w == TITLE_W && t.h == TITLE_H;
+            for ( int y = TITLE.y; good && y < TITLE.y + TITLE.h; ++y )
+                for ( int x = TITLE.x; x < TITLE.x + TITLE.w; ++x, to += 3 ) {
+                    uint32_t sum[3] = {};
+                    for ( int v = y * 5; v < y * 5 + 5; ++v )
+                        for ( int u = x * 5; u < x * 5 + 5; ++u ) {
+                            const int tx = u / 4 - TITLE_X, ty = v / 4 - TITLE_Y;
+                            const bool on = tx >= 0 && ty >= 0 && tx < TITLE_W && ty < TITLE_H;
+                            on ? t.get( tx, ty, sum, 1 ) : art.get( u / 4, v / 4, sum, 1 );
+                        }
+                    for ( int k = 0; k < 3; ++k )
+                        to[k] = static_cast<uint8_t>( sum[k] / 25 );
+                }
+            t.drop();
             return good;
         }
 
@@ -165,9 +162,15 @@ namespace h3
         bool good = art.pcx( pictures, "gamselbk.pcx" );
         if ( good )
             art.draw( { 0, 0, W, H }, 0, 0, art.w, art.h );
+        titles = static_cast<uint8_t *>( bigAlloc( TITLE_BYTES * MENU_PAGES ) );
+        good = good && titles && art.w == 800 && art.h == 600 && loadTitle( titles + TITLE_BYTES, pictures, "newgame.pcx", art )
+               && loadTitle( titles + 2 * TITLE_BYTES, pictures, "loadgame.pcx", art );
         art.drop();
-        for ( Button & b : button )
-            good = good && loadButton( b, sprites );
+        for ( int y = 0; good && y < TITLE.h; ++y )
+            memcpy( titles + y * TITLE.w * 3, at( TITLE.x, TITLE.y + y ), TITLE.w * 3 );
+        for ( auto & page : buttons )
+            for ( Button & b : page )
+                good = good && loadButton( b, sprites );
         if ( !good ) {
             paletteEnd( false );
             menuDrop();
@@ -176,11 +179,15 @@ namespace h3
         }
         for ( int i = 0; i < W * H; ++i )
             paletteCount( page.px[i * 3], page.px[i * 3 + 1], page.px[i * 3 + 2], 1 );
+        for ( int i = 0; i < TITLE_BYTES * MENU_PAGES; i += 3 )
+            paletteCount( titles[i], titles[i + 1], titles[i + 2], 1 );
         for ( int & s : state )
             s = PLAIN;
-        for ( int i = 0; i < MENU_ITEMS; ++i )
+        for ( int i = 0; i < 2 * MENU_ITEMS; ++i )
             for ( int s = 0; s < STATES; ++s )
-                compose( i, s, []( int, int, const int c[3] ) { paletteCount( c[0], c[1], c[2], 1 ); } );
+                button = buttons[i / MENU_ITEMS], compose( i % MENU_ITEMS, s, []( int, int, const int c[3] ) { paletteCount( c[0], c[1], c[2], 1 ); } );
+        button = buttons[0];
+        seen = PAGE_MAIN;
         countSkin();
         paletteEnd( false );
         alive();
@@ -191,11 +198,35 @@ namespace h3
     {
         bigFree( page.px );
         page.px = nullptr;
-        for ( Button & b : button ) {
-            bigFree( b.px );
-            b.px = nullptr;
-        }
+        bigFree( titles );
+        titles = nullptr;
+        for ( auto & page : buttons )
+            for ( Button & b : page ) {
+                bigFree( b.px );
+                b.px = nullptr;
+            }
         menuTouch();
+    }
+
+    void menuShow( const MenuPage to )
+    {
+        if ( !titles || to == seen )
+            return;
+        canvas = page;
+        for ( int y = 0; y < TITLE.h; ++y )
+            memcpy( at( TITLE.x, TITLE.y + y ), titles + to * TITLE_BYTES + y * TITLE.w * 3, TITLE.w * 3 );
+        seen = to;
+        button = buttons[to != PAGE_MAIN];
+        menuTouch();
+    }
+    MenuPage menuPage()
+    {
+        return seen;
+    }
+    int menuHelp( const int item )
+    {
+        static const uint8_t KINDS[MENU_ITEMS] = { 10, 12, 11, 13, 14 };
+        return seen == PAGE_MAIN ? 3 + item : KINDS[item];
     }
 
     void menuTouch()

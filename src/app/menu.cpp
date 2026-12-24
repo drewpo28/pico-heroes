@@ -5,6 +5,7 @@
 #include <cctype>
 
 #include "../board/screen.h"
+#include "../core/cues.h"
 #include "frank/platform.h"
 #include "input.h"
 #include "pico/stdlib.h"
@@ -42,10 +43,23 @@ MenuAct menuWait( h3::Dialog & d, h3::DialogLook & l, const bool list, const uin
             l.first = d.firstAt( l, y );
             continue;
         }
+        if ( l.pressed >= 0 ) { /* a button works when it is let go on it */
+            const int item = l.rows + l.pressed;
+            if ( input.held )
+                continue;
+            l.pressed = -1;
+            if ( under == item )
+                return { MenuAct::PICK, item, 0 };
+        }
         if ( input.moved && !list && under >= 0 )
             l.focus = under;
-        if ( input.click && under >= 0 ) {
-            if ( !list || under >= l.rows || under == l.focus )
+        if ( input.click && under >= l.rows ) {
+            h3::buttonSound();
+            l.focus = under;
+            l.pressed = under - l.rows;
+        }
+        else if ( input.click && under >= 0 ) {
+            if ( !list || under == l.focus )
                 return { MenuAct::PICK, under, 0 };
             l.focus = under;
         }

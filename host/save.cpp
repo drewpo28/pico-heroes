@@ -122,7 +122,7 @@ int main( int argc, char ** argv )
     const std::string map = std::string( argv[2] ) + "/" + argv[3];
     memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
     static Archives a;
-    if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !paint::skinLoad( &a.pictures, "" ) || !mapHead( map.c_str(), head ) )
+    if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !paint::skinLoad( &a.pictures, "", &a.sprites ) || !mapHead( map.c_str(), head ) )
         return printf( "%s\n", lastError ), 1;
     snprintf( head.file, sizeof head.file, "%s", argv[3] );
     const auto load = [&]( const std::vector<uint8_t> * from ) {

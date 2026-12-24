@@ -413,9 +413,13 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     changed over in System Options while it plays and kept over a restart; 14-15 % of core 1 with I2S, 18-19 % with HDMI on the map, late at most once in 10 s and only at a change or a load,
     the music never; the longest reading 35 ms; 124 FPS, 2.5 ms a frame with the water flowing (2.0 before it).
     NOT hw-tested: 252 MHz, the films' sound, the other settings of the window, the steps and the enemies' turns by ear, other boards (they build; Z0 is the tightest, 96.42 % of the SRAM).
-    **Next in the queue** (drew, 2026-12-24): **all windows of our own become the original's**: the leather `diboxbck.pcx`, the frame `dialgbox.def`, the game's fonts and buttons, as `ask` has them.
-    Ours are all that go through `core/dialog.cpp` (drawn by `paint`): the questions `sure()` (restart, main menu, quit, a game written over or deleted), the messages, the board's settings with their
-    questions about clocks, the loading notice, the kingdom's list of towns (its real window is 13's). On the start page without HoMM3's files on the card there is nothing to draw them with, there ours stay.
+    **All windows are the original's** (drew, 2026-12-24): what was painted by `core/dialog.cpp` (questions, messages, the board's settings, the loading notice) now has the game's leather
+    `diboxbck.pcx`, the frame `dialgbox.def`, the tick and the cross, the letters of the other windows; a button works when it is let go. Read once at the start (`skinLoad`, 70 KB). Without HoMM3's files
+    on the card the painted ones stay. The kingdom's list of towns is such a window till its real one comes (13).
+    **The main menu's second page** (drew): New Game and Load Game lead to Single Scenario, Multiplayer, Campaign, Tutorial, Back, under the page's title (`mainmenu`, places by VCMI); the right button tells the
+    game's `help.txt`. Tutorial plays `Maps/Tutorial.tut`; Multiplayer and Campaign say that they are not there yet (13). The menu opens in 3.3 s (2.2 before: twice as many buttons).
+    hw-confirmed 2026-12-24 (DV, 504 MHz): both pages, the help, the tutorial begun, the questions of Restart, Quit and Main Menu, the board's settings with a question over them. On the PC `h3start` draws them all and
+    compares what is kept with what is new. NOT hw-tested: the questions about clocks and the date, other boards (they build).
 13. Overview of the kingdom, puzzle, quest log, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
 
 ### Against VCMI, point by point

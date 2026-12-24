@@ -11,11 +11,30 @@ namespace h3
 
     namespace
     {
-        constexpr int ROW = 24, SIDE = 20, BUTTON_W = 116, BUTTON_H = 34, SHADE = 6, BAR = 12;
+        constexpr int BUTTON_W = 116, SHADE = 6, BAR = 12;
+
+        /* what the window is written with */
+        const Font & letters()
+        {
+            return skin.frame ? skin.text : skin.small;
+        }
+        void middle( const Font & f, const int x, const int y, const char * s, const bool gold )
+        {
+            skin.frame ? f.plain( x - f.width( s ) / 2, y, s, gold ) : f.middle( x, y, s, gold );
+        }
+        void border( const Rect & r, const int alpha )
+        {
+            for ( int x = r.x; x < r.x + r.w; ++x )
+                for ( const int y : { r.y + 0, r.y + r.h - 1 } )
+                    put( x, y, SKIN_YELLOW[0], SKIN_YELLOW[1], SKIN_YELLOW[2], alpha );
+            for ( int y = r.y + 1; y < r.y + r.h - 1; ++y )
+                for ( const int x : { r.x + 0, r.x + r.w - 1 } )
+                    put( x, y, SKIN_YELLOW[0], SKIN_YELLOW[1], SKIN_YELLOW[2], alpha );
+        }
 
         int lineHeight()
         {
-            return skin.small.height() + 3;
+            return letters().height() + ( skin.frame ? 1 : 3 );
         }
 
         Rect rect( const int x, const int y, const int w, const int h )
@@ -36,7 +55,7 @@ namespace h3
                     if ( !c || c == '\n' || c == ' ' ) {
                         memcpy( part, s, len );
                         part[len] = 0;
-                        if ( good && skin.small.width( part ) > w )
+                        if ( good && letters().width( part ) > w )
                             break;
                         good = len;
                         if ( c != ' ' )
@@ -77,37 +96,51 @@ namespace h3
         /* cut with dots when it is too long */
         void drawCut( const int x, const int y, char * s, const int w, const bool gold )
         {
-            for ( size_t n = strlen( s ); n > 3 && skin.small.width( s ) > w; --n )
+            for ( size_t n = strlen( s ); n > 3 && letters().width( s ) > w; --n )
                 strcpy( s + n - 3, ".." );
-            skin.small.draw( x, y, s, gold );
+            skin.frame ? skin.text.plain( x, y, s, gold ) : skin.small.draw( x, y, s, gold );
         }
     }
 
     bool Dialog::open( const DialogLook & l, uint8_t * out )
     {
-        const int line = lineHeight(), w = l.w - 2 * SIDE;
-        int y = EDGE + 9;
+        const int line = lineHeight();
+        _own = skin.frame != nullptr;
+        _edge = _own ? 12 : EDGE;
+        _side = _own ? 26 : 20;
+        _rowH = _own ? 20 : 24;
+        _buttonH = _own ? SKIN_BUTTON_H : 34;
+        const Font & title = _own ? l.visible ? skin.small : skin.text : skin.big;
+        _w = l.w ? l.w : _own && !l.visible ? 308 : 400;
+        const auto lines = [&] { return wrap( l.text, _w - 2 * _side, []( int, const char * ) {} ); };
+        while ( _own && !l.w && !l.visible && _w < 480 && lines() > 9 )
+            _w += 52;
+        int y = _own ? _side : _edge + 9;
         const int titleY = y;
         if ( l.title )
-            y += skin.big.height() + 8;
+            y += title.height() + ( _own ? 10 : 8 );
         _textY = y;
-        _textH = wrap( l.text, w, []( int, const char * ) {} ) * line;
+        _textH = lines() * line;
         y += _textH ? _textH + 8 : 0;
         _rowsY = y;
-        y += l.visible ? l.visible * ROW + 10 : 0;
+        y += l.visible ? l.visible * _rowH + 10 : 0;
         _helpY = y;
         _helpH = l.helpLines * line;
         y += _helpH ? _helpH + 8 : 0;
+        y += _own && l.buttonCount() ? 6 : 0;
         _buttonsY = y;
-        y += l.buttonCount() ? BUTTON_H + 4 : 0;
-        _w = l.w;
-        _h = y + EDGE + 4;
+        y += l.buttonCount() ? _buttonH + 4 : 0;
+        _h = y + _edge + ( _own && l.buttonCount() ? 6 : _own ? 10 : 4 );
+        if ( _own ) {
+            _w = std::max( ( _w + 3 ) & ~3, 104 );
+            _h = std::clamp( ( _h + 3 ) & ~3, 104, H + 0 );
+        }
         _x = ( W - _w ) / 2;
         _y = std::max( 0, ( H - _h ) / 2 );
-        const int cw = _w + SHADE, ch = std::min( _h + SHADE, H - _y );
+        const int cw = _cw = _w + ( _own ? 0 : SHADE ), ch = _ch = std::min( _h + ( _own ? 0 : SHADE ), H - _y );
         _base = static_cast<uint8_t *>( bigAlloc( cw * ch * 3 ) );
         _under = static_cast<uint8_t *>( bigAlloc( cw * ch ) );
-        _strip = static_cast<uint8_t *>( bigAlloc( cw * std::max( { _textH, _helpH, ROW, BUTTON_H } ) * 3 ) );
+        _strip = static_cast<uint8_t *>( bigAlloc( cw * std::max( { _textH, _helpH, _rowH, _buttonH } ) * 3 ) );
         if ( !_base || !_under || !_strip ) {
             close( nullptr );
             lastError = "no memory for a window";
@@ -122,16 +155,22 @@ namespace h3
                 memcpy( to, palette[from[u]], 3 );
         }
         const Rect all = rect( _x, _y, _w, _h );
-        shadow( all );
-        tile( all, skin.wall );
-        dim( all, 40 );
-        frame( all );
+        if ( _own )
+            windowDraw( all );
+        else {
+            shadow( all );
+            tile( all, skin.wall );
+            dim( all, 40 );
+            frame( all );
+        }
         if ( l.title )
-            skin.big.middle( _x + _w / 2, _y + titleY, l.title, true );
+            middle( title, _x + _w / 2, _y + titleY, l.title, true );
         if ( l.visible ) {
-            const Rect well = rect( _x + SIDE - 6, _y + _rowsY - 2, _w - 2 * SIDE + 12, l.visible * ROW + 4 );
-            dim( well, 120 );
-            for ( int x = well.x; x < well.x + well.w; ++x ) {
+            const Rect well = rect( _x + _side - 6, _y + _rowsY - 2, _w - 2 * _side + 12, l.visible * _rowH + 4 );
+            dim( well, _own ? 70 : 120 );
+            if ( _own )
+                border( well, 110 );
+            for ( int x = well.x; !_own && x < well.x + well.w; ++x ) {
                 put( x, well.y, 0, 0, 0, 200 );
                 put( x, well.y + well.h - 1, 190, 150, 70, 120 );
             }
@@ -151,10 +190,10 @@ namespace h3
         if ( !h || _sum[i] == sum )
             return;
         _sum[i] = sum;
-        const int cw = _w + SHADE, w = _w - 2 * EDGE;
-        canvas = { _strip, _x + EDGE, _y + y, w, h };
+        const int cw = _cw, w = _w - 2 * _edge;
+        canvas = { _strip, _x + _edge, _y + y, w, h };
         for ( int v = 0; v < h; ++v )
-            memcpy( _strip + v * w * 3, _base + ( ( y + v ) * cw + EDGE ) * 3, w * 3 );
+            memcpy( _strip + v * w * 3, _base + ( ( y + v ) * cw + _edge ) * 3, w * 3 );
         paint( _y + y );
         finish( out );
     }
@@ -162,29 +201,33 @@ namespace h3
     /* as wide as the longer text needs, both the same */
     int Dialog::buttonW( const DialogLook & l ) const
     {
+        if ( _own )
+            return SKIN_BUTTON_W;
         int w = BUTTON_W;
         for ( int i = 0; i < l.buttonCount(); ++i )
             w = std::max( w, skin.small.width( l.buttons[i] ) + 24 );
-        return std::min( w, ( _w - 2 * SIDE - 8 ) / 2 );
+        return std::min( w, ( _w - 2 * _side - 8 ) / 2 );
     }
 
     int Dialog::buttonX( const DialogLook & l, const int i ) const
     {
         const int n = l.buttonCount(), w = buttonW( l );
-        return n == 1 ? _x + ( _w - w ) / 2 : i ? _x + _w - SIDE - w : _x + SIDE;
+        if ( _own && n == 2 )
+            return _x + _w / 2 + ( i ? 13 : -13 - w );
+        return n == 1 ? _x + ( _w - w ) / 2 : i ? _x + _w - _side - w : _x + _side;
     }
 
     void Dialog::draw( const DialogLook & l, uint8_t * out )
     {
         if ( !_base )
             return;
-        const int line = lineHeight(), w = _w - 2 * SIDE;
+        const int line = lineHeight(), w = _w - 2 * _side;
         piece( MOST, hash( 1, l.text ), _textY, _textH, out, [&]( const int y ) {
-            wrap( l.text, w, [&]( const int n, const char * s ) { skin.small.middle( _x + _w / 2, y + n * line, s, false ); } );
+            wrap( l.text, w, [&]( const int n, const char * s ) { middle( letters(), _x + _w / 2, y + n * line, s, false ); } );
         } );
         const bool barred = l.rows > l.visible;
-        const int thumbH = barred ? std::max( 20, l.visible * ROW * l.visible / l.rows ) : 0;
-        const int thumbY = barred ? ( l.visible * ROW - thumbH ) * l.first / ( l.rows - l.visible ) : 0;
+        const int thumbH = barred ? std::max( 20, l.visible * _rowH * l.visible / l.rows ) : 0;
+        const int thumbY = barred ? ( l.visible * _rowH - thumbH ) * l.first / ( l.rows - l.visible ) : 0;
         for ( int v = 0; v < l.visible; ++v ) {
             const int i = l.first + v;
             DialogRow r = {};
@@ -192,17 +235,19 @@ namespace h3
                 l.row( i, r );
             const bool lit = i == l.focus && i < l.rows;
             const uint32_t sum = hash( hash( 7u + lit + thumbY * 16u, r.name ), r.value );
-            piece( v, sum, _rowsY + v * ROW, ROW, out, [&]( const int y ) {
-                const int x = _x + SIDE, right = x + w - ( barred ? BAR + 4 : 0 ), ty = y + ( ROW - skin.small.height() ) / 2;
-                if ( lit )
-                    for ( int py = y; py < y + ROW; ++py )
+            piece( v, sum, _rowsY + v * _rowH, _rowH, out, [&]( const int y ) {
+                const int x = _x + _side, right = x + w - ( barred ? BAR + 4 : 0 ), ty = y + ( _rowH - letters().height() ) / 2;
+                if ( lit && _own )
+                    border( rect( x - 4, y, right - x + 8, _rowH ), 256 );
+                else if ( lit )
+                    for ( int py = y; py < y + _rowH; ++py )
                         for ( int px = x - 4; px < right + 4; ++px )
-                            put( px, py, 200, 150, 60, py == y || py == y + ROW - 1 ? 190 : 70 );
-                const int valueW = skin.small.width( r.value );
+                            put( px, py, 200, 150, 60, py == y || py == y + _rowH - 1 ? 190 : 70 );
+                const int valueW = letters().width( r.value );
                 drawCut( x + 4, ty, r.name, right - x - 8 - ( valueW ? valueW + 12 : 0 ), lit );
-                skin.small.draw( right - 4 - valueW, ty, r.value, true );
-                for ( int py = y; barred && py < y + ROW; ++py ) {
-                    const int t = py - y + v * ROW - thumbY;
+                _own ? skin.text.plain( right - 4 - valueW, ty, r.value, true ) : skin.small.draw( right - 4 - valueW, ty, r.value, true );
+                for ( int py = y; barred && py < y + _rowH; ++py ) {
+                    const int t = py - y + v * _rowH - thumbY;
                     for ( int px = 0; px < BAR; ++px ) {
                         const int bx = x + w + 2 - BAR + px;
                         if ( t < 0 || t >= thumbH )
@@ -219,15 +264,19 @@ namespace h3
         piece( MOST + 1, hash( 1, l.help ), _helpY, _helpH, out, [&]( const int y ) {
             wrap( l.help, w, [&]( const int n, const char * s ) {
                 if ( n < l.helpLines )
-                    skin.small.middle( _x + _w / 2, y + n * line, s, false );
+                    middle( letters(), _x + _w / 2, y + n * line, s, false );
             } );
         } );
         const int count = l.buttonCount();
         if ( count )
-            piece( MOST + 2, hash( hash( 3u + l.focus - std::min( l.focus, l.rows - 1 ), l.buttons[0] ), l.buttons[1] ), _buttonsY, BUTTON_H, out, [&]( const int y ) {
+            piece( MOST + 2, hash( hash( 3u + l.focus - std::min( l.focus, l.rows - 1 ) + 8 * ( l.pressed + 1 ), l.buttons[0] ), l.buttons[1] ), _buttonsY, _buttonH, out, [&]( const int y ) {
                 for ( int i = 0; i < count; ++i ) {
-                    const Rect r = rect( buttonX( l, i ), y, buttonW( l ), BUTTON_H );
+                    const Rect r = rect( buttonX( l, i ), y, buttonW( l ), _buttonH );
                     const bool lit = l.focus == l.rows + i;
+                    if ( _own ) {
+                        buttonDraw( r.x, r.y, i && count > 1, l.pressed == i ? 1 : lit && count > 1 ? 3 : 0 );
+                        continue;
+                    }
                     dim( r, lit ? 70 : 130 );
                     frame( r );
                     skin.small.middle( r.x + r.w / 2, r.y + ( r.h - skin.small.height() ) / 2 + 1, l.buttons[i], true );
@@ -239,7 +288,7 @@ namespace h3
     void Dialog::close( uint8_t * out )
     {
         if ( out && _base ) {
-            const int cw = _w + SHADE, ch = std::min( _h + SHADE, H - _y );
+            const int cw = _cw, ch = _ch;
             for ( int v = 0; v < ch; ++v )
                 memcpy( out + ( _y + v ) * W + _x, _under + v * cw, cw );
         }
@@ -252,21 +301,21 @@ namespace h3
     int Dialog::at( const DialogLook & l, const int x, const int y ) const
     {
         const int u = x - _x, v = y - _y;
-        if ( v >= _rowsY && v < _rowsY + l.visible * ROW && u >= SIDE - 6 && u < _w - SIDE + 6 ) {
-            if ( l.rows > l.visible && u >= _w - SIDE - BAR - 2 )
+        if ( v >= _rowsY && v < _rowsY + l.visible * _rowH && u >= _side - 6 && u < _w - _side + 6 ) {
+            if ( l.rows > l.visible && u >= _w - _side - BAR - 2 )
                 return TRACK;
-            const int i = l.first + ( v - _rowsY ) / ROW;
+            const int i = l.first + ( v - _rowsY ) / _rowH;
             return i < l.rows ? i : NOTHING;
         }
         for ( int i = 0; i < l.buttonCount(); ++i )
-            if ( v >= _buttonsY && v < _buttonsY + BUTTON_H && x >= buttonX( l, i ) && x < buttonX( l, i ) + buttonW( l ) )
+            if ( v >= _buttonsY && v < _buttonsY + _buttonH && x >= buttonX( l, i ) && x < buttonX( l, i ) + buttonW( l ) )
                 return l.rows + i;
         return NOTHING;
     }
 
     int Dialog::firstAt( const DialogLook & l, const int y ) const
     {
-        const int all = l.visible * ROW, thumb = std::max( 20, all * l.visible / std::max( l.rows, 1 ) );
+        const int all = l.visible * _rowH, thumb = std::max( 20, all * l.visible / std::max( l.rows, 1 ) );
         const int most = std::max( 0, l.rows - l.visible );
         return std::max( 0, std::min( most, ( ( y - _y - _rowsY - thumb / 2 ) * most + ( all - thumb ) / 2 ) / std::max( 1, all - thumb ) ) );
     }

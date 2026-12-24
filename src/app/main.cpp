@@ -310,7 +310,6 @@ namespace
     void notice( const char * text )
     {
         h3::DialogLook l;
-        l.w = 360;
         l.text = text;
         h3::Dialog d;
         d.open( l, h3screen );
@@ -1985,6 +1984,7 @@ namespace
     /* ---- the start screen ---- */
     bool again; /* the list of scenarios comes, not the main menu */
     bool goesOn; /* or the game in wanted */
+    bool taught; /* or the tutorial, its head is in playing */
     /* the game's own list of scenarios; false: Back, or trouble */
     bool chooseMap()
     {
@@ -2035,6 +2035,31 @@ namespace
         return true;
     }
 
+    /* what the game says of a button while the right one is held: "{Title}\n\ntext" */
+    void menuHelp( const int row )
+    {
+        char s[200];
+        h3::worldCell( archives.pictures, "help.txt", row, 1, s, sizeof s );
+        if ( !s[0] )
+            return;
+        char * const end = s[0] == '{' ? strchr( s, '}' ) : nullptr;
+        h3::DialogLook l;
+        l.text = s;
+        if ( end ) {
+            *end = 0;
+            l.title = s + 1;
+            for ( l.text = end + 1; *l.text == '\n'; ++l.text )
+                ;
+        }
+        h3::Dialog d;
+        if ( !d.open( l, h3screen ) )
+            return;
+        do
+            menuPump();
+        while ( input.asks );
+        d.close( h3screen );
+    }
+
     /* the main menu is on. false: it still is; true: it is gone, and the list of scenarios comes */
     bool newGame()
     {
@@ -2045,7 +2070,7 @@ namespace
         }
         const auto menuBack = [] {
             h3::menuTouch();
-            h3::menuDraw( h3screen, h3::MENU_NEW, false );
+            h3::menuDraw( h3screen, h3::KIND_SINGLE, false );
         };
         if ( !prepare( menuBack ) )
             return false;
@@ -2060,12 +2085,37 @@ namespace
         return true;
     }
 
+    /* the original's map for a beginner; what it teaches is said by its own events */
+    bool tutorial()
+    {
+        static const char * const file = "Tutorial.tut";
+        char path[64];
+        snprintf( path, sizeof path, "%s/%s", MAPS, file );
+        h3::MapHead head;
+        if ( !there( path ) || !h3::mapHead( path, head ) ) {
+            menuAsk( "Tutorial", "Copy Maps/Tutorial.tut of the original game to /heroes3/maps" );
+            return false;
+        }
+        const auto menuBack = [] {
+            h3::menuTouch();
+            h3::menuDraw( h3screen, h3::KIND_TUTORIAL, false );
+        };
+        if ( !prepare( menuBack ) )
+            return false;
+        h3::menuDrop();
+        memset( &playing, 0, sizeof playing );
+        playing.head.map = head;
+        strcpy( playing.head.map.file, file );
+        taught = true;
+        return true;
+    }
+
     /* the same with the list of saved games */
     bool oldGame()
     {
         const auto menuBack = [] {
             h3::menuTouch();
-            h3::menuDraw( h3screen, h3::MENU_LOAD, false );
+            h3::menuDraw( h3screen, h3::KIND_SINGLE, false );
         };
         listSaves();
         if ( !gameCount ) {
@@ -2115,10 +2165,15 @@ namespace
         soundBegin();
         for ( ;; ) {
             screenPointer( false );
-            while ( again || goesOn ) { /* the list of scenarios, or a game goes on */
+            while ( again || goesOn || taught ) { /* the list of scenarios, or a game goes on */
                 Leave to = goesOn ? LOAD : RESTART;
                 goesOn = false;
-                if ( again ) {
+                if ( taught ) {
+                    taught = false;
+                    listSaves();
+                    nameByMap();
+                }
+                else if ( again ) {
                     again = false;
                     if ( !chooseMap() )
                         break;
@@ -2161,8 +2216,13 @@ namespace
                 menuAsk( "Heroes III", trouble );
                 trouble[0] = 0;
             }
+            const auto page = [&item]( const h3::MenuPage to ) {
+                item = to != h3::PAGE_MAIN ? 0 : h3::menuPage() == h3::PAGE_LOAD ? h3::MENU_LOAD : h3::MENU_NEW;
+                h3::menuShow( to );
+            };
             for ( bool gone = false; !gone; ) {
                 bool go = false;
+                const bool first = h3::menuPage() == h3::PAGE_MAIN;
                 menuPump();
                 const int under = h3::menuAt( input.x * 4 / 5, input.y * 4 / 5 );
                 if ( input.moved && under >= 0 && armed < 0 )
@@ -2188,21 +2248,41 @@ namespace
                         go = true;
                         break;
                     case KEY_ESC:
-                        item = h3::MENU_QUIT;
+                        item = first ? +h3::MENU_QUIT : +h3::KIND_BACK;
                         go = true;
                         break;
                     default:
                         break;
                     }
+                if ( input.ask && under >= 0 )
+                    menuHelp( h3::menuHelp( under ) );
                 h3::menuDraw( h3screen, item, armed >= 0 && under == armed );
                 if ( !go )
                     continue;
+                if ( !first ) {
+                    switch ( item ) {
+                    case h3::KIND_SINGLE:
+                        gone = h3::menuPage() == h3::PAGE_NEW ? newGame() : oldGame();
+                        break;
+                    case h3::KIND_BACK:
+                        page( h3::PAGE_MAIN );
+                        break;
+                    case h3::KIND_TUTORIAL:
+                        gone = h3::menuPage() == h3::PAGE_NEW ? tutorial() : oldGame(); /* all the games are in one list */
+                        break;
+                    default: {
+                        static const char * const names[2] = { "Multiplayer", "Campaign" };
+                        menuAsk( names[item - h3::KIND_MULTI], "This version does not have it yet." );
+                    }
+                    }
+                    continue;
+                }
                 switch ( item ) {
                 case h3::MENU_NEW:
-                    gone = newGame();
+                    page( h3::PAGE_NEW );
                     break;
                 case h3::MENU_LOAD:
-                    gone = oldGame();
+                    page( h3::PAGE_LOAD );
                     break;
                 case h3::MENU_SCORES:
                     gone = bestOnes();
@@ -2250,7 +2330,7 @@ namespace
                 static_cast<unsigned>( frank_sram_free() / 1024 ) );
         const uint64_t t = time_us_64();
         screenPointer( false );
-        const bool shown = h3::paint::skinLoad( opened ? &archives.pictures : nullptr, AGG )
+        const bool shown = h3::paint::skinLoad( opened ? &archives.pictures : nullptr, AGG, opened ? &archives.sprites : nullptr )
                            && h3::startLoad( { AGG, opened ? &archives.pictures : nullptr, two ? nullptr : AGG,
                                                opened ? nullptr : there( SPRITES ) ? PICTURES : SPRITES, maps2, mapCount, FW_VERSION } );
         h3::StartItem item = settings.game == 3 || !two ? h3::START_HEROES3 : h3::START_HEROES2;

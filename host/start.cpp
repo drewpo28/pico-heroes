@@ -29,10 +29,12 @@ int main( int argc, char ** argv )
     const std::string dir = argv[3];
     h3::Lod lod;
     const bool three = lod.open( ( std::string( argv[2] ) + "/H3bitmap.lod" ).c_str() );
+    h3::Lod sprites;
+    const bool all = three && sprites.open( ( std::string( argv[2] ) + "/H3sprite.lod" ).c_str() );
     h3::File * two = h3::fileOpen( argv[1], false );
     if ( two )
         h3::fileClose( two );
-    if ( !h3::paint::skinLoad( three ? &lod : nullptr, argv[1] ) )
+    if ( !h3::paint::skinLoad( three ? &lod : nullptr, argv[1], all ? &sprites : nullptr ) )
         return printf( "no letters\n" ), 1;
     if ( !h3::startLoad( { argv[1], three ? &lod : nullptr, two ? nullptr : "/heroes2/data/HEROES2.AGG", three ? nullptr : "/heroes3/data/H3bitmap.lod", 142, 157, "0.01" } ) )
         return printf( "%s\n", h3::lastError ), 1;
@@ -59,7 +61,6 @@ int main( int argc, char ** argv )
     a.open( board, out );
     save( dir + "/board" );
     h3::DialogLook ask;
-    ask.w = 360;
     ask.title = "Restart";
     ask.text = "Processor: 378 MHz\nFlash: 94 MHz, PSRAM: 94 MHz\n\nKeep these clocks? 20";
     ask.buttons[0] = "Yes";
@@ -85,22 +86,28 @@ int main( int argc, char ** argv )
     c.close( out );
     h3::startDrop();
 
-    h3::Lod sprites;
-    if ( !three || !sprites.open( ( std::string( argv[2] ) + "/H3sprite.lod" ).c_str() ) )
+    if ( !all )
         return 0;
     memoryPeak = memoryNow;
     if ( !h3::menuLoad( sprites, lod ) )
         return printf( "%s\n", h3::lastError ), 1;
     printf( "the main menu: %zu KB, %zu at most, palette %.1f dB\n", memoryNow / 1024, memoryPeak / 1024, h3::palettePsnr() );
-    for ( int i = 0; i < h3::MENU_ITEMS; ++i ) { /* drawn on is what is drawn anew */
-        static uint8_t kept[sizeof out];
-        h3::menuDraw( out, i, i & 1 );
-        memcpy( kept, out, sizeof out );
-        h3::menuTouch();
-        h3::menuDraw( out, i, i & 1 );
-        if ( memcmp( kept, out, sizeof out ) )
-            return printf( "WRONG: the kept menu differs, button %d\n", i ), 1;
-        save( dir + "/menu" + std::to_string( i ) );
+    static uint8_t kept[sizeof out], begun[sizeof out];
+    for ( int p = 0; p <= h3::MENU_PAGES; ++p ) { /* and the first one again */
+        h3::menuShow( static_cast<h3::MenuPage>( p % h3::MENU_PAGES ) );
+        for ( int i = 0; i < h3::MENU_ITEMS; ++i ) { /* drawn on is what is drawn anew */
+            h3::menuDraw( out, i, i & 1 );
+            memcpy( kept, out, sizeof out );
+            h3::menuTouch();
+            h3::menuDraw( out, i, i & 1 );
+            if ( memcmp( kept, out, sizeof out ) )
+                return printf( "WRONG: the kept menu differs, page %d, button %d\n", p, i ), 1;
+            save( dir + "/menu" + std::to_string( p ) + std::to_string( i ) );
+            if ( !p && !i )
+                memcpy( begun, out, sizeof out );
+            if ( p == h3::MENU_PAGES && !i && memcmp( begun, out, sizeof out ) )
+                return printf( "WRONG: the first page is another after the others\n" ), 1;
+        }
     }
     c.open( maps, out );
     save( dir + "/menumaps" );

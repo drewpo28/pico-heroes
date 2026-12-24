@@ -48,7 +48,7 @@ Copy from the game's folder to the card:
 | From | To |
 |---|---|
 | `Data/H3sprite.lod`, `Data/H3bitmap.lod` (171 MB) | `/heroes3/data/` |
-| `Maps/*.h3m` | `/heroes3/maps/` |
+| `Maps/*.h3m`, and `Maps/Tutorial.tut` for the tutorial | `/heroes3/maps/` |
 | `Data/Heroes3.snd` (42 MB), and `Data/H3ab_ahd.snd` if there is one: the sounds; the game goes without | `/heroes3/data/` |
 | `Mp3/*.mp3`: the music; the game goes without | `/heroes3/mp3/` |
 | `Data/VIDEO.VID` (629 MB; only for the films at the end of a game, it goes without) | `/heroes3/data/` |

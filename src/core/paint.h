@@ -230,6 +230,8 @@ namespace h3::paint
         uint32_t _count = 0;
     };
 
+    constexpr int SKIN_YELLOW[3] = { 229, 215, 123 };
+
     /* ---- letters: HoMM3's font, or HoMM2's when that is all there is ---- */
     struct Font
     {
@@ -249,13 +251,25 @@ namespace h3::paint
             return w;
         }
         /* gold from light at the top to dark, or the colour given */
-        void draw( int x, const int y, const char * s, const bool gold ) const
+        void draw( const int x, const int y, const char * s, const bool gold ) const
         {
             const int h = std::max( height(), 1 );
             const auto ink = [&]( const int px, const int py, const int light ) {
                 const int t = gold ? ( py - y ) * 256 / h : 0;
                 put( px, py, ( gold ? 255 - t * 45 / 256 : 236 ) * light >> 8, ( gold ? 236 - t * 96 / 256 : 226 ) * light >> 8, ( gold ? 150 - t * 110 / 256 : 204 ) * light >> 8 );
             };
+            write( x, y, s, ink );
+        }
+        void plain( const int x, const int y, const char * s, const bool yellow ) const /* as the game writes */
+        {
+            write( x, y, s, [&]( const int px, const int py, int ) {
+                yellow ? put( px, py, SKIN_YELLOW[0], SKIN_YELLOW[1], SKIN_YELLOW[2] ) : put( px, py, 255, 255, 255 );
+            } );
+        }
+        template <class F>
+        void write( int x, const int y, const char * s, F ink ) const
+        {
+            const int h = std::max( height(), 1 );
             for ( ; raw && *s; ++s ) {
                 const uint32_t c = static_cast<uint8_t>( *s );
                 if ( pal ) {
@@ -310,6 +324,38 @@ namespace h3::paint
     Rect inside( const Rect & r );
     void fill( const Rect & r, const Picture & p, int sx ); /* the piece of a picture that fills a panel, starting at sx */
 
+    /* five pixels into four, both ways, w x h of them (fives), as the game's picture is made (scene.cpp): pixel( x, y, colour ) */
+    template <class F>
+    void shrink( uint8_t * to, const int stride, const int w, const int h, F pixel )
+    {
+        static const int8_t part[4][5] = { { 7, 2, -1, 0, 0 }, { 0, 5, 4, -1, 0 }, { 0, -1, 4, 5, 0 }, { 0, 0, -1, 2, 7 } };
+        for ( int y = 0; y < h; y += 5, to += 4 * stride * 3 ) {
+            for ( int x = 0; x < w; x += 5 ) {
+                int half[5][4][3];
+                for ( int v = 0; v < 5; ++v ) {
+                    int row[5][3];
+                    for ( int u = 0; u < 5; ++u )
+                        pixel( x + u, y + v, row[u] );
+                    for ( int u = 0; u < 4; ++u )
+                        for ( int k = 0; k < 3; ++k ) {
+                            half[v][u][k] = 0;
+                            for ( int i = 0; i < 5; ++i )
+                                half[v][u][k] += row[i][k] * part[u][i];
+                        }
+                }
+                for ( int v = 0; v < 4; ++v )
+                    for ( int u = 0; u < 4; ++u )
+                        for ( int k = 0; k < 3; ++k ) {
+                            int sum = 32;
+                            for ( int i = 0; i < 5; ++i )
+                                sum += half[i][u][k] * part[v][i];
+                            to[( v * stride + x / 5 * 4 + u ) * 3 + k] = static_cast<uint8_t>( std::clamp( sum >> 6, 0, 255 ) );
+                        }
+            }
+            alive();
+        }
+    }
+
     /* the palette's number for a colour at a place */
     inline uint8_t shown( const int x, const int y, int c[3] )
     {
@@ -326,9 +372,18 @@ namespace h3::paint
     {
         Font big, small;
         Picture wall; /* a tile; raw is nullptr: plain brown */
+        /* HoMM3's own window; nullptr: its files are not there, and it is painted */
+        uint8_t * frame = nullptr; /* 8 pieces of 64x64, their palette, the buttons */
+        uint8_t * button = nullptr;
+        Font text;
     };
+    constexpr int SKIN_BUTTON_W = 52, SKIN_BUTTON_H = 24;
     extern Skin skin;
-    bool skinLoad( const Lod * heroes3, const char * heroes2 ); /* H3bitmap.lod or nullptr, HEROES2.AGG; false: no letters */
+    /* H3bitmap.lod or nullptr, HEROES2.AGG, H3sprite.lod for the windows; false: no letters */
+    bool skinLoad( const Lod * heroes3, const char * heroes2, const Lod * sprites = nullptr );
+    void windowDraw( const Rect & r );                                     /* the game's leather in its frame; sides of fours */
+    void buttonDraw( int x, int y, bool no, int look );                    /* the tick or the cross: as it is, pressed, off, chosen */
+    bool defFrame( const uint8_t * def, uint32_t size, uint32_t index, uint8_t * full, uint32_t w, uint32_t h );
     void tile( const Rect & r, const Picture & wall );
     void countSkin(); /* the colours of the windows that will open over a screen, before its paletteEnd() */
 }
