@@ -4,6 +4,7 @@
  */
 #include "tip.h"
 
+#include "cues.h"
 #include "hero.h"
 #include "panel.h"
 
@@ -434,8 +435,11 @@ namespace h3
                 under = i;
         const int was = t.armed;
         const bool in = t.inside;
-        if ( click )
+        if ( click ) {
             t.armed = under;
+            if ( under >= 0 )
+                buttonSound();
+        }
         t.inside = under == t.armed;
         if ( !click && !held )
             t.armed = -1;

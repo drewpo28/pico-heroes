@@ -248,7 +248,7 @@ namespace h3
                 memset( data, 0, f.bytes ); /* row offsets 0: an op of nothing */
                 lastError = "swap read failed";
             }
-            else
+            else if ( !s.flows )
                 recolour( data + f.h * 2, data + f.bytes, s.lut );
             stats.pageUs += nowUs() - t;
             stats.pageBytes += f.bytes;
@@ -300,6 +300,23 @@ namespace h3
                     p += n;
                 x += MIRROR ? -n : n;
             }
+        }
+    }
+
+    /* the same for a sprite that flows: tiles, which have neither shadows nor flags */
+    template <bool MIRROR>
+    static void drawFlow( const uint8_t * p, uint8_t * const line, int x, const int w, const uint8_t * const lut )
+    {
+        while ( const uint8_t op = *p++ ) {
+            const int kind = op >> 6, n = kind == SHADOW ? op & 31 : op & 63;
+            if ( kind == COPY ) {
+                const int from = std::max( 0, MIRROR ? x - w + 1 : -x ), to = std::min( n, MIRROR ? x + 1 : w - x );
+                uint8_t * const d = line + x;
+                for ( int i = from; i < to; ++i )
+                    d[MIRROR ? -i : i] = lut[p[i]];
+                p += n;
+            }
+            x += MIRROR ? -n : n;
         }
     }
 
@@ -673,7 +690,9 @@ namespace h3
         for ( int i = from; i < to; ++i ) {
             const uint8_t * p = data + f.h * 2 + rows[look.mirrorY ? f.h - 1 - i : i];
             uint8_t * line = b.px + ( top + i ) * b.stride;
-            if ( look.mirrorX )
+            if ( s.flows )
+                look.mirrorX ? drawFlow<true>( p, line, left + f.w - 1, b.w, s.lut ) : drawFlow<false>( p, line, left, b.w, s.lut );
+            else if ( look.mirrorX )
                 drawRow<true>( p, line, left + f.w - 1, b.w, look.flag );
             else
                 drawRow<false>( p, line, left, b.w, look.flag );

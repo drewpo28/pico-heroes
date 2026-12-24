@@ -4,6 +4,8 @@
  */
 #include "guild.h"
 
+#include "cues.h"
+
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -145,8 +147,10 @@ namespace h3
         if ( under != t.under )
             touch( 0, 553, 744, 22 );
         t.under = under;
-        if ( click && in )
+        if ( click && in ) {
             t.armed = true;
+            buttonSound();
+        }
         else if ( click && under < SPELLS ) {
             const Spell & s = worldSpell( under );
             snprintf( t.title, sizeof t.title, "%s", s.name );

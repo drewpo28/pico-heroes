@@ -4,7 +4,9 @@
  */
 #include "town.h"
 
+#include "cues.h"
 #include "panel.h"
+#include "prefs.h"
 #include "split.h"
 
 #include <algorithm>
@@ -1189,7 +1191,7 @@ namespace h3
                             if ( when[( c.y + k ) & 3][( c.x + n ) & 3] >= t.growStep )
                                 c.px[k * c.stride + n] = under[k * c.w + n];
                 }
-            if ( const int lined = t.grows >= 0 ? t.grows : t.lit; moves && lined >= 0 && ( t.grows < 0 || t.growStep > SOLID ) && t.edge.px ) { /* over all of them */
+            if ( const int lined = t.grows >= 0 ? t.grows : t.lit; moves && lined >= 0 && ( t.grows >= 0 || prefs.outlines ) && ( t.grows < 0 || t.growStep > SOLID ) && t.edge.px ) { /* over all of them */
                 const int ex = x + placeAt( lined ).x, ey = y + placeAt( lined ).y;
                 const Band c = top.cut( ex, ey, t.edge.w, t.edge.h );
                 for ( int k = 0; c.w && k < c.h; ++k )
@@ -1797,6 +1799,7 @@ namespace h3
             if ( at ) {
                 if ( at->works ) {
                     t.armed = at->act;
+                    buttonSound();
                     t.inside = true;
                     touch( at->x, at->y, at->w, at->h );
                 }

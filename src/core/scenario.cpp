@@ -10,6 +10,7 @@
 #include <cstring>
 #include <strings.h>
 
+#include "cues.h"
 #include "paint.h"
 
 namespace h3
@@ -668,6 +669,7 @@ namespace h3
         if ( click ) {
             if ( under ) {
                 s.armed = under->act;
+                buttonSound();
                 s.inside = true;
                 touch( under->x, under->y, 200, 48 );
             }

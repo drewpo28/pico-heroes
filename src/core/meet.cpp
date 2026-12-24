@@ -4,6 +4,7 @@
  */
 #include "meet.h"
 
+#include "cues.h"
 #include "doll.h"
 #include "panel.h"
 #include "split.h"
@@ -214,6 +215,7 @@ namespace h3
         const auto look = [] { touch( BUTTON[t.armed][0], BUTTON[t.armed][1], BUTTON[t.armed][2], BUTTON[t.armed][3] ); };
         if ( click && under >= 0 ) {
             t.armed = static_cast<Act>( under );
+            buttonSound();
             t.inside = true;
             look();
         }

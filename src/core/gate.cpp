@@ -4,6 +4,7 @@
  */
 #include "gate.h"
 
+#include "cues.h"
 #include "towns.h"
 
 #include <algorithm>
@@ -68,6 +69,8 @@ namespace h3
         {
             if ( what != t.armed )
                 touch( t.x + 12, t.y + 398, 285, 40 );
+            if ( what && what != t.armed )
+                buttonSound();
             t.armed = what;
         }
     }

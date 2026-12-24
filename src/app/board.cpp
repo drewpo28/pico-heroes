@@ -11,6 +11,9 @@
 #include <cstring>
 
 #include "../board/screen.h"
+#include "../board/speaker.h"
+#include "../core/prefs.h"
+#include "../core/sound.h"
 #include "frank/platform.h"
 #include "frank/psram.h"
 #include "frank/storage.h"
@@ -24,8 +27,11 @@
 
 Settings settings;
 
-/* core 1 has nothing here that would read the flash */
-void h2displayHold( bool ) {}
+/* core 1 reads the flash and the PSRAM only when it mixes the sound */
+void h2displayHold( const bool on )
+{
+    speakerHold( on );
+}
 
 namespace
 {
@@ -33,15 +39,23 @@ namespace
     const struct
     {
         const char * name;
-        int Settings::*value;
+        int * value;
         int min, max;
-    } options[7] = { { "fps line", &Settings::figures, 0, 1 },
-                     { "card icon", &Settings::icon, 0, 1 },
-                     { "brightness", &Settings::brightness, 1, 9 },
-                     { "mouse speed", &Settings::mouse, 1, 9 },
-                     { "last game", &Settings::game, 0, 3 },
-                     { "last map", &Settings::map, -1, 9999 },
-                     { "difficulty", &Settings::difficulty, 0, 4 } };
+    } options[15] = { { "fps line", &settings.figures, 0, 1 },
+                     { "card icon", &settings.icon, 0, 1 },
+                     { "brightness", &settings.brightness, 1, 9 },
+                     { "mouse speed", &settings.mouse, 1, 9 },
+                     { "last game", &settings.game, 0, 3 },
+                     { "last map", &settings.map, -1, 9999 },
+                     { "difficulty", &settings.difficulty, 0, 4 },
+                      { "music level", &h3::prefs.music, 0, h3::SOUND_LEVELS },
+                      { "sound level", &h3::prefs.sounds, 0, h3::SOUND_LEVELS },
+                      { "hdmi sound", &h3::prefs.hdmi, 0, 1 },
+                      { "hero speed", &h3::prefs.hero, 0, 3 },
+                      { "enemy speed", &h3::prefs.enemy, 0, 3 },
+                      { "scroll speed", &h3::prefs.scroll, 0, 2 },
+                      { "reminder", &h3::prefs.reminder, 0, 1 },
+                      { "outlines", &h3::prefs.outlines, 0, 1 } };
 
     enum Item
     {
@@ -49,6 +63,7 @@ namespace
         CARD,
         BRIGHTNESS,
         MOUSE,
+        SOUND,
         SPEED,
         DATE,
         INFORMATION,
@@ -56,12 +71,13 @@ namespace
         FLASHING,
         ITEMS
     };
-    const char * const names[ITEMS] = { "FPS Line", "Card Icon", "Brightness", "Mouse Speed", "Frequency", "Date", "Information", "Restart", "USB Update" };
+    const char * const names[ITEMS] = { "FPS Line", "Card Icon", "Brightness", "Mouse Speed", "Sound Output", "Frequency", "Date", "Information", "Restart", "USB Update" };
     const char * const helps[ITEMS] = {
         "Show frames per second, processor load and memory at the top of the screen. F12 does the same for a while.",
         "Show a memory card in the corner while the card is read (blue) or written (red), or the game is busy.",
         "Make the picture lighter or darker. The mouse wheel goes both ways.",
         "Make the mouse pointer faster or slower. The mouse wheel goes both ways.",
+        "Where the sound goes: the board's own output, or the HDMI cable if the board can do it.",
         "Set the clocks of the processor, the flash and the PSRAM. The board restarts with them, and goes back to these if they do not work.",
         "Set the date and time that saved games are marked with. The board has no clock of its own: after power off the time goes on from the last save.",
         "Show the board, the firmware, the memory and the card.",
@@ -74,6 +90,7 @@ namespace
         screenIcon( settings.icon );
         screenBrightness( settings.brightness );
         inputMouseSpeed( settings.mouse );
+        h3::soundLevel( h3::prefs.sounds, h3::prefs.music );
     }
 
     h2speed wanted;
@@ -201,7 +218,7 @@ namespace
 void settingsLoad()
 {
     static FIL f;
-    char text[512];
+    char text[640];
     UINT n = 0;
     if ( f_open( &f, FILE_NAME, FA_READ ) == FR_OK ) {
         f_read( &f, text, sizeof text - 1, &n );
@@ -209,7 +226,7 @@ void settingsLoad()
         for ( const auto & o : options )
             if ( const char * p = strstr( text, o.name ) )
                 if ( ( p = strchr( p, '=' ) ) )
-                    settings.*o.value = std::max( o.min, std::min( atoi( p + 1 ), o.max ) );
+                    *o.value = std::max( o.min, std::min( atoi( p + 1 ), o.max ) );
     }
     apply();
 }
@@ -217,10 +234,10 @@ void settingsLoad()
 void settingsSave()
 {
     static FIL f;
-    char text[256];
+    char text[420];
     int n = 0;
     for ( const auto & o : options )
-        n += snprintf( text + n, sizeof text - n, "%s = %d\n", o.name, settings.*o.value );
+        n += snprintf( text + n, sizeof text - n, "%s = %d\n", o.name, *o.value );
     UINT done = 0;
     screenCard( true );
     if ( f_open( &f, FILE_NAME, FA_CREATE_ALWAYS | FA_WRITE ) != FR_OK ) {
@@ -292,6 +309,9 @@ void boardDialog()
         case MOUSE:
             snprintf( to.value, sizeof to.value, "%d", i == MOUSE ? settings.mouse : settings.brightness );
             break;
+        case SOUND:
+            strcpy( to.value, h3::prefs.hdmi && speakerHasHdmi() ? "HDMI" : "Board" );
+            break;
         case SPEED:
             snprintf( to.value, sizeof to.value, "%d MHz", h2speedNow().cpu );
             break;
@@ -333,6 +353,13 @@ void boardDialog()
         case MOUSE:
             settings.mouse = next( settings.mouse );
             save = true;
+            break;
+        case SOUND:
+            if ( speakerHasHdmi() ) {
+                h3::prefs.hdmi = !h3::prefs.hdmi;
+                save = true;
+                speakerStart( h3::prefs.hdmi );
+            }
             break;
         case SPEED:
             if ( click )

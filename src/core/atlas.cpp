@@ -4,6 +4,8 @@
  */
 #include "atlas.h"
 
+#include "cues.h"
+
 #include <algorithm>
 #include <cstring>
 
@@ -159,6 +161,8 @@ namespace h3
         {
             if ( what != t.armed )
                 touch( PX + 75, PY + 340, 115, 38 );
+            if ( what && what != t.armed )
+                buttonSound();
             t.armed = what;
         }
     }

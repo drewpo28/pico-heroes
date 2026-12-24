@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "../core/h3.h"
+#include "../core/sound.h"
 #include "frank/platform.h"
 #include "frank/psram.h"
 #include "frank/storage.h"
@@ -24,7 +25,7 @@ namespace h3
 
     namespace
     {
-        File files[4];
+        File files[7] FRANK_PSRAM_BSS; /* the archives and the swap, a film, the sounds, the music */
         constexpr uint32_t SWAP_BYTES = 96u << 20; /* all of the archive packed is 86 MB */
 
         /* A sprite starts and ends anywhere: read as it lies it is up to three commands to the
@@ -79,6 +80,7 @@ namespace h3
 
     bool fileRead( File * f, const uint32_t at, void * to, const uint32_t n )
     {
+        soundFeed(); /* a long row of reads would starve the music */
         screenCard( false );
         UINT done = 0;
         const uint32_t from = at & ~511u, skip = at - from;
@@ -103,6 +105,12 @@ namespace h3
             alive();
         }
         return true;
+    }
+
+    bool fileStream( File * f, const uint32_t at, void * to, const uint32_t n )
+    {
+        UINT done = 0;
+        return f_lseek( &f->f, at ) == FR_OK && f_read( &f->f, to, n, &done ) == FR_OK && done == n;
     }
 
     bool fileWrite( File * f, const uint32_t at, const void * from, const uint32_t n )
@@ -148,5 +156,6 @@ namespace h3
     {
         frank_crumb_tick();
         frank_watchdog_feed();
+        soundFeed();
     }
 }

@@ -4,6 +4,7 @@
  */
 #include "hero.h"
 
+#include "cues.h"
 #include "doll.h"
 #include "fight.h"
 #include "panel.h"
@@ -529,6 +530,7 @@ namespace h3
         };
         if ( click && under >= LEAVES && under <= SPLITS ) {
             t.armed = under;
+            buttonSound();
             t.inside = true;
             look();
         }
@@ -586,6 +588,7 @@ namespace h3
 
     bool levelOpen( const Archives & a, const Rise & r )
     {
+        soundPlay( "NWHEROLV" );
         begin( a );
         t.who = r.hero;
         t.rise = r;
@@ -625,6 +628,7 @@ namespace h3
                 choose( i );
         if ( click && on ) {
             t.armed = LEAVES;
+            buttonSound();
             t.inside = true;
             look();
         }

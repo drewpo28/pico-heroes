@@ -9,7 +9,6 @@ namespace h3
     namespace
     {
         constexpr uint64_t SHARE_US = 6000; /* of a frame */
-        constexpr uint32_t WALK_FASTER = 2;
         constexpr double SURE = 1.3; /* he attacks who is so much stronger */
         constexpr int ERRANDS = 24;  /* of a hero a day */
         enum Stage : uint8_t
@@ -864,7 +863,7 @@ namespace h3
             const auto sees = [&h]( const int x, const int y ) {
                 return x >= 0 && y >= 0 && x < m->size && y < m->size && worldSeen( x, y, h.z );
             };
-            return sees( h.x, h.y ) || ( h.at < h.steps && sees( h.path[h.at].x, h.path[h.at].y ) );
+            return prefs.enemy < 3 && ( sees( h.x, h.y ) || ( h.at < h.steps && sees( h.path[h.at].x, h.path[h.at].y ) ) );
         }
         void nextOne() /* a player; after the last one a new day */
         {
@@ -929,7 +928,7 @@ namespace h3
                     const bool seen = shown( me() );
                     if ( seen && walked )
                         return;
-                    walk( seen ? WALK_FASTER * ms : 1000 );
+                    walk( seen ? ms : 1000, prefs.enemyMs() );
                     walked |= seen;
                     continue;
                 }

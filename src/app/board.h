@@ -1,7 +1,7 @@
 /* pico-heroes3 - the board's settings: pico-heroes2's Board window for HoMM3. SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
-struct Settings
+struct Settings /* and h3::prefs, which are kept with them */
 {
     int figures = 0, icon = 1, brightness = 5, mouse = 5; /* 0 or 1, 0 or 1, 1 to 9, 1 to 9 */
     int game = 0; /* the one played last: 2 or 3 */

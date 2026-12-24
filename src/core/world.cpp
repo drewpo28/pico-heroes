@@ -11,6 +11,8 @@
 
 #include "world.h"
 
+#include "cues.h"
+#include "prefs.h"
 #include "fight.h"
 #include "save.h"
 #include "zlib.h"
@@ -19,14 +21,13 @@
 namespace h3
 {
     static Force * roomFor( Force * a, int who );
-    static void walk( uint32_t ms );
+    static void walk( uint32_t ms, uint32_t tile );
 
     namespace
     {
         void othersBegin();
         void othersStep( uint32_t ms );
         const int DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
-        constexpr uint32_t MS_A_TILE = 200;
         constexpr uint32_t FAR = 0xFFFFFFFF;
 
         /* the objects' classes of the map format */
@@ -926,6 +927,8 @@ namespace h3
 
         void remove( const int i )
         {
+            if ( w == &person )
+                placeGone( m->kind[m->thing[i].kind].id, m->kind[m->thing[i].kind].sub );
             sceneThing( i );
             m->thing[i].z = NOWHERE;
             makeGround();
@@ -4580,6 +4583,8 @@ namespace h3
             Thing & t = m->thing[i];
             const Kind & k = m->kind[t.kind];
             ++changes; /* an owner may */
+            if ( w == &person )
+                placeVisited( k.id, k.sub );
             if ( monster( k.id ) ) {
                 encounter( i, x, y, false );
                 return;
@@ -5398,6 +5403,7 @@ namespace h3
                 colourName( w->player, place.about[0], sizeof place.about[0] );
                 snprintf( place.about[1], sizeof place.about[1], "%d", days );
             }
+            daySound( person.day );
             tell( week ? "Day %d: a new week, creatures wait in the dwellings" : "Day %d", w->day + 1 );
             sameWay();
         }
@@ -5467,9 +5473,9 @@ namespace h3
         if ( turning )
             othersStep( ms );
         else if ( plays )
-            walk( ms );
+            walk( ms, prefs.heroMs() );
     }
-    static void walk( const uint32_t ms )
+    static void walk( const uint32_t ms, const uint32_t tile )
     {
         if ( !me().walking )
             return;
@@ -5504,7 +5510,7 @@ namespace h3
             }
         }
         part += ms;
-        h.done = static_cast<uint16_t>( std::min<uint32_t>( 32, std::max<uint32_t>( 1, part * 32 / MS_A_TILE ) ) );
+        h.done = static_cast<uint16_t>( std::min<uint32_t>( 32, std::max<uint32_t>( 1, part * 32 / tile ) ) );
         if ( h.done < 32 )
             return;
         const Step s = me().path[me().at++];
@@ -6051,6 +6057,8 @@ namespace h3
         }
         void paid( const int id )
         {
+            if ( w == &person )
+                spellSound( id );
             Hero & h = me();
             h.mana = std::max( 0, h.mana - spell[id].cost[worldMastery( h, id )] );
             ++changes;
@@ -6959,6 +6967,8 @@ namespace h3
         t.has |= bit( id );
         complete( t );
         t.built = true;
+        if ( w == &person )
+            soundPlay( "BUILDTWN" );
         teach();
         if ( id == SPECIAL_2 || id == GRAIL )
             lookAround();
@@ -7166,6 +7176,8 @@ namespace h3
         place.file = "genrltxt.txt";
         if ( line != 59 && line != 60 )
             return;
+        if ( w == &person )
+            soundPlay( here ? "ULTIMATEARTIFACT" : "DIGSOUND" );
         h.points = 0;
         field.good = false;
         hole[holes][0] = h.x;

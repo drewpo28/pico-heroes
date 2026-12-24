@@ -4,6 +4,8 @@
  */
 #include "split.h"
 
+#include "cues.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -248,6 +250,8 @@ namespace h3
         if ( click ) {
             look( t.armed );
             t.armed = under;
+            if ( under != NO_PART )
+                buttonSound();
             t.inside = true;
             look( t.armed );
             if ( under == LEFT || under == RIGHT )

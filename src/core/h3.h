@@ -26,13 +26,14 @@ namespace h3
     void fileClose( File * );
     uint32_t fileSize( File * );
     bool fileRead( File *, uint32_t at, void * to, uint32_t n );
+    bool fileStream( File *, uint32_t at, void * to, uint32_t n ); /* the same for sounds: no sign of the card, scratch() stays */
     bool fileWrite( File *, uint32_t at, const void * from, uint32_t n );
     bool fileSync( File * ); /* what was written is on the card now */
     void * bigAlloc( size_t n ); /* PSRAM; nullptr when there is none left */
     void bigFree( void * p );
     void * scratch( size_t n ); /* fast memory, good until the next fileRead() */
     uint64_t nowUs();
-    void alive(); /* called from long jobs: feeds the watchdog */
+    void alive(); /* called from long jobs: feeds the watchdog and the music */
 
     struct Stats
     {
@@ -123,6 +124,7 @@ namespace h3
         Group * group;
         uint8_t rgb[256][3];
         uint8_t lut[256]; /* the sprite's colour -> the screen's */
+        bool flows;       /* its lut changes: the cache keeps the sprite's own colours. Set before it is drawn */
         const Group * find( int id ) const;
     };
     struct Look

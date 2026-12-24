@@ -13,6 +13,7 @@
 
 #include "../src/core/options.h"
 #include "../src/core/paint.h"
+#include "../src/core/prefs.h"
 #include "../src/core/save.h"
 #include "../src/core/scenario.h"
 #include "../src/core/scene.h"
@@ -215,13 +216,14 @@ int main( int argc, char ** argv )
     };
     size_t memory = memoryNow;
     memoryPeak = 0;
+    prefs.hdmiThere = true;
     if ( optionsOpen( a, "Month 1, Week 1, Day 1" ) ) {
         touchAll();
         same( "the menu" );
         save( "options" );
         int seen = 0;
-        for ( int y = 100; y < 500; y += 5 )
-            for ( int x = 200; x < 600; x += 10 ) {
+        for ( int y = 100; y < 540; y += 5 )
+            for ( int x = 160; x < 640; x += 9 ) {
                 optionsMouse( x, y, true, true );
                 same( "a button held" );
                 optionsMouse( x, y, false, false );
@@ -232,11 +234,12 @@ int main( int argc, char ** argv )
             optionsKey( roll( 3 ) - 1, roll( 3 ) - 1, false );
             same( "the keys" );
         }
+        prefs = {};
         check( seen == ( 1 << OPTIONS ) - 1, "every button", seen );
         optionsClose();
     }
     else
-        check( false, "no menu" );
+        check( false, std::string( "no menu: " ).append( lastError ? lastError : "" ).c_str() );
     back( "the map after the menu", memory );
     static SavedGame games[40];
     SaveHead h;

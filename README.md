@@ -4,8 +4,8 @@ Heroes of Might and Magic III on RP2350 boards with 8 MB of PSRAM, a microSD car
 on top of [murr-sdk](https://github.com/rh1tech/murr).
 
 A scenario can be played against the computer: the map, towns, heroes, battles with spells and sieges, the sea, saved games,
-victory and defeat. The right mouse button (a pad's West), held, tells what is under the pointer. There is no sound yet; what else is missing is
-in the plan. A second firmware measures how fast the original's pictures are drawn from a swap file on the card.
+victory and defeat. The right mouse button (a pad's West), held, tells what is under the pointer. The original's sounds and music come through
+HDMI or the board's own output (System Options, Esc); what is missing is in the plan. A second firmware measures how fast the original's pictures are drawn from a swap file on the card.
 
 - `src/core`: the formats (LOD, DEF, PCX, FNT, H3M), the palette, the sprite swap and cache,
   the rules, the screens. Portable.
@@ -49,6 +49,8 @@ Copy from the game's folder to the card:
 |---|---|
 | `Data/H3sprite.lod`, `Data/H3bitmap.lod` (171 MB) | `/heroes3/data/` |
 | `Maps/*.h3m` | `/heroes3/maps/` |
+| `Data/Heroes3.snd` (42 MB), and `Data/H3ab_ahd.snd` if there is one: the sounds; the game goes without | `/heroes3/data/` |
+| `Mp3/*.mp3`: the music; the game goes without | `/heroes3/mp3/` |
 | `Data/VIDEO.VID` (629 MB; only for the films at the end of a game, it goes without) | `/heroes3/data/` |
 
 Instead of `VIDEO.VID` three files out of it will do, 11 MB: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK`.
@@ -90,7 +92,8 @@ victories and defeats: `build-host/h3ends DATA-DIR FILE.h3m OUT-DIR`;
 the computer players: `build-host/h3rivals DATA-DIR MAPS-DIR FILE.h3m OUT-DIR [DAYS]`;
 wild creatures' tempers: `build-host/h3moods DATA-DIR FILE.h3m OUT-DIR`;
 weeks, the towns' special buildings, specialties, the native ground: `build-host/h3rules DATA-DIR FILE.h3m OUT-DIR`;
-the high scores and the films: `build-host/h3scores DATA-DIR OUT-DIR`.
+the high scores and the films: `build-host/h3scores DATA-DIR OUT-DIR`;
+sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`.
 
 ## Licence
 

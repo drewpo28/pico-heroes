@@ -52,6 +52,10 @@ namespace h3
     {
         return !fseek( f->f, at, SEEK_SET ) && fread( to, 1, n, f->f ) == n;
     }
+    bool fileStream( File * f, const uint32_t at, void * to, const uint32_t n )
+    {
+        return fileRead( f, at, to, n );
+    }
     bool fileWrite( File * f, const uint32_t at, const void * from, const uint32_t n )
     {
         return !fseek( f->f, at, SEEK_SET ) && fwrite( from, 1, n, f->f ) == n;

@@ -2,7 +2,7 @@
  * pico-heroes3 - the first image: the start screen with the two games, and HoMM3 itself.
  *
  * From the card: /heroes3/data/H3sprite.lod, H3bitmap.lod and /heroes3/maps/ *.h3m of the
- * original game; HoMM2 is an image of its own (src/two). In the game a click on the map shows
+ * original game, data/Heroes3.snd and mp3/ *.mp3 for the sound; HoMM2 is an image of its own (src/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
  * H the next hero, U the level under, V the world from above, Enter goes, F or F12 figures, Esc the menu (save, load); in a town T the
  * tavern, B the market, G the guild of magic, S the blacksmith, H the shipyard; C the hero's spells; a click on
@@ -21,10 +21,12 @@
 
 #include "../board/receive.h"
 #include "../board/screen.h"
+#include "../board/speaker.h"
 #include "../core/ask.h"
 #include "../core/battle.h"
 #include "../core/atlas.h"
 #include "../core/book.h"
+#include "../core/cues.h"
 #include "../core/gate.h"
 #include "../core/guild.h"
 #include "../core/doll.h"
@@ -39,7 +41,9 @@
 #include "../core/scores.h"
 #include "../core/world.h"
 #include "../core/panel.h"
+#include "../core/prefs.h"
 #include "../core/stall.h"
+#include "../core/sound.h"
 #include "../core/split.h"
 #include "../core/start.h"
 #include "../core/town.h"
@@ -66,6 +70,7 @@ namespace
     constexpr const char * PICTURES = "/heroes3/data/H3bitmap.lod";
     constexpr const char * FILMS = "/heroes3/data";
     constexpr const char * SCORES = "/pico-heroes3/scores.bin";
+    constexpr const char * MUSIC = "/heroes3/mp3";
     constexpr const char * MAPS = "/heroes3/maps";
     constexpr const char * OWN = "/pico-heroes3";
     constexpr const char * SAVES = "/pico-heroes3/saves";
@@ -706,8 +711,11 @@ namespace
         return chosen;
     }
 
+    bool menuNew;
     void gameMenu()
     {
+        menuNew = true;
+        h3::prefs.hdmiThere = speakerHasHdmi();
         const int day = h3::world().day;
         char s[64];
         snprintf( s, sizeof s, "Month %d, Week %d, Day %d", day / 28 + 1, day / 7 % 4 + 1, day % 7 + 1 );
@@ -732,17 +740,29 @@ namespace
             else if ( k == KEY_ESC )
                 back = true;
         }
+        static h3::Preferences had; /* as they are kept */
+        if ( menuNew )
+            had = h3::prefs;
+        menuNew = false;
         h3::optionsMouse( input.x, input.y, input.click, input.held );
+        if ( h3::prefs.hdmi != had.hdmi ) {
+            speakerStart( h3::prefs.hdmi );
+            had.hdmi = h3::prefs.hdmi;
+            settingsSave();
+        }
         const int what = back ? static_cast<int>( h3::OPTION_BACK ) : h3::optionsDone();
         if ( what < 0 )
             return STAY;
         if ( what == h3::OPTION_BOARD ) {
             windowed( [] { boardDialog(); } );
+            menuNew = true; /* it has kept them */
             return STAY;
         }
         cursor = nullptr;
         choosing = false;
         h3::optionsClose();
+        if ( memcmp( &had, &h3::prefs, sizeof had ) )
+            settingsSave();
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
         switch ( what ) {
         case h3::OPTION_LOAD:
@@ -1224,6 +1244,7 @@ namespace
     {
         cursor = nullptr;
         show();
+        h3::cuesStep( h3::CUE_BATTLE );
         notice( "To battle!" );
         const uint64_t from = time_us_64();
         fighting = h3::battleOpen( archives, b );
@@ -1387,6 +1408,7 @@ namespace
             return;
         }
         showNew();
+        h3::musicPlay( "MainMenu" );
         printf( "h3: the high scores: %lu ms\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ) );
         while ( scoresRun() == h3::SCORES_RESET ) {
             static const int line = 667;
@@ -1409,6 +1431,7 @@ namespace
         readScores();
         figures = false;
         cursor = nullptr;
+        h3::musicPlay( outcome.won ? "Win Scenario" : "UltimateLose", outcome.won );
         const uint64_t from = time_us_64();
         if ( !h3::endingOpen( archives, FILMS, outcome.won, outcome.result, scores.last[0] ? scores.last : "Player" ) ) {
             printf( "h3: no film of the end: %s\n", h3::lastError ? h3::lastError : "?" );
@@ -1488,6 +1511,13 @@ namespace
             h3::panelScroll( item == h3::PANEL_HERO_UP ? -1 : 1, true );
             break;
         case h3::PANEL_END:
+            if ( h3::prefs.reminder && h3::worldNext() >= 0 ) {
+                static const int line = 56;
+                char text[160];
+                h3::worldLine( archives.pictures, &line, 1, text, sizeof text );
+                if ( !sure( "End Turn", text ) )
+                    break;
+            }
             h3::worldEndTurn();
             dayBegan = true;
             break;
@@ -1555,7 +1585,7 @@ namespace
         if ( item < 0 || ( h3::world().hero().walking && item != h3::PANEL_SYSTEM ) )
             return;
         if ( item < h3::PANEL_BUTTONS )
-            armed = item;
+            armed = item, h3::buttonSound();
         else if ( ( item >= h3::PANEL_HERO && item < h3::PANEL_TOWN ) || ( item == h3::PANEL_BOX && h3::panelChosen() < 0 ) ) {
             const int number = item == h3::PANEL_BOX ? h3::world().now : item - h3::PANEL_HERO;
             if ( h3::panelChosen() < 0 && number == h3::world().now ) /* once chooses, again shows */
@@ -1680,7 +1710,7 @@ namespace
                 return to;
         }
         if ( !h3::world().hero().walking ) {
-            const int go = static_cast<int>( ms );
+            const int go = h3::prefs.scrolled( static_cast<int>( ms ) );
             const int sx = ( input.arrows & 2 || input.x > h3::GAME_W - 5 ? go : 0 ) - ( input.arrows & 1 || input.x < 4 ? go : 0 );
             const int sy = ( input.arrows & 8 || input.y > h3::GAME_H - 5 ? go : 0 ) - ( input.arrows & 4 || input.y < 4 ? go : 0 );
             if ( sx || sy )
@@ -1690,6 +1720,15 @@ namespace
         }
         hint();
         return STAY;
+    }
+
+    void soundTold( const uint32_t seconds )
+    {
+        uint32_t us, late;
+        speakerStats( us, late );
+        const h3::SoundStats s = h3::soundStats();
+        printf( "h3: the sound: %s, %s, %d channels, %.1f%% of core 1, late %lu, music late %lu; %lu loads, %lu KB, the longest %lu ms\n", speakerName(), h3::musicNow(), s.channels, us / 10000.0 / seconds, late,
+                s.dry, s.loads, s.loadBytes / 1024, s.loadWorst / 1000 );
     }
 
     void count( const uint32_t frames, const uint32_t drawUs, const uint32_t worst, const uint32_t span )
@@ -1711,6 +1750,8 @@ namespace
             printf( "h3: FPS %s, processor %s, picture %s, memory %s of %lu, card %s; %.1f ms a frame, worst %.1f\n", strip[0].value, strip[1].value,
                     strip[2].value, strip[3].value, static_cast<uint32_t>( frank_psram_size() >> 20 ), strip[4].value,
                     drawUs / 1000.0 / std::max<uint32_t>( frames, 1 ), worst / 1000.0 );
+        if ( seconds % 10 == 0 )
+            soundTold( 10 );
         irq = irqUs;
         bytes = h3::stats.pageBytes;
     }
@@ -1913,6 +1954,8 @@ namespace
                 splitBegins(), troopBegins();
             if ( input.ask && to == STAY && !waits && !splitting && !drilling )
                 ask();
+            if ( to == STAY )
+                h3::cuesStep( fighting ? h3::CUE_BATTLE : inTown >= 0 ? h3::CUE_TOWN : h3::CUE_MAP, inTown );
             const uint64_t t = time_us_64();
             show();
             const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
@@ -1932,6 +1975,8 @@ namespace
         }
         cursor = nullptr;
         inTown = -1;
+        h3::cuesStep( h3::CUE_NOTHING );
+        h3::soundStopAll();
         h3::screenDrop();
         h3::cacheSize( 0 );
         return to;
@@ -1952,6 +1997,7 @@ namespace
             return false;
         }
         showNew();
+        h3::musicPlay( "MainMenu" );
         printf( "h3: the list of scenarios: %lu ms\n", static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ) );
         h3::ScenarioDo to;
         do
@@ -2050,6 +2096,15 @@ namespace
         return true;
     }
 
+    void soundBegin()
+    {
+        const uint64_t t = time_us_64();
+        const bool there = h3::soundOpen( DATA, MUSIC );
+        speakerStart( h3::prefs.hdmi );
+        printf( "h3: %s: %lu ms, memory left %lu KB, SRAM free %u KB\n", there ? "the sounds" : "no sounds on the card", static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ),
+                static_cast<uint32_t>( frank_psram_free() / 1024 ), static_cast<unsigned>( frank_sram_free() / 1024 ) );
+    }
+
     /* HoMM3's main menu, till Quit; the start screen is gone after it */
     void playHeroes3()
     {
@@ -2057,6 +2112,7 @@ namespace
         settings.game = 3;
         settingsSave();
         h3::startDrop();
+        soundBegin();
         for ( ;; ) {
             screenPointer( false );
             while ( again || goesOn ) { /* the list of scenarios, or a game goes on */
@@ -2082,8 +2138,10 @@ namespace
                         to = MAIN_MENU;
                     }
                 }
-                if ( to == QUIT )
+                if ( to == QUIT ) {
+                    h3::musicStop();
                     return;
+                }
                 if ( to == OVER )
                     theEnd();
             }
@@ -2097,6 +2155,7 @@ namespace
             screenPalette( black );
             h3::menuDraw( h3screen, item, false );
             screenPalette( h3::palette );
+            h3::musicPlay( "MainMenu" );
             printf( "h3: the main menu: %lu ms\n", static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ) );
             if ( trouble[0] ) {
                 menuAsk( "Heroes III", trouble );
@@ -2109,7 +2168,7 @@ namespace
                 if ( input.moved && under >= 0 && armed < 0 )
                     item = under;
                 if ( input.click && under >= 0 )
-                    item = armed = under;
+                    item = armed = under, h3::buttonSound();
                 else if ( armed >= 0 && !input.held ) { /* let go: on the button it counts */
                     go = under == armed;
                     armed = -1;
@@ -2153,6 +2212,7 @@ namespace
                     break;
                 default:
                     h3::menuDrop();
+                    h3::musicStop();
                     return;
                 }
             }
@@ -2170,7 +2230,7 @@ namespace
         screenPalette( rgb );
         static const char * const text[] = { "HEROES " FW_VERSION " " FW_BOARD, "", nullptr, "", "Copy from the original games:", "", "Heroes II: DATA/HEROES2.AGG",
                                              "  to /heroes2/data", " MAPS/*.* to /heroes2/maps", "", "Heroes III: Data/H3sprite.lod,", "  Data/H3bitmap.lod to /heroes3/data",
-                                             " Maps/*.h3m to /heroes3/maps" };
+                                             " Maps/*.h3m to /heroes3/maps", "  Data/Heroes3.snd to /heroes3/data", " Mp3/*.mp3 to /heroes3/mp3" };
         int y = 0;
         for ( const char * s : text )
             screenText( 0, y++, s ? s : card ? "no games on the card" : "no card", y <= 1 ? 1 : 255 );

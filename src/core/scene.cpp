@@ -245,6 +245,89 @@ namespace h3
                 swapSync();
         }
 
+        /* The water, the lava and three of the rivers flow: some of their colours take each other's places in turn. In a scaled
+         * picture of mixed colours the hardware's palette cannot do it: the tiles' luts change, and what is seen
+         * of them is drawn anew, a few rows of tiles at a time. Each row of the map has its own moment for that, so
+         * what is drawn there in between fits to it */
+        struct Flow
+        {
+            uint8_t from[3], count[3]; /* the ranges of the colours */
+            Sprite * s;
+            uint8_t phase; /* in the lut now */
+            uint8_t base[3][14];
+        };
+        constexpr int FLOWS = 5, FLOW_MS = 180, FLOW_ROWS = 2, FLOW_ROUND = 252; /* after so many all are where they were */
+        Flow flow[FLOWS] = { { { 229, 242, 0 }, { 12, 12, 0 }, nullptr, 0, {} }, { { 246, 0, 0 }, { 9, 0, 0 }, nullptr, 0, {} }, { { 183, 195, 0 }, { 12, 6, 0 }, nullptr, 0, {} },
+                             { { 228, 183, 240 }, { 12, 6, 6 }, nullptr, 0, {} }, { { 240, 0, 0 }, { 9, 0, 0 }, nullptr, 0, {} } };
+        uint8_t flowOf[256] H3_COLD; /* by the map's rows */
+        uint8_t flowPhase;
+        int flowRow; /* the next one of those seen */
+        uint32_t flowSince;
+        inline int flowTile( const uint8_t terrain ) /* which Flow; -1 */
+        {
+            return terrain == 8 ? 0 : terrain == 7 ? 1 : -1;
+        }
+        inline int flowRiver( const uint8_t river )
+        {
+            return river == 1 ? 2 : river == 3 ? 3 : river == 4 ? 4 : -1;
+        }
+        void flowBegin() /* the luts are there */
+        {
+            for ( Flow & f : flow ) {
+                f.phase = 0;
+                for ( int k = 0; k < 3 && f.s; ++k )
+                    memcpy( f.base[k], f.s->lut + f.from[k], f.count[k] );
+            }
+            memset( flowOf, 0, sizeof flowOf );
+            flowPhase = 0;
+            flowRow = 0;
+            flowSince = 0;
+        }
+        void flowTo( Flow & f, const uint8_t phase )
+        {
+            if ( f.phase == phase || !f.s )
+                return;
+            f.phase = phase;
+            for ( int k = 0; k < 3; ++k )
+                for ( int i = 0; i < f.count[k]; ++i )
+                    f.s->lut[f.from[k] + ( i + phase ) % f.count[k]] = f.base[k][i];
+        }
+        void touchMap( int left, int top, int right, int bottom );
+        int edgeOf( int x, int y );
+        void flowStep()
+        {
+            if ( clockMs - flowSince > 4 * FLOW_MS ) /* something else was on the screen */
+                flowSince = clockMs - FLOW_MS;
+            const int top = std::max( 0, camY >> 5 ), rows = MAP_H / 32 + 2;
+            const bool some = darkness && edges;
+            for ( ;; ) { /* all that is due at this moment, so that a second picture of it is the same */
+                const int due = static_cast<int>( ( clockMs - flowSince ) * rows / FLOW_MS );
+                while ( flowRow < rows && flowRow + FLOW_ROWS <= due + 1 )
+                    for ( int k = 0; k < FLOW_ROWS; ++k, ++flowRow ) {
+                        const int y = top + flowRow, right = std::min( ( camX + MAP_W ) >> 5, theMap.size - 1 );
+                        if ( flowRow >= rows || y >= theMap.size )
+                            continue;
+                        flowOf[y] = flowPhase;
+                        const auto flows = [=]( const int x ) { /* under the ragged edge of the dark it is seen too */
+                            const Tile & t = theMap.at( x, y, camZ );
+                            return ( flowTile( t.terrain ) >= 0 || flowRiver( t.river ) >= 0 ) && !( some && edgeOf( x, y ) == 255 );
+                        };
+                        for ( int x = std::max( 0, camX >> 5 ); x <= right; ++x ) {
+                            const int from = x;
+                            while ( x <= right && flows( x ) )
+                                ++x;
+                            if ( x > from )
+                                touchMap( from * 32 - camX + MAP_X, y * 32 - camY + MAP_Y, x * 32 - camX + MAP_X, ( y + 1 ) * 32 - camY + MAP_Y );
+                        }
+                    }
+                if ( clockMs - flowSince < FLOW_MS || flowRow < rows )
+                    break;
+                flowSince += FLOW_MS;
+                flowRow = 0;
+                flowPhase = static_cast<uint8_t>( ( flowPhase + 1 ) % FLOW_ROUND );
+            }
+        }
+
         bool loadAdventure( const Archives & a, const char * mapFile )
         {
             if ( !theMap.load( mapFile ) )
@@ -274,6 +357,10 @@ namespace h3
             for ( int i = 1; i < 5; ++i )
                 if ( river[i] )
                     rivers[i] = spriteLoad( a.sprites, RIVERS[i] );
+            Sprite * const flowing[FLOWS] = { used[8] ? terrain[8] : nullptr, used[7] ? terrain[7] : nullptr, rivers[1], rivers[3], rivers[4] };
+            for ( int i = 0; i < FLOWS; ++i )
+                if ( ( flow[i].s = flowing[i] ) )
+                    flow[i].s->flows = true;
             pits = false;
             for ( int i = 0; i < theMap.things && !pits; ++i )
                 pits = theMap.kind[theMap.thing[i].kind].id == 57 || theMap.kind[theMap.thing[i].kind].id == 36;
@@ -705,6 +792,7 @@ namespace h3
             if ( shrinking )
                 return;
             placeActors();
+            flowStep();
             touchGame();
             panelStep( camZ );
         }
@@ -730,6 +818,10 @@ namespace h3
                     if ( black( x, y ) )
                         continue;
                     const Tile & t = theMap.at( x, y, camZ );
+                    if ( const int f = flowTile( t.terrain ); f >= 0 )
+                        flowTo( flow[f], shrinking ? 0 : flowOf[y] );
+                    if ( const int f = flowRiver( t.river ); f >= 0 )
+                        flowTo( flow[f], shrinking ? 0 : flowOf[y] );
                     drawTile( b, terrain[t.terrain % 10], t.view, x * 32 - ox, y * 32 - oy, t.mirror );
                     if ( t.river )
                         drawTile( b, rivers[t.river % 5], t.riverDir, x * 32 - ox, y * 32 - oy, t.mirror >> 2 );
@@ -896,6 +988,8 @@ namespace h3
             s = nullptr;
         for ( Sprite *& s : roads )
             s = nullptr;
+        for ( Flow & f : flow )
+            f.s = nullptr;
         for ( Sprite *& s : rivers )
             s = nullptr;
         spritesDrop();
@@ -942,8 +1036,10 @@ namespace h3
         stats.remapUs += nowUs() - t2;
         clockMs = 0;
         now = s;
-        if ( s == ADVENTURE )
+        if ( s == ADVENTURE ) {
             makeMini();
+            flowBegin();
+        }
         return true;
     }
 

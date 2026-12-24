@@ -4,6 +4,7 @@
  */
 #include "stall.h"
 
+#include "cues.h"
 #include "doll.h"
 #include "panel.h"
 #include "split.h"
@@ -1587,6 +1588,7 @@ namespace h3
         if ( down && at ) {
             if ( at->works ) {
                 t.armed = at->act;
+                buttonSound();
                 t.inside = true;
                 touch( at->x, at->y, at->s->fullW, at->s->fullH );
             }

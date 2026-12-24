@@ -12,6 +12,7 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "cues.h"
 #include "panel.h"
 
 namespace h3
@@ -223,6 +224,8 @@ namespace h3
             Spot spot[SPOTS];     /* as they are to be seen now */
             int spots;
             uint32_t pause; /* before the next one goes */
+            uint32_t steps; /* the sound of the one who goes, 0 */
+            bool spoken;    /* the spell was heard */
             bool idle, wasIdle;
             Aim aim;
             int mouseX, mouseY;
@@ -668,6 +671,7 @@ namespace h3
             if ( open == t.open_ )
                 return;
             t.open_ = open;
+            soundPlay( "DRAWBRG" );
             touchWall( THE_GATE );
         }
 
@@ -799,6 +803,7 @@ namespace h3
                 if ( l.what == TOLD_CHARM )
                     continue;
                 if ( l.what == TOLD_RESIST ) {
+                    soundPlay( "MAGICRES" );
                     say( l.sum ? "The %s reflect the spell!" : "The %s resist the spell!", nameOf( l.whom, l.many ) );
                     continue;
                 }
@@ -820,11 +825,13 @@ namespace h3
                 const Group * g;
                 if ( !l.many ) {
                     a.dead = true;
+                    creatureSound( t.fight.f[l.whom].who, SOUND_KILLED );
                     play( a, DEATH, FRAME_MS + 15 );
                     g = groupOf( a, DEATH );
                 }
                 else {
                     const int id = !shot && t.fight.f[l.whom].defends && groupOf( a, GUARD ) ? GUARD : HIT;
+                    creatureSound( t.fight.f[l.whom].who, id == GUARD ? SOUND_DEFEND : SOUND_WINCE );
                     play( a, id, FRAME_MS );
                     g = groupOf( a, id );
                 }
@@ -1000,8 +1007,12 @@ namespace h3
                 if ( begins ) {
                     if ( x1 != x0 )
                         a->left = x1 < x0;
-                    if ( a->group != MOVING )
+                    if ( a->group != MOVING ) {
                         play( *a, MOVING, 100, false );
+                        creatureSound( t.fight.f[l.who].who, SOUND_START );
+                    }
+                    if ( !t.steps )
+                        t.steps = creatureSound( t.fight.f[l.who].who, SOUND_MOVE, true );
                 }
                 const int dx = x1 - x0, dy = y1 - y0;
                 const uint32_t took = fly ? static_cast<uint32_t>( std::max( 150.0, std::sqrt( double( dx * dx + dy * dy ) ) * a->walk / 50 ) ) : a->walk * 5 / 2;
@@ -1020,6 +1031,9 @@ namespace h3
                 a->is.many = l.many;
                 const Tell * const n = next();
                 if ( !n || n->who != l.who || n->what != l.what ) {
+                    soundStop( t.steps );
+                    t.steps = 0;
+                    creatureSound( t.fight.f[l.who].who, SOUND_END );
                     a->left = t.fight.f[l.who].side == 1;
                     hold( *a );
                     t.at = 0;
@@ -1048,6 +1062,10 @@ namespace h3
                         id = ATTACK + 1;
                     play( *a, id, shot ? std::max( 40, FRAME_MS * a->attack / 100 ) : FRAME_MS );
                     const int n = g ? g->count : 1;
+                    if ( tower )
+                        soundPlay( "KEEPSHOT" );
+                    else
+                        creatureSound( t.fight.f[l.who].who, shot ? SOUND_SHOOT : SOUND_ATTACK );
                     t.hitAt = static_cast<uint32_t>( a->each * ( shot ? std::min<int>( a->climax ? a->climax : n / 2, n - 1 ) : n / 2 ) );
                     t.end = static_cast<uint32_t>( a->each * n );
                     t.hit = false;
@@ -1092,6 +1110,7 @@ namespace h3
                 corner( l.to, x, y );
                 if ( begins ) {
                     const Group * const g = groupOf( *a, SHOT + 1 );
+                    creatureSound( t.fight.f[l.who].who, SOUND_SHOOT );
                     play( *a, SHOT + 1, engine ? 80 : std::max( 40, FRAME_MS * a->attack / 100 ) );
                     const int n = g ? g->count : 1;
                     t.hitAt = static_cast<uint32_t>( a->each * ( engine ? 3 : std::min<int>( a->climax ? a->climax : n / 2, n - 1 ) ) );
@@ -1117,6 +1136,7 @@ namespace h3
                     t.shot.on = false;
                     t.hit = true;
                     boom( l, t.at );
+                    soundPlay( l.sum ? "WALLHIT" : "WALLMISS" );
                     t.end = std::max<uint32_t>( t.end, t.at + 60 * ( l.sum ? t.boom : t.dust )->frames );
                     say( !l.sum ? "The shot does no harm to the walls" : l.killed ? "%s is damaged" : "%s is destroyed!", partName( l.from ) );
                 }
@@ -1145,15 +1165,19 @@ namespace h3
             case TOLD_DRAIN:
                 if ( begins ) {
                     a->is.many = l.many;
+                    soundPlay( "DRAINLIF" );
                     say( "%s drain %d life%s", nameOf( l.who, l.many ), l.sum, l.killed ? ", and some rise from the dead" : "" );
                 }
                 break;
             case TOLD_HEAL:
-                if ( begins )
+                if ( begins ) {
+                    soundPlay( "REGENER" );
                     say( "%s regenerate %d of life", nameOf( l.who, l.many ), l.sum );
+                }
                 break;
             case TOLD_TENT:
                 if ( begins ) {
+                    soundPlay( "REGENER" );
                     say( "The %s heals the %s of %d damage", nameOf( l.who, 1 ), nameOf( l.whom, l.many ), l.sum );
                     int x, y;
                     corner( l.to, x, y );
@@ -1179,6 +1203,7 @@ namespace h3
             case TOLD_DEATH_BLOW:
                 if ( begins ) {
                     const char * const n = nameOf( l.who, l.many );
+                    soundPlay( l.what == TOLD_MORALE ? "GOODMRLE" : l.what == TOLD_FREEZE ? "BADMRLE" : l.what == TOLD_LUCK ? "GOODLUCK" : "DEATHBLO" );
                     if ( l.what == TOLD_MORALE )
                         say( "High morale enables the %s to attack again", n );
                     else if ( l.what == TOLD_FREEZE )
@@ -1212,7 +1237,7 @@ namespace h3
                         say( "%s %s %s on the %s", name, verb, worldSpell( l.sum ).name, nameOf( j, 2 ) );
                     else
                         say( "%s %s %s", name, verb, worldSpell( l.sum ).name );
-                    t.hit = false;
+                    t.hit = t.spoken = false;
                     t.end = THROWS;
                     if ( t.flies && l.to < HEXES ) {
                         int x, y;
@@ -1226,6 +1251,10 @@ namespace h3
                     for ( int i = 0; i < t.flashes; ++i )
                         t.end = std::max<uint32_t>( t.end, t.flash[i].from + ( t.flash[i].s->frames == 1 ? 350 : t.flash[i].each * t.flash[i].s->frames ) );
                     t.end = std::max( t.end, t.hitAt + 200 );
+                }
+                if ( !t.spoken && t.at >= THROWS ) {
+                    t.spoken = true;
+                    spellSound( l.sum );
                 }
                 if ( t.shot.on ) {
                     touchShot();
@@ -1264,6 +1293,8 @@ namespace h3
                         say( words[l.sum - SPELLS], nameOf( l.whom, 2 ) );
                     else
                         say( "%s cast%s %s on the %s", nameOf( l.who, t.actor[l.who].is.many ), t.actor[l.who].is.many == 1 ? "s" : "", worldSpell( l.sum ).name, nameOf( l.whom, 2 ) );
+                    if ( const Tell * const n = next(); !n || n->what != TOLD_RESIST )
+                        spellSound( l.sum );
                     onEach( t.omen[l.sum], l.sum == THUNDERBOLT || ( l.sum < SPELLS && SIGHTS[l.sum - QUICKSAND].low ), 0, 0 );
                     t.end = std::max<uint32_t>( 300, hits( false ) );
                     for ( int i = 0; i < t.flashes; ++i )
@@ -1278,11 +1309,15 @@ namespace h3
                 break;
             case TOLD_LEECH:
                 if ( begins )
+                    soundPlay( "MANADRAI" );
+                if ( begins )
                     say( l.killed ? "%s give%s their hero %d of the enemy's spell points" : "%s drain%s %d spell points of the enemy's hero", nameOf( l.who, l.many ), l.many == 1 ? "s" : "", l.sum );
                 if ( t.at < 300 )
                     return false;
                 break;
             case TOLD_FEAR:
+                if ( begins )
+                    soundPlay( "FEAR" );
                 if ( begins )
                     say( "The %s %s frozen with fear of the dragon", nameOf( l.who, l.many ), l.many == 1 ? "is" : "are" );
                 if ( t.at < 600 )
@@ -1292,6 +1327,8 @@ namespace h3
                 if ( begins ) {
                     say( !l.sum ? t.fight.siege.type == 3 ? "The %s come into the lava" : "The %s come into the moat" : l.sum == QUICKSAND ? "The %s sink into the quicksand" : l.sum == LAND_MINE ? "The %s step on a land mine!" : "The %s are burnt by the wall of fire", nameOf( l.who, 2 ) );
                     put( l.who, l.to );
+                    if ( l.sum )
+                        soundPlay( l.sum == QUICKSAND ? "QUIKSAND" : l.sum == LAND_MINE ? "LANDKILL" : "FIREWALL" );
                     if ( l.sum == LAND_MINE )
                         flashAt( t.blast, l.to, 0, true, 0 );
                     t.end = std::max<uint32_t>( 300, l.sum == QUICKSAND ? 0 : hits( false ) );
@@ -1675,6 +1712,7 @@ namespace h3
                 if ( f.f[i].side != f.winner )
                     t.experience += f.f[i].guest ? 0 : ( f.f[i].was - f.f[i].many + f.f[i].risen ) * worldCreature( f.f[i].who ).hp;
             const bool won = f.winner == t.me;
+            cuesFought( won ? ( t.me && f.siege.fort ? "Defend Castle" : "Win Battle" ) : f.sold ? "Surrender Battle" : f.fled ? "Retreat Battle" : t.me && f.siege.fort ? "LoseCastle" : "LoseCombat" );
             const char * const name = t.me ? t.right : t.left;
             t.experience = won && t.own ? worldLearnt( *t.own, t.experience ) : 0;
             t.raised = { NOBODY, 0 };
@@ -2094,6 +2132,7 @@ namespace h3
         if ( !t.open )
             return;
         sceneCover( t.cover );
+        soundStopAll();
         spellDrop();
         for ( Image * i : { &t.back, &t.result, &t.bar, &t.plate, &t.good, &t.ill, &t.face, &t.faceTheir } )
             i->drop();
@@ -2236,6 +2275,7 @@ namespace h3
         aim();
         if ( click && under >= 0 ) {
             t.armed = under;
+            buttonSound();
             look();
         }
         else if ( click && t.spell && battleWaits() ) {

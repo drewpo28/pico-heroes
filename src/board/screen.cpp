@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "font5x7.h"
+#include "speaker.h"
 #include "frank/platform.h"
 #include "frank/video.h"
 #include "pico/stdlib.h"
@@ -103,6 +104,7 @@ namespace
         else if ( write && now - writeUs > ICON_HOLD_US )
             write = false;
         iconLit = !iconOn ? 0 : write ? 2 : read ? 1 : 0;
+        speakerPump();
     }
 
     void __not_in_flash_func( core1 )()

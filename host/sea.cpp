@@ -836,6 +836,42 @@ namespace
         }
         printf( "%d magic grounds: tiles cursed %d, of magic %d\n", n, cursed, plains );
     }
+    /* the water, the lava and the rivers move: what is drawn in pieces is what is drawn at once, while the view goes about, too */
+    void flowing()
+    {
+        const int s = map().size;
+        int seen = 0, moved = 0;
+        for ( int tries = 0; tries < 400 && seen < 6; ++tries ) {
+            const int x = roll( s ), y = roll( s ), z = roll( map().levels );
+            const Tile & t = map().at( x, y, z );
+            if ( ( t.terrain != WATER && t.terrain != 7 && t.river != 1 && t.river < 3 ) || !worldSeen( x, y, z ) )
+                continue;
+            ++seen;
+            viewSet( x * 32 - 297, y * 32 - 273, z );
+            screenStep( 8 );
+            show();
+            static uint8_t first[sizeof out];
+            memcpy( first, out, sizeof out );
+            for ( int i = 0; i < 60; ++i ) {
+                screenStep( static_cast<uint32_t>( 8 + roll( 40 ) ) );
+                if ( i > 30 )
+                    viewMove( roll( 41 ) - 20, roll( 41 ) - 20 );
+                if ( i % 4 == 3 || i > 45 )
+                    same( "what flows", i );
+                else
+                    show();
+                if ( i == 30 ) {
+                    int n = 0;
+                    for ( int v = -64; v < 64; ++v ) /* a tree or a rock may stand on the tile itself */
+                        for ( int u = -64; u < 64; ++u )
+                            n += first[( 240 + v ) * OUT_W + 245 + u] != out[( 240 + v ) * OUT_W + 245 + u];
+                    moved += n > 8;
+                }
+            }
+        }
+        printf( "%d views of what flows, %d moved\n", seen, moved );
+        check( !seen || moved, "it flows", seen, moved );
+    }
 }
 
 int main( int argc, char ** argv )
@@ -858,7 +894,7 @@ int main( int argc, char ** argv )
     {
         void ( *run )();
         const char * name;
-    } parts[] = { { views, "views" }, { uncover, "uncovered" }, { boatsOfMap, "boats" }, { floating, "floating" }, { someTrips, "ways" }, { spells, "spells" }, { harbours, "harbours" }, { magicGround, "grounds" } };
+    } parts[] = { { views, "views" }, { uncover, "uncovered" }, { flowing, "flow" }, { boatsOfMap, "boats" }, { floating, "floating" }, { someTrips, "ways" }, { spells, "spells" }, { harbours, "harbours" }, { magicGround, "grounds" } };
     for ( const auto & p : parts ) { /* the views before all is seen */
         const auto from = std::chrono::steady_clock::now();
         p.run();

@@ -217,7 +217,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    garrison, at the start and weekly: a stand-in until there is a computer player.
    Not there: the computer casts nothing (nor does it for the player), Bloodlust has no picture, what creatures cast (stone
    gaze, curse, poison, blindness, the phoenix...), heroes' specialities and artifacts in the numbers,
-   surrender, creatures that join or flee (all since stages 4, 10 and 11), sound.
+   surrender, creatures that join or flee (all since stages 4, 10 and 11), sound (12).
    Levels and secondary skills (`world`; the hero's screen and the level's window are `hero`, in the map's palette): the experience of
    battles and places, the levels by the original's table up to 74, a primary skill and two secondary ones to choose from by the
    chances of the hero's class (`heroes.inc`), wisdom and a school of magic at the latest after so many levels. The map's own skills,
@@ -249,7 +249,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    healing, a machine lost, the factory, the yard, two bolts, the enemy's tactics.
    On the PC `h3battle` puts machines and tactics into its battles and sieges, `h3town` buys at the smith's, `h3levels` opens the window of
    every kind of place and the factory (39 maps, nothing wrong).
-   Not there: machines handed from hero to hero, the ammo cart's and the tent's own sounds.
+   Not there: machines handed from hero to hero, the ammo cart's and the tent's own sounds (12).
    Saved games (`save.h`, the end of `world.cpp`): a head (the map's own head, day, difficulty, player, time), then pieces named STAT HERO OFFR
    TOWN THNG BEEN KIND, each with the size of one element, and a CRC-32 of it all. Hero, Town, Thing and State may only grow at the end: then
    old files still load, the new fields are zero. The map itself is not in the file, it must be on the card. 32-66 KB.
@@ -262,7 +262,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    (1.7-1.8 s), written over, deleted, begun anew, back to the choice of games. NOT hw-tested: other boards, a full card, the power cut
    while it writes, a game saved with several heroes and towns after battles (on the PC it is).
    On the PC `h3save` saves, loads, saves again and plays on both ways, and offers it 60 spoiled files (40 maps, nothing wrong).
-   Not there: the original's settings of speed and sound in System Options.
+   Not there: the original's settings of speed and sound in System Options (12, done).
    The boards' consoles are UART ones or none at all: the USB port is always for the mouse and keys (`-usb` and `-uart` of build.sh are gone).
 4. **Artifacts** (`arts` the table and the rules, `arts.inc` made by `tools/arts.py` out of VCMI's files; `doll` the figure with the backpack,
    shared by the hero's screen and the meeting). **Done.** On the ground, guarded, for a price and with a monster's treasure, the map's own on its heroes;
@@ -332,7 +332,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    second (a frame takes 70-105 ms, so there is little to spare; once 0.43 s, where the round begins), the ending without films, a name, the table (0.7 s to open) after a
    restart, its reset, a battle with an enemy hero played by the computer for both, a new and an older saved game. NOT hw-tested: `VIDEO.VID` itself, the other
    conditions, other boards.
-   Not there: the sound of the films (12).
+   Not there: the sound of the films (12, done).
 9. **The sea**. **Done** (`world`, `stall`, `town`). Boats of the three kinds of heroes, boarding and landing for all of the day's points, ways at sea; shipyards on the
    map and in towns (1000 gold, 10 wood; `H` in a town), whirlpools (half of the weakest stack is lost), what floats, survivors, mermaids, sirens, buoys, lighthouses, wrecks
    with their guards, battles on ships, Navigation and the artifacts for the sea.
@@ -397,7 +397,25 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     academy with the level after it, the merchants with both sides (0.23 s), the empty portal. RAM 94.24 % on DV.
     NOT hw-tested: the other buildings, a deal, the gate, the weeks' texts, what creatures cast, other boards (they build).
     Not there: the wandering creatures of a "month of"; the level a hero gains in a town is told when one leaves it.
-12. **Sound and music**, the animated water and lava.
+12. **Sound and music**. **Done** (`sound`, `mp3`, `cues`, `prefs`, `film`; `speaker` on the board). All is 22050 Hz: the sounds out of
+    `Heroes3.snd` and `H3ab_ahd.snd` (PCM and ADPCM), the music out of `/heroes3/mp3` by a decoder of our own that makes half the rate at once. Core 0 reads the card
+    (`soundFeed`: 320 KB for the sounds, 64 KB for the music's file), core 1 decodes and mixes when the picture leaves it time (`speakerPump`). The output is the board's own (I2S) or HDMI
+    (44100 Hz), chosen in System Options or in the board's settings, without a restart. Without the files the game goes on in silence.
+    When what sounds (`cues.cpp`, the names by VCMI: `tools/sounds.py` makes `sounds.inc`): a tune for each ground, the others' turn, each town, battles with their openings and ends,
+    the menu; steps, what stands within three tiles of the hero, the sea; places, treasures, windows' buttons, the day's beginning, a new building, digging; in battles all creatures, spells,
+    machines, walls and the gate. The films have their own sound now.
+    **System Options** are the original's window: speeds of the heroes and of the map, music, sounds, the reminder at the day's end, buildings outlined; beside them the output and the board's settings.
+    **Water, lava and rivers flow**: the colours that the original turns in its palette (`Flow` in `scene.cpp`). In a scaled picture of mixed colours a palette cannot do that, so the tiles'
+    tables turn and what is seen of them is drawn anew, two rows of tiles at a time, all in 180 ms.
+    On the PC: `h3sound` (new) plays all 978 sounds and a tune left and gone on with, names what is missing; the films' sound is the same as ffmpeg's; `h3sea` compares what flows with a whole new picture;
+    all the others as before (`h3town` 10 maps, `h3sea` 32, 74 battles), nothing wrong; the new parts, saves and battles under the sanitizers too.
+    hw-confirmed 2026-12-24 (DV, 504 MHz, by the counters and pictures, nobody has listened yet): music on the map, in a town and in a battle with its sounds and its end, through I2S and HDMI,
+    changed over in System Options while it plays and kept over a restart; 14-15 % of core 1 with I2S, 18-19 % with HDMI on the map, late at most once in 10 s and only at a change or a load,
+    the music never; the longest reading 35 ms; 124 FPS, 2.5 ms a frame with the water flowing (2.0 before it).
+    NOT hw-tested: 252 MHz, the films' sound, the other settings of the window, the steps and the enemies' turns by ear, other boards (they build; Z0 is the tightest, 96.42 % of the SRAM).
+    **Next in the queue** (drew, 2026-12-24): **all windows of our own become the original's**: the leather `diboxbck.pcx`, the frame `dialgbox.def`, the game's fonts and buttons, as `ask` has them.
+    Ours are all that go through `core/dialog.cpp` (drawn by `paint`): the questions `sure()` (restart, main menu, quit, a game written over or deleted), the messages, the board's settings with their
+    questions about clocks, the loading notice, the kingdom's list of towns (its real window is 13's). On the start page without HoMM3's files on the card there is nothing to draw them with, there ours stay.
 13. Overview of the kingdom, puzzle, quest log, thieves' guild; advanced options, several persons by turns at one board; campaigns; random maps.
 
 ### Against VCMI, point by point
@@ -442,4 +460,3 @@ Known to be wrong: the Stronghold's hall has four boxes in its second row where 
 three, black shows between them; in 5 maps a kept picture differs in h3host's 1000 steps
 (Middletown, The Mandate of Heaven, Noahs Ark, Rebellion, one more), and in some more at the hero himself after
 thousands of steps (Fort Noxis, Island of Fire, The Newcomers).
-Left for later: water and lava by palette cycling.

@@ -9,10 +9,13 @@
 #include <cstring>
 #include <strings.h>
 
+#include "sound.h"
+
 namespace h3
 {
     namespace
     {
+        constexpr uint32_t PIPE = 128 * 1024; /* the first frame brings more than a second of sound */
         constexpr uint32_t BRANCH = 1u << 31, LAST = 1u << 30, HEAD = 104;
         enum
         {
@@ -237,6 +240,12 @@ namespace h3
             lastError = "no memory for the film";
             return false;
         }
+        /* the first track: the rate and what it is: 0x40 there, 0x80 packed, 0x20 of 16 bits, 0x10 stereo; without it the film is silent */
+        const uint32_t track = le32( e + 72 );
+        if ( good && ( track >> 28 & 7 ) == 7 && !( track >> 26 & 3 ) && ( track & 0xFFFFFF ) == SOUND_RATE && ( _pipe.ring = static_cast<uint8_t *>( bigAlloc( PIPE ) ) ) ) {
+            _pipe.size = PIPE;
+            _packed = track >> 31;
+        }
         return good;
     }
 
@@ -245,6 +254,12 @@ namespace h3
         if ( _file )
             fileClose( _file );
         _file = nullptr;
+        if ( _pipe.ring )
+            soundFilm( nullptr );
+        bigFree( _pipe.ring );
+        _pipe.ring = nullptr;
+        _pipe.size = 0;
+        _pipe.put = _pipe.got = 0;
         for ( Tree & t : _tree ) {
             bigFree( t.node );
             bigFree( t.quick );
@@ -258,7 +273,7 @@ namespace h3
         _size = nullptr;
         _room = 0;
         _at = w = h = frames = 0;
-        _round = _around = false;
+        _round = _around = _heard = false;
     }
 
     bool Film::next()
@@ -316,13 +331,73 @@ namespace h3
             p = stop;
             fresh = memcmp( old, rgb, sizeof old ); /* a round of the loop has the same ones */
         }
+        if ( _pipe.size && !_heard && _at > 1 ) { /* with the second picture: the first one is made ready long before it is seen */
+            _heard = true;
+            soundFilm( &_pipe );
+        }
         for ( int i = 1; i < 8; ++i ) /* the sound */
             if ( type >> i & 1 ) {
                 if ( end - p < 4 || le32( p ) > static_cast<uint32_t>( end - p ) || le32( p ) < 4 )
                     return false;
+                if ( i == 1 && _pipe.size )
+                    heard( p + 4, le32( p ) - 4 );
                 p += le32( p );
             }
         return p == end || picture( p, static_cast<uint32_t>( end - p ) );
+    }
+
+    /* a frame's sound: differences, each byte of them in a tree of its own */
+    void Film::heard( const uint8_t * p, uint32_t n )
+    {
+        uint32_t put = _pipe.put.load();
+        const auto out = [&]( const int v ) {
+            _pipe.ring[put & ( PIPE - 1 )] = static_cast<uint8_t>( v );
+            _pipe.ring[( put + 1 ) & ( PIPE - 1 )] = static_cast<uint8_t>( v >> 8 );
+            put += 2;
+        };
+        if ( !_packed ) {
+            if ( n > _pipe.room() )
+                return;
+            for ( uint32_t i = 0; i + 4 <= n; i += 2 )
+                out( p[i] | p[i + 1] << 8 );
+            _pipe.put.store( put & ~3u, std::memory_order_release );
+            return;
+        }
+        if ( n < 4 )
+            return;
+        const uint32_t samples = le32( p ) / 2;
+        Bits b = { p + 4, p + n };
+        if ( samples * 2 > _pipe.room() || samples < 2 || samples & 1 || !b.get( 1 ) || !b.get( 1 ) || !b.get( 1 ) ) /* there is some; stereo; 16 bits */
+            return;
+        struct Bytes
+        {
+            uint16_t node[512];
+            uint32_t size;
+        };
+        static Bytes tree[4] H3_COLD;
+        for ( Bytes & t : tree ) {
+            t.node[0] = 0;
+            if ( ( b.get( 1 ) && !growTree<uint16_t>( t.node, 511, t.size, 0x8000, b, [&b] { return static_cast<uint16_t>( b.get( 8 ) ); } ) ) || b.get( 1 ) )
+                return;
+        }
+        const auto byte = [&b]( const Bytes & t ) {
+            uint32_t i = 0;
+            while ( t.node[i] & 0x8000 )
+                i = b.get( 1 ) ? t.node[i] & 0x7FFF : i + 1;
+            return static_cast<int>( t.node[i] );
+        };
+        int side[2];
+        for ( const int k : { 1, 0 } ) {
+            side[k] = static_cast<int>( b.get( 8 ) ) << 8;
+            side[k] |= static_cast<int>( b.get( 8 ) );
+        }
+        out( side[0] );
+        out( side[1] );
+        for ( uint32_t i = 2; i < samples && b.right(); ++i ) {
+            const int low = byte( tree[2 * ( i & 1 )] );
+            out( side[i & 1] += low | byte( tree[2 * ( i & 1 ) + 1] ) << 8 );
+        }
+        _pipe.put.store( put & ~3u, std::memory_order_release );
     }
 
     bool Film::picture( const uint8_t * const p, const uint32_t n )

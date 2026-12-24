@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "box.h"
+#include "cues.h"
 
 namespace h3
 {
@@ -232,6 +233,8 @@ namespace h3
             if ( t.armed != NO_BUTTON )
                 look();
             t.armed = under;
+            if ( under != NO_BUTTON )
+                buttonSound();
             t.inside = under != NO_BUTTON;
             if ( t.inside )
                 look();

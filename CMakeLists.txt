@@ -47,12 +47,12 @@ file(GLOB H3_CORE CONFIGURE_DEPENDS src/core/*.cpp src/board/*.cpp src/two/*.cpp
 function(h3_firmware target name main)
     add_executable(${target} ${main} ${ARGN} ${H3_CORE})
     target_compile_definitions(${target} PRIVATE FW_NAME="${name}" FW_VERSION="${PORT_VERSION}" FW_BOARD="${FRANK_BOARD}" FW_BOARD_NAME="${BOARD_NAME}"
-        H3_FAST=__not_in_flash_func "H3_COLD=__attribute__((section(\".psram_bss\")))" FRANK_CORE1_STACK=4096)
+        H3_FAST=__not_in_flash_func "H3_COLD=__attribute__((section(\".psram_bss\")))" FRANK_CORE1_STACK=4096 FRANK_AUDIO_RING=1024 FRANK_AUDIO_DMA_FRAMES=128)
     if(FRANK_BOARD STREQUAL "Z0")   # its USB host over PIO takes more SRAM
         target_compile_definitions(${target} PRIVATE H3_BAND_H=10)
     endif()
     target_compile_options(${target} PRIVATE -O2 $<$<COMPILE_LANGUAGE:CXX>:-include pico.h>)
-    target_link_libraries(${target} zlib frank_video frank_storage frank_input hardware_flash)
+    target_link_libraries(${target} zlib frank_video frank_audio frank_storage frank_input hardware_flash)
     target_link_options(${target} PRIVATE LINKER:--defsym=__dso_handle=0)   # murr-sdk's linker script lacks it
     frank_firmware(${target} NAME ${name})
     # HoMM2's image begins there (src/two/two.h)

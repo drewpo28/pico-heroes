@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "cues.h"
 #include "film.h"
 #include "paint.h"
 
@@ -369,6 +370,8 @@ namespace h3
                 return ask();
             touchButton( t.armed );
             t.armed = under;
+            if ( under >= 0 )
+                buttonSound();
             t.inside = under >= 0;
             touchButton( under );
         }

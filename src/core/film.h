@@ -1,10 +1,11 @@
 /*
- * pico-heroes3 - the original's films (Smacker), pictures only: a file of its own in the folder of the archives, or one in VIDEO.VID.
+ * pico-heroes3 - the original's films (Smacker): a file of its own in the folder of the archives, or one in VIDEO.VID.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once
 
 #include "h3.h"
+#include "mp3.h"
 
 namespace h3
 {
@@ -27,6 +28,7 @@ namespace h3
                 _at = 0;
         }
         void drop();
+        const Pipe & sound() const { return _pipe; } /* size 0: it has none that this can play */
 
     private:
         struct Tree
@@ -46,10 +48,13 @@ namespace h3
         int _at = 0;
         bool _round = false, _around = false;
         Tree _tree[4] = {};
+        Pipe _pipe; /* 16 bits, stereo, at SOUND_RATE */
+        bool _packed = false, _heard = false;
 
         bool head( uint32_t at, uint32_t bytes );
         static bool plant( Tree & t, Bits & b, uint32_t bytes );
         static uint32_t pick( Tree & t, Bits & b );
+        void heard( const uint8_t * p, uint32_t n );
         bool picture( const uint8_t * p, uint32_t n );
     };
 }
