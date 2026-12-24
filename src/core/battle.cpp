@@ -1982,10 +1982,10 @@ namespace h3
             }
             alive();
         }
-        portraitName( h.id, name, sizeof name, true );
+        portraitName( h.portrait(), name, sizeof name, true );
         ok = ok && t.face.load( a.pictures, name );
         if ( ok && what.hero ) {
-            portraitName( what.hero->id, name, sizeof name, true );
+            portraitName( what.hero->portrait(), name, sizeof name, true );
             ok = t.faceTheir.load( a.pictures, name );
         }
         Image & cliff = t.cliff;

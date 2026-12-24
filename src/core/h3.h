@@ -59,6 +59,7 @@ namespace h3
         }
         uint8_t * load( const char * name, uint32_t & size ) const; /* bigFree() it */
         int find( const char * name ) const; /* its number, -1: no such */
+        bool begin( const char * name, void * to, uint32_t n ) const; /* only the first bytes, of one that lies unpacked */
         uint32_t count() const
         {
             return _count;

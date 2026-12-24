@@ -164,7 +164,7 @@ namespace h3
         bool ok = paletteBegin() && t.back.load( a.pictures, "trade2.pcx" );
         for ( int k = 0; k < 2 && ok; ++k ) {
             char name[16];
-            portraitName( hero( k ).id, name, sizeof name, true );
+            portraitName( hero( k ).portrait(), name, sizeof name, true );
             t.face[k].load( a.pictures, name );
         }
         ok = ok && ( t.army = spriteLoad( a.sprites, "cprsmall.def" ) ) && ( t.split = spriteLoad( a.sprites, "tsbtns.def" ) )

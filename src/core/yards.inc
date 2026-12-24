@@ -203,7 +203,7 @@ namespace h3
                     continue;
                 been[beens++] = { t.thing, h.id };
                 if ( k.skill < 0 )
-                    h.experience += worldLearnt( h, 1000 );
+                    wiser( h, worldLearnt( h, 1000 ) );
                 else
                     ++h.skill[k.skill];
                 told( k.line );

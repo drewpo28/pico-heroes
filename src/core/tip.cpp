@@ -348,7 +348,7 @@ namespace h3
             break;
         case Tip::HERO:
             window( "heroqvbk.pcx" );
-            portraitName( is.hero->id, name, sizeof name, true );
+            portraitName( is.hero->portrait(), name, sizeof name, true );
             ok = ok && t.face.load( a.pictures, name );
             sprite( t.army, "cprsmall.def" );
             sprite( t.morale, "imrl22.def" );

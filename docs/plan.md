@@ -326,7 +326,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    The points are counted as VCMI does. Then the original's film: the dragon and its round with the figures over it, a name, the table; at a defeat the guillotine.
    `film.cpp` reads Smacker (after libsmacker), pictures only: loose `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` or all of `VIDEO.VID` in `/heroes3/data`; on the PC every
    frame is the same as ffmpeg's. Without the films a victory has its figures on black, a defeat goes to the menu. The table, 100 lines, is in `/pico-heroes3/scores.bin`;
-   the page for campaigns is empty till 13. In the saves STAT is at stage 8: who is out, days without a town, the hero not to be lost; older games go on.
+   the page for campaigns came with stage 13. In the saves STAT is at stage 8: who is out, days without a town, the hero not to be lost; older games go on.
    On the PC: `h3ends` wins and loses each map in each way it knows (all 159, nothing wrong; 40 under the sanitizers), `h3scores` the table, the films, the screens.
    hw-confirmed 2026-12-23 (DV, 252 MHz): time run out, a treasure of gold (the day and the gold were written into the memory by the probe), both films, 10 frames a
    second (a frame takes 70-105 ms, so there is little to spare; once 0.43 s, where the round begins), the ending without films, a name, the table (0.7 s to open) after a
@@ -431,7 +431,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       the world view; the thieves out of a town's tavern. The puzzle's map was stripes there at first: the sprites' cache had been given away before it was drawn.
       NOT hw-tested: a den and a tavern on the map, a filled quest log, moving artifacts and stacks in the overview, other boards.
     - Known: "Personality" of a computer player is empty where the map leaves it to chance.
-    - The second part, done on the PC, NOT hw-tested on any board: the advanced options and several persons by turns at one board (`seats.inc`, the tab and the names in `scenario`).
+    - The second part, done: the advanced options and several persons by turns at one board (`seats.inc`, the tab and the names in `scenario`).
       The options: each player's flag, town, hero and bonus, as far as the map leaves them open, and how long a turn may be; pictures and texts are the game's. What was chosen is a `Setup`;
       without one a game begins as before.
       Several persons: Multiplayer asks for their names, a flag in the options gives a player to a person. "X's turn." stands over a black screen when the board changes hands.
@@ -439,10 +439,26 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       the notice comes first. Who is beaten leaves, the others go on. STAT in the saves is at stage 11; older games go on.
     - On the PC: `h3seats` (new) on all 159 maps, 3 or 4 persons, 8 to 24 days, 32 of the maps with the duels drawn; one map with 6 persons to a victory; 18 maps with the sanitizers. `h3choose` checks the options
       and the names. The five boards build; Z0 is the tightest, 96.61 % of the SRAM.
-    - To see on the board: the options and the names, how long the change of hands takes, the autosave with several persons, a duel, the turn's limit.
+    - hw-confirmed 2026-12-25 on DV: the names (kept for the next time), the options, two persons and four computers on Elbow Room; the board changes hands in 1.1 s, the four computers' turns 0.4 s,
+      the autosave (103 KB, 0.1-0.2 s) and that game loaded with "X's turn." before it, a turn of one minute that runs out. NOT hw-tested: a duel, somebody beaten, other boards.
     - Known: Multiplayer goes to the names at once, there is no choice of a network; all saved games are in one list; the handicap is shown and cannot be changed;
       the computer players' turns between two persons are shown as the last person sees the map.
-    - Not there yet: campaigns, random maps.
+    - The third part, done: the campaigns, all 20 of the three games (`campaign`: the files, what goes on, the bonuses; `march.inc`: what is another in the world; `journey`: the screens).
+      The sets' page of the main menu, the set's wall with the campaigns that are open, the land with its regions, the bonuses, the difficulty where the campaign leaves it open, the film with its voice
+      and text before a scenario and after it, the epilogue, the campaigns' high scores. Heroes go on with what the campaign lets them keep; those that a later scenario wants by name wait for it.
+      A scenario's map is written to `/pico-heroes3/campaigns/NAME-N.h3m` when it is first wanted, how far one has come to `NAME.bin` there after each victory, what is won to `won.bin`.
+      A saved game of a campaign knows its campaign. Rules by VCMI: Yog without magic, Gem as a witch, the level's limit, heroes' names and faces of the map.
+    - Armageddon's Blade's campaigns need `Data/H3ab_bmp.lod` on the card, the films their `.SMK` in `/heroes3/data`, else they are left out; the music is the usual `Mp3`.
+    - The portraits of the heroes 144-162 were mixed up before; found and corrected with this.
+    - On the PC: `h3camp` (new) plays all 20 campaigns to the end in five ways of choosing, looks at the screens of all 101 scenarios with their 253 bonuses, and plays the films;
+      all 20 with the sanitizers. The others as before, nothing wrong. The five boards build; Z0 is the tightest, 96.70 % of the SRAM.
+    - hw-confirmed 2026-12-25 on DV: "Long Live the Queen" from the first scenario to the high scores (the victories written into the memory by the debugger), its hero going on, an interrupted campaign gone on with
+      after a restart, a saved game, Restart, a defeat; all three walls. The wall opens in 1.4 s, the land in 1.3-1.9, a map is written in 0.04-0.17 and loaded in 1.2-1.8;
+      a film with voice is ready in 0.65 s and runs at 52 turns a second. The main menu opens in 4.4 s now (3.3 before: a third page of buttons).
+      NOT hw-tested: a scenario won by playing, the other 19 campaigns, the music by ear, other boards.
+    - Known: Back stays on the land's screen after a victory (the original hides it; nothing is lost by it here). The moving pictures (BIK) under the mouse on the wall are left out.
+      Campaigns by other authors cannot be played.
+    - Not there yet: random maps.
 
 ### Against VCMI, point by point
 
@@ -473,7 +489,7 @@ The rules:
 | Battle | walls, towers, moat, machines, tactics, the enemy hero's spells, retreat, surrender | a quick battle for the person's own (13) |
 | Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard, all the special ones, weeks and months | creatures that appear in a "month of" |
 | Players | one person, the others' turns by the computer, their ships, allies | giving resources (13) |
-| Screens | high scores, world view, kingdom, puzzle, quests, thieves' guild | options, campaigns, random maps (13) |
+| Screens | high scores, world view, kingdom, puzzle, quests, thieves' guild, options, campaigns | random maps (13) |
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

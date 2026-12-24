@@ -63,6 +63,8 @@ namespace h3
         uint8_t boat;           /* he is in one: 1 + its type; 0: he is not */
         /* spells till the day's end: 1 + a fifth of the % that a tile takes more; how often he went through the door; 1 + how well */
         uint8_t fly, wade, doors, disguise, visions;
+        uint8_t face; /* 1 + the portrait, if it is another than his usual one */
+        int portrait() const { return face ? face - 1 : id; }
         int gives( int gift, int of = -1 ) const; /* what those he wears do, all together */
         int value( int i ) const;                 /* a primary skill with them */
         const HeroFacts & facts() const { return HEROES[id < 156 ? id : 145]; } /* who is nobody is a master of nothing */
@@ -593,6 +595,13 @@ namespace h3
     int worldSmith( const Town & t, int id ); /* the war machine that is sold in the building, 0: none is */
     bool worldBuyMachine( int hero, int who );
     void worldResource( int r, char * name, uint32_t size );
+    enum WordOf : uint8_t
+    {
+        WORD_SPELL,
+        WORD_CREATURES, /* many of them */
+        WORD_BUILDING   /* by the town's kind * 64 + its id */
+    };
+    void worldWord( const Lod & texts, WordOf of, int n, char * to, uint32_t size ); /* what it is called; no game needs to be there */
     void worldLine( const Lod & texts, const int * lines, int count, char * to, uint32_t each ); /* of the game's general texts */
     BuildState worldBuildState( const Town & t, int id );
     const uint16_t * worldCost( const Town & t, int id ); /* by Resource */
@@ -641,7 +650,7 @@ namespace h3
     };
     struct Best /* of a player's */
     {
-        int hero, who;    /* a hero's id, a creature; -1 */
+        int hero, who;    /* a hero's portrait, a creature; -1 */
         uint8_t skill[4];
         uint8_t manner;   /* 1 warrior, 2 builder, 3 explorer, 4 a person, 0 none */
         char name[24];

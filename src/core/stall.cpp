@@ -1390,7 +1390,7 @@ namespace h3
                 t.doll = { world().now, t.x - 361, t.y + 46, 0 };
             }
             const auto face = [&]( const int i, const Hero & h ) {
-                portraitName( h.id, name, sizeof name, true );
+                portraitName( h.portrait(), name, sizeof name, true );
                 t.face[i].load( pic, name );
             };
             const Kind & k = map().kind[map().thing[t.is.thing].kind];

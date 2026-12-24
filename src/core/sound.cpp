@@ -65,6 +65,8 @@ namespace h3
         Kept kept[MOST_KEPT] H3_COLD;
         Channel channel[CHANNELS];
         uint32_t numbers;
+        uint8_t * voice; /* soundSpeak()'s */
+        uint32_t voiceNumber;
         SoundStats figures;
         std::atomic<bool> mixing{ false };
         std::atomic<int> soundGain{ SOUND_GAIN }, musicGain{ MUSIC_GAIN };
@@ -207,6 +209,37 @@ namespace h3
             return -1;
         }
 
+        /* a file's head: where the sound is in it, from base on */
+        bool wave( const uint8_t * const base, const uint32_t at, const uint32_t bytes, const char * const name, Kept & t )
+        {
+            const uint8_t * const w = base + at;
+            if ( bytes < 60 || memcmp( w, "RIFF", 4 ) || memcmp( w + 8, "WAVE", 4 ) )
+                return false;
+            uint32_t format = 0, rate = 0;
+            t.size = 0;
+            for ( uint32_t p = 12; p + 8 <= bytes && !t.size; ) {
+                const uint32_t n = le32( w + p + 4 );
+                if ( !memcmp( w + p, "fmt ", 4 ) && p + 24 <= bytes ) {
+                    format = w[p + 8] | w[p + 9] << 8;
+                    t.channels = w[p + 10];
+                    rate = le32( w + p + 12 );
+                    t.align = static_cast<uint16_t>( w[p + 20] | w[p + 21] << 8 );
+                }
+                else if ( !memcmp( w + p, "data", 4 ) ) {
+                    t.data = at + p + 8;
+                    t.size = std::min( n, bytes - p - 8 );
+                }
+                if ( n > bytes )
+                    break;
+                p += 8 + n + ( n & 1 );
+            }
+            if ( format != 17 || rate != SOUND_RATE || t.channels < 1 || t.channels > 2 || t.align < 8 || t.align % ( 4 * t.channels ) || t.size <= 4u * t.channels ) {
+                printf( "h3: the sound %s is of another kind: %lu, %lu Hz\n", name, static_cast<unsigned long>( format ), static_cast<unsigned long>( rate ) );
+                return false;
+            }
+            return true;
+        }
+
         /* the sound in the memory, -1: there is none */
         int fetch( const char * name )
         {
@@ -227,41 +260,18 @@ namespace h3
             figures.loadBytes += bytes;
             figures.loadWorst = std::max( figures.loadWorst, static_cast<uint32_t>( nowUs() - t0 ) );
             Kept & t = kept[k];
-            const uint8_t * const w = store + t.at + skip;
-            if ( from.bytes < 60 || memcmp( w, "RIFF", 4 ) || memcmp( w + 8, "WAVE", 4 ) )
-                return -1;
-            uint32_t format = 0, rate = 0;
-            t.size = 0;
-            for ( uint32_t p = 12; p + 8 <= from.bytes && !t.size; ) {
-                const uint32_t n = le32( w + p + 4 );
-                if ( !memcmp( w + p, "fmt ", 4 ) && p + 24 <= from.bytes ) {
-                    format = w[p + 8] | w[p + 9] << 8;
-                    t.channels = w[p + 10];
-                    rate = le32( w + p + 12 );
-                    t.align = static_cast<uint16_t>( w[p + 20] | w[p + 21] << 8 );
-                }
-                else if ( !memcmp( w + p, "data", 4 ) ) {
-                    t.data = t.at + skip + p + 8;
-                    t.size = std::min( n, from.bytes - p - 8 );
-                }
-                if ( n > from.bytes )
-                    break;
-                p += 8 + n + ( n & 1 );
-            }
-            if ( format != 17 || rate != SOUND_RATE || t.channels < 1 || t.channels > 2 || t.align < 8 || t.align % ( 4 * t.channels ) || t.size <= 4u * t.channels ) {
-                printf( "h3: the sound %s is of another kind: %lu, %lu Hz\n", name, static_cast<unsigned long>( format ), static_cast<unsigned long>( rate ) );
+            if ( !wave( store, t.at + skip, from.bytes, name, t ) )
                 return -1; /* it is not kept: the entry was not set */
-            }
             t.entry = e;
             return k;
         }
 
-        void begin( Channel & c, const int k, const bool loop, const int gain, const int goal )
+        void begin( Channel & c, const uint8_t * const base, const Kept & of, const int k, const bool loop, const int gain, const int goal )
         {
-            c.data = store + kept[k].data;
-            c.size = kept[k].size;
-            c.align = kept[k].align;
-            c.channels = kept[k].channels;
+            c.data = base + of.data;
+            c.size = of.size;
+            c.align = of.align;
+            c.channels = of.channels;
             c.kept = static_cast<int16_t>( k );
             c.block = 0;
             c.n = 0;
@@ -278,13 +288,8 @@ namespace h3
             return std::clamp( percent, 0, 100 ) * FULL / 100;
         }
 
-        uint32_t play( const char * name, const int percent, const bool loop )
+        uint32_t take( const uint8_t * const base, const Kept & of, const int k, const int percent, const bool loop )
         {
-            if ( !soundGain.load() )
-                return 0;
-            const int k = fetch( name );
-            if ( k < 0 )
-                return 0;
             Channel * to = nullptr;
             for ( int i = 0; i < CHANNELS - MOST_AROUND; ++i ) {
                 Channel & c = channel[i];
@@ -299,8 +304,15 @@ namespace h3
                 return 0;
             to->on = false;
             waitMixer();
-            begin( *to, k, loop, percentGain( percent ), percentGain( percent ) );
+            begin( *to, base, of, k, loop, percentGain( percent ), percentGain( percent ) );
             return to->number;
+        }
+        uint32_t play( const char * name, const int percent, const bool loop )
+        {
+            if ( !soundGain.load() )
+                return 0;
+            const int k = fetch( name );
+            return k < 0 ? 0 : take( store, kept[k], k, percent, loop );
         }
 
         /* ---- the second core ---- */
@@ -503,6 +515,41 @@ namespace h3
             }
     }
 
+    uint32_t soundSpeak( const char * const name )
+    {
+        soundSilent();
+        const int e = name[0] ? find( name ) : -1;
+        if ( e < 0 )
+            return 0;
+        const Entry & from = entries[e];
+        const uint32_t skip = from.at & 511, bytes = std::min( ( skip + from.bytes + 511 ) & ~511u, fileSize( archives[from.archive] ) - ( from.at - skip ) );
+        voice = static_cast<uint8_t *>( bigAlloc( bytes ) );
+        bool ok = voice != nullptr;
+        for ( uint32_t at = 0; at < bytes && ok; at += 65536 ) {
+            ok = fileStream( archives[from.archive], from.at - skip + at, voice + at, std::min<uint32_t>( bytes - at, 65536 ) );
+            soundFeed();
+        }
+        Kept is;
+        if ( !ok || !wave( voice, skip, from.bytes, name, is ) ) {
+            soundSilent();
+            return 0;
+        }
+        const uint32_t frames = is.size / is.align * ( ( is.align - 4u * is.channels ) * 2 / is.channels + 1 );
+        if ( soundGain.load() )
+            voiceNumber = take( voice, is, -1, 100, false );
+        return static_cast<uint32_t>( uint64_t( frames ) * 1000 / SOUND_RATE );
+    }
+    void soundSilent()
+    {
+        for ( Channel & c : channel )
+            if ( voiceNumber && c.on.load() && c.number == voiceNumber )
+                c.on = false;
+        voiceNumber = 0;
+        waitMixer();
+        bigFree( voice );
+        voice = nullptr;
+    }
+
     void soundAround( const Around * const list, const int count )
     {
         if ( !store )
@@ -534,7 +581,7 @@ namespace h3
                     const int f = fetch( list[k].name );
                     taken[i] = true;
                     if ( f >= 0 )
-                        begin( c[i], f, true, 0, percentGain( list[k].percent ) );
+                        begin( c[i], store, kept[f], f, true, 0, percentGain( list[k].percent ) );
                     break;
                 }
         }

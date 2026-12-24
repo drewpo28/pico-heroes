@@ -33,8 +33,10 @@ namespace h3
     /* the film in the folder of the archives, or in its VIDEO.VID. Without it a victory is told on black, a defeat not at all. name: offered to the
      * winner. A screen of its own: screenDrop() before. false: lastError */
     bool endingOpen( const Archives & a, const char * films, bool won, const Result & r, const char * name );
-    /* highlighted: a row, -1 none. scores stay the caller's; after a change of them scoresTouch() */
-    bool scoresOpen( const Archives & a, const Scores & scores, int highlighted );
+    /* highlighted: a row, -1 none; ofCampaigns: it is in the second table, which is shown first. Both stay the caller's; after a
+     * change of them scoresTouch() */
+    bool scoresOpen( const Archives & a, const Scores & scores, const Scores & campaigns, int highlighted, bool ofCampaigns = false );
+    bool scoresCampaigns(); /* the second one is shown */
     void scoresTouch();
     void scoresClose(); /* either */
     void scoresMouse( int x, int y, bool click, bool held ); /* of 800x600 */

@@ -355,7 +355,7 @@ namespace h3
             const World & w = world();
             for ( int i = 0; i < 2 + OFFERS; ++i ) {
                 const int number = i < 2 ? heroIn( i ) : w.offered[i - 2] ? i - 2 : -1;
-                const int is = number < 0 ? 0 : ( i < 2 ? w.list[number] : w.offer[number] ).id + 1;
+                const int is = number < 0 ? 0 : ( i < 2 ? w.list[number] : w.offer[number] ).portrait() + 1;
                 if ( is == t.faceOf[i] )
                     continue;
                 t.faceOf[i] = is;

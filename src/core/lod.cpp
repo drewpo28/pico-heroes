@@ -115,6 +115,12 @@ namespace h3
         return h;
     }
 
+    bool Lod::begin( const char * name, void * const to, const uint32_t n ) const
+    {
+        const int i = find( name );
+        return i >= 0 && !_dir[i].packed && n <= _dir[i].size && fileRead( _file, _dir[i].offset, to, n );
+    }
+
     uint8_t * Lod::load( const char * name, uint32_t & size ) const
     {
         const int i = find( name );

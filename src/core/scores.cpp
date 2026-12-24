@@ -62,8 +62,9 @@ namespace h3
             char name[24];
             char caption[COLUMNS][40], value[COLUMNS][40], prompt[200];
             /* the table */
-            const Scores * scores;
+            const Scores * scores[2];
             int highlighted;
+            bool highCampaign; /* the row is in the second table */
             bool campaigns;
             char head[6][24]; /* rank, player, land, days, score, campaign */
         };
@@ -137,14 +138,14 @@ namespace h3
                 cell( X[3], 20, t.head[3], PAL_WHITE );
             cell( t.campaigns ? X[5] : X[4], 20, t.head[4], PAL_WHITE );
             for ( int i = 0; i < ROWS; ++i ) {
-                const int n = i == ROWS - 1 && !t.campaigns && t.highlighted >= ROWS ? t.highlighted : i, y = ROW_Y + i * ROW_H; /* the new one is seen in any case */
-                const uint8_t ink = !t.campaigns && n == t.highlighted ? inkYellow : PAL_WHITE;
+                const int high = t.campaigns == t.highCampaign ? t.highlighted : -1, n = i == ROWS - 1 && high >= ROWS ? high : i, y = ROW_Y + i * ROW_H; /* the new one is seen in any case */
+                const uint8_t ink = n == high ? inkYellow : PAL_WHITE;
                 char s[52];
                 snprintf( s, sizeof s, "%d", n + 1 );
                 cell( X[0], y, s, ink );
-                if ( t.campaigns || n >= t.scores->count )
+                if ( n >= t.scores[t.campaigns]->count )
                     continue;
-                const Score & o = t.scores->row[n];
+                const Score & o = t.scores[t.campaigns]->row[n];
                 const auto fits = [&]( const char * from, const int w ) { /* cut, if it is too long */
                     snprintf( s, sizeof s, "%s", from );
                     for ( size_t k = strlen( s ); k && textWidth( s, MEDIUM ) > w; )
@@ -154,11 +155,12 @@ namespace h3
                 cell( X[1], y, fits( o.player, 120 ), ink );
                 cell( X[2], y, fits( o.land, 196 ), ink );
                 snprintf( s, sizeof s, "%u", o.days );
-                cell( X[3], y, s, ink );
+                if ( !t.campaigns )
+                    cell( X[3], y, s, ink );
                 snprintf( s, sizeof s, "%u", o.points );
-                cell( X[4], y, s, ink );
-                if ( o.points )
-                    draw( b, *t.small, scoreCreature( o.points ) + 2, 670, y - 15 );
+                cell( t.campaigns ? X[5] : X[4], y, s, ink );
+                if ( const int rank = t.campaigns ? o.points / 5 : o.points )
+                    draw( b, *t.small, scoreCreature( rank ) + 2, 670, y - 15 );
             }
             drawButtons( b );
         }
@@ -324,11 +326,13 @@ namespace h3
         return true;
     }
 
-    bool scoresOpen( const Archives & a, const Scores & scores, const int highlighted )
+    bool scoresOpen( const Archives & a, const Scores & scores, const Scores & campaigns, const int highlighted, const bool ofCampaigns )
     {
         if ( !begin( a, TABLE ) )
             return false;
-        t.scores = &scores;
+        t.scores[0] = &scores;
+        t.scores[1] = &campaigns;
+        t.campaigns = t.highCampaign = ofCampaigns;
         t.highlighted = highlighted;
         static const int lines[6] = { 434, 435, 436, 437, 76, 673 };
         for ( int i = 0; i < 6; ++i )
@@ -343,6 +347,11 @@ namespace h3
     {
         t.highlighted = -1;
         touchAll();
+    }
+
+    bool scoresCampaigns()
+    {
+        return t.campaigns;
     }
 
     void scoresClose()

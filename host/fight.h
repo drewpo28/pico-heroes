@@ -29,7 +29,7 @@ inline bool fightWaiting()
         theirs[k] = { NOBODY, 0 };
     }
     for ( int i = 0; i < f.count && !f.winner; ++i )
-        if ( !f.f[i].side && f.f[i].many )
+        if ( !f.f[i].side && f.f[i].many && f.f[i].slot < ARMY ) /* not one that was called */
             mine[f.f[i].slot] = { f.f[i].who, f.f[i].many };
     worldFought( BATTLE_WON, mine, theirs, 100 );
     return true;

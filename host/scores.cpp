@@ -103,13 +103,23 @@ int main( int argc, char ** argv )
                && scoreCreature( 397 ) == 83 && scoreCreature( 398 ) == 13 && scoreCreature( 9999 ) == 13,
            "the ranks" );
 
+    static Scores others;
+    others.clear();
+    for ( int i = 0; i < 14; ++i ) {
+        Score s = {};
+        snprintf( s.player, sizeof s.player, "Drake" );
+        snprintf( s.land, sizeof s.land, "%s", i & 1 ? "Long Live the Queen" : "Rise of the Necromancer" );
+        s.points = static_cast<uint16_t>( 300 + i * 97 );
+        others.add( s );
+    }
+
     /* once, for what stays: the tables of the colours and the sprites */
-    if ( !scoresOpen( a, table, -1 ) )
+    if ( !scoresOpen( a, table, others, -1 ) )
         return printf( "%s\n", lastError ), 1;
     scoresClose();
     const size_t before = memoryNow;
     memoryPeak = before;
-    check( scoresOpen( a, table, 3 ), "the table opens" );
+    check( scoresOpen( a, table, others, 3 ), "the table opens" );
     printf( "the table: %zu KB at most, palette %.1f dB\n", memoryPeak / 1024, palettePsnr() );
     save( "table" );
     click( 60, 200 );
@@ -129,8 +139,12 @@ int main( int argc, char ** argv )
     scoresKey( 27 );
     check( scoresNext() == SCORES_BACK, "Esc" );
     scoresClose();
-    check( scoresOpen( a, table, 57 ), "the table opens" );
+    check( scoresOpen( a, table, others, 57 ), "the table opens" );
     save( "table-57" );
+    scoresClose();
+    check( scoresOpen( a, table, others, 12, true ) && scoresCampaigns(), "the campaigns' table" );
+    save( "table-12" );
+    same( "the campaigns' table", 0 );
     scoresClose();
 
     Result res = { 143, 212, 339, 3, "Halberdier" };

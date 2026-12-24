@@ -50,15 +50,21 @@ Copy from the game's folder to the card:
 | `Data/H3sprite.lod`, `Data/H3bitmap.lod` (171 MB) | `/heroes3/data/` |
 | `Maps/*.h3m`, and `Maps/Tutorial.tut` for the tutorial | `/heroes3/maps/` |
 | `Data/Heroes3.snd` (42 MB), and `Data/H3ab_ahd.snd` if there is one: the sounds; the game goes without | `/heroes3/data/` |
+| `Data/H3ab_bmp.lod` (42 MB): the campaigns of Armageddon's Blade; the others are in `H3bitmap.lod` | `/heroes3/data/` |
 | `Mp3/*.mp3`: the music; the game goes without | `/heroes3/mp3/` |
-| `Data/VIDEO.VID` (629 MB; only for the films at the end of a game, it goes without) | `/heroes3/data/` |
+| `Data/VIDEO.VID` (629 MB; only for the films, at the end of a game and in the campaigns; it goes without) | `/heroes3/data/` |
 
-Instead of `VIDEO.VID` three files out of it will do, 11 MB: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK`.
+Instead of `VIDEO.VID` single films out of it will do: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` (11 MB) for the end of a game. In a
+campaign the voice and the text come without a film too.
 
 Saved games are in `/pico-heroes3/saves/`: Esc on the map opens the menu to save and load, `Autosave` is written
 every day. In the list Del deletes a game. `D` on the map digs for the grail: a whole day of the hero.
 `V` on the map shows the world from above, `K` the kingdom, `Q` the quest log, `P` the puzzle; `H` in a town opens its shipyard.
-The high scores are in `/pico-heroes3/scores.bin`.
+The high scores are in `/pico-heroes3/scores.bin`, those of campaigns in `triumphs.bin`.
+
+Campaigns: New Game, Campaign, one of the three games, one of its campaigns. A click on the map there or the up and down arrows choose the
+scenario, left and right the bonus. How far a campaign has come is kept with each victory in `/pico-heroes3/campaigns/`, where the
+scenarios' maps come too; the game can be saved within a scenario as always. Campaigns by other authors are not played yet.
 
 "Advanced Options" on the screen of scenarios sets each player's town, hero and bonus and the length of a turn.
 Several persons can play by turns at one board: New Game, Multiplayer, their names, then a click on a player's flag in the
@@ -99,6 +105,7 @@ weeks, the towns' special buildings, specialties, the native ground: `build-host
 the high scores and the films: `build-host/h3scores DATA-DIR OUT-DIR`;
 the overview of the kingdom, quest log, puzzle, thieves' guild: `build-host/h3realm DATA-DIR FILE.h3m OUT-DIR`;
 several persons at one board: `build-host/h3seats DATA-DIR MAPS-DIR FILE.h3m OUT-DIR [DAYS [PERSONS]]`;
+the campaigns' screens: `build-host/h3camp DATA-DIR OUT-DIR`, and one campaign (0..19) from its beginning to its end, films too: `build-host/h3camp DATA-DIR OUT-DIR NUMBER [WAY]`;
 sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`.
 
 ## Licence

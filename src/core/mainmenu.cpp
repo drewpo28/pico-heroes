@@ -26,7 +26,7 @@ namespace h3
             int16_t x, y;       /* of 800x600 */
             Rect r;             /* of 640x480 */
             uint8_t * px;       /* STATES pictures, RGB and how much of the pixel is there */
-        } buttons[2][MENU_ITEMS] = { { { "mmenung.def", 540, 10, {}, nullptr },
+        } buttons[3][MENU_ITEMS] = { { { "mmenung.def", 540, 10, {}, nullptr },
                                  { "mmenulg.def", 532, 132, {}, nullptr },
                                  { "mmenuhs.def", 524, 251, {}, nullptr },
                                  { "mmenucr.def", 557, 359, {}, nullptr },
@@ -35,13 +35,18 @@ namespace h3
                                  { "gtmulti.def", 568, 120, {}, nullptr },
                                  { "gtcampn.def", 541, 233, {}, nullptr },
                                  { "gttutor.def", 545, 358, {}, nullptr },
-                                 { "gtback.def", 582, 464, {}, nullptr } } };
+                                 { "gtback.def", 582, 464, {}, nullptr } },
+                                 { { "csssod.def", 534, 8, {}, nullptr },
+                                 { "cssroe.def", 494, 116, {}, nullptr },
+                                 { "cssarm.def", 486, 242, {}, nullptr },
+                                 { "csscus.def", 554, 358, {}, nullptr },
+                                 { "cssexit.def", 576, 464, {}, nullptr } } };
         Button * button = buttons[0]; /* of the page seen */
         MenuPage seen;
         /* the pages' titles: what of the picture is another there, the first page's as it is */
         constexpr int TITLE_X = 114, TITLE_Y = 312, TITLE_W = 300, TITLE_H = 48;
         constexpr Rect TITLE = { TITLE_X * 4 / 5, TITLE_Y * 4 / 5, ( TITLE_X + TITLE_W ) * 4 / 5 + 1 - TITLE_X * 4 / 5, ( TITLE_Y + TITLE_H ) * 4 / 5 + 1 - TITLE_Y * 4 / 5 };
-        constexpr int TITLE_BYTES = TITLE.w * TITLE.h * 3;
+        constexpr int TITLE_BYTES = TITLE.w * TITLE.h * 3, TITLES = 3;
         uint8_t * titles;
         Canvas page;
         int state[MENU_ITEMS]; /* what is shown */
@@ -162,7 +167,7 @@ namespace h3
         bool good = art.pcx( pictures, "gamselbk.pcx" );
         if ( good )
             art.draw( { 0, 0, W, H }, 0, 0, art.w, art.h );
-        titles = static_cast<uint8_t *>( bigAlloc( TITLE_BYTES * MENU_PAGES ) );
+        titles = static_cast<uint8_t *>( bigAlloc( TITLE_BYTES * TITLES ) );
         good = good && titles && art.w == 800 && art.h == 600 && loadTitle( titles + TITLE_BYTES, pictures, "newgame.pcx", art )
                && loadTitle( titles + 2 * TITLE_BYTES, pictures, "loadgame.pcx", art );
         art.drop();
@@ -179,11 +184,11 @@ namespace h3
         }
         for ( int i = 0; i < W * H; ++i )
             paletteCount( page.px[i * 3], page.px[i * 3 + 1], page.px[i * 3 + 2], 1 );
-        for ( int i = 0; i < TITLE_BYTES * MENU_PAGES; i += 3 )
+        for ( int i = 0; i < TITLE_BYTES * TITLES; i += 3 )
             paletteCount( titles[i], titles[i + 1], titles[i + 2], 1 );
         for ( int & s : state )
             s = PLAIN;
-        for ( int i = 0; i < 2 * MENU_ITEMS; ++i )
+        for ( int i = 0; i < 3 * MENU_ITEMS; ++i )
             for ( int s = 0; s < STATES; ++s )
                 button = buttons[i / MENU_ITEMS], compose( i % MENU_ITEMS, s, []( int, int, const int c[3] ) { paletteCount( c[0], c[1], c[2], 1 ); } );
         button = buttons[0];
@@ -214,9 +219,9 @@ namespace h3
             return;
         canvas = page;
         for ( int y = 0; y < TITLE.h; ++y )
-            memcpy( at( TITLE.x, TITLE.y + y ), titles + to * TITLE_BYTES + y * TITLE.w * 3, TITLE.w * 3 );
+            memcpy( at( TITLE.x, TITLE.y + y ), titles + ( to == PAGE_SETS ? PAGE_NEW : to ) * TITLE_BYTES + y * TITLE.w * 3, TITLE.w * 3 );
         seen = to;
-        button = buttons[to != PAGE_MAIN];
+        button = buttons[to == PAGE_SETS ? 2 : to != PAGE_MAIN];
         menuTouch();
     }
     MenuPage menuPage()
@@ -226,6 +231,9 @@ namespace h3
     int menuHelp( const int item )
     {
         static const uint8_t KINDS[MENU_ITEMS] = { 10, 12, 11, 13, 14 };
+        static const int16_t SETS[MENU_ITEMS] = { -735, -726, -725, -727, -728 };
+        if ( seen == PAGE_SETS )
+            return SETS[item];
         return seen == PAGE_MAIN ? 3 + item : KINDS[item];
     }
 

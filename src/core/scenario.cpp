@@ -10,6 +10,7 @@
 #include <cstring>
 #include <strings.h>
 
+#include "campaign.h"
 #include "cues.h"
 #include "paint.h"
 #include "panel.h"
@@ -273,6 +274,21 @@ namespace h3
             memset( s.faceOf, NO_ONE, sizeof s.faceOf );
             touch( 0, 0, CARD, GAME_H );
         }
+        void tells( const MapHead & h, char * const to, const uint32_t size ) /* what the map says of itself */
+        {
+            char path[160];
+            snprintf( path, sizeof path, "%s/%s", s.dir, h.file );
+            MapHead same;
+            if ( h.file[0] == '@' )
+                campaignAbout( *s.a, h.file, to, size );
+            else if ( !mapHead( path, same, to, size ) )
+                to[0] = 0;
+            char * end = to; /* the lines end with CR LF */
+            for ( const char * p = to; *p; ++p )
+                if ( *p != '\r' )
+                    *end++ = *p;
+            *end = 0;
+        }
         void choose( const int row )
         {
             const int was = s.chosen;
@@ -287,16 +303,7 @@ namespace h3
             s.about[0] = 0;
             s.text.at = s.text.most = 0;
             if ( const MapHead * h = now() ) {
-                char path[160];
-                snprintf( path, sizeof path, "%s/%s", s.dir, h->file );
-                MapHead same;
-                if ( !mapHead( path, same, s.about, sizeof s.about ) )
-                    s.about[0] = 0;
-                char * to = s.about; /* the lines end with CR LF */
-                for ( const char * p = s.about; *p; ++p )
-                    if ( *p != '\r' )
-                        *to++ = *p;
-                *to = 0;
+                tells( *h, s.about, sizeof s.about );
             }
             s.text.most = -1; /* counted when it is drawn first */
             touch( CARD, TOP, 375, 585 );
@@ -1141,16 +1148,7 @@ namespace h3
         /* a name may be too long for its row; and what the map says of itself, as the card has it for the chosen one */
         const MapHead & h = headAt( s.order[row] );
         snprintf( to.title, sizeof to.title, "%s", nameAt( s.order[row] ) );
-        char path[160];
-        MapHead same;
-        snprintf( path, sizeof path, "%s/%s", s.dir, h.file );
-        if ( !mapHead( path, same, to.text, 700 ) )
-            to.text[0] = 0;
-        char * end = to.text;
-        for ( const char * p = to.text; *p; ++p )
-            if ( *p != '\r' )
-                *end++ = *p;
-        *end = 0;
+        tells( h, to.text, 700 );
         return true;
     }
 }

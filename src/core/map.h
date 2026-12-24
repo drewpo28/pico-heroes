@@ -72,6 +72,7 @@ namespace h3
         bool custom, fort; /* a town: bits say what is built; without them, is there a fort */
         uint8_t bits[6];
         uint8_t hero; /* its number, 255: any */
+        uint8_t face; /* its portrait + 1, 0: his usual one */
         bool ownSpells, ownSkills; /* a hero's are the map's, not his usual ones */
         Able able[ABLE];           /* with ownSkills */
         bool ownPrimary;
@@ -144,7 +145,7 @@ namespace h3
         uint8_t x, y, z, owner; /* 255: nobody's */
         uint16_t kind;
         uint16_t phase;  /* so that not all of them move in step; till the game begins a town's own number, or that of the town a random dwelling is like, or the one quests know a monster or a hero by */
-        uint16_t amount; /* of a resource (gold in hundreds), of monsters; 0: random; of the grail: how far from there it may be; of an abandoned mine: bits of what it may give */
+        uint16_t amount; /* of a resource (gold in hundreds), of monsters; 0: random; of the grail: how far from there it may be; of an abandoned mine: bits of what it may give; of a place for a campaign's hero: his number, 255: by his strength << 8, the best is the highest */
         uint16_t extra;  /* the number of its Extra, NO_EXTRA */
         uint8_t temper;  /* of monsters: 0 compliant, friendly, aggressive, hostile, 4 savage; and STAYS_PUT */
     };
@@ -213,6 +214,8 @@ namespace h3
         uint16_t lossDays = 0;
         uint8_t team[8] = {};   /* 255: nobody's friend */
         Seat seat[8] = {};
+        uint8_t levelMost = 0;  /* no hero gets further; 0: any level */
+        uint8_t awaits[20] = {}; /* a bit for each hero that a campaign is to bring here */
         uint8_t manner[8] = {}; /* how the computer plays for each: 1 warrior, 2 builder, 3 explorer, 0 any */
         uint8_t heroes[20] = {}; /* a bit for each that may be hired */
         uint8_t named[20] = {};  /* and for each that stands on the map for a player */
@@ -225,6 +228,8 @@ namespace h3
         Thing * thing = nullptr; /* in the order they are drawn */
         int extras = 0;
         Extra * extra = nullptr;
+        int shapes = 0;          /* heroes that are others on this map, wherever they come from: their number is in hero */
+        Extra * shape = nullptr;
         int deeds = 0, dates = 0;
         Deed * deed = nullptr;
         Dated * dated = nullptr;
@@ -242,14 +247,16 @@ namespace h3
         }
         uint32_t bytes() const
         {
-            return static_cast<uint32_t>( size * size * levels * sizeof( Tile ) + kinds * sizeof( Kind ) + things * sizeof( Thing ) + extras * sizeof( Extra ) + deeds * sizeof( Deed )
+            return static_cast<uint32_t>( size * size * levels * sizeof( Tile ) + kinds * sizeof( Kind ) + things * sizeof( Thing ) + ( extras + shapes ) * sizeof( Extra ) + deeds * sizeof( Deed )
                                           + dates * sizeof( Dated ) + texts );
         }
 
     private:
-        int kindRoom = 0, extraRoom = 0, deedRoom = 0, dateRoom = 0;
+        int kindRoom = 0, extraRoom = 0, shapeRoom = 0, deedRoom = 0, dateRoom = 0;
         uint32_t textRoom = 0;
     public:
+        const Extra * shapeOf( int hero ) const; /* nullptr: he is as always */
+        bool addShape( const Extra & e );
         uint32_t addText( const uint8_t * from, uint32_t n ); /* its place, 0: none */
         int addDeed( const Deed & d );                        /* its number + 1, 0: no memory */
         bool addDated( const Dated & d );
@@ -266,5 +273,7 @@ namespace h3
     };
     /* the beginning of a map's file; about: what the author says of it, may be nullptr. false: not a map */
     bool mapHead( const char * path, MapHead & to, char * about = nullptr, uint32_t aboutSize = 0 );
+    /* the same of a file in memory; awaits: see Map */
+    bool mapHead( const uint8_t * file, uint32_t size, MapHead & to, char * about, uint32_t aboutSize, uint8_t * awaits );
     bool mapSeats( const char * path, Seats & to ); /* its players */
 }

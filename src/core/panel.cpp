@@ -87,16 +87,16 @@ namespace h3
             bool fresh = false;
             for ( int i = 0; i < world().heroes; ++i ) {
                 State::Face & f = p.face[i];
-                const uint8_t id = world().list[i].id;
+                const uint8_t id = static_cast<uint8_t>( world().list[i].portrait() );
                 if ( ( f.there && f.id == id ) || !p.pictures ) /* the numbers change when a hero is lost */
                     continue;
                 f.small.drop();
                 f.large.drop();
                 f.id = id;
                 char name[16];
-                portraitName( world().list[i].id, name, sizeof name, false );
+                portraitName( id, name, sizeof name, false );
                 f.small.load( *p.pictures, name );
-                portraitName( world().list[i].id, name, sizeof name, true );
+                portraitName( id, name, sizeof name, true );
                 f.large.load( *p.pictures, name );
                 f.there = fresh = true;
                 if ( !paletteCounting() ) {
@@ -185,8 +185,14 @@ namespace h3
     void portraitName( const int id, char * to, const uint32_t size, const bool large )
     {
         static const char kind[16][3] = { "kn", "cl", "rn", "dr", "al", "wz", "hr", "dm", "dk", "nc", "ov", "wl", "br", "bm", "bs", "wh" };
-        const char * const s = id < 128 ? kind[id / 8] : id < 136 ? "pl" : id < 144 ? "el" : "sh";
-        snprintf( to, size, "hp%c%03d%s.pcx", large ? 'l' : 's', id < 128 ? id : id < 136 ? id - 128 : id < 144 ? id - 136 : ( id - 144 ) % 10, s );
+        /* the campaigns' heroes, then portraits that only a map gives somebody */
+        static const char others[][6] = { "130kn", "000sh", "128qc", "003sh", "004sh", "005sh", "006sh", "007sh", "009sh", "008sh", "001sh", "131dm",
+                                          "129mk", "002sh", "132wl", "133nc", "134nc", "135wi", "136wi" };
+        const char side = large ? 'l' : 's';
+        if ( id >= 144 )
+            snprintf( to, size, "hp%c%s.pcx", side, others[std::min<int>( id - 144, sizeof others / sizeof others[0] - 1 )] );
+        else
+            snprintf( to, size, "hp%c%03d%s.pcx", side, id < 128 ? id : id < 136 ? id - 128 : id - 136, id < 128 ? kind[id / 8] : id < 136 ? "pl" : "el" );
     }
 
     bool panelLoad( const Archives & a )

@@ -693,7 +693,7 @@ namespace h3
         bool ok = paletteBegin() && t.back.load( a.pictures, "ovcast.pcx" ) && t.bar.load( a.pictures, "kresbar.pcx" ) && t.status.load( a.pictures, "kstatbar.pcx" );
         for ( int i = 0; i < t.heroCount && ok; ++i ) {
             char name[16];
-            portraitName( world().list[t.hero[i]].id, name, sizeof name, true );
+            portraitName( world().list[t.hero[i]].portrait(), name, sizeof name, true );
             t.face[t.hero[i]].load( a.pictures, name );
         }
         const struct

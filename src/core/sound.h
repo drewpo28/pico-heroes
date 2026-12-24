@@ -29,6 +29,9 @@ namespace h3
     void soundStop( uint32_t number );
     bool soundPlays( uint32_t number );
     void soundStopAll(); /* but not the music */
+    /* a long one, a voice: it has memory of its own till soundSilent(). How long it is in ms, 0: there is none */
+    uint32_t soundSpeak( const char * name );
+    void soundSilent();
 
     /* what lies around the hero, in loops: those not named here end. No names: silence */
     struct Around

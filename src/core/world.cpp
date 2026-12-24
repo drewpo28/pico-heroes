@@ -11,6 +11,7 @@
 
 #include "world.h"
 
+#include "campaign.h"
 #include "cues.h"
 #include "prefs.h"
 #include "fight.h"
@@ -65,6 +66,7 @@ namespace h3
             GARDEN = 32,
             GARRISON = 33,
             HERO = 34,
+            PLACE_FOR_HERO = 214, /* who comes with a campaign */
             HILL_FORT = 35,
             BURIED = 36, /* the grail, where the map's author put it */
             HUT = 37,
@@ -362,6 +364,33 @@ namespace h3
         int posts;
         Post spare; /* those who found no place in the hero's army, as long as their window is open; thing NO_EXTRA */
         char unknown[40]; /* what the game calls a tile not seen */
+        /* ---- a campaign's scenario: march.inc ---- */
+        char enough[80], sorceress[24]; /* he learns no more; what Gem is there */
+        struct Veteran /* one who may go on */
+        {
+            uint8_t player, stage, awaited, spare; /* stage: he won it; awaited: another one wants him by name */
+            alignas( 4 ) uint8_t hero[WAY + sizeof( Hero ) - BEHIND]; /* as in Kept */
+        };
+        constexpr int VETERANS = STAGES * WANDERING + 8, COMING = 32;
+        constexpr uint8_t GEM = 27, YOG = 45;
+        constexpr uint16_t THE_ALLIANCE = 129;
+        Crusade crusade H3_COLD;
+        Veteran veteran[VETERANS] H3_COLD;
+        int veterans;
+        bool marching;
+        struct
+        {
+            uint16_t thing;
+            uint8_t who; /* a veteran */
+        } come[COMING];
+        int coming;
+        void marchPlaces();
+        const Veteran * comesAt( int thing );
+        void marchHero( Hero & h, const Veteran & v );
+        bool replaced( int id );
+        bool expected( int id );
+        void marchGift();
+        void marchLeft();
         /* ---- the end of the game ---- */
         Ending ended;
         uint16_t winThing, lossThing; /* the town, the hero, the monster of the map's own rules; NO_EXTRA */
@@ -1522,6 +1551,19 @@ namespace h3
             }
         }
 
+        /* what a hero has learnt; the map may have a limit to it */
+        int levelLimit()
+        {
+            return m->levelMost && m->levelMost < MOST_LEVELS ? m->levelMost : MOST_LEVELS;
+        }
+        void wiser( Hero & h, const int by )
+        {
+            const int64_t most = m->levelMost ? worldExperience( levelLimit() ) : 2000000000;
+            if ( by > 0 && h.experience >= most && w == &person )
+                tell( enough, h.name );
+            h.experience = static_cast<int>( std::max<int64_t>( h.experience, std::min( int64_t( h.experience ) + by, most ) ) );
+        }
+
         /* somewhere already: the player's, in the taverns, or the map has it for somebody */
         bool taken( const int id )
         {
@@ -1547,6 +1589,8 @@ namespace h3
             for ( int p = 0; p < 8 && starting && planned; ++p ) /* he is to come yet */
                 if ( setup.hero[p] == id )
                     return true;
+            if ( expected( id ) )
+                return true;
             for ( int i = 0; i < m->things; ++i ) {
                 const Thing & t = m->thing[i];
                 const uint8_t kind = m->kind[t.kind].id;
@@ -1557,12 +1601,12 @@ namespace h3
         }
 
         /* who it is, by the class known already */
-        void whoIs( Hero & h, const Extra * e, const bool sure )
+        void whoIs( Hero & h, const Extra * e )
         {
-            if ( e && e->hero < 156 && ( e->hero < 144 || !sure ) ) {
+            static const uint8_t special[12] = { 0, 15, 0, 5, 2, 12, 8, 10, 0, 10, 12, 6 }; /* the campaigns' heroes are of these classes */
+            if ( e && e->hero < 156 && !replaced( e->hero ) ) {
                 h.id = e->hero;
-                if ( h.id < 144 )
-                    h.type = static_cast<uint8_t>( h.id / 8 );
+                h.type = h.id < 144 ? static_cast<uint8_t>( h.id / 8 ) : special[h.id - 144];
             }
             else
                 for ( int first = random( 8 ), i = 0; i < 8; ++i ) {
@@ -1610,7 +1654,7 @@ namespace h3
             to.level = ++h.level;
             int part[4], sum = 0;
             for ( int i = 0; i < 4; ++i )
-                sum += part[i] = share( ( h.level < 10 ? 6 : 10 ) + i );
+                sum += part[i] = i > 1 && worldNoMagic( h ) ? 0 : share( ( h.level < 10 ? 6 : 10 ) + i );
             int at = random( std::max( sum, 1 ) );
             while ( to.primary < 3 && at >= part[to.primary] )
                 at -= part[to.primary++];
@@ -1659,16 +1703,77 @@ namespace h3
             std::swap( seed, riseSeed );
         }
 
+        void usualArmy( Hero & h, const bool whole )
+        {
+            const int type = h.type / 2 % TOWN_TYPES;
+            char s[32];
+            for ( int i = 0; i < 3; ++i ) {
+                people.cell( 2 + h.id, 2 + 3 * i, s, sizeof s );
+                const int high = atoi( s );
+                people.cell( 2 + h.id, 1 + 3 * i, s, sizeof s );
+                const int low = atoi( s );
+                people.cell( 2 + h.id, 3 + 3 * i, s, sizeof s );
+                int engine = CATAPULT;
+                while ( engine < FIGHTING && !sameName( s, creature[engine].name ) )
+                    ++engine;
+                if ( engine < FIGHTING ) {
+                    if ( engine != CATAPULT && whole )
+                        h.machines |= static_cast<uint8_t>( machineBit( engine ) );
+                    continue;
+                }
+                int who = TOWNS[type].creature[i][0];
+                for ( int c = 0; c < CREATURES; ++c )
+                    if ( sameName( s, creature[c].name ) || sameName( s, creature[c].plural ) )
+                        who = c;
+                h.army[i] = { static_cast<uint16_t>( who ), static_cast<uint16_t>( std::max( 1, low + random( std::max( 1, high - low + 1 ) ) ) ) };
+            }
+        }
         /* its name, skills and army; whole: all of the stacks one of its kind begins with */
         void makeHero( Hero & h, const Extra * e, const bool whole )
         {
             const Text & list = people;
             char s[32];
+            if ( const Extra * const all = m->shapeOf( h.id ) ) { /* on this map he is so, wherever he comes from; what his thing says goes first */
+                static Extra both H3_COLD;
+                both = *all;
+                if ( e ) {
+                    both = *e;
+                    if ( !e->name[0] )
+                        memcpy( both.name, all->name, sizeof both.name );
+                    if ( !e->face )
+                        both.face = all->face;
+                    if ( !e->experience )
+                        both.experience = all->experience;
+                    if ( !e->ownSkills && all->ownSkills ) {
+                        both.ownSkills = true;
+                        memcpy( both.able, all->able, sizeof both.able );
+                    }
+                    if ( !e->ownPrimary && all->ownPrimary ) {
+                        both.ownPrimary = true;
+                        memcpy( both.primary, all->primary, sizeof both.primary );
+                    }
+                    if ( !e->ownSpells && all->ownSpells ) {
+                        both.ownSpells = true;
+                        memcpy( both.spells, all->spells, sizeof both.spells );
+                    }
+                    if ( !e->ownArts && all->ownArts ) {
+                        both.ownArts = true;
+                        both.book = all->book;
+                        both.machines = all->machines;
+                        memcpy( both.worn, all->worn, sizeof both.worn );
+                        memcpy( both.pack, all->pack, sizeof both.pack );
+                    }
+                }
+                e = &both;
+            }
+            h.face = e && e->face && e->face != 1 + h.id ? e->face : 0;
             if ( e && e->name[0] )
                 snprintf( h.name, sizeof h.name, "%s", e->name );
             else
                 list.cell( 2 + h.id, 0, h.name, sizeof h.name );
             ranks.cell( 2 + h.type, 0, h.rank, sizeof h.rank );
+            if ( h.id == GEM && marching && crusade.march.odd & GEM_WITCH )
+                snprintf( h.rank, sizeof h.rank, "%s", sorceress );
             for ( int i = 0; i < 4; ++i ) {
                 ranks.cell( 2 + h.type, 2 + i, s, sizeof s );
                 h.skill[i] = static_cast<uint8_t>( atoi( s ) );
@@ -1718,26 +1823,7 @@ namespace h3
             if ( e && e->hasArmy )
                 takeArmy( h.army, e->army, type );
             else
-                for ( int i = 0; i < 3; ++i ) {
-                    list.cell( 2 + h.id, 2 + 3 * i, s, sizeof s );
-                    const int high = atoi( s );
-                    list.cell( 2 + h.id, 1 + 3 * i, s, sizeof s );
-                    const int low = atoi( s );
-                    list.cell( 2 + h.id, 3 + 3 * i, s, sizeof s );
-                    int engine = CATAPULT;
-                    while ( engine < FIGHTING && !sameName( s, creature[engine].name ) )
-                        ++engine;
-                    if ( engine < FIGHTING ) {
-                        if ( engine != CATAPULT && whole )
-                            h.machines |= static_cast<uint8_t>( machineBit( engine ) );
-                        continue;
-                    }
-                    int who = TOWNS[type].creature[i][0];
-                    for ( int c = 0; c < CREATURES; ++c )
-                        if ( sameName( s, creature[c].name ) || sameName( s, creature[c].plural ) )
-                            who = c;
-                    h.army[i] = { static_cast<uint16_t>( who ), static_cast<uint16_t>( std::max( 1, low + random( std::max( 1, high - low + 1 ) ) ) ) };
-                }
+                usualArmy( h, whole );
             bool any = false;
             for ( const Force & f : h.army )
                 any = any || f.many;
@@ -1986,19 +2072,27 @@ namespace h3
         {
             return owner == w->player || ( owner < 8 && m->team[owner] != 255 && m->team[owner] == m->team[w->player] );
         }
-        void pack( Kept & to, const Hero & h )
+        void packHero( uint8_t * const to, const Hero & h )
         {
-            memcpy( to.hero, &h, WAY );
-            memcpy( to.hero + WAY, &h.steps, sizeof( Hero ) - BEHIND );
+            memcpy( to, &h, WAY );
+            memcpy( to + WAY, &h.steps, sizeof( Hero ) - BEHIND );
         }
-        void unpack( Hero & h, const Kept & from )
+        void unpackHero( Hero & h, const uint8_t * const from )
         {
             memset( h.path, 0, sizeof h.path );
-            memcpy( &h, from.hero, WAY );
-            memcpy( &h.steps, from.hero + WAY, sizeof( Hero ) - BEHIND );
+            memcpy( &h, from, WAY );
+            memcpy( &h.steps, from + WAY, sizeof( Hero ) - BEHIND );
             h.steps = h.at = 0;
             h.walking = false;
             h.done = 0;
+        }
+        void pack( Kept & to, const Hero & h )
+        {
+            packHero( to.hero, h );
+        }
+        void unpack( Hero & h, const Kept & from )
+        {
+            unpackHero( h, from.hero );
         }
         /* a hero's thing is where he is; his own one from the map, or one of those the map has to spare */
         void stand( uint16_t & thing, const Hero & h, const int owner )
@@ -2080,9 +2174,13 @@ namespace h3
             rival.town = NOWHERE;
             const Extra * const e = t.extra == NO_EXTRA ? nullptr : &m->extra[t.extra];
             rival.type = static_cast<uint8_t>( k.id == HERO && k.sub < 18 ? k.sub : typeOf[t.owner & 7] * 2 + random( 2 ) );
-            if ( !wished( rival, i, t.owner ) )
-                whoIs( rival, e, k.id == HERO );
-            makeHero( rival, e, true );
+            if ( const Veteran * const v = comesAt( i ) )
+                marchHero( rival, *v );
+            else {
+                if ( !wished( rival, i, t.owner ) )
+                    whoIs( rival, e );
+                makeHero( rival, e, true );
+            }
             if ( const Post * const p = postOf( i ) )
                 memcpy( rival.army, p->army, sizeof rival.army );
             seed = kept[0];
@@ -2348,7 +2446,7 @@ namespace h3
             Hero h = {};
             h.type = static_cast<uint8_t>( m->kind[t.kind].sub % 18 );
             m->thing[i].z = NOWHERE; /* not taken by itself */
-            whoIs( h, e, false );
+            whoIs( h, e );
             m->thing[i].z = t.z;
             makeHero( h, e, true );
             h.x = static_cast<uint8_t>( x );
@@ -2562,7 +2660,7 @@ namespace h3
             case LEARNING_STONE:
                 says( i, 143 + was );
                 if ( !was )
-                    h.experience += worldLearnt( h, 1000 );
+                    wiser( h, worldLearnt( h, 1000 ) );
                 break;
             default: {
                 static const struct
@@ -3179,7 +3277,7 @@ namespace h3
                 sum = worldLearnt( h, sum );
                 says( i, sum ? 132 : 134 );
                 snprintf( place.about[0], sizeof place.about[0], "%d", sum );
-                h.experience += sum;
+                wiser( h, sum );
                 return true;
             }
             case LIGHTHOUSE:
@@ -3350,7 +3448,7 @@ namespace h3
             if ( learns ) {
                 part( 175 );
                 if ( const int n = worldLearnt( h, g.experience ) ) {
-                    h.experience = static_cast<int>( std::min<int64_t>( int64_t( h.experience ) + n, 2000000000 ) );
+                    wiser( h, n );
                     show( ASK_SKILL, 4, "%+d", n );
                 }
                 for ( int i = 0; i < 4; ++i )
@@ -3989,7 +4087,7 @@ namespace h3
                 for ( int i = 0; i < m->things && what >= 0; ++i ) {
                     const Thing & t = m->thing[i];
                     const uint8_t id = m->kind[t.kind].id;
-                    if ( t.z != at[2] || !( what == TOWN ? id == TOWN : what == HERO ? hero( id ) : monster( id ) ) )
+                    if ( t.z != at[2] || !( what == TOWN ? id == TOWN : what == HERO ? hero( id ) || id == PLACE_FOR_HERO : monster( id ) ) )
                         continue;
                     int x = t.x, y = t.y;
                     entrance( t, x, y );
@@ -4010,7 +4108,7 @@ namespace h3
                     continue;
                 for ( int i = 0; i < m->things && d.target == NO_EXTRA; ++i ) {
                     const uint8_t id = m->kind[m->thing[i].kind].id;
-                    if ( m->thing[i].phase == ( d.what & 0xFFFF ) && ( d.errand == BEAT_MONSTER ? monster( id ) : id == HERO || id == ANY_HERO || id == PRISON ) )
+                    if ( m->thing[i].phase == ( d.what & 0xFFFF ) && ( d.errand == BEAT_MONSTER ? monster( id ) : id == HERO || id == ANY_HERO || id == PRISON || id == PLACE_FOR_HERO ) )
                         d.target = static_cast<uint16_t>( i );
                 }
             }
@@ -4991,8 +5089,7 @@ namespace h3
 
     namespace
     {
-        /* those that heroes may stand as; more: they are not among the map's yet */
-        void spareThings( const bool more )
+        int spareKind() /* -1: no memory */
         {
             int kind = 0;
             while ( kind < m->kinds && !( m->kind[kind].id == HERO && !m->kind[kind].def[0] ) )
@@ -5004,6 +5101,12 @@ namespace h3
                 k.visit[0] = 1;
                 kind = m->addKind( k );
             }
+            return kind;
+        }
+        /* those that heroes may stand as; more: they are not among the map's yet */
+        void spareThings( const bool more )
+        {
+            const int kind = spareKind();
             m->things += more ? SPARE_THINGS : 0;
             for ( int i = m->things - SPARE_THINGS; i < m->things; ++i )
                 m->thing[i] = { 0, 0, NOWHERE, 255, static_cast<uint16_t>( std::max( kind, 0 ) ), 0, 0, NO_EXTRA, 0 };
@@ -5162,7 +5265,7 @@ namespace h3
             h.type = static_cast<uint8_t>( town[n].type * 2 + random( 2 ) );
             h.dir = 4;
             if ( !wished( h, -1, p ) )
-                whoIs( h, nullptr, true );
+                whoIs( h, nullptr );
             makeHero( h, nullptr, true );
             addHero( h );
         }
@@ -5251,7 +5354,7 @@ namespace h3
                 sitDown( p );
                 if ( const int n = gateOf( p, w->heroes > 0 ); n >= 0 && w->heroes < WANDERING )
                     comes( p, n );
-                if ( planned )
+                if ( planned && !marching )
                     bonus();
                 lookAround();
                 if ( human( p ) ) {
@@ -5297,6 +5400,9 @@ namespace h3
         seers.load( lod, "seerhut.txt" );
         constexpr int DARKNESS = 62;
         worldLine( lod, &DARKNESS, 1, unknown, sizeof unknown );
+        constexpr int ENOUGH = 2, SORCERESS = 736;
+        worldLine( lod, &ENOUGH, 1, enough, sizeof enough );
+        worldLine( lod, &SORCERESS, 1, sorceress, sizeof sorceress );
 
         artRead( artifacts.p, artifacts.n );
         memset( artsOut, 0, sizeof artsOut );
@@ -5345,6 +5451,7 @@ namespace h3
         }
         all.list.drop();
         findTargets();
+        marchPlaces();
         lossOwner = lossThing == NO_EXTRA ? uint8_t( NO_PLAYER ) : map.thing[lossThing].owner;
         for ( int i = 0; i < map.things; ++i )
             map.thing[i].phase = static_cast<uint16_t>( i * 7 );
@@ -5399,9 +5506,13 @@ namespace h3
                         h.boat = static_cast<uint8_t>( 1 + boatOf( h.type / 2 ) );
                     t.z = NOWHERE; /* it is the player's own now, not the map's */
                     const Extra * const e = t.extra == NO_EXTRA ? nullptr : &map.extra[t.extra];
-                    if ( !wished( h, i, p ) )
-                        whoIs( h, e, k.id == HERO );
-                    makeHero( h, e, true );
+                    if ( const Veteran * const v = comesAt( i ) )
+                        marchHero( h, *v );
+                    else {
+                        if ( !wished( h, i, p ) )
+                            whoIs( h, e );
+                        makeHero( h, e, true );
+                    }
                     if ( i == lossThing )
                         lossHero = h.id;
                     addHero( h );
@@ -5438,7 +5549,11 @@ namespace h3
         }
         outs = 0;
         memcpy( w->have, START[difficulty], sizeof w->have );
-        if ( plays && planned )
+        if ( plays && marching ) {
+            marchGift();
+            marchLeft();
+        }
+        else if ( plays && planned )
             bonus();
         sights[w->player & 7] = seen;
         if ( plays )
@@ -5848,7 +5963,7 @@ namespace h3
     {
         for ( int i = 0; i < w->heroes && !rising && plays; ++i ) {
             Hero & h = w->list[i];
-            if ( h.level >= MOST_LEVELS || h.experience < worldExperience( h.level + 1 ) )
+            if ( h.level >= levelLimit() || h.experience < worldExperience( h.level + 1 ) )
                 continue;
             grow( h, rise );
             rise.hero = i;
@@ -6003,7 +6118,7 @@ namespace h3
         switch ( kind ) {
         case CHEST:
             if ( n )
-                h.experience += worldLearnt( h, place.sum - 500 );
+                wiser( h, worldLearnt( h, place.sum - 500 ) );
             else
                 gain( GOLD, place.sum );
             remove( i );
@@ -6078,8 +6193,7 @@ namespace h3
                 return;
             if ( price )
                 w->have[price == 1 ? GOLD : GEMS] -= price == 1 ? 2000 : 10;
-            if ( h.level < MOST_LEVELS )
-                h.experience += worldExperience( h.level + 1 ) - worldExperience( h.level );
+            wiser( h, worldExperience( std::min( h.level + 1, MOST_LEVELS ) ) - worldExperience( h.level ) );
             break;
         }
         default:
@@ -6169,7 +6283,7 @@ namespace h3
                 memcpy( h.army, left, sizeof h.army );
                 if ( !guarded( h.army ) ) /* all who won were risen for the battle only */
                     h.army[0] = { TOWNS[h.type / 2 % TOWN_TYPES].creature[0][0], 1 };
-                h.experience += experience + ( battle.hero ? worldLearnt( h, 500 ) : 0 );
+                wiser( h, experience + ( battle.hero ? worldLearnt( h, 500 ) : 0 ) );
                 tell( "%s is victorious", h.name );
                 rested( h );
                 if ( n >= 0 ) {
@@ -6208,7 +6322,7 @@ namespace h3
             if ( hero( id ) || keeper >= 0 ) {
                 Hero & d = keeper >= 0 ? person.list[keeper] : rivalHero( i );
                 memcpy( d.army, right, sizeof d.army );
-                d.experience += theirs + worldLearnt( d, 500 );
+                wiser( d, theirs + worldLearnt( d, 500 ) );
                 rested( d );
                 for ( int a = 0; how == BATTLE_LOST && a < PACK_PLACE + h.packed; ++a )
                     if ( const uint16_t art = a < WORN || a >= PACK_PLACE ? artAt( h, a ) : 0; artNumber( art ) )
@@ -7179,7 +7293,7 @@ namespace h3
 
     bool worldBuyBook( const int who )
     {
-        if ( who < 0 || who >= w->heroes || w->list[who].book || w->have[GOLD] < BOOK_COST )
+        if ( who < 0 || who >= w->heroes || w->list[who].book || worldNoMagic( w->list[who] ) || w->have[GOLD] < BOOK_COST )
             return false;
         for ( int i = 0; i < towns; ++i )
             if ( town[i].owner == w->player && worldGuild( town[i] ) && ( worldVisitor( town[i] ) == who || worldKeeper( town[i] ) == who ) ) {
@@ -7194,6 +7308,43 @@ namespace h3
     void worldResource( const int r, char * name, const uint32_t size )
     {
         resources.cell( r, 0, name, size );
+    }
+
+    void worldWord( const Lod & texts, const WordOf of, const int n, char * const to, const uint32_t size )
+    {
+        to[0] = 0;
+        if ( of == WORD_BUILDING ) {
+            const bool there = common.p != nullptr;
+            if ( !there ) {
+                common.load( texts, "bldgneut.txt" );
+                special.load( texts, "bldgspec.txt" );
+                dwellings.load( texts, "dwelling.txt" );
+            }
+            static Town t H3_COLD;
+            t.type = static_cast<uint8_t>( n / 64 % TOWN_TYPES );
+            worldBuilding( t, n % 64, to, size );
+            for ( Text * const l : { &common, &special, &dwellings } )
+                if ( !there )
+                    l->drop();
+        }
+        else if ( of == WORD_SPELL ) {
+            const bool there = spell != nullptr;
+            if ( n >= 0 && n < SPELLS && ( there || readSpells( texts ) ) )
+                snprintf( to, size, "%s", spell[n].name );
+            if ( !there ) {
+                bigFree( spell );
+                spell = nullptr;
+            }
+        }
+        else {
+            const bool there = creature != nullptr;
+            if ( n >= 0 && n < CREATURES && ( there || readCreatures( texts ) ) )
+                snprintf( to, size, "%s", creature[n].plural );
+            if ( !there ) {
+                bigFree( creature );
+                creature = nullptr;
+            }
+        }
     }
 
     void worldLine( const Lod & texts, const int * lines, const int count, char * to, const uint32_t each )
@@ -7640,7 +7791,7 @@ namespace h3
         for ( int i = 0; i < ARMY; ++i )
             if ( me().army[i].who != NOBODY )
                 fewer( me().army[i], many[i] );
-        me().experience += worldLearnt( me(), sum );
+        wiser( me(), worldLearnt( me(), sum ) );
         return moved( true );
     }
     void worldOfferArts( const uint16_t * arts, const int count )
@@ -7649,7 +7800,7 @@ namespace h3
         for ( int i = 0; i < count; ++i )
             sum += worldRelic( arts[i] );
         if ( someone() )
-            me().experience += worldLearnt( me(), sum );
+            wiser( me(), worldLearnt( me(), sum ) );
         moved( true );
     }
 
@@ -7947,6 +8098,8 @@ namespace h3
                   && piece( tag( "POST" ), post, sizeof( Post ), posts ) && piece( tag( "HOLE" ), hole, 3, holes ) && piece( tag( "BOAT" ), boat, sizeof( WorldBoat ), boats )
                   && piece( tag( "SEEN" ), seen, 1, ( m->size * m->size * m->levels + 7 ) / 8 ) && piece( tag( "SEAT" ), seat, sizeof seat[0], 8 )
                   && piece( tag( "KEPT" ), kept, sizeof( Kept ), KEPT ) && ( !several() || piece( tag( "INNS" ), inns, sizeof( Tavern ), 8 ) );
+        if ( marching )
+            ok = ok && piece( tag( "CAMP" ), &crusade, sizeof crusade, 1 ) && piece( tag( "VETS" ), veteran, sizeof( Veteran ), veterans );
         for ( int p = 0; p < 8; ++p )
             if ( p != person.player && sights[p] )
                 ok = ok && piece( eyes( p ), sights[p], 1, ( m->size * m->size * m->levels + 7 ) / 8 );
@@ -8151,3 +8304,5 @@ namespace h3
 #include "rivals.inc"
 
 #include "seats.inc"
+
+#include "march.inc"

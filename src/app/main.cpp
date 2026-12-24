@@ -26,11 +26,13 @@
 #include "../core/battle.h"
 #include "../core/atlas.h"
 #include "../core/book.h"
+#include "../core/campaign.h"
 #include "../core/cues.h"
 #include "../core/gate.h"
 #include "../core/guild.h"
 #include "../core/doll.h"
 #include "../core/hero.h"
+#include "../core/journey.h"
 #include "../core/kingdom.h"
 #include "../core/mainmenu.h"
 #include "../core/meet.h"
@@ -74,6 +76,8 @@ namespace
     constexpr const char * PICTURES = "/heroes3/data/H3bitmap.lod";
     constexpr const char * FILMS = "/heroes3/data";
     constexpr const char * SCORES = "/pico-heroes3/scores.bin";
+    constexpr const char * TRIUMPHS = "/pico-heroes3/triumphs.bin"; /* the same for campaigns */
+    constexpr const char * CRUSADES = "/pico-heroes3/campaigns";    /* their maps, and how far each has come */
     constexpr const char * MUSIC = "/heroes3/mp3";
     constexpr const char * MAPS = "/heroes3/maps";
     constexpr const char * OWN = "/pico-heroes3";
@@ -1121,7 +1125,8 @@ namespace
         if ( who < 0 || w.list[who].book )
             who = h3::worldKeeper( t );
         if ( who >= 0 && !w.list[who].book ) {
-            const int line = w.have[h3::GOLD] < h3::BOOK_COST ? 214 : 215;
+            const bool never = h3::worldNoMagic( w.list[who] );
+            const int line = never ? 737 : w.have[h3::GOLD] < h3::BOOK_COST ? 214 : 215;
             char text[240];
             h3::worldLine( archives.pictures, &line, 1, text, sizeof text );
             bool buys = false;
@@ -1391,18 +1396,18 @@ namespace
     /* ---- the end of a game ---- */
     struct
     {
-        bool won;
+        bool won, ofCampaign;
         h3::Result result;
         char land[48];
     } outcome;
-    h3::Scores scores FRANK_PSRAM_BSS;
+    h3::Scores scores FRANK_PSRAM_BSS, triumphs FRANK_PSRAM_BSS; /* triumphs: the campaigns' */
 
-    void readScores()
+    void readScores( h3::Scores & scores, const char * const name )
     {
         static FIL f FRANK_PSRAM_BSS;
         UINT n = 0;
         memset( &scores, 0, sizeof scores );
-        if ( card && f_open( &f, SCORES, FA_READ ) == FR_OK ) {
+        if ( card && f_open( &f, name, FA_READ ) == FR_OK ) {
             if ( f_read( &f, &scores, sizeof scores, &n ) != FR_OK || n != sizeof scores )
                 scores.magic = 0;
             f_close( &f );
@@ -1413,12 +1418,18 @@ namespace
             s.player[sizeof s.player - 1] = s.land[sizeof s.land - 1] = 0;
         scores.last[sizeof scores.last - 1] = 0;
     }
-    void writeScores()
+    void readScores()
+    {
+        readScores( scores, SCORES );
+        readScores( triumphs, TRIUMPHS );
+    }
+    void writeScores( const bool ofCampaigns )
     {
         static FIL f FRANK_PSRAM_BSS;
         UINT n = 0;
+        const h3::Scores & scores = ofCampaigns ? triumphs : ::scores;
         screenCard( true );
-        bool ok = f_open( &f, SCORES, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
+        bool ok = f_open( &f, ofCampaigns ? TRIUMPHS : SCORES, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
         if ( ok ) {
             ok = f_write( &f, &scores, sizeof scores, &n ) == FR_OK && n == sizeof scores;
             ok = f_close( &f ) == FR_OK && ok;
@@ -1469,13 +1480,13 @@ namespace
     }
 
     /* no other screen is there. highlighted: a row, -1 none */
-    void showScores( const int highlighted )
+    void showScores( const int highlighted, const bool ofCampaigns = false )
     {
         figures = false;
         inTown = -1;
         cursor = nullptr;
         const uint64_t from = time_us_64();
-        if ( !h3::scoresOpen( archives, scores, highlighted ) ) {
+        if ( !h3::scoresOpen( archives, scores, triumphs, highlighted, ofCampaigns ) ) {
             refuse( h3::lastError );
             return;
         }
@@ -1488,8 +1499,9 @@ namespace
             h3::worldLine( archives.pictures, &line, 1, text, sizeof text );
             if ( !sure( "High scores", text ) )
                 continue;
-            scores.clear();
-            writeScores();
+            const bool campaigns = h3::scoresCampaigns();
+            ( campaigns ? triumphs : scores ).clear();
+            writeScores( campaigns );
             h3::scoresTouch();
         }
         cursor = nullptr;
@@ -1503,7 +1515,7 @@ namespace
         readScores();
         figures = false;
         cursor = nullptr;
-        h3::musicPlay( outcome.won ? "Win Scenario" : "UltimateLose", outcome.won );
+        h3::musicPlay( outcome.won ? "Win Scenario" : outcome.ofCampaign ? "Lose Campain" : "UltimateLose", outcome.won );
         const uint64_t from = time_us_64();
         if ( !h3::endingOpen( archives, FILMS, outcome.won, outcome.result, scores.last[0] ? scores.last : "Player" ) ) {
             printf( "h3: no film of the end: %s\n", h3::lastError ? h3::lastError : "?" );
@@ -1524,10 +1536,14 @@ namespace
         s.days = static_cast<uint16_t>( std::min( outcome.result.days, 9999 ) );
         s.points = static_cast<uint16_t>( outcome.result.points );
         s.when = timeNow();
-        snprintf( scores.last, sizeof scores.last, "%s", s.player );
-        const int at = scores.add( s );
-        writeScores();
-        showScores( at );
+        if ( strcmp( scores.last, s.player ) ) {
+            snprintf( scores.last, sizeof scores.last, "%s", s.player );
+            if ( outcome.ofCampaign )
+                writeScores( false );
+        }
+        const int at = ( outcome.ofCampaign ? triumphs : scores ).add( s );
+        writeScores( outcome.ofCampaign );
+        showScores( at, outcome.ofCampaign );
     }
 
     void meetControl()
@@ -1873,6 +1889,37 @@ namespace
         } );
     }
 
+    /* "@GOOD1:0" of a campaign's scenario: its map, brought out of the archive when it is not there yet. false: lastError */
+    bool crusadeMap( const char * const name, char * const to, const size_t size )
+    {
+        static h3::Campaign c FRANK_PSRAM_BSS;
+        char file[12];
+        const char * const colon = strchr( name, ':' );
+        const int which = colon ? atoi( colon + 1 ) : -1;
+        snprintf( file, sizeof file, "%.*s", static_cast<int>( colon ? colon - name - 1 : 0 ), name + 1 );
+        snprintf( to, size, "%s/%s-%d.h3m", CRUSADES, file, which );
+        if ( !c.load( archives, h3::campaignNumber( file ) ) )
+            return false;
+        FILINFO i;
+        bool ok = which >= 0 && which < c.stages;
+        if ( ok && ( f_stat( to, &i ) != FR_OK || i.fsize != c.stage[which].size ) ) {
+            const uint64_t t = time_us_64();
+            screenCard( true );
+            f_mkdir( CRUSADES );
+            ok = f_open( &saving, to, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
+            ok = ok && c.write( archives, which, []( const void * const p, const uint32_t n ) {
+                UINT done = 0;
+                return f_write( &saving, p, n, &done ) == FR_OK && done == n;
+            } );
+            ok = f_close( &saving ) == FR_OK && ok;
+            if ( !ok )
+                h3::lastError = "The scenario's map cannot be written to the card.";
+            printf( "h3: %s written: %lu ms%s\n", to, static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ), ok ? "" : ", NOT done" );
+        }
+        c.drop();
+        return ok;
+    }
+
     bool loadMap( const char * game )
     {
         char file[120];
@@ -1911,12 +1958,24 @@ namespace
             else
                 nameByMap(); /* the next day would write over it */
         }
-        snprintf( file, sizeof file, "%s/%s", MAPS, playing.head.map.file );
-        if ( !there( file ) ) {
+        const bool marches = playing.head.map.file[0] == '@'; /* a campaign's */
+        if ( marches && saved && !h3::saveCrusade( saved, bytes ) ) {
             h3::bigFree( saved );
-            h3::lastError = "The map of this game is not on the card.";
+            h3::lastError = "The saved game cannot be read.";
             return false;
         }
+        if ( marches ? !crusadeMap( playing.head.map.file, file, sizeof file ) : ( snprintf( file, sizeof file, "%s/%s", MAPS, playing.head.map.file ), !there( file ) ) ) {
+            h3::bigFree( saved );
+            if ( !marches )
+                h3::lastError = "The map of this game is not on the card.";
+            return false;
+        }
+        if ( marches && !saved ) {
+            if ( !h3::campaignSetup( h3::worldCrusade(), file, planned ) )
+                return false;
+            isPlanned = true;
+        }
+        h3::worldMarch( marches );
         int first = 0;
         if ( saved )
             isPlanned = h3::saveSetup( saved, bytes, planned, first );
@@ -1961,6 +2020,25 @@ namespace
                  : inTown >= 0 ? h3::townTip( x, y, tip )
                                : !h3::worldTurning() && !h3::world().hero().walking && h3::mapTip( tip, archives, x, y ) );
     }
+    h3::Campaign campaign FRANK_PSRAM_BSS; /* the one whose screen is seen, or whose scenario was won */
+    /* a scenario is won and the world still there: what goes on from it */
+    void triumph()
+    {
+        h3::Crusade & c = h3::worldCrusade();
+        cursor = nullptr;
+        h3::cacheSize( 0 );
+        if ( !campaign.load( archives, h3::campaignNumber( c.file ) ) )
+            return refuse( h3::lastError );
+        c.of[c.now] = { static_cast<uint16_t>( std::min( outcome.result.days, 9999 ) ), static_cast<uint16_t>( outcome.result.points ) };
+        if ( !c.has( c.now ) && c.wins < h3::STAGES )
+            c.won[c.wins++] = c.now;
+        uint8_t awaited[20];
+        campaign.awaited( c, awaited );
+        h3::worldVeterans( c.now, awaited );
+        printf( "h3: %s %d is won: %d heroes go on\n", c.file, c.now, h3::worldVeteransOf( c.now ) + h3::worldVeteransOf( h3::NO_STAGE ) );
+        h3::cacheSize( 512 * 1024 ); /* the map is drawn once more */
+    }
+
     Leave game( const bool came ) /* came: the board was handed on */
     {
         static const uint8_t black[256][3] = {};
@@ -2091,8 +2169,11 @@ namespace
                 }
                 else if ( const h3::Ending e = h3::worldEnding(); e != h3::GOES_ON ) {
                     outcome.won = e == h3::WON;
+                    outcome.ofCampaign = h3::worldMarches();
                     outcome.result = h3::worldResult();
                     snprintf( outcome.land, sizeof outcome.land, "%s", h3::worldMapName() );
+                    if ( outcome.won && outcome.ofCampaign )
+                        triumph();
                     to = OVER;
                 }
                 else {
@@ -2153,6 +2234,7 @@ namespace
     /* ---- the start screen ---- */
     bool again; /* the list of scenarios comes, not the main menu */
     bool goesOn; /* or the game in wanted */
+    bool crusading; /* or the campaigns' screens */
     bool taught; /* or the tutorial, its head is in playing */
     /* the game's own list of scenarios; false: Back, or trouble */
     bool chooseMap()
@@ -2216,7 +2298,12 @@ namespace
     void menuHelp( const int row )
     {
         char s[200];
-        h3::worldCell( archives.pictures, "help.txt", row, 1, s, sizeof s );
+        if ( row < 0 ) {
+            const int line = -row;
+            h3::worldLine( archives.pictures, &line, 1, s, sizeof s );
+        }
+        else
+            h3::worldCell( archives.pictures, "help.txt", row, 1, s, sizeof s );
         if ( !s[0] )
             return;
         char * const end = s[0] == '{' ? strchr( s, '}' ) : nullptr;
@@ -2311,6 +2398,287 @@ namespace
         return true;
     }
 
+    /* ---- the campaigns ---- */
+    int crusadeSet = -1;             /* the set to choose from; -1: the campaign loaded goes on */
+    uint32_t crusadesWon;            /* bits */
+    constexpr const char * CRUSADES_WON = "/pico-heroes3/campaigns/won.bin";
+
+    void crusadesRead()
+    {
+        UINT n = 0;
+        crusadesWon = 0;
+        if ( f_open( &saving, CRUSADES_WON, FA_READ ) != FR_OK )
+            return;
+        if ( f_read( &saving, &crusadesWon, sizeof crusadesWon, &n ) != FR_OK || n != sizeof crusadesWon )
+            crusadesWon = 0;
+        f_close( &saving );
+    }
+
+    bool journeyRun() /* false: Back */
+    {
+        h3::JourneyDo to = h3::JOURNEY_STAY;
+        uint64_t last = time_us_64(), second = last;
+        uint32_t frames = 0, worst = 0;
+        while ( to == h3::JOURNEY_STAY ) {
+            frank_crumb( 103, 0 );
+            h3::alive();
+            screenAlive();
+            frank_console_poll( nullptr, nullptr );
+            const uint64_t now = time_us_64();
+            if ( tipping ) {
+                tipControl( true );
+                last = now;
+                show();
+                sleep_us( 8000 );
+                continue;
+            }
+            inputPoll( true );
+            for ( int i = 0; i < input.keyCount; ++i ) {
+                const uint8_t k = input.keys[i];
+                if ( k == KEY_ESC )
+                    h3::journeyBack();
+                else if ( k == KEY_ENTER || k == 0x58 || k == KEY_SPACE )
+                    h3::journeyDone();
+                else if ( k == KEY_LEFT || k == KEY_RIGHT )
+                    h3::journeyGift( k == KEY_LEFT ? -1 : 1 );
+                else if ( k == KEY_PAGE_UP || k == KEY_PAGE_DOWN )
+                    h3::journeyHarder( k == KEY_PAGE_UP ? 1 : -1 );
+                if ( k == KEY_UP || k == KEY_DOWN || k == KEY_TAB || ( crusadeSet >= 0 && ( k == KEY_LEFT || k == KEY_RIGHT ) ) )
+                    h3::journeyMove( k == KEY_UP || k == KEY_LEFT ? -1 : 1 );
+            }
+            h3::journeyMouse( input.x, input.y, input.click, input.held, input.wheel );
+            h3::journeyStep( static_cast<uint32_t>( ( now - last ) / 1000 ) );
+            last += ( now - last ) / 1000 * 1000;
+            to = h3::journeyNext();
+            if ( input.ask && to == h3::JOURNEY_STAY ) {
+                input.ask = false;
+                new ( &tip ) h3::Tip();
+                tipShow( h3::journeyTip( input.x, input.y, tip, archives ) );
+            }
+            show();
+            const uint32_t took = static_cast<uint32_t>( time_us_64() - now );
+            worst = std::max( worst, took );
+            ++frames;
+            if ( now - second > 5000000 ) {
+                printf( "h3: a campaign: %lu turns in 5 s, the longest %lu ms\n", frames, worst / 1000 );
+                frames = worst = 0;
+                second = now;
+            }
+            if ( took < 8000 )
+                sleep_us( 8000 - took );
+        }
+        return to == h3::JOURNEY_GOES;
+    }
+    void journeyLeave()
+    {
+        cursor = nullptr;
+        show();
+        h3::journeyClose();
+    }
+
+    /* a film with what is told in it; without one nothing */
+    void crusadeTells( const h3::Telling & told )
+    {
+        cursor = nullptr;
+        h3::musicStop();
+        const uint64_t t = time_us_64();
+        const uint32_t speaks = told.voice[0] ? h3::soundSpeak( told.voice ) : 0;
+        if ( h3::journeyTell( archives, FILMS, campaign, told, speaks ) ) {
+            h3::soundLevel( h3::prefs.sounds, ( h3::prefs.music + 1 ) / 2 ); /* the voice is to be heard */
+            h3::musicPlay( h3::journeyMusic( told.music ) );
+            showNew();
+            printf( "h3: told: the voice %lu ms, ready in %lu ms\n", speaks, static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ) );
+            journeyRun();
+            journeyLeave();
+        }
+        h3::soundSilent();
+        h3::musicStop();
+        h3::soundLevel( h3::prefs.sounds, h3::prefs.music );
+    }
+    void crusadeFilm( const char * const name, const char * const rim )
+    {
+        cursor = nullptr;
+        h3::musicStop();
+        if ( !h3::journeyFilm( archives, FILMS, name, rim ) )
+            return;
+        showNew();
+        journeyRun();
+        journeyLeave();
+    }
+
+    void crusadeFile( const char * const file, char * const to, const size_t size )
+    {
+        snprintf( to, size, "%s/%s.bin", CRUSADES, file );
+    }
+    bool crusadeKeep() /* how far this one has come */
+    {
+        char name[60];
+        crusadeFile( h3::worldCrusade().file, name, sizeof name );
+        screenCard( true );
+        f_mkdir( CRUSADES );
+        bool ok = f_open( &saving, name, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
+        if ( ok ) {
+            ok = h3::crusadeWrite( []( const void * const p, const uint32_t n ) {
+                UINT done = 0;
+                return f_write( &saving, p, n, &done ) == FR_OK && done == n;
+            } );
+            ok = f_close( &saving ) == FR_OK && ok;
+        }
+        printf( "h3: how far %s has come: %s\n", h3::worldCrusade().file, ok ? "saved" : "NOT saved" );
+        return ok;
+    }
+    bool crusadeKept( const char * const file ) /* into worldCrusade(); false: nothing of it */
+    {
+        char name[60];
+        crusadeFile( file, name, sizeof name );
+        UINT n = 0;
+        if ( f_open( &saving, name, FA_READ ) != FR_OK )
+            return false;
+        const uint32_t bytes = static_cast<uint32_t>( f_size( &saving ) );
+        uint8_t * const p = bytes < 1024 * 1024 ? static_cast<uint8_t *>( h3::bigAlloc( bytes + 1 ) ) : nullptr;
+        const bool ok = p && f_read( &saving, p, bytes, &n ) == FR_OK && n == bytes && h3::crusadeRead( p, bytes ) && !strcmp( h3::worldCrusade().file, file );
+        f_close( &saving );
+        h3::bigFree( p );
+        return ok;
+    }
+
+    /* the campaigns' screens up to a scenario that is to begin: its head is in playing. false: back to the menu */
+    bool crusade()
+    {
+        figures = false;
+        inTown = -1;
+        for ( ;; ) {
+            h3::Crusade & c = h3::worldCrusade();
+            const uint64_t t = time_us_64();
+            cursor = nullptr;
+            if ( crusadeSet >= 0 ) {
+                crusadesRead();
+                if ( !h3::journeySet( archives, crusadeSet, crusadesWon ) )
+                    return refuse( h3::lastError ), false;
+                showNew();
+                h3::musicPlay( "MainMenu" );
+                printf( "h3: the campaigns: %lu ms\n", static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ) );
+                const bool goes = journeyRun();
+                bool ok = goes && campaign.load( archives, h3::journeyChosen() );
+                if ( goes && !ok )
+                    refuse( h3::lastError );
+                if ( ok ) {
+                    const char * const file = h3::campaignPlace( campaign.number ).file;
+                    bool on = crusadeKept( file ) && !campaign.over( c );
+                    if ( on ) {
+                        int all = 0;
+                        for ( int i = 0; i < campaign.stages; ++i )
+                            all += campaign.stage[i].size != 0;
+                        char s[160];
+                        snprintf( s, sizeof s, "You have won %d of the %d scenarios. Do you want to go on from there? If not, the campaign begins anew.", c.wins, all );
+                        windowed( [&] { on = !menuAsk( campaign.name, s, "Yes", "No" ); } );
+                    }
+                    if ( !on ) {
+                        h3::worldCrusadeClear();
+                        snprintf( c.file, sizeof c.file, "%s", file );
+                        c.now = h3::NO_STAGE;
+                        c.difficulty = static_cast<uint8_t>( settings.difficulty );
+                        snprintf( c.player, sizeof c.player, "%s", scores.last[0] ? scores.last : "Player" );
+                    }
+                }
+                journeyLeave();
+                if ( !ok )
+                    return false;
+            }
+            const uint64_t t2 = time_us_64();
+            if ( !h3::journeyStage( archives, campaign, c ) ) {
+                refuse( h3::lastError );
+                campaign.drop();
+                return false;
+            }
+            const int set = crusadeSet;
+            crusadeSet = -1; /* the arrows are for the bonuses */
+            showNew();
+            h3::musicPlay( h3::journeyMusic( campaign.music ) );
+            printf( "h3: the campaign %s: %lu ms\n", c.file, static_cast<uint32_t>( ( time_us_64() - t2 ) / 1000 ) );
+            const bool goes = journeyRun();
+            const int which = h3::journeyChosen(), gift = h3::journeyTaken();
+            if ( goes )
+                c.difficulty = static_cast<uint8_t>( h3::journeyLevel() );
+            journeyLeave();
+            if ( goes ) {
+                campaign.march( c, which, gift );
+                crusadeTells( campaign.stage[which].before );
+                memset( &playing, 0, sizeof playing );
+                playing.head.map = campaign.stage[which].head;
+                playing.head.difficulty = c.difficulty;
+                campaign.drop();
+                return true;
+            }
+            crusadeSet = set >= 0 ? set : h3::campaignPlace( campaign.number ).set;
+            campaign.drop();
+        }
+    }
+
+    /* after triumph(): what is told, the next scenario or the end of it all. true: the campaigns' screens come */
+    bool crusadeWon()
+    {
+        if ( !campaign.text )
+            return false;
+        h3::Crusade & c = h3::worldCrusade();
+        crusadeKeep();
+        crusadeTells( campaign.stage[c.now].then );
+        crusadeSet = -1;
+        if ( !campaign.over( c ) )
+            return true;
+        const int number = campaign.number;
+        if ( !strcmp( c.file, "GOOD3" ) )
+            crusadeFilm( "ENDGAME.SMK", "introrim.pcx" );
+        UINT n = 0;
+        crusadesRead();
+        crusadesWon |= 1u << number;
+        screenCard( true );
+        if ( f_open( &saving, CRUSADES_WON, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK ) {
+            f_write( &saving, &crusadesWon, sizeof crusadesWon, &n );
+            f_close( &saving );
+        }
+        /* as in the original: the mean of the scenarios' points, five times */
+        static const uint8_t part[5] = { 8, 10, 13, 16, 20 };
+        int points = 0;
+        outcome.result.days = 0;
+        for ( int i = 0; i < c.wins; ++i ) {
+            points += c.of[c.won[i]].points;
+            outcome.result.days += c.of[c.won[i]].days;
+        }
+        points = points * 5 / std::max<int>( c.wins, 1 );
+        outcome.result.points = points;
+        outcome.result.base = points * 10 / part[c.difficulty];
+        outcome.result.difficulty = c.difficulty;
+        h3::worldWord( archives.pictures, h3::WORD_CREATURES, h3::scoreCreature( points / 5 ), outcome.result.rank, sizeof outcome.result.rank );
+        snprintf( outcome.land, sizeof outcome.land, "%s", campaign.name );
+        campaign.drop();
+        theEnd();
+        crusadeSet = h3::campaignPlace( number ).set;
+        return true;
+    }
+
+    /* the menu is on. true: it is gone, and the campaigns come */
+    bool chooseSet( const int set )
+    {
+        const auto menuBack = [] {
+            h3::menuTouch();
+            h3::menuDraw( h3screen, h3::SET_FIRST, false );
+        };
+        if ( !h3::campaignThere( archives, h3::campaignFirst( set ) ) ) {
+            menuAsk( "Campaign", set == 1 ? "Copy Data/H3ab_bmp.lod of the original game to /heroes3/data" : "The archives on the card have no campaigns." );
+            return false;
+        }
+        if ( !prepare( menuBack ) )
+            return false;
+        h3::menuDrop();
+        readScores();
+        if ( set == 1 )
+            crusadeFilm( "H3X1intr.smk", "introrm2.pcx" );
+        crusadeSet = set;
+        crusading = true;
+        return true;
+    }
+
     bool bestOnes()
     {
         const auto menuBack = [] {
@@ -2343,12 +2711,22 @@ namespace
         h3::startDrop();
         soundBegin();
         for ( ;; ) {
+            bool toSets = false; /* back from the campaigns: to the page they were chosen at */
             screenPointer( false );
-            while ( again || goesOn || taught ) { /* the list of scenarios, or a game goes on */
+            while ( again || goesOn || taught || crusading ) { /* the list of scenarios, or a game goes on */
                 Leave to = goesOn ? LOAD : RESTART;
                 goesOn = false;
                 if ( taught ) {
                     taught = false;
+                    listSaves();
+                    nameByMap();
+                }
+                else if ( crusading && to != LOAD ) {
+                    crusading = false;
+                    if ( !crusade() ) {
+                        toSets = true;
+                        break;
+                    }
                     listSaves();
                     nameByMap();
                 }
@@ -2377,7 +2755,9 @@ namespace
                     h3::musicStop();
                     return;
                 }
-                if ( to == OVER )
+                if ( to == OVER && outcome.won && outcome.ofCampaign )
+                    crusading = crusadeWon();
+                else if ( to == OVER )
                     theEnd();
             }
             const uint64_t t = time_us_64();
@@ -2387,6 +2767,10 @@ namespace
                 return;
             }
             int item = h3::MENU_NEW, armed = -1;
+            if ( toSets ) {
+                h3::menuShow( h3::PAGE_SETS );
+                item = crusadeSet == 0 ? h3::SET_FIRST : crusadeSet == 1 ? h3::SET_SECOND : h3::SET_THIRD;
+            }
             screenPalette( black );
             h3::menuDraw( h3screen, item, false );
             screenPalette( h3::palette );
@@ -2397,7 +2781,7 @@ namespace
                 trouble[0] = 0;
             }
             const auto page = [&item]( const h3::MenuPage to ) {
-                item = to != h3::PAGE_MAIN ? 0 : h3::menuPage() == h3::PAGE_LOAD ? h3::MENU_LOAD : h3::MENU_NEW;
+                item = to == h3::PAGE_NEW && h3::menuPage() == h3::PAGE_SETS ? +h3::KIND_CAMPAIGN : to != h3::PAGE_MAIN ? 0 : h3::menuPage() == h3::PAGE_LOAD ? h3::MENU_LOAD : h3::MENU_NEW;
                 h3::menuShow( to );
             };
             for ( bool gone = false; !gone; ) {
@@ -2439,6 +2823,15 @@ namespace
                 h3::menuDraw( h3screen, item, armed >= 0 && under == armed );
                 if ( !go )
                     continue;
+                if ( h3::menuPage() == h3::PAGE_SETS ) {
+                    if ( item == h3::SET_BACK )
+                        page( h3::PAGE_NEW );
+                    else if ( item == h3::SET_OTHERS )
+                        menuAsk( "Campaign", "Campaigns by other authors cannot be played yet." );
+                    else
+                        gone = chooseSet( item == h3::SET_FIRST ? 0 : item == h3::SET_SECOND ? 1 : 2 );
+                    continue;
+                }
                 if ( !first ) {
                     switch ( item ) {
                     case h3::KIND_SINGLE:
@@ -2454,7 +2847,10 @@ namespace
                         gone = h3::menuPage() == h3::PAGE_NEW ? tutorial() : oldGame(); /* all the games are in one list */
                         break;
                     default:
-                        menuAsk( "Campaign", "This version does not have it yet." );
+                        if ( h3::menuPage() == h3::PAGE_NEW )
+                            page( h3::PAGE_SETS );
+                        else
+                            gone = oldGame();
                     }
                     continue;
                 }
@@ -2503,6 +2899,7 @@ namespace
         static const uint8_t black[256][3] = {};
         if ( !opened && there( SPRITES ) && there( PICTURES ) )
             opened = archives.open( DATA ) && h3::textLoad( archives.pictures );
+            h3::campaignsOpen( DATA );
         const bool two = there( AGG );
         listMaps();
         int maps2 = 0;

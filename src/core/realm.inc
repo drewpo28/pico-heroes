@@ -302,7 +302,7 @@ namespace h3
                 v[RANK_ARTS] += h.packed;
                 if ( h.experience > most ) {
                     most = h.experience;
-                    best.hero = h.id;
+                    best.hero = h.portrait();
                     for ( int k = 0; k < 4; ++k )
                         best.skill[k] = static_cast<uint8_t>( h.value( k ) );
                     snprintf( best.name, sizeof best.name, "%s", h.name );

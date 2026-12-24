@@ -164,7 +164,7 @@ namespace h3
             t.half = false;
             t.doll = { who, X - 65, Y - 8, 0 };
             dollDrop();
-            face( t.face, true, hero().id );
+            face( t.face, true, hero().portrait() );
             readSpecialty();
             touch( X, Y, W, H );
         }
@@ -495,7 +495,7 @@ namespace h3
             t.back.remap();
             t.count = worldWanderers( t.list );
             for ( int i = 0; i < t.count; ++i )
-                face( t.small[i], false, world().list[t.list[i]].id );
+                face( t.small[i], false, world().list[t.list[i]].portrait() );
             showHero( who );
         }
         return ready( ok, drawHero, X, Y, W, H );
@@ -597,7 +597,7 @@ namespace h3
              && ( t.okay = spriteLoad( a.sprites, "iokay.def" ) ) && swapSync();
         if ( ok ) {
             t.back.remap();
-            face( t.face, true, hero().id );
+            face( t.face, true, hero().portrait() );
             const Hero & h = hero();
             snprintf( t.gained[0], sizeof t.gained[0], "%s has gained a level.", h.name );
             snprintf( t.gained[1], sizeof t.gained[1], "%s is now a level %u %s.", h.name, r.level, h.rank );

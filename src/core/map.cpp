@@ -160,7 +160,7 @@ namespace h3
                 const uint32_t a = id();
                 return static_cast<uint16_t>( a && a < 141 && a != 1 ? a : 0 );
             }
-            void artifacts()
+            void artifacts( Extra & extra )
             {
                 if ( !flag() )
                     return;
@@ -291,6 +291,31 @@ namespace h3
                 link = static_cast<uint16_t>( u32() );
                 linked = true;
             }
+            void skills( Extra & extra )
+            {
+                if ( !flag() )
+                    return;
+                extra.ownSkills = true;
+                int k = 0;
+                for ( uint32_t n = u32(); n && !bad; --n ) {
+                    const uint32_t skill = u8();
+                    const uint8_t level = static_cast<uint8_t>( std::min<uint32_t>( u8(), 3 ) );
+                    if ( skill < ABILITIES && level && k < ABLE )
+                        extra.able[k++] = { static_cast<uint8_t>( skill ), level };
+                }
+            }
+            void magic( Extra & extra ) /* and the primary skills */
+            {
+                if ( flag() ) {
+                    extra.ownSpells = true;
+                    bits( extra.spells );
+                }
+                if ( flag() ) {
+                    extra.ownPrimary = true;
+                    for ( uint8_t & v : extra.primary )
+                        v = static_cast<uint8_t>( u8() );
+                }
+            }
             uint32_t hero()
             {
                 known();
@@ -301,38 +326,20 @@ namespace h3
                 if ( !sod || flag() )
                     extra.experience = static_cast<int>( std::min<uint32_t>( u32(), 2000000000 ) );
                 if ( flag() )
-                    skip( 1 );
-                if ( flag() ) {
-                    extra.ownSkills = true;
-                    int k = 0;
-                    for ( uint32_t n = u32(); n && !bad; --n ) {
-                        const uint32_t skill = u8();
-                        const uint8_t level = static_cast<uint8_t>( std::min<uint32_t>( u8(), 3 ) );
-                        if ( skill < ABILITIES && level && k < ABLE )
-                            extra.able[k++] = { static_cast<uint8_t>( skill ), level };
-                    }
-                }
+                    extra.face = static_cast<uint8_t>( u8() + 1 );
+                skills( extra );
                 if ( flag() )
                     army();
                 skip( 1 );
-                artifacts();
+                artifacts( extra );
                 skip( 1 );
                 if ( ab ) {
                     if ( flag() )
                         text();
                     skip( 1 );
                 }
-                if ( sod ) {
-                    if ( flag() ) {
-                        extra.ownSpells = true;
-                        bits( extra.spells );
-                    }
-                    if ( flag() ) {
-                        extra.ownPrimary = true;
-                        for ( uint8_t & v : extra.primary )
-                            v = static_cast<uint8_t>( u8() );
-                    }
-                }
+                if ( sod )
+                    magic( extra );
                 else if ( ab ) {
                     const uint32_t spell = u8(); /* 254: his usual one, 255: none */
                     extra.ownSpells = spell != 254;
@@ -457,7 +464,7 @@ namespace h3
             }
             skip( size );
             map.difficulty = static_cast<uint8_t>( u8() );
-            skip( ab ? 1 : 0 );
+            map.levelMost = static_cast<uint8_t>( ab ? u8() : 0 );
             for ( int i = 0; i < 8; ++i ) {
                 const bool person = flag(), machine = flag();
                 if ( person )
@@ -536,14 +543,20 @@ namespace h3
         {
             for ( int i = 0; i < ( ab ? 20 : 16 ); ++i )
                 map.heroes[i] = static_cast<uint8_t>( u8() );
-            if ( ab )
-                skip( u32() );
+            for ( uint32_t k = ab ? u32() : 0; k && !bad; --k )
+                if ( const uint32_t who = u8(); who < 156 )
+                    map.awaits[who / 8] |= static_cast<uint8_t>( 1 << who % 8 );
+            static Extra other H3_COLD;
             if ( sod )
                 for ( uint32_t k = u8(); k && !bad; --k ) {
-                    const uint32_t who = u8();
-                    skip( 1 );
-                    text();
+                    memset( &other, 0, sizeof other );
+                    const uint32_t who = u8(), face = u8();
+                    other.hero = static_cast<uint8_t>( who );
+                    other.face = static_cast<uint8_t>( face + 1 ); /* 255: none */
+                    text( other.name, sizeof other.name );
                     const uint32_t whose = u8();
+                    if ( !closed && ( other.face || other.name[0] ) )
+                        map.addShape( other );
                     if ( closed && who < 156 )
                         closed[who] = static_cast<uint8_t>( ~whose );
                 }
@@ -565,18 +578,24 @@ namespace h3
                 for ( int i = 0; i < 156 && !bad; ++i ) {
                     if ( !flag() )
                         continue;
+                    const Extra * const named = map.shapeOf( i );
+                    if ( named )
+                        other = *named;
+                    else
+                        memset( &other, 0, sizeof other );
+                    other.hero = static_cast<uint8_t>( i );
                     if ( flag() )
-                        skip( 4 );
-                    if ( flag() )
-                        skip( u32() * 2 );
-                    artifacts();
+                        other.experience = static_cast<int>( std::min<uint32_t>( u32(), 2000000000 ) );
+                    skills( other );
+                    artifacts( other );
                     if ( flag() )
                         text();
                     skip( 1 );
-                    if ( flag() )
-                        skip( 9 );
-                    if ( flag() )
-                        skip( 4 );
+                    magic( other );
+                    if ( named )
+                        *const_cast<Extra *>( named ) = other;
+                    else
+                        map.addShape( other );
                 }
         }
 
@@ -723,8 +742,9 @@ namespace h3
             }
             case 214: { /* a place for a campaign's hero */
                 const uint32_t owner = u8();
-                if ( u8() == 0xFF )
-                    skip( 1 );
+                amount = u8();
+                if ( amount == 0xFF )
+                    amount |= u8() << 8;
                 return owner;
             }
             case 215: {
@@ -788,6 +808,17 @@ namespace h3
     {
         return addTo( extra, extras, extraRoom, e );
     }
+    bool Map::addShape( const Extra & e )
+    {
+        return addTo( shape, shapes, shapeRoom, e );
+    }
+    const Extra * Map::shapeOf( const int hero ) const
+    {
+        for ( int i = 0; i < shapes; ++i )
+            if ( shape[i].hero == hero )
+                return shape + i;
+        return nullptr;
+    }
     int Map::addDeed( const Deed & d )
     {
         return addTo( deed, deeds, deedRoom, d ) ? deeds : 0;
@@ -819,22 +850,18 @@ namespace h3
         return at;
     }
 
-    /* the first pieces of the file, till read() is content with what it got of them */
-    template<class F>
-    static bool headOf( const char * path, const F & read )
+    /* the first pieces of the file, till read() is content with what it got of them; get( to, n ): its first bytes */
+    template<class G, class F>
+    static bool headOf( const uint32_t size, const G & get, const F & read )
     {
         constexpr uint32_t OUT = 32768;
-        File * f = fileOpen( path, false );
-        if ( !f )
-            return false;
-        const uint32_t size = fileSize( f );
         uint8_t * out = static_cast<uint8_t *>( bigAlloc( OUT ) );
         bool good = false;
         for ( uint32_t n = 6144; out && !good; n *= 4 ) { /* nearly always the first piece is enough */
             const uint32_t part = std::min( n, size );
             uint8_t * in = static_cast<uint8_t *>( bigAlloc( part ) );
             uint32_t got = 0;
-            if ( in && part > 20 && fileRead( f, 0, in, part ) ) {
+            if ( in && part > 20 && get( in, part ) ) {
                 const bool packed = in[0] == 0x1F && in[1] == 0x8B;
                 got = packed ? inflateSome( in, part, out, OUT ) : std::min( part, OUT );
                 if ( !packed )
@@ -858,18 +885,26 @@ namespace h3
                 break;
         }
         bigFree( out );
-        fileClose( f );
         if ( !good )
             lastError = "not a RoE, AB or SoD map";
         return good;
     }
-
-    bool mapHead( const char * path, MapHead & to, char * about, const uint32_t aboutSize )
+    template<class F>
+    static bool headOf( const char * path, const F & read )
     {
-        return headOf( path, [&]( Reader &, const Map & m ) {
+        File * const f = fileOpen( path, false );
+        if ( !f )
+            return false;
+        const bool good = headOf( fileSize( f ), [f]( uint8_t * const to, const uint32_t n ) { return fileRead( f, 0, to, n ); }, read );
+        fileClose( f );
+        return good;
+    }
+
+    static auto headTaker( const char * file, MapHead & to, char * about, const uint32_t aboutSize )
+    {
+        return [&to, file, about, aboutSize]( Reader &, const Map & m ) {
             memset( &to, 0, sizeof to );
-            const char * const file = strrchr( path, '/' );
-            snprintf( to.file, sizeof to.file, "%s", file ? file + 1 : path );
+            snprintf( to.file, sizeof to.file, "%s", file );
             snprintf( to.name, sizeof to.name, "%.47s", m.name[0] ? m.name : to.file );
             to.version = static_cast<uint8_t>( m.version );
             to.size = static_cast<uint8_t>( m.size );
@@ -884,7 +919,29 @@ namespace h3
             if ( about && aboutSize )
                 snprintf( about, aboutSize, "%s", m.about ? m.about : "" );
             return true;
-        } );
+        };
+    }
+    bool mapHead( const char * path, MapHead & to, char * about, const uint32_t aboutSize )
+    {
+        const char * const file = strrchr( path, '/' );
+        return headOf( path, headTaker( file ? file + 1 : path, to, about, aboutSize ) );
+    }
+    bool mapHead( const uint8_t * file, const uint32_t size, MapHead & to, char * about, const uint32_t aboutSize, uint8_t * awaits )
+    {
+        const auto take = headTaker( "", to, about, aboutSize );
+        static uint8_t none[156];
+        return headOf(
+            size,
+            [file]( uint8_t * const in, const uint32_t n ) {
+                memcpy( in, file, n );
+                return true;
+            },
+            [&]( Reader & r, Map & m ) {
+                r.closed = none;
+                r.rules( m );
+                memcpy( awaits, m.awaits, sizeof m.awaits );
+                return !r.bad && take( r, m );
+            } );
     }
 
     bool mapSeats( const char * path, Seats & to )
@@ -1055,6 +1112,7 @@ namespace h3
         bigFree( kind );
         bigFree( thing );
         bigFree( extra );
+        bigFree( shape );
         bigFree( deed );
         bigFree( dated );
         bigFree( text );
