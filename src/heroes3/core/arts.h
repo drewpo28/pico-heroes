@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the artifacts: what they give, the places they are worn at, the combined ones. The rules follow VCMI's
+ * pico-heroes - the artifacts: what they give, the places they are worn at, the combined ones. The rules follow VCMI's
  * (GPL-2.0-or-later). SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

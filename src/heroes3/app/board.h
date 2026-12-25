@@ -1,4 +1,4 @@
-/* pico-heroes3 - the board's settings: pico-heroes2's Board window for HoMM3. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - the board's settings: pico-heroes2's Board window for HoMM3. SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
 struct Settings /* and h3::prefs, which are kept with them */

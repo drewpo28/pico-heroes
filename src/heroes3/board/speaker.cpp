@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see speaker.h. After pico-heroes2's sound.cpp: the second core mixes in its idle
+ * pico-heroes - see speaker.h. After pico-heroes2's sound.cpp: the second core mixes in its idle
  * time into the driver's ring, whose DMA interrupt is the first core's.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

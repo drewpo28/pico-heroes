@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see mainmenu.h. The picture is kept in 24 bits, a button's three looks beside it,
+ * pico-heroes - see mainmenu.h. The picture is kept in 24 bits, a button's three looks beside it,
  * both scaled once; a button that changes is put together anew.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

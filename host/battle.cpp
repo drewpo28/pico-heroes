@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - battles on the PC: h3battle DATA-DIR MAP OUT-DIR [FROM TO]; FROM -1: the map's part,
+ * pico-heroes - battles on the PC: h3battle DATA-DIR MAP OUT-DIR [FROM TO]; FROM -1: the map's part,
  * from 200 on: each three of the creatures, from 300 on: each spell, from 500 on: sieges. Many battles that the computer fights with
  * itself, by the rules alone; then some on the screen, with a look at the picture after every step.
  * SPDX-License-Identifier: GPL-2.0-or-later

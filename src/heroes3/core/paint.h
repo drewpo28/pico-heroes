@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - drawing in 24 bits for the start screen and the windows: the games' own
+ * pico-heroes - drawing in 24 bits for the start screen and the windows: the games' own
  * pictures and letters, gilded frames. A canvas is a piece of the 640x480 picture; done, it is
  * turned into the palette's colours with a light ordered dither.
  * SPDX-License-Identifier: GPL-2.0-or-later

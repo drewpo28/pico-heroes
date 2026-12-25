@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - what the player has not seen, on the PC: h3fog DATA-DIR MAP OUT-DIR. What is seen at the start, how far a
+ * pico-heroes - what the player has not seen, on the PC: h3fog DATA-DIR MAP OUT-DIR. What is seen at the start, how far a
  * hero sees, the places that show more, the dark for the pointer and the way, the saved game.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

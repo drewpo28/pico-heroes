@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the original's campaigns: what an .H3C file says of its scenarios, how far the person has come in one, and
+ * pico-heroes - the original's campaigns: what an .H3C file says of its scenarios, how far the person has come in one, and
  * the heroes who go on from a scenario to the next. The rules follow VCMI's (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

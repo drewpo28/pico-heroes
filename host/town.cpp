@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the towns on the PC: h3town DATA-DIR MAP OUT-DIR. Goes into each kind of town on the map,
+ * pico-heroes - the towns on the PC: h3town DATA-DIR MAP OUT-DIR. Goes into each kind of town on the map,
  * saves its screens, clicks about at random and checks that the kept picture is the one drawn anew,
  * and that the adventure screen is as before afterwards.
  * SPDX-License-Identifier: GPL-2.0-or-later

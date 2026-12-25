@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see stall.h. The windows' pictures are the game's; places of things on them follow VCMI's (GPL-2.0-or-later).
+ * pico-heroes - see stall.h. The windows' pictures are the game's; places of things on them follow VCMI's (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "stall.h"

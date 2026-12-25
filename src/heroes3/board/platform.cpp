@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - what the core needs, on the board: FatFs, the PSRAM heap, the clock.
+ * pico-heroes - what the core needs, on the board: FatFs, the PSRAM heap, the clock.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <cstdio>

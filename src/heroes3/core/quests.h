@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the quest log: what the seers and the guards he met want of him. A window over the map, in its palette.
+ * pico-heroes - the quest log: what the seers and the guards he met want of him. A window over the map, in its palette.
  * 800x600 coordinates. SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - inside a town: its picture, the hall where one builds, the fort, hiring. It is shown over
+ * pico-heroes - inside a town: its picture, the hall where one builds, the fort, hiring. It is shown over
  * the adventure map, which stays in the memory; the palette and the cache are the town's meanwhile.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

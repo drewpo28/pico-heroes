@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - two of HoMM3's pictures without anything to choose: the one seen while a map is loaded, with its bar, and the
+ * pico-heroes - two of HoMM3's pictures without anything to choose: the one seen while a map is loaded, with its bar, and the
  * credits that go up over the main menu. 640x480.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

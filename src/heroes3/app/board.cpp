@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the board's settings, see board.h. What they do and say is pico-heroes2's
+ * pico-heroes - the board's settings, see board.h. What they do and say is pico-heroes2's
  * (src/heroes2/src/port/board.cpp); the clocks and the date are its very code.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

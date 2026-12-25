@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - inside a town, see town.h. Places of things on the screen follow VCMI's (GPL-2.0-or-later).
+ * pico-heroes - inside a town, see town.h. Places of things on the screen follow VCMI's (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "town.h"

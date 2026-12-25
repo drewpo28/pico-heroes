@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - random maps: h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]. Each is made from its number, read back as any map, and
+ * pico-heroes - random maps: h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]. Each is made from its number, read back as any map, and
  * looked over: the ground has a picture everywhere, a hero gets to everything there is, and to another player only past a guard.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

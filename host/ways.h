@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - tests: where the person's heroes were going when he ended his turn they still go the next day.
+ * pico-heroes - tests: where the person's heroes were going when he ended his turn they still go the next day.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

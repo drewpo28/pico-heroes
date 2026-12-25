@@ -1,4 +1,4 @@
-/* pico-heroes3 - between two.cpp and jump.cpp. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - between two.cpp and jump.cpp. SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
 #include <cstdint>

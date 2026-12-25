@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - saved games: what has changed since the map was read. A head for the list of games, then pieces, each
+ * pico-heroes - saved games: what has changed since the map was read. A head for the list of games, then pieces, each
  * with its name, the size of an element and how many there are; at the end a sum of it all.
  * A newer version may add fields, but only at the ends of Hero, Town, Thing and State: an older game has zeros there.
  * SPDX-License-Identifier: GPL-2.0-or-later

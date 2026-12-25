@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - which of the game's sounds and tunes belong to what happens. All of it is silent before soundOpen().
+ * pico-heroes - which of the game's sounds and tunes belong to what happens. All of it is silent before soundOpen().
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

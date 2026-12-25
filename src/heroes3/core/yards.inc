@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - what the towns' special buildings do, and the weeks and months of the creatures. A part of world.cpp.
+ * pico-heroes - what the towns' special buildings do, and the weeks and months of the creatures. A part of world.cpp.
  * The numbers follow VCMI's config/factions and NewTurnProcessor (GPL-2.0-or-later) and the game's own bldgspec.txt.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

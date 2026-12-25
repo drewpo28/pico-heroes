@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - a hero's artifacts on a screen: the places on him and five of his pack. One is taken with a click and hangs
+ * pico-heroes - a hero's artifacts on a screen: the places on him and five of his pack. One is taken with a click and hangs
  * at the pointer till the next one. SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

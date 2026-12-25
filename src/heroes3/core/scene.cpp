@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - four screens of the game.
+ * pico-heroes - four screens of the game.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>

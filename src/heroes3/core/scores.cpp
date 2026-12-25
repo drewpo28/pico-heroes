@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see scores.h. The places and the creatures' order are the original's, as VCMI has them (GPL-2.0-or-later).
+ * pico-heroes - see scores.h. The places and the creatures' order are the original's, as VCMI has them (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "scores.h"

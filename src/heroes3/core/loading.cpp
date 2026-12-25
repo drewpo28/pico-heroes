@@ -1,4 +1,4 @@
-/* pico-heroes3 - see loading.h. Where things are is as VCMI has it (GPL-2.0-or-later). SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - see loading.h. Where things are is as VCMI has it (GPL-2.0-or-later). SPDX-License-Identifier: GPL-2.0-or-later */
 #include "loading.h"
 
 #include "mainmenu.h"

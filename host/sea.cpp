@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the sea and the spells for the map on the PC: h3sea DATA-DIR MAP OUT-DIR. Into boats and out of them, the ways
+ * pico-heroes - the sea and the spells for the map on the PC: h3sea DATA-DIR MAP OUT-DIR. Into boats and out of them, the ways
  * at sea, through the air and over the water take the days that were planned, the floating things, shipyards, all the spells,
  * the world from above and the list of towns under random clicks. SPDX-License-Identifier: GPL-2.0-or-later
  */

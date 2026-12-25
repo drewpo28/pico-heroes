@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - places without a fight on the PC: h3places DATA-DIR MAP OUT-DIR. The hero is put before each of them, twice
+ * pico-heroes - places without a fight on the PC: h3places DATA-DIR MAP OUT-DIR. The hero is put before each of them, twice
  * and a week later: what it says, what it gives; the windows of the markets, the altar, the university, the fort on a hill,
  * the dwellings and the taverns under random clicks. SPDX-License-Identifier: GPL-2.0-or-later
  */

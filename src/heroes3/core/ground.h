@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - which pictures the ground and the roads of a map get, by what is around each tile. The rules are VCMI's (GPL-2.0-or-later).
+ * pico-heroes - which pictures the ground and the roads of a map get, by what is around each tile. The rules are VCMI's (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

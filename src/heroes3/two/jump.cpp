@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the jump to HoMM2's image, only in the first image: before the clocks, the
+ * pico-heroes - the jump to HoMM2's image, only in the first image: before the clocks, the
  * voltage, the PSRAM and the boot guard, so that the other one finds the chip as after a reset.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

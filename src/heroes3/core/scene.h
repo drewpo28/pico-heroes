@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - four screens of the game, composed as the original lays them out: 800x600.
+ * pico-heroes - four screens of the game, composed as the original lays them out: 800x600.
  *
  * There is no 800x600 buffer (469 KB, SRAM has 520 for everything): the screen is drawn in
  * bands, and each band goes to the 640x480 picture cut (a window) or scaled by 0.8. The scaled

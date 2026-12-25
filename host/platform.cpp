@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - what the core needs, on the PC. Memory is counted, and can be given a limit.
+ * pico-heroes - what the core needs, on the PC. Memory is counted, and can be given a limit.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <chrono>

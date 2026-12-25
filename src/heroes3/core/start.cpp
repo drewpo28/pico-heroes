@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the first screen, see start.h.
+ * pico-heroes - the first screen, see start.h.
  *
  * It is put together in 24 bits (paint.h): two games' pictures share 256 colours here. The game that is not
  * chosen is dimmed.

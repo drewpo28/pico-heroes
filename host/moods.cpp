@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - wild creatures who fight, join, ask for gold or flee, on the PC: h3moods DATA-DIR MAP OUT-DIR. The hero is put
+ * pico-heroes - wild creatures who fight, join, ask for gold or flee, on the PC: h3moods DATA-DIR MAP OUT-DIR. The hero is put
  * before each of them, or walks into their sight, with an army and a skill of diplomacy made up; every answer is given, and what
  * came out of it is counted. SPDX-License-Identifier: GPL-2.0-or-later
  */

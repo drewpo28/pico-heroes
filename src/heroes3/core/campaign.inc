@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - what the campaigns' files do not say: where their maps' regions lie, which films and voices tell of them, and
+ * pico-heroes - what the campaigns' files do not say: where their maps' regions lie, which films and voices tell of them, and
  * what the pictures of the bonuses are called. From VCMI's config (GPL-2.0-or-later); a part of campaign.cpp.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

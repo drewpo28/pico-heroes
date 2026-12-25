@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - who plays whom: what is chosen before a game, and several persons who play by turns at one board: a part
+ * pico-heroes - who plays whom: what is chosen before a game, and several persons who play by turns at one board: a part
  * of world.cpp. The one at the board is `person`; the others of them wait as the computer players do, in kept[] and seat[].
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

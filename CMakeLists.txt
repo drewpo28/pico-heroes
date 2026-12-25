@@ -1,4 +1,4 @@
-# pico-heroes3 - Heroes of Might and Magic II and III on RP2350 boards
+# pico-heroes - Heroes of Might and Magic II and III on RP2350 boards
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # ./build.sh BOARD   (MURR_SDK may point at another murr-sdk)
@@ -13,7 +13,7 @@ endif()
 include(${MURR_SDK}/cmake/board.cmake)
 include(${FRANK_SDK_DIR}/pico_sdk_import.cmake)
 
-project(pico_heroes3 C CXX ASM)
+project(pico_heroes C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 set(PICO_CXX_ENABLE_EXCEPTIONS 1)   # HoMM2's engine throws and uses dynamic_cast

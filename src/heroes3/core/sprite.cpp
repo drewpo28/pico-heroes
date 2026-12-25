@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - DEF sprites: packed into the swap file, drawn from the cache.
+ * pico-heroes - DEF sprites: packed into the swap file, drawn from the cache.
  *
  * A packed frame: a 16-bit offset for each row, then runs: the top two bits say what, the rest
  * how many pixels (see Op). The colours in the file are the sprite's own; they become the

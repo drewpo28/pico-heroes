@@ -1,5 +1,5 @@
 #!/bin/bash
-# pico-heroes3 - put the image on a board in BOOTSEL: ./flash.sh [BOARD] [image.uf2]
+# pico-heroes - put the image on a board in BOOTSEL: ./flash.sh [BOARD] [image.uf2]
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -e
 cd "$(dirname "$0")"

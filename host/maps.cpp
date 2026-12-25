@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - reads every map given to it to the end.
+ * pico-heroes - reads every map given to it to the end.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <cstdio>

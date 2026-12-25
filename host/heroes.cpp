@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - several heroes on the PC: h3heroes DATA-DIR MAP OUT-DIR. Hires in the tavern, puts heroes into
+ * pico-heroes - several heroes on the PC: h3heroes DATA-DIR MAP OUT-DIR. Hires in the tavern, puts heroes into
  * the garrison and out of it, lets them walk and meet; no creature may be lost, two never stand on one
  * tile, and the kept picture is always the one drawn anew.
  * SPDX-License-Identifier: GPL-2.0-or-later

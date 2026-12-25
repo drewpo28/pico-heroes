@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see hero.h. Places of things on the screen follow VCMI's (GPL-2.0-or-later).
+ * pico-heroes - see hero.h. Places of things on the screen follow VCMI's (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "hero.h"

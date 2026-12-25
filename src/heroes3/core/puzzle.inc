@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the puzzle's pieces of each kind of town: where a piece lies, and the how manieth it is to go. The picture of
+ * pico-heroes - the puzzle's pieces of each kind of town: where a piece lies, and the how manieth it is to go. The picture of
  * piece n is puz???nn.pcx. From VCMI's config/factions (GPL-2.0-or-later). SPDX-License-Identifier: GPL-2.0-or-later
  */
 constexpr int PUZZLES = 48;

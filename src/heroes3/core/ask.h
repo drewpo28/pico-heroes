@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the game's own window of a place on the map: what it says, pictures to choose
+ * pico-heroes - the game's own window of a place on the map: what it says, pictures to choose
  * from, the tick and the refusal; over the map, in its palette. 800x600 coordinates.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

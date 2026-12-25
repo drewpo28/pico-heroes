@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - places on the map with a window of their own: a trading post, the black market, the freelancers' guild, an
+ * pico-heroes - places on the map with a window of their own: a trading post, the black market, the freelancers' guild, an
  * altar of sacrifice, a university, a fort on a hill, a dwelling, a tavern, a shipyard. Over the map, in its palette. 800x600 coordinates.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

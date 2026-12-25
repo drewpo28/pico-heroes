@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the campaigns on the PC. h3camp DATA-DIR OUT-DIR: the three screens, clicked about at random; what is kept is
+ * pico-heroes - the campaigns on the PC. h3camp DATA-DIR OUT-DIR: the three screens, clicked about at random; what is kept is
  * the picture drawn anew. h3camp DATA-DIR OUT-DIR NUMBER [WAY]: a campaign from its beginning to its end, each scenario begun with
  * a bonus, played for a while, saved, loaded and won; the heroes who go on are what they may be. SPDX-License-Identifier: GPL-2.0-or-later
  */

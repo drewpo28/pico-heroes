@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see fight.h
+ * pico-heroes - see fight.h
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "fight.h"

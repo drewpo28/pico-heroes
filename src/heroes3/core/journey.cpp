@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see journey.h. The places are the original's, as VCMI has them (GPL-2.0-or-later).
+ * pico-heroes - see journey.h. The places are the original's, as VCMI has them (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "journey.h"

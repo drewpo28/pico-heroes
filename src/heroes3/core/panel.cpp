@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the right side of the adventure screen, see panel.h.
+ * pico-heroes - the right side of the adventure screen, see panel.h.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "panel.h"

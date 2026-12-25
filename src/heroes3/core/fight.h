@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the rules of a battle, without a picture: who stands where, whose turn it is, what a blow does.
+ * pico-heroes - the rules of a battle, without a picture: who stands where, whose turn it is, what a blow does.
  * The rules follow VCMI's (GPL-2.0-or-later) where the original's texts do not say them.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

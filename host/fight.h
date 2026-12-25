@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - a battle of the map without its screen, for the PC checks.
+ * pico-heroes - a battle of the map without its screen, for the PC checks.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

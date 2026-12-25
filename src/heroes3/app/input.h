@@ -1,4 +1,4 @@
-/* pico-heroes3 - the mouse, keys and pads for the game and the windows. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - the mouse, keys and pads for the game and the windows. SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
 #include <cstdint>

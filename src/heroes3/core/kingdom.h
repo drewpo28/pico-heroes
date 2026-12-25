@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the overview of the kingdom: his heroes with their artifacts, his towns with those who stand in them, what
+ * pico-heroes - the overview of the kingdom: his heroes with their artifacts, his towns with those who stand in them, what
  * else he owns, the income. A screen of its own over the map, with its own palette. 800x600 coordinates.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

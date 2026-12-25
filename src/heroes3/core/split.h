@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the game's own window in which a stack is divided into two cells: over the hero's screen, a town, the
+ * pico-heroes - the game's own window in which a stack is divided into two cells: over the hero's screen, a town, the
  * heroes' meeting, in their palette. SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

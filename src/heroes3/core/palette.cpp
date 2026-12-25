@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - one 256-colour palette for a screen.
+ * pico-heroes - one 256-colour palette for a screen.
  *
  * Each sprite of the game has 256 colours of its own and the original mixes them in 16 bits;
  * the board's 640x480 picture is 8 bits with one palette. The colours the screen's sprites

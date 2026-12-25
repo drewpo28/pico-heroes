@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the first screen: which of the two games. Drawn at 640x480 from the games'
+ * pico-heroes - the first screen: which of the two games. Drawn at 640x480 from the games'
  * own pictures on the card; a game that is not there says what to copy.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - two heroes of the player meet: what they have, and stacks from one to the other. Shown over
+ * pico-heroes - two heroes of the player meet: what they have, and stacks from one to the other. Shown over
  * the adventure map, as a town is, or over a town.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

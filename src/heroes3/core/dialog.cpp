@@ -1,4 +1,4 @@
-/* pico-heroes3 - see dialog.h. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - see dialog.h. SPDX-License-Identifier: GPL-2.0-or-later */
 #include "dialog.h"
 
 #include <cstdio>

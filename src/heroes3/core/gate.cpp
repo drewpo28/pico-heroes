@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see gate.h. Places of things follow VCMI's list of objects (GPL-2.0-or-later).
+ * pico-heroes - see gate.h. Places of things follow VCMI's list of objects (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "gate.h"

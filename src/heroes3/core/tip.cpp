@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see tip.h. Places of things in the windows follow VCMI's (GPL-2.0-or-later) and the pictures.
+ * pico-heroes - see tip.h. Places of things in the windows follow VCMI's (GPL-2.0-or-later) and the pictures.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "tip.h"

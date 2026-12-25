@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see mp3.h. The way of decoding (the tables of the codes, the transforms) is that of
+ * pico-heroes - see mp3.h. The way of decoding (the tables of the codes, the transforms) is that of
  * minimp3 (github.com/lieff/minimp3, CC0).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

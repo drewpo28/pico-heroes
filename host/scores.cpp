@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the end of a game and the table of the best on the PC: h3scores DATA-DIR OUT-DIR. Plays the three films, types
+ * pico-heroes - the end of a game and the table of the best on the PC: h3scores DATA-DIR OUT-DIR. Plays the three films, types
  * a name, puts scores into the table, clicks about at random and checks that the kept picture is the one drawn anew.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

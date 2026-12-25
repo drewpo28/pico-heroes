@@ -1,4 +1,4 @@
-/* pico-heroes3 - see ask.h. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - see ask.h. SPDX-License-Identifier: GPL-2.0-or-later */
 #include "ask.h"
 
 #include <algorithm>

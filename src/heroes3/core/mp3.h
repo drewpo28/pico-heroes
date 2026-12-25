@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the music: MPEG 1 layer III at 44100 Hz, played at 22050.
+ * pico-heroes - the music: MPEG 1 layer III at 44100 Hz, played at 22050.
  *
  * Only the lower half of the frequencies is computed, by a synthesis of 16 bands instead of 32: half
  * the work and half the memory (6.5 KB), and the game's sounds are at 22050 Hz as well. What the

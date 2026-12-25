@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - files from the PC to the card through the debug probe (tools/put.py). The
+ * pico-heroes - files from the PC to the card through the debug probe (tools/put.py). The
  * screen's memory is the buffer, in two halves. What is on the card already is left alone.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

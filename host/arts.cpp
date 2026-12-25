@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - artifacts on the PC: h3arts DATA-DIR MAP OUT-DIR. The table, wearing and taking off at random, the combined
+ * pico-heroes - artifacts on the PC: h3arts DATA-DIR MAP OUT-DIR. The table, wearing and taking off at random, the combined
  * ones, what they do on the map and in battles, those that lie on the map, the two screens.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

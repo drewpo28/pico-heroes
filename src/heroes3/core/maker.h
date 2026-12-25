@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - random maps: the game's own templates (rmg.txt) and objects (objects.txt), laid out by code of our own and
+ * pico-heroes - random maps: the game's own templates (rmg.txt) and objects (objects.txt), laid out by code of our own and
  * written as a map like any other. What things are worth and how guards are counted follows VCMI (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

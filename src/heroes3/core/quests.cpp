@@ -1,4 +1,4 @@
-/* pico-heroes3 - see quests.h. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - see quests.h. SPDX-License-Identifier: GPL-2.0-or-later */
 #include "quests.h"
 
 #include "cues.h"

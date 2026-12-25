@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the game on the adventure map.
+ * pico-heroes - the game on the adventure map.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>

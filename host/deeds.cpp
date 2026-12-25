@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - places with a fight and with a key on the PC: h3deeds DATA-DIR MAP OUT-DIR. The hero is put before each of
+ * pico-heroes - places with a fight and with a key on the PC: h3deeds DATA-DIR MAP OUT-DIR. The hero is put before each of
  * them, loses to its guards and wins; what they give is counted from what the map says. The tents, the guards of the border
  * and its gates, the seers' quests, the obelisks, the grail and its town, the dated events for sixty days, garrisons' windows
  * under random clicks. SPDX-License-Identifier: GPL-2.0-or-later

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the sounds on the PC: h3sound DATA-DIR MUSIC-DIR [OUT-DIR [MAP]]. Every name in the tables is in the archives;
+ * pico-heroes - the sounds on the PC: h3sound DATA-DIR MUSIC-DIR [OUT-DIR [MAP]]. Every name in the tables is in the archives;
  * all the sounds come out of the mixer to their ends; loops, fades, the store when it is full; the tunes change, come
  * back to where they were, end; the films' sound is as long as they are; what is heard on the map as the hero is put about.
  * OUT-DIR: all the sounds and the films' as raw 16 bit stereo, to be compared with another decoder's.

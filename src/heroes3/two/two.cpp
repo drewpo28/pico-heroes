@@ -1,4 +1,4 @@
-/* pico-heroes3 - see two.h. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - see two.h. SPDX-License-Identifier: GPL-2.0-or-later */
 #include "two.h"
 
 #include "frank/platform.h"

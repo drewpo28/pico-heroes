@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the original's sounds (Heroes3.snd) and music (the folder of its MP3 files).
+ * pico-heroes - the original's sounds (Heroes3.snd) and music (the folder of its MP3 files).
  *
  * The one core asks for sounds and brings the data from the card, the other mixes them: soundMix() and
  * what it calls touch nothing but the memory. The names are the archive's own, without an ending.

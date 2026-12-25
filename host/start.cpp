@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the first screen and the windows on the PC. h3start HEROES2.AGG H3-DATA-DIR OUT-DIR
+ * pico-heroes - the first screen and the windows on the PC. h3start HEROES2.AGG H3-DATA-DIR OUT-DIR
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <cstdio>
@@ -118,7 +118,7 @@ int main( int argc, char ** argv )
     h3::menuDraw( out, 0, false );
     memcpy( begun, out, sizeof out );
     const size_t menus = memoryNow;
-    if ( !h3::creditsOpen( lod, "{pico-heroes3}\non murr-sdk\n\n" ) )
+    if ( !h3::creditsOpen( lod, "{pico-heroes}\non murr-sdk\n\n" ) )
         return printf( "WRONG: no credits\n" ), 1;
     uint32_t ms = 0;
     for ( ; h3::creditsDraw( out, ms ) && ms < 1000000; ms += 1000 ) {

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the game's own screen where a scenario is chosen: the list on the left, what is known of
+ * pico-heroes - the game's own screen where a scenario is chosen: the list on the left, what is known of
  * the chosen one on the right; the same with saved games, to load one or to save. Drawn by present(), as a town is.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

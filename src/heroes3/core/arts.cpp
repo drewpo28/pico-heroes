@@ -1,4 +1,4 @@
-/* pico-heroes3 - see arts.h. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - see arts.h. SPDX-License-Identifier: GPL-2.0-or-later */
 #include "arts.h"
 
 #include "world.h"

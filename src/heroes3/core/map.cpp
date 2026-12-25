@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - H3M maps.
+ * pico-heroes - H3M maps.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>

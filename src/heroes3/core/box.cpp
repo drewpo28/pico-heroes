@@ -1,4 +1,4 @@
-/* pico-heroes3 - see box.h. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - see box.h. SPDX-License-Identifier: GPL-2.0-or-later */
 #include "box.h"
 
 #include <algorithm>

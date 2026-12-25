@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the end of a game on the PC: h3ends DATA-DIR MAP OUT-DIR. The map's own victory and defeat are made to
+ * pico-heroes - the end of a game on the PC: h3ends DATA-DIR MAP OUT-DIR. The map's own victory and defeat are made to
  * happen by what they ask for, the usual ones by taking all from the enemies and from the player, a week without a town,
  * another player's hero is fought, a saved game keeps it all. SPDX-License-Identifier: GPL-2.0-or-later
  */

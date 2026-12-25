@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - HoMM3's own main menu: its picture and its five buttons, 800x600 made 640x480; and the second one
+ * pico-heroes - HoMM3's own main menu: its picture and its five buttons, 800x600 made 640x480; and the second one
  * that New Game and Load Game lead to, with five of its own under its title.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the battlefield: the rules are fight.h's, here they are seen and played. Shown over the map, with a palette
+ * pico-heroes - the battlefield: the rules are fight.h's, here they are seen and played. Shown over the map, with a palette
  * of its own.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

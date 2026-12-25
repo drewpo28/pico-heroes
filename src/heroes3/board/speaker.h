@@ -1,4 +1,4 @@
-/* pico-heroes3 - the sound's way out: murr-sdk's I2S, PWM or HDMI at 22050 Hz (HDMI at 44100). SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - the sound's way out: murr-sdk's I2S, PWM or HDMI at 22050 Hz (HDMI at 44100). SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 #include <cstdint>
 

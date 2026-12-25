@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - what the windows about the kingdom ask for: what the player owns, the quests he was told of, the obelisks,
+ * pico-heroes - what the windows about the kingdom ask for: what the player owns, the quests he was told of, the obelisks,
  * how the players stand to each other. A part of world.cpp. The rules follow VCMI's (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

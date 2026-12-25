@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - H3M maps: terrain, what stands on it, the towns' and the heroes' armies. Everything else is read past.
+ * pico-heroes - H3M maps: terrain, what stands on it, the towns' and the heroes' armies. Everything else is read past.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

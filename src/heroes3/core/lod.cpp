@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - LOD archives.
+ * pico-heroes - LOD archives.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>

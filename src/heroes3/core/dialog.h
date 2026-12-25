@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - a window over the picture: a title, a text, rows to choose from, two buttons.
+ * pico-heroes - a window over the picture: a title, a text, rows to choose from, two buttons.
  * It is HoMM3's own: leather, frame, letters, the tick and the cross; without the game's files on the card it is
  * painted, and the buttons have their words. It is made in 24 bits (paint.h) and keeps what was under it, so one can stand on another.
  * SPDX-License-Identifier: GPL-2.0-or-later

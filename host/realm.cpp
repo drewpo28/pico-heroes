@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the windows about the kingdom on the PC: h3realm DATA-DIR MAP OUT-DIR. The overview, the quest log, the puzzle
+ * pico-heroes - the windows about the kingdom on the PC: h3realm DATA-DIR MAP OUT-DIR. The overview, the quest log, the puzzle
  * and the thieves' guild at the beginning and with much of everything: drawn anew they are the same, under random clicks nothing
  * is lost, afterwards the map and the memory are as they were. SPDX-License-Identifier: GPL-2.0-or-later
  */

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the opponents' last turn once more: a part of world.cpp. As in the original only where several persons
+ * pico-heroes - the opponents' last turn once more: a part of world.cpp. As in the original only where several persons
  * play: against the computer alone the button stays grey. Each step of theirs is written down, and what it changed
  * on the map (a thing that was taken, a flag). To show it, the map is turned back to where it was and all of it is done again:
  * only the picture, nothing of the game. It is not in the saved games.

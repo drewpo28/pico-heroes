@@ -1,4 +1,4 @@
-/* pico-heroes3 - the 640x480 picture. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - the 640x480 picture. SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 #include <cstdint>
 

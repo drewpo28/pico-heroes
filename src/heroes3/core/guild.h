@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the guild of magic of a town: the spells it teaches. Shown over the town, with a palette of its own.
+ * pico-heroes - the guild of magic of a town: the spells it teaches. Shown over the town, with a palette of its own.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

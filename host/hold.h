@@ -1,4 +1,4 @@
-/* pico-heroes3 - the right button on the PC: held at many points of a screen it shows its window, which is drawn in pieces as at
+/* pico-heroes - the right button on the PC: held at many points of a screen it shows its window, which is drawn in pieces as at
  * once, and leaves everything as it was. Only for one program at a time. SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 #include <algorithm>

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the puzzle: a map of the grail's place under pieces that go with each obelisk he has seen. A screen of its
+ * pico-heroes - the puzzle: a map of the grail's place under pieces that go with each obelisk he has seen. A screen of its
  * own over the map, with its own palette. 800x600 coordinates. SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

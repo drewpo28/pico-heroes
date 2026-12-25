@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the campaigns' own screens: a set of them to choose from; a campaign's map with its scenarios and the bonuses;
+ * pico-heroes - the campaigns' own screens: a set of them to choose from; a campaign's map with its scenarios and the bonuses;
  * the film before and after a scenario, with a voice and the text that goes by. Drawn by present(), as a town is.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

@@ -1,4 +1,4 @@
-/* pico-heroes3 - see words.h. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - see words.h. SPDX-License-Identifier: GPL-2.0-or-later */
 #include "words.h"
 
 #include <cstdio>

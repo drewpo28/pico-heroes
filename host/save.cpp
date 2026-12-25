@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - saved games on the PC: h3save DATA-DIR MAPS-DIR MAP OUT-DIR (MAP: the file's name). A game is played by
+ * pico-heroes - saved games on the PC: h3save DATA-DIR MAPS-DIR MAP OUT-DIR (MAP: the file's name). A game is played by
  * chance and saved; loaded, it has to look the same, and to go on the same as the one that was not interrupted. Spoiled files
  * are refused. The lists of games and the menu are opened over the map.
  * SPDX-License-Identifier: GPL-2.0-or-later

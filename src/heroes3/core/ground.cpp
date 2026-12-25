@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see ground.h. SPDX-License-Identifier: GPL-2.0-or-later
+ * pico-heroes - see ground.h. SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "ground.h"
 

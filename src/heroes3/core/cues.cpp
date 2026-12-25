@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see cues.h. What sounds when is VCMI's way.
+ * pico-heroes - see cues.h. What sounds when is VCMI's way.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "cues.h"

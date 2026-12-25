@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the list of the towns a spell can take the hero to. A window over the map, in its palette.
+ * pico-heroes - the list of the towns a spell can take the hero to. A window over the map, in its palette.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

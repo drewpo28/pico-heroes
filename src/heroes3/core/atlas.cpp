@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see atlas.h. Places of things follow VCMI's (GPL-2.0-or-later).
+ * pico-heroes - see atlas.h. Places of things follow VCMI's (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "atlas.h"

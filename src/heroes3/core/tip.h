@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - what the right button shows for as long as it is held: a text, a hero, a town or a creature, in the
+ * pico-heroes - what the right button shows for as long as it is held: a text, a hero, a town or a creature, in the
  * game's own windows for it, over whatever is on the screen and in its palette. SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

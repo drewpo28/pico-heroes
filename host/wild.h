@@ -1,4 +1,4 @@
-/* pico-heroes3 - for the PC checks that are not about it: no wild creature joins, flees or talks, all of them fight at once. h3moods has the rest.
+/* pico-heroes - for the PC checks that are not about it: no wild creature joins, flees or talks, all of them fight at once. h3moods has the rest.
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 #include "../src/heroes3/core/scene.h"

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - what creatures do in a battle beside their blows: how they poison, bind and turn to stone those whom they
+ * pico-heroes - what creatures do in a battle beside their blows: how they poison, bind and turn to stone those whom they
  * strike, the spells of their own, fear, and the phoenix that rises again. The numbers and the rules are VCMI's
  * (GPL-2.0-or-later, config/creatures and lib/battle), where the original's texts do not say them.
  * SPDX-License-Identifier: GPL-2.0-or-later

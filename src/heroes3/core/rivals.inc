@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the computer players on the map: a part of world.cpp. In his turn one sits where the person does (sitDown()),
+ * pico-heroes - the computer players on the map: a part of world.cpp. In his turn one sits where the person does (sitDown()),
  * so all the rules are the same for him; here is only what he wants. Done in small shares, the picture goes on.
  * The idea is that of VCMI's Nullkiller (GPL-2.0-or-later), much smaller: each hero goes to what is worth the most for its way.
  * SPDX-License-Identifier: GPL-2.0-or-later

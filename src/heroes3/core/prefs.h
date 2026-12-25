@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - what the player chooses in the system options. The platform keeps it between the games.
+ * pico-heroes - what the player chooses in the system options. The platform keeps it between the games.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

@@ -1,6 +1,6 @@
-# pico-heroes3
+# pico-heroes
 
-Heroes of Might and Magic III as an RP2350 firmware on murr-sdk; the sister of pico-heroes2.
+Heroes of Might and Magic III (our own engine) and II (fheroes2, `src/heroes2`) as one RP2350 firmware on murr-sdk.
 Read `docs/plan.md` first: the state, the numbers, the memory design, the stages.
 
 - `src/heroes3/core` is portable and knows nothing of the board: the platform's part is at the top of

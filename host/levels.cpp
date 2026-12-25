@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - levels and secondary skills on the PC: h3levels DATA-DIR MAP OUT-DIR. The table of experience, what is
+ * pico-heroes - levels and secondary skills on the PC: h3levels DATA-DIR MAP OUT-DIR. The table of experience, what is
  * offered at each level, the places of the map where a hero learns, the hero's screen and the window of a new level.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

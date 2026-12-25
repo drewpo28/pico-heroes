@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see film.h. The format as libsmacker (Greg Kennedy, LGPL-2.1-or-later) reads it.
+ * pico-heroes - see film.h. The format as libsmacker (Greg Kennedy, LGPL-2.1-or-later) reads it.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "film.h"

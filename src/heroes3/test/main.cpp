@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the test firmware: can the board show Heroes III's screens fast enough with
+ * pico-heroes - the test firmware: can the board show Heroes III's screens fast enough with
  * the sprites in a swap file on the card and a small part of them in PSRAM?
  *
  * From the card: /heroes3/data/H3sprite.lod, H3bitmap.lod and /heroes3/maps/ *.h3m of the

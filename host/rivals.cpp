@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the computer players on the PC: h3rivals DATA-DIR MAPS-DIR MAP OUT-DIR [DAYS]. The person only ends his days
+ * pico-heroes - the computer players on the PC: h3rivals DATA-DIR MAPS-DIR MAP OUT-DIR [DAYS]. The person only ends his days
  * and defends himself; the others play. After each day the world has to be in order; saved in the middle and loaded, the game
  * goes on the same. What each of them came to is printed. SPDX-License-Identifier: GPL-2.0-or-later
  */

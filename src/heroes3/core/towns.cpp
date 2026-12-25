@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the towns' tables.
+ * pico-heroes - the towns' tables.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "towns.h"

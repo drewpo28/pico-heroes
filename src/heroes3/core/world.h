@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the game on the adventure map: the heroes, where one can walk, what lies there.
+ * pico-heroes - the game on the adventure map: the heroes, where one can walk, what lies there.
  * The rules follow VCMI's (GPL-2.0-or-later) where the original's texts do not say them.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

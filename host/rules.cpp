@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the rest of the rules on the PC: h3rules DATA-DIR MAP OUT-DIR. Weeks and months, what the towns' special buildings do by
+ * pico-heroes - the rest of the rules on the PC: h3rules DATA-DIR MAP OUT-DIR. Weeks and months, what the towns' special buildings do by
  * themselves and in a siege, all the heroes' specialties, Eagle Eye, the native ground, the creatures that do something on the map.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

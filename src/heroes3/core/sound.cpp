@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see sound.h.
+ * pico-heroes - see sound.h.
  *
  * The sounds are IMA ADPCM as they lie in the archive; they stay so in a ring of memory, where the
  * oldest make room for new ones, and are unpacked while they are mixed.

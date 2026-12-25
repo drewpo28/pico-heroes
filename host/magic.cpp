@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - magic on the PC: h3magic DATA-DIR MAP OUT-DIR. What the guilds of the map got, by the rules; then in the
+ * pico-heroes - magic on the PC: h3magic DATA-DIR MAP OUT-DIR. What the guilds of the map got, by the rules; then in the
  * player's towns the guild is built level by level, a book is bought, spells are learnt, and all pages of the book are looked at.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

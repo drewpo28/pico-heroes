@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the world from above: the map in small in its window, with signs for what is there, and what they mean at
+ * pico-heroes - the world from above: the map in small in its window, with signs for what is there, and what they mean at
  * the right. By itself, or with what a spell shows. In the map's palette. 800x600 coordinates.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

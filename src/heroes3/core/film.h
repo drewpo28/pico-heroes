@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the original's films (Smacker): a file of its own in the folder of the archives, or one in VIDEO.VID.
+ * pico-heroes - the original's films (Smacker): a file of its own in the folder of the archives, or one in VIDEO.VID.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

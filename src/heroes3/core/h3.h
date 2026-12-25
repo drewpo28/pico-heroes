@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the original game's files, sprites and pictures; the same code runs on the
+ * pico-heroes - the original game's files, sprites and pictures; the same code runs on the
  * board and on the PC (host/).
  *
  * A sprite's pixels never stay in PSRAM for good: a DEF is packed once into the swap file on

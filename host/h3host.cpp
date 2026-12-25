@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the screens on the PC: pictures to look at, and what the swap file and the
+ * pico-heroes - the screens on the PC: pictures to look at, and what the swap file and the
  * cache cost. h3host DATA-DIR MAP OUT-DIR [N: only N steps of the hero's walk]
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

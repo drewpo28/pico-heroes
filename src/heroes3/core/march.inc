@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - a campaign's scenario: the heroes who come from an earlier one, what they may keep, and the bonus that was
+ * pico-heroes - a campaign's scenario: the heroes who come from an earlier one, what they may keep, and the bonus that was
  * chosen; a part of world.cpp. As VCMI has it. SPDX-License-Identifier: GPL-2.0-or-later
  */
 namespace h3

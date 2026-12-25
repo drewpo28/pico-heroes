@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see campaign.h. An .H3C is one gzip member with all that is told of the scenarios, then one for the map of each;
+ * pico-heroes - see campaign.h. An .H3C is one gzip member with all that is told of the scenarios, then one for the map of each;
  * the format as VCMI reads it (GPL-2.0-or-later). SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "campaign.h"

@@ -1,4 +1,4 @@
-/* pico-heroes3 - windows that wait for an answer. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - windows that wait for an answer. SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
 #include "../core/dialog.h"

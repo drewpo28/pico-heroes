@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the chosen hero's book of spells, a window over the map in the map's palette. The spells
+ * pico-heroes - the chosen hero's book of spells, a window over the map in the map's palette. The spells
  * can be read about; those for a battle are cast in one.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

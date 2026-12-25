@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - two games in one flash, each an image of its own with all of the memory.
+ * pico-heroes - two games in one flash, each an image of its own with all of the memory.
  *
  * The first one (the start screen and HoMM3) is what the board starts. HoMM2 is started by a
  * restart with a word in a watchdog register, which a restart keeps and a power cut does not;

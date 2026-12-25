@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the first image: the start screen with the two games, and HoMM3 itself.
+ * pico-heroes - the first image: the start screen with the two games, and HoMM3 itself.
  *
  * From the card: /heroes3/data/H3sprite.lod, H3bitmap.lod and /heroes3/maps/ *.h3m of the
  * original game, data/Heroes3.snd and mp3/ *.mp3 for the sound; HoMM2 is an image of its own (src/heroes3/two). In the game a click on the map shows
@@ -2587,7 +2587,7 @@ namespace
     /* they go up over the main menu, till the end or a click */
     void creditsRun()
     {
-        if ( !h3::creditsOpen( archives.pictures, "{pico-heroes3 " FW_VERSION "}\non murr-sdk\nThe rules follow VCMI\n\n\n\n{Heroes of Might\nand Magic III}\n\n\n" ) )
+        if ( !h3::creditsOpen( archives.pictures, "{pico-heroes " FW_VERSION "}\non murr-sdk\nThe rules follow VCMI\n\n\n\n{Heroes of Might\nand Magic III}\n\n\n" ) )
             return;
         const uint64_t from = time_us_64();
         do

@@ -1,5 +1,5 @@
 #!/bin/bash
-# pico-heroes3 - build for one board: ./build.sh [BOARD|all] [-clean] [-fast] [TARGET]
+# pico-heroes - build for one board: ./build.sh [BOARD|all] [-clean] [-fast] [TARGET]
 #   BOARD: DV M1 M2 Z0 OL (default DV); -fast: starts at the board's 504 MHz instead of 252
 #   TARGET: heroes (default: both games), test (the measurements), heroes3, heroes2
 # The USB port is for a mouse and a keyboard; the console is on UART pins where PS/2 does not need them (DV, OL).

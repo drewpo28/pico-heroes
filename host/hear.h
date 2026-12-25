@@ -1,4 +1,4 @@
-/* pico-heroes3 - for the PC tests: the events of the day are read before the hero does anything. SPDX-License-Identifier: GPL-2.0-or-later */
+/* pico-heroes - for the PC tests: the events of the day are read before the hero does anything. SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
 #include <algorithm>

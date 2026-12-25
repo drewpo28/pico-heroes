@@ -165,7 +165,7 @@ PSRAM; it could be a constant in flash.
     time about 36 s, 84 blocks of an older firmware erased and 3277 sprites written. What
     is there is never removed; full, the rest goes to the swap file. Power cuts while
     writing were tried on the PC only.
-    Another firmware may write into it: pico-heroes3's HoMM2 has its store at 0x400000, and
+    Another firmware may write into it: pico-heroes's HoMM2 has its store at 0x400000, and
     after it 248 sprites here were its bytes, drawn as black holes and stripes
     (hw-confirmed 2026-12-23, DV). Now a sprite found is compared whole, and the start looks
     at one in every 64 KB and begins the store anew if it is wrong: 91 blocks erased, 3490

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the nine towns: what can be built, and where it stands in the picture (tools/towns.py).
+ * pico-heroes - the nine towns: what can be built, and where it stands in the picture (tools/towns.py).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

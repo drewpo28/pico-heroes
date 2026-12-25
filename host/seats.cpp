@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - what is chosen before a game, and several persons at one board: h3seats DATA-DIR MAPS-DIR MAP OUT-DIR [DAYS [PERSONS]].
+ * pico-heroes - what is chosen before a game, and several persons at one board: h3seats DATA-DIR MAPS-DIR MAP OUT-DIR [DAYS [PERSONS]].
  * The settings come true; each person finds his things as he left them; saved and loaded whenever the board changes hands, the
  * game is the same; they fight one another, and the computer them. SPDX-License-Identifier: GPL-2.0-or-later
  */

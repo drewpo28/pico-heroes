@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the game's own words: a line of one of its texts with names and numbers put in. The files stay in
+ * pico-heroes - the game's own words: a line of one of its texts with names and numbers put in. The files stay in
  * memory once they were asked for. SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

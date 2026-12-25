@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the end of a game as the original shows it: its film with the score over it, the name's window, and the
+ * pico-heroes - the end of a game as the original shows it: its film with the score over it, the name's window, and the
  * table of the best. Drawn by present(). SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

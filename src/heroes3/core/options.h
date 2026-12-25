@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the game's menu over the map: its system options. What is chosen there is in prefs.h at once.
+ * pico-heroes - the game's menu over the map: its system options. What is chosen there is in prefs.h at once.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

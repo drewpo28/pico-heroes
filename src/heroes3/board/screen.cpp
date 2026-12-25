@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the 640x480 picture on core 1.
+ * pico-heroes - the 640x480 picture on core 1.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "screen.h"

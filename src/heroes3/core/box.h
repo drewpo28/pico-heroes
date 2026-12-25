@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the game's own window over the map: its leather, its frame of the player's colour, and what it takes to
+ * pico-heroes - the game's own window over the map: its leather, its frame of the player's colour, and what it takes to
  * be there for a while. SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

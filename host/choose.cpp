@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the list of scenarios on the PC: h3choose DATA-DIR MAPS-DIR OUT-DIR. Reads the maps' heads and
+ * pico-heroes - the list of scenarios on the PC: h3choose DATA-DIR MAPS-DIR OUT-DIR. Reads the maps' heads and
  * checks them against the whole maps, saves pictures, clicks about at random and checks that the kept picture
  * is the one drawn anew.
  * SPDX-License-Identifier: GPL-2.0-or-later

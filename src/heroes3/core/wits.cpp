@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - whether the computer casts a spell in a battle, which one and where. The way of it is VCMI's BattleAI's
+ * pico-heroes - whether the computer casts a spell in a battle, which one and where. The way of it is VCMI's BattleAI's
  * (GPL-2.0-or-later) in small: each spell is tried on a copy of the battle, that is fought on for a while, and what is left
  * of both sides is compared with the same battle without it.
  * SPDX-License-Identifier: GPL-2.0-or-later

@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see split.h. Places of things in the window follow VCMI's (GPL-2.0-or-later) and the picture.
+ * pico-heroes - see split.h. Places of things in the window follow VCMI's (GPL-2.0-or-later) and the picture.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "split.h"

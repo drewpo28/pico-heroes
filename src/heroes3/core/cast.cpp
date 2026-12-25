@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the hero's spells in a battle: whom they can be cast on and what they do. Their costs, powers and
+ * pico-heroes - the hero's spells in a battle: whom they can be cast on and what they do. Their costs, powers and
  * effects are the game's own table's (sptraits.txt); the rules follow VCMI's (GPL-2.0-or-later).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

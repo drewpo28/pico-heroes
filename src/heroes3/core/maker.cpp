@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - see maker.h. A template is a graph of zones; they are laid out as soft discs, get their tiles, a rim that nobody
+ * pico-heroes - see maker.h. A template is a graph of zones; they are laid out as soft discs, get their tiles, a rim that nobody
  * passes but where they are joined, towns, mines, a net of free ways, treasures with guards, roads, and what is left gets obstacles.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */

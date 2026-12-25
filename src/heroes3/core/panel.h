@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the right side of the adventure screen: the buttons, the hero, the towns, the box below.
+ * pico-heroes - the right side of the adventure screen: the buttons, the hero, the towns, the box below.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once
