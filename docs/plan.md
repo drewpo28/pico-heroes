@@ -524,7 +524,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     - The eighth part, done (drew, 2026-12-25: there should be next to no windows of our own): all windows and words gone through against the original's files and VCMI.
       The stack's window in a battle is the original's (`CrStkPu.pcx`), not a text. The words come from the game's own text files (`words`: a line by its number, with names and numbers put in): questions,
       refusals, the status lines and hints of the map, the hero's screen, the towns, the tavern and the market. `{...}` in them is yellow; the events' windows have no title of ours.
-      The scenario's information (the original's screen, read only), the menu "Adventure Options" (`advopts.pcx`; Replay is grey), the loading picture with its bar and the credits (`loading`) are new.
+      The scenario's information (the original's screen, read only), the menu "Adventure Options" (`advopts.pcx`), the loading picture with its bar and the credits (`loading`) are new.
       Now as in the original: a guarded artifact asks with the original's words, a guarded resource or scroll without a message of its own fights at once, the last hero cannot be dismissed.
       Still our own, for the original has nothing for it: the board's settings, what is wrong with the card, the memory or a file, "Preparing the card", "Reading the maps", "Entering" a town, the
       question between a campaign's scenarios, campaigns by other authors, the castle gate without a second town, a word at the war machines' factory, the catapult's hints, some lines of the battle's log
@@ -532,6 +532,9 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       A second click on a chosen hero in a town opens his screen over the town, for the one in the garrison too; with two
       heroes there the two meet instead, both as in VCMI (its Shift, which gives the screen then too, is not there). A hero may be
       dismissed there, and the map's chosen hero stays chosen. `h3town` tests it in every kind of town. hw-confirmed 2026-12-25 (DV): his screen 0.25 s, the meeting 0.49 s, one in the garrison dismissed.
+      "Replay Opponent Turn" (`src/core/past.inc`; VCMI's button only closes the menu): the others' heroes walk once more what they walked since the player's own turn, where he knows the map; what they took or
+      won is there again till they come to it. Only a picture: `h3seats` compares the game before and after. As in the original it is for several persons at the board; against the computer alone it is
+      grey. Any key or click ends it. It is not in the saved games: grey after a loading. A 34 KB record in PSRAM, 4096 steps. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
       On the PC: every window of a question is opened, drawn, answered and compared (`asks` in `host/hold.h`); samples of 7 to 18 maps for each program, 30 battles, `h3rivals` a week on all 159 maps:
       nothing wrong; the programs with the new windows under the sanitizers. The loading picture takes 3.5 MB at most while it is made.

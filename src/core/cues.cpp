@@ -152,6 +152,8 @@ namespace h3
                 walk( worldMover() );
                 return;
             }
+            if ( worldReplaying() )
+                return walk( worldMover() );
             const Hero & h = w.hero();
             const bool there = worldPlays() && w.now < MOST_HEROES && h.z < map().levels && h.x < map().size && h.y < map().size;
             const int size = map().size, z = there ? h.z : viewZ();

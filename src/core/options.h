@@ -31,11 +31,11 @@ namespace h3
         MORE_PUZZLE,
         MORE_DIG,
         MORE_SCENARIO,
-        MORE_REPLAY, /* of the others' turn: not here, its button is grey */
+        MORE_REPLAY, /* of the others' turn */
         MORE_BACK,
         MORES
     };
-    bool moreOpen( const Archives & a, bool digs ); /* digs: a hero is there to do it; false: lastError */
+    bool moreOpen( const Archives & a, bool digs, bool replays ); /* digs: a hero is there to do it; replays: there is something to show; false: lastError */
     void moreClose();
     void moreMouse( int x, int y, bool click, bool held );
     void moreEnd(); /* back */

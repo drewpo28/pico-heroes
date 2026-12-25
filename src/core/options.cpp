@@ -289,12 +289,12 @@ namespace h3
             Image back;
             Sprite * button[MORES];
             int armed, done, under;
-            bool inside, digs;
+            bool inside, digs, replays;
         } o H3_COLD;
 
         bool moreWorks( const int i )
         {
-            return i != MORE_REPLAY && ( i != MORE_DIG || o.digs );
+            return ( i != MORE_REPLAY || o.replays ) && ( i != MORE_DIG || o.digs );
         }
         void moreTouch( const int i )
         {
@@ -324,11 +324,12 @@ namespace h3
         }
     }
 
-    bool moreOpen( const Archives & a, const bool digs )
+    bool moreOpen( const Archives & a, const bool digs, const bool replays )
     {
         o = {};
         o.armed = o.done = o.under = -1;
         o.digs = digs;
+        o.replays = replays;
         bool ok = o.box.begin( a ) && o.back.load( a.pictures, "advopts.pcx" );
         for ( int i = 0; i < MORES; ++i )
             ok = ok && ( o.button[i] = spriteLoad( a.sprites, MORE_DEFS[i] ) ) && o.button[i]->frames > 2;

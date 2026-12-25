@@ -96,6 +96,7 @@ namespace h3
         {
             uint8_t x, y, z;
         } show[MOST_SHOWS] H3_COLD;
+        bool replays; /* the others' last turn is shown */
         int shows, showing;
         uint32_t showMs;
 
@@ -669,9 +670,9 @@ namespace h3
                     h = figure[list[i] - THEIRS];
                 else {
                     const Hero & o = w.list[list[i]];
-                    h = { o.x, o.y, o.z, o.dir, o.type, w.player, o.boat, o.walking, o.done };
+                    h = { o.x, o.y, o.z, o.dir, o.type, w.player, o.boat, o.walking, o.done, o.id };
                 }
-                const bool mirror = h.dir > 4, follow = follows && ( worldTurning() ? h.walking : list[i] == w.now );
+                const bool mirror = h.dir > 4, follow = follows && ( worldTurning() || worldReplaying() ? h.walking : list[i] == w.now );
                 const int group = ( mirror ? 8 - h.dir : h.dir ) + ( h.walking ? 5 : 0 ), first = actors;
                 /* against the exact view: the drawn one goes in fives, and the hero would tremble */
                 const int x = ( h.x - 1 ) * 32 + DX[h.dir] * h.done - ( follow ? exactX : camX ) + MAP_X;
@@ -1005,6 +1006,7 @@ namespace h3
         arrows = darkness = edges = nullptr;
         shows = showing = 0;
         showMs = 0;
+        replays = false;
         archives = nullptr;
         heroTried = 0;
         actors = spotCount = 0;
@@ -1123,6 +1125,12 @@ namespace h3
                     viewSet( show[showing].x * 32 - 281, show[showing].y * 32 - 257, show[showing].z );
             }
         }
+        static int seenX, seenY, seenZ; /* the view before the show */
+        if ( worldReplaying() && !replays )
+            seenX = viewX(), seenY = viewY(), seenZ = viewZ();
+        else if ( replays && !worldReplaying() )
+            viewSet( seenX, seenY, seenZ );
+        replays = worldReplaying();
         static bool turned;
         if ( const Hero * const o = worldMover() )
             viewOf( *o );
@@ -1335,7 +1343,7 @@ namespace h3
     int pointerFrame( const int x, const int y )
     {
         constexpr int SIDE = 4;
-        if ( now == ADVENTURE && !cover && worldTurning() )
+        if ( now == ADVENTURE && !cover && ( worldTurning() || worldReplaying() ) )
             return 1; /* the hourglass */
         if ( now != ADVENTURE || cover || world().hero().walking )
             return 0;
@@ -1390,6 +1398,7 @@ namespace h3
 
     void sceneThing( const int number )
     {
+        worldChanges( number );
         const Thing & t = theMap.thing[number];
         const Sprite * s = theMap.kind[t.kind].sprite;
         strangers |= !s && worldNewcomer( number );

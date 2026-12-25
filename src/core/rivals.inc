@@ -1051,6 +1051,7 @@ namespace h3
         {
             hush();
             clearPath();
+            pastBegin();
             turning = true;
             turn = person.player;
             if ( !w->day )
@@ -1195,7 +1196,7 @@ namespace h3
         int n = 0;
         const auto add = [&]( const Hero & h, const int owner, const uint8_t sails, const bool walks, const uint16_t done ) {
             if ( n < STRANGERS && h.z != NOWHERE )
-                to[n++] = { h.x, h.y, h.z, h.dir, h.type, static_cast<uint8_t>( owner ), sails, walks, done };
+                to[n++] = { h.x, h.y, h.z, h.dir, h.type, static_cast<uint8_t>( owner ), sails, walks, done, h.id };
         };
         for ( const Kept & k : kept )
             if ( k.player < 8 && front( k ).z != NOWHERE && worldSeen( front( k ).x, front( k ).y, front( k ).z ) )
@@ -1203,7 +1204,7 @@ namespace h3
         for ( int i = 0; turning && w == &other && i < other.heroes; ++i )
             if ( const Hero & h = other.list[i]; h.z != NOWHERE && worldSeen( h.x, h.y, h.z ) )
                 add( h, other.player, h.boat, h.walking, h.done );
-        return n;
+        return worldReplaying() ? pastStrangers( to, n ) : n;
     }
 
     int worldTheirCasts( const int id )
@@ -1213,6 +1214,8 @@ namespace h3
 
     const Hero * worldMover()
     {
+        if ( worldReplaying() )
+            return pastMover();
         return turning && w == &other && me().walking && shown( me() ) ? &me() : nullptr;
     }
 }

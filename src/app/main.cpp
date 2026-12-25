@@ -727,7 +727,7 @@ namespace
         cursor = nullptr;
         show();
         const uint64_t from = time_us_64();
-        const bool ok = h3::moreOpen( archives, h3::world().now < h3::MOST_HEROES && !h3::world().hero().boat );
+        const bool ok = h3::moreOpen( archives, h3::world().now < h3::MOST_HEROES && !h3::world().hero().boat, h3::worldPast() );
         printf( "h3: the other menu: %lu ms%s%s\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), ok ? "" : ", ", ok ? "" : h3::lastError );
         int chosen = h3::MORE_BACK;
         if ( ok ) {
@@ -1757,6 +1757,9 @@ namespace
             case h3::MORE_SCENARIO:
                 scenario();
                 break;
+            case h3::MORE_REPLAY:
+                h3::worldReplay();
+                break;
             default:
                 break;
             }
@@ -1951,6 +1954,14 @@ namespace
             h3::screenHint( "" );
             return STAY;
         }
+        if ( h3::worldReplaying() ) { /* their last turn once more: till he has seen enough */
+            armed = -1;
+            h3::panelPress( -1 );
+            h3::screenHint( "" );
+            if ( input.keyCount || input.click )
+                h3::worldReplayEnd();
+            return STAY;
+        }
         Leave to = STAY;
         for ( int i = 0, n = input.keyCount; i < n && to == STAY; ++i ) {
             const uint8_t k = input.keys[i];
@@ -2118,6 +2129,7 @@ namespace
         h3::stats = {};
         const uint64_t t = time_us_64();
         const bool handed = passed.p;
+        h3::worldPastHold( handed ); /* what the next one is shown of the others' turns */
         if ( handed ) {
             saved = passed.p;
             bytes = passed.n;
@@ -2212,7 +2224,7 @@ namespace
                  : viewing     ? false
                  : inGuild     ? h3::guildTip( x, y, tip )
                  : inTown >= 0 ? h3::townTip( x, y, tip )
-                               : !h3::worldTurning() && !h3::world().hero().walking && h3::mapTip( tip, archives, x, y ) );
+                               : !h3::worldTurning() && !h3::worldReplaying() && !h3::world().hero().walking && h3::mapTip( tip, archives, x, y ) );
     }
     h3::Campaign campaign FRANK_PSRAM_BSS; /* the one whose screen is seen, or whose scenario was won */
     /* a scenario is won and the world still there: what goes on from it */

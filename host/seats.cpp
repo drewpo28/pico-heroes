@@ -14,6 +14,7 @@
 #include "../src/core/save.h"
 #include "../src/core/scene.h"
 #include "platform.h"
+#include "zlib.h"
 
 using namespace h3;
 
@@ -368,6 +369,100 @@ namespace
         }
     }
 
+    /* the others' last turn once more: the map is turned back and comes to where it was, the game is as before */
+    int replays, replayed, pastFrames, turnedBack;
+    void replay()
+    {
+        const int who = world().player;
+        if ( !worldPast() )
+            return check( !worldReplay(), "nothing to show" ), void();
+        const std::vector<uint8_t> before = keep();
+        Map & m = const_cast<Map &>( map() );
+        const std::vector<Thing> things( m.thing, m.thing + m.things );
+        static Stranger s[STRANGERS], now[STRANGERS];
+        const int all = worldStrangers( now ), x = viewX(), y = viewY(), z = viewZ();
+        const bool cut = !dice( 4 );
+        ++replays;
+        check( worldReplay() && worldReplaying() && !worldPast(), "the show begins" );
+        int back = 0;
+        for ( int i = 0; i < m.things; ++i )
+            back += things[i].z != m.thing[i].z || things[i].owner != m.thing[i].owner;
+        turnedBack += back;
+        int frames = 0, walks = 0, lastId = -1;
+        for ( ; worldReplaying() && frames < 100000; ++frames ) {
+            screenStep( 40 );
+            if ( !worldReplaying() )
+                break;
+            int walking = 0;
+            for ( int i = 0, n = worldStrangers( s ); i < n; ++i ) {
+                check( s[i].owner != who && worldSeen( s[i].x, s[i].y, s[i].z ), "only others, and where he sees", s[i].owner );
+                walking += s[i].walking;
+                if ( s[i].walking && s[i].id != lastId )
+                    ++walks, lastId = s[i].id;
+            }
+            check( walking < 2, "one walks at a time", walking );
+            const Hero * const h = worldMover();
+            check( !h || ( h->z == viewZ() && h->x * 32 + 32 > viewX() && h->x * 32 < viewX() + 594 && h->y * 32 + 32 > viewY() && h->y * 32 < viewY() + 546 ), "the view is with him" );
+            if ( frames % 41 == 5 ) {
+                static uint8_t kept[sizeof out];
+                show();
+                memcpy( kept, out, sizeof out );
+                touchAll();
+                show();
+                check( !memcmp( kept, out, sizeof out ), "the picture of the show", frames );
+            }
+            if ( replays < 6 && frames == 20 )
+                save( ( "replay" + std::to_string( replays ) ).c_str() );
+            if ( cut && frames == 30 )
+                worldReplayEnd();
+        }
+        replayed += walks;
+        pastFrames = std::max( pastFrames, frames );
+        screenStep( 1 );
+        check( !worldReplaying() && !worldMover(), "it is over", frames );
+        check( viewX() == x && viewY() == y && viewZ() == z, "the view is where it was", viewX() - x, viewY() - y );
+        for ( int i = 0; i < m.things; ++i )
+            check( !memcmp( &things[i], m.thing + i, sizeof( Thing ) ), "a thing is as it was", i );
+        check( worldStrangers( s ) == all, "they stand where they are" );
+        for ( int i = 0; i < all; ++i )
+            check( s[i].x == now[i].x && s[i].y == now[i].y && s[i].z == now[i].z && s[i].id == now[i].id && !s[i].walking, "one of them", i );
+        check( keep() == before, "the game is as before" );
+        check( worldPast(), "it may be seen again" );
+    }
+
+    /* on every other map the persons know all of it: else there is little to see of each other */
+    bool sees;
+    void uncover( std::vector<uint8_t> & all )
+    {
+        for ( size_t i = 0; i + 12 < all.size(); ++i )
+            if ( uint32_t n; !memcmp( &all[i], "SEEN", 4 ) && all[i + 4] == 1 && !all[i + 5] ) {
+                memcpy( &n, &all[i + 8], 4 );
+                std::fill( all.begin() + static_cast<long>( i ) + 12, all.begin() + static_cast<long>( i + 12 + n ), 0xFF );
+                const uint32_t sum = crc32( crc32( 0, nullptr, 0 ), all.data(), static_cast<uInt>( all.size() - 4 ) );
+                memcpy( &all[all.size() - 4], &sum, 4 );
+                return;
+            }
+    }
+    /* his heroes go somewhere */
+    void walks()
+    {
+        int list[WANDERING];
+        for ( int i = 0, n = worldWanderers( list ); i < n; ++i )
+            for ( int k = 0; k < 6 && i < worldWanderers( list ) && worldEnding() == GOES_ON; ++k ) {
+                worldSelect( list[i] );
+                const Hero & h = world().hero();
+                const int x = h.x + dice( 13 ) - 6, y = h.y + dice( 13 ) - 6;
+                if ( x < 0 || y < 0 || x >= map().size || y >= map().size || h.z == NOWHERE )
+                    continue;
+                worldClick( x, y, h.z );
+                worldGo();
+                for ( int j = 0; j < 400 && world().now < MOST_HEROES && world().hero().walking; ++j )
+                    worldStep( 50 );
+                fights();
+                settle();
+            }
+    }
+
     int given[8][8][RESOURCES], gifts, told; /* to whom, from whom */
     bool turn( const bool raids )
     {
@@ -377,6 +472,8 @@ namespace
         if ( raids && world().day > 1 && dice( 2 ) )
             raid();
         settle();
+        if ( sees )
+            walks();
         worldJudge();
         settle();
         if ( worldEnding() != GOES_ON )
@@ -413,9 +510,13 @@ namespace
         if ( gives ) {
             ++handed;
             check( setup.who[world().player] && ( who != world().player || worldSeveral() ), "to another person", who, world().player );
-            const std::vector<uint8_t> now = keep();
+            std::vector<uint8_t> now = keep();
             const int player = world().player;
+            if ( sees )
+                uncover( now );
+            worldPastHold( true );
             check( load( &now ), "it is loaded" );
+            worldPastHold( false );
             check( world().player == player, "for the same one", world().player, player );
             check( keep() == now, "and saved again the same" );
             mornings += worldMorning();
@@ -447,6 +548,7 @@ namespace
         }
         order();
         back();
+        replay();
         return true;
     }
 }
@@ -470,6 +572,7 @@ int main( int argc, char ** argv )
         check( !( s.human || s.computer ) || s.towns, "he may have some town", p );
         check( !s.mainTown || ( s.at[0] < head.size && s.at[1] < head.size && s.at[2] < head.levels ), "his main town is on the map", s.at[0], s.at[1] );
     }
+    sees = luck & 1;
     choose( persons );
     rounds();
     worldDifficulty( 1 );
@@ -538,6 +641,7 @@ int main( int argc, char ** argv )
         printf( "%d duels on the screen, orders %d and %d\n", shown, sides[0], sides[1] );
     printf( "%d persons, day %d, ending %d, handed %d, mornings %d, duels %d (won %d), attacked by computers %d; %d choices\n", setupPersons( setup ), day + 1, worldEnding(), handed, mornings, duels, wonDuels, defended,
             choices );
+    printf( "%d replays of %d walks, %d things turned back, the longest %d s\n", replays, replayed, turnedBack, pastFrames / 25 );
     printf( "%d gifts, told of %d times\n%d wrong\n", gifts, told, bad );
     return bad != 0;
 }

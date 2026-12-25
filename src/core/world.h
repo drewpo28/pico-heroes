@@ -552,12 +552,20 @@ namespace h3
     void worldStop();
     void worldEndTurn();
     bool worldTurning(); /* the others play: worldStep() does it, till the new day */
+    /* their last turn once more, as far as the person sees it: worldStep() shows it, the game itself waits */
+    bool worldPast(); /* there is something to show */
+    bool worldReplay();
+    bool worldReplaying();
+    void worldReplayEnd(); /* it is enough; also by itself */
+    void worldPastHold( bool on ); /* the next loading is of the same game for another person: it is kept */
+    void worldChanges( int thing ); /* the scene's: before one becomes another */
     /* another player's hero, as far as the person sees him */
     struct Stranger
     {
         uint8_t x, y, z, dir, type, owner, boat; /* the last three as in Hero */
         bool walking;
         uint16_t done;
+        uint8_t id;
     };
     constexpr int STRANGERS = 56;
     int worldStrangers( Stranger * to );

@@ -248,7 +248,8 @@ int main( int argc, char ** argv )
         check( false, std::string( "no menu: " ).append( lastError ? lastError : "" ).c_str() );
     back( "the map after the menu", memory );
     for ( const bool digs : { true, false } ) { /* what else there is on the map */
-        if ( !moreOpen( a, digs ) ) {
+        const bool replays = !digs;
+        if ( !moreOpen( a, digs, replays ) ) {
             check( false, "no other menu" );
             break;
         }
@@ -264,7 +265,7 @@ int main( int argc, char ** argv )
                 const int d = moreDone();
                 seen |= d < 0 ? 0 : 1 << d;
             }
-        check( seen == ( ( ( 1 << MORES ) - 1 ) & ~( 1 << MORE_REPLAY ) & ~( digs ? 0 : 1 << MORE_DIG ) ), "each button that works", seen );
+        check( seen == ( ( ( 1 << MORES ) - 1 ) & ~( replays ? 0 : 1 << MORE_REPLAY ) & ~( digs ? 0 : 1 << MORE_DIG ) ), "each button that works", seen );
         moreEnd();
         check( moreDone() == MORE_BACK, "back from it" );
         moreClose();

@@ -23,6 +23,13 @@ namespace h3
 {
     static Force * roomFor( Force * a, int who );
     static void walk( uint32_t ms, uint32_t tile );
+    /* past.inc */
+    static void pastDrop();
+    static void pastBegin();
+    static void pastTrod( const Hero & h );
+    static void pastStep( uint32_t ms );
+    static int pastStrangers( Stranger * to, int n );
+    static const Hero * pastMover();
 
     namespace
     {
@@ -5095,6 +5102,7 @@ namespace h3
         place.kind = 0;
         memset( seat, 0, sizeof seat );
         turning = waits = false;
+        pastDrop();
         handed = leaves = duel = starting = vacant = false;
         boardOf = NO_PLAYER;
         persons = unheard = 0;
@@ -5939,7 +5947,9 @@ namespace h3
     void worldStep( const uint32_t ms )
     {
         person.messageMs = person.messageMs > ms ? person.messageMs - ms : 0;
-        if ( turning )
+        if ( worldReplaying() )
+            pastStep( ms );
+        else if ( turning )
             othersStep( ms );
         else if ( plays )
             walk( ms, prefs.heroMs() );
@@ -5982,6 +5992,7 @@ namespace h3
         h.done = static_cast<uint16_t>( std::min<uint32_t>( 32, std::max<uint32_t>( 1, part * 32 / tile ) ) );
         if ( h.done < 32 )
             return;
+        pastTrod( h );
         const Step s = me().path[me().at++];
         sceneTile( s.x, s.y );
         h.x = s.x;
@@ -8441,6 +8452,8 @@ namespace h3
 #include "yards.inc"
 
 #include "rivals.inc"
+
+#include "past.inc"
 
 #include "seats.inc"
 
