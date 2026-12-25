@@ -49,7 +49,6 @@
 #include "version.h"
 #if defined( PICO_ON_DEVICE )
 #include "h2board.h" // pico-heroes2
-#include "h2sound.h"
 #endif
 
 namespace
@@ -348,17 +347,6 @@ bool Settings::Read( const std::string & filePath )
         set3DAudio( config.StrParams( "3d audio" ) == "on" );
     }
 
-#if defined( PICO_ON_DEVICE )
-    if ( config.Exists( "hdmi audio" ) ) { // pico-heroes2
-        h2soundSetHdmi( config.StrParams( "hdmi audio" ) == "on" );
-    }
-    for ( const char * key : h2boardKeys ) {
-        if ( config.Exists( key ) ) {
-            h2boardSet( key, config.IntParams( key ) );
-        }
-    }
-#endif
-
     if ( config.Exists( "system info" ) ) {
         setSystemInfo( config.StrParams( "system info" ) == "on" );
     }
@@ -414,6 +402,10 @@ bool Settings::Save( const std::string_view fileName ) const
     const std::string data = getOptionsString();
 
     fileStream.putRaw( data.data(), data.size() );
+
+#if defined( PICO_ON_DEVICE )
+    h2boardSave(); // pico-heroes2: what both games go by is in a file of its own
+#endif
 
     return true;
 }
@@ -569,12 +561,6 @@ std::string Settings::getOptionsString() const
     os << std::endl << "# Enable 3D audio for objects on Adventure Map: on/off" << std::endl;
     os << "3d audio = " << ( _gameOptions.Modes( GAME_3D_AUDIO ) ? "on" : "off" ) << std::endl;
 
-#if defined( PICO_ON_DEVICE )
-    os << std::endl << "# Sound through the HDMI cable instead of the board's own output: on/off" << std::endl; // pico-heroes2
-    os << "hdmi audio = " << ( h2soundHdmi() ? "on" : "off" ) << std::endl;
-    os << h2boardOptions();
-
-#endif
     os << std::endl << "# Display system information: on/off" << std::endl;
     os << "system info = " << ( _gameOptions.Modes( GAME_SYSTEM_INFO ) ? "on" : "off" ) << std::endl;
 

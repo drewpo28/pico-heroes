@@ -64,7 +64,7 @@ function(h3_firmware target name main)
 endfunction()
 # the clocks' choice, the date and the flash's writing are the same code as HoMM2's
 file(GLOB H3_APP CONFIGURE_DEPENDS src/heroes3/app/*.cpp)
-h3_firmware(heroes3 heroes3 ${H3_APP} src/heroes2/src/port/flash.cpp src/heroes2/src/port/speed.cpp src/heroes2/src/port/clock.cpp)
+h3_firmware(heroes3 heroes3 ${H3_APP} src/heroes2/src/port/flash.cpp src/heroes2/src/port/speed.cpp src/heroes2/src/port/clock.cpp src/heroes2/src/port/shared.cpp)
 target_include_directories(heroes3 PRIVATE src/heroes2/src/port)
 h3_firmware(test heroes3-test src/heroes3/test/main.cpp)
 

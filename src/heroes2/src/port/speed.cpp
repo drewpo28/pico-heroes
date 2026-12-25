@@ -37,9 +37,11 @@
 
 namespace
 {
-    /* the first sector after the sprite store; the rest up to the end may be other firmware's
-     * (a Bluetooth stack keeps its pairings in the last ones) and is not touched */
-    constexpr uint32_t AT = 0xFF0000;
+    /* one of the first sectors after the sprite store (place()); the last ones may be other
+     * firmware's (a Bluetooth stack keeps its pairings there) and are not touched */
+    constexpr uint32_t FIRST = 0xFF0000;
+    constexpr uint32_t SECTORS = 12;
+    uint32_t at = FIRST;
     constexpr uint32_t MAGIC = 0x53504432;
     constexpr uint32_t UNSET = 0xFFFFFFFF;
 
@@ -54,7 +56,7 @@ namespace
     };
     static_assert( sizeof( h2speed ) == 4 && sizeof( Record ) == 24 );
 
-    const Record * const record = reinterpret_cast<const Record *>( XIP_BASE + AT );
+    const Record * record = reinterpret_cast<const Record *>( XIP_BASE + FIRST );
 
     struct Cpu
     {
@@ -67,6 +69,29 @@ namespace
     h2speed now;
     bool trial;
     bool wentBack;
+
+    /* where the record is, or where it can be: what was in the flash before this firmware may have
+     * left something there. No blank sector: the first one, as the sprite store takes all below it */
+    void place()
+    {
+        if ( !h2speedCanKeep() )
+            return;
+        const auto wordsOf = []( const uint32_t i ) { return reinterpret_cast<const uint32_t *>( XIP_BASE + FIRST + i * FLASH_SECTOR_SIZE ); };
+        uint32_t to = SECTORS;
+        for ( uint32_t i = 0; i < SECTORS && to == SECTORS; ++i )
+            if ( wordsOf( i )[0] == MAGIC )
+                to = i;
+        for ( uint32_t i = 0; i < SECTORS && to == SECTORS; ++i ) {
+            const uint32_t * p = wordsOf( i );
+            uint32_t k = 0;
+            while ( k < FLASH_SECTOR_SIZE / 4 && p[k] == UNSET )
+                ++k;
+            if ( k == FLASH_SECTOR_SIZE / 4 )
+                to = i;
+        }
+        at = FIRST + ( to == SECTORS ? 0 : to ) * FLASH_SECTOR_SIZE;
+        record = reinterpret_cast<const Record *>( XIP_BASE + at );
+    }
 
     const Cpu * cpuOf( const h2speed & s )
     {
@@ -103,17 +128,17 @@ namespace
     {
         if ( !h2speedCanKeep() )
             return false;
-        if ( !h2flashErase( AT, FLASH_SECTOR_SIZE ) )
+        if ( !h2flashErase( at, FLASH_SECTOR_SIZE ) )
             return false;
         Record r = { MAGIC, s, before, 0, kept, kept };
         r.check = checkOf( r );
-        return h2flashProgram( AT, &r, sizeof r );
+        return h2flashProgram( at, &r, sizeof r );
     }
 
     void mark( const size_t field )
     {
         const uint32_t zero = 0;
-        h2flashProgram( AT + field, &zero, sizeof zero );
+        h2flashProgram( at + field, &zero, sizeof zero );
     }
 
     void apply( const h2speed & s )
@@ -183,13 +208,13 @@ h2speed h2speedDefault()
 
 bool h2speedCanKeep()
 {
-    return h2flashSize() >= AT + FLASH_SECTOR_SIZE
-           && ( record->magic == MAGIC || record->magic == UNSET );
+    return h2flashSize() >= FIRST + SECTORS * FLASH_SECTOR_SIZE;
 }
 
 void h2speedStart()
 {
     now = h2speedDefault();
+    place();
     if ( !valid() )
         return;
     const h2speed before = record->before;

@@ -14,6 +14,7 @@
 #include "cues.h"
 #include "paint.h"
 #include "panel.h"
+#include "words.h"
 
 namespace h3
 {
@@ -836,11 +837,9 @@ namespace h3
         void line( const uint8_t * p, const uint32_t n, int number, char * to, const uint32_t size, const char * otherwise )
         {
             uint32_t i = 0, k = 0;
-            bool quoted = false; /* a text in quotes may be of several lines */
-            for ( ; p && i < n && number; ++i ) {
-                quoted ^= p[i] == '"';
-                number -= p[i] == '\n' && !quoted;
-            }
+            Quotes q; /* a text in quotes may be of several lines */
+            for ( ; p && i < n && number; ++i )
+                number -= !q.in( static_cast<char>( p[i] ) ) && p[i] == '\n';
             for ( ; p && i < n && k + 1 < size && p[i] != '\r' && p[i] != '\n' && p[i] != '\t'; ++i )
                 if ( p[i] != '"' )
                     to[k++] = static_cast<char>( p[i] );

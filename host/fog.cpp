@@ -13,6 +13,7 @@
 #include "../src/heroes3/core/ask.h"
 #include "../src/heroes3/core/hero.h"
 #include "../src/heroes3/core/save.h"
+#include "../src/heroes3/core/town.h"
 #include "../src/heroes3/core/towns.h"
 #include "hear.h"
 #include "hold.h"
@@ -179,6 +180,48 @@ namespace
             printf( "%d covers of darkness: %d tiles are dark again\n", covers, gone );
     }
 
+    /* what is seen from a town, whose palette is another one, as by its new lookout tower: the small map keeps its colours */
+    void fromTown( const Archives & a )
+    {
+        if ( map().levels < 2 ) /* nothing to compare with */
+            return;
+        for ( int i = 0; i < worldTowns(); ++i ) {
+            if ( worldTown( i ).owner != world().player || me().z )
+                continue;
+            const Map & m = map();
+            const Hero kept = me();
+            if ( !townOpen( a, i ) )
+                return check( false, lastError, i );
+            show();
+            me().x = static_cast<uint8_t>( m.size / 2 ); /* where he was not yet */
+            me().y = static_cast<uint8_t>( m.size / 2 );
+            const int had = count( now() );
+            worldLookAround();
+            const int more = count( now() ) - had;
+            townClose();
+            me() = kept;
+            viewHero();
+            screenStep( 0 );
+            touchAll();
+            show();
+            memcpy( before, out, sizeof out );
+            save( "tower" );
+            /* the same, all of it made anew */
+            viewSet( viewX(), viewY(), 1 );
+            viewHero();
+            screenStep( 0 );
+            touchAll();
+            show();
+            int wrong = 0;
+            for ( int y = 26 * OUT_H / GAME_H + 1; y < 170 * OUT_H / GAME_H - 1; ++y )
+                for ( int x = 630 * OUT_W / GAME_W + 1; x < 774 * OUT_W / GAME_W - 1; ++x )
+                    wrong += before[y * OUT_W + x] != out[y * OUT_W + x];
+            check( !wrong, "the small map after a town", wrong, more );
+            printf( "seen from a town: %d tiles\n", more );
+            return;
+        }
+    }
+
     /* the hero is put before each place that shows more */
     void places( const Archives & a )
     {
@@ -321,6 +364,7 @@ int main( int argc, char ** argv )
     dark();
     sight();
     places( a );
+    fromTown( a );
     saved();
     printf( "%d wrong\n", bad );
     return bad != 0;

@@ -37,6 +37,9 @@
 #include "game.h"
 #include "game_language.h"
 #include "game_over.h"
+#if defined( PICO_ON_DEVICE )
+#include "h2board.h"
+#endif
 #include "h2zip.h"
 #include "logging.h"
 #include "maps_fileinfo.h"
@@ -195,6 +198,10 @@ bool Game::Save( const std::string & filePath, const bool autoSave /* = false */
     if ( !autoSave ) {
         Game::SetLastSaveName( filePath );
     }
+
+#if defined( PICO_ON_DEVICE )
+    h2boardSave(); // pico-heroes2: the time, for the next start
+#endif
 
     return true;
 }

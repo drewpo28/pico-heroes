@@ -1,6 +1,7 @@
 /*
  * pico-heroes2 - the date. The board has no clock that runs without power: the time goes on from
- * the newest saved game (or from the day the firmware was built), so that the saves stay in order.
+ * what the settings keep, written with each saved game; without that from the newest one (or from
+ * the day the firmware was built), so that the saves stay in order.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "h2clock.h"
@@ -12,6 +13,7 @@
 #include <sys/time.h>
 
 #include "ff.h"
+#include "h2shared.h"
 
 namespace
 {
@@ -32,11 +34,12 @@ namespace
 
 void h2clockStart( const char * dir, const char * dir2 )
 {
-    DWORD newest = builtOn();
+    const DWORD kept = h2sharedClock(); /* the files do not count then: the date may have been put back */
+    DWORD newest = kept ? kept : builtOn();
     for ( const char * const i : { dir, dir2 } ) {
         FFDIR d;
         FILINFO info;
-        if ( f_opendir( &d, i ) != FR_OK )
+        if ( kept || f_opendir( &d, i ) != FR_OK )
             continue;
         while ( f_readdir( &d, &info ) == FR_OK && info.fname[0] ) {
             const DWORD t = ( static_cast<DWORD>( info.fdate ) << 16 ) | info.ftime;
@@ -45,9 +48,8 @@ void h2clockStart( const char * dir, const char * dir2 )
         }
         f_closedir( &d );
     }
-    /* and the settings: saved right after the date is set in the board's window */
     FILINFO cfg;
-    if ( f_stat( "/heroes2/fheroes2.cfg", &cfg ) == FR_OK )
+    if ( !kept && f_stat( "/heroes2/fheroes2.cfg", &cfg ) == FR_OK )
         newest = std::max( newest, ( static_cast<DWORD>( cfg.fdate ) << 16 ) | cfg.ftime );
     tm t{};
     t.tm_year = static_cast<int>( newest >> 25 ) + 80;

@@ -417,19 +417,22 @@ namespace h3
             return true;
         }
 
-        void makeMini( const int x0 = 0, const int y0 = 0, const int x1 = 255, const int y1 = 255 ) /* tiles */
+        uint8_t ground[10]; /* on the small map, in the map's own palette: a town's is there when its lookout tower is built */
+        void miniColours()
         {
             static const uint8_t colours[10][3] = { { 82, 56, 8 },     { 222, 207, 140 }, { 0, 65, 0 },    { 181, 199, 198 }, { 74, 134, 107 },
                                                     { 132, 113, 49 }, { 132, 48, 0 },    { 74, 73, 74 }, { 8, 81, 148 },    { 0, 0, 0 } };
-            uint8_t lut[10];
             for ( int i = 0; i < 10; ++i )
-                lut[i] = paletteNearest( colours[i][0], colours[i][1], colours[i][2] );
+                ground[i] = paletteNearest( colours[i][0], colours[i][1], colours[i][2] );
+        }
+        void makeMini( const int x0 = 0, const int y0 = 0, const int x1 = 255, const int y1 = 255 ) /* tiles */
+        {
             const auto from = []( const int tile ) { return std::max( 0, tile ) * MINI / theMap.size; };
             const auto to = []( const int tile ) { return std::min( MINI, ( tile + 1 ) * MINI / theMap.size + 1 ); };
             for ( int y = from( y0 ); mini && y < to( y1 ); ++y )
                 for ( int x = from( x0 ); x < to( x1 ); ++x ) {
                     const int tx = x * theMap.size / MINI, ty = y * theMap.size / MINI;
-                    mini[y * MINI + x] = worldSeen( tx, ty, camZ ) ? lut[theMap.at( tx, ty, camZ ).terrain % 10] : PAL_BLACK;
+                    mini[y * MINI + x] = worldSeen( tx, ty, camZ ) ? ground[theMap.at( tx, ty, camZ ).terrain % 10] : PAL_BLACK;
                 }
         }
 
@@ -562,9 +565,13 @@ namespace h3
                     continue;
                 if ( s && s->group[0].count && !( darkness && !wild && ( !bare || visited( theMap.kind[t.kind] ) ) && hidden( t, *s ) ) ) {
                     int at = visibleCount++;
-                    for ( ; at && worldNewcomer( i ); --at ) { /* behind what is before them: the map's own are in order already */
+                    /* the newcomers behind what is before them; of a row the trees and the mountains first, then the places to come
+                     * to. Else the map's own are in order already, and their numbers are in the saved games */
+                    const bool late = worldNewcomer( i ), scenery = !late && !visited( theMap.kind[t.kind] );
+                    for ( ; at && ( late || scenery ); --at ) {
                         const Thing & o = theMap.thing[visible[at - 1].thing];
-                        if ( theMap.kind[o.kind].priority || o.y <= t.y )
+                        const Kind & ok = theMap.kind[o.kind];
+                        if ( late ? ok.priority || o.y <= t.y : ok.priority != theMap.kind[t.kind].priority || o.y != t.y || !visited( ok ) )
                             break;
                         visible[at].thing = visible[at - 1].thing;
                     }
@@ -1073,6 +1080,7 @@ namespace h3
         clockMs = 0;
         now = s;
         if ( s == ADVENTURE ) {
+            miniColours();
             makeMini();
             flowBegin();
             loadingStep( 1, 1 );

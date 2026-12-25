@@ -519,8 +519,15 @@ namespace
         const tm t = h2clockGet();
         uint32_t now = t.tm_year < 80 ? 0 : static_cast<uint32_t>( t.tm_year - 80 ) << 25 | static_cast<uint32_t>( t.tm_mon + 1 ) << 21 | static_cast<uint32_t>( t.tm_mday ) << 16
                                                 | static_cast<uint32_t>( t.tm_hour ) << 11 | static_cast<uint32_t>( t.tm_min ) << 5 | static_cast<uint32_t>( t.tm_sec / 2 );
-        now = std::max( now, playing.head.when + 1 );
-        return gameCount ? std::max( now, games[0].head.when + 1 ) : now;
+        /* one that is ahead by more than a day is from before the date was put back */
+        const auto after = [&now]( const uint32_t when ) {
+            if ( when >= now && when - now < 1u << 16 )
+                now = when + 1;
+        };
+        after( playing.head.when );
+        for ( int i = gameCount - 1; i >= 0; --i )
+            after( games[i].head.when );
+        return now;
     }
 
     /* first beside the old file: a card pulled out leaves one of the two. false: it is told why */
@@ -551,6 +558,7 @@ namespace
             if ( ok ) {
                 f_unlink( path );
                 ok = f_rename( part, path ) == FR_OK;
+                settingsSave(); /* the time, for the next start */
             }
             else
                 f_unlink( part );
@@ -2361,8 +2369,11 @@ namespace
                     ;
                 else if ( const h3::Battle * const b = h3::worldBattle() )
                     fight( *b );
-                else if ( h3::worldAsks( archives.pictures, q ) )
+                else if ( h3::worldAsks( archives.pictures, q ) ) {
+                    if ( !q.text[0] && !q.options )
+                        printf( "h3: a window without its text, the last trouble: %s\n", h3::lastError );
                     placeAsks( q );
+                }
                 else if ( h3::worldStall( s ) )
                     placeOpens( s );
                 else if ( const h3::Rise * const n = h3::worldRise() )

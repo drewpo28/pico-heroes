@@ -8,6 +8,7 @@
 
 #include "frank/platform.h"
 #include "frank/storage.h"
+#include "h2board.h"
 #include "h2clock.h"
 #include "h2display.h"
 #include "h2heap.h"
@@ -25,8 +26,10 @@ int main()
     h2displayStart();
     const bool mounted = frank_sd_mount() == FR_OK;
     printf( "h2: card %s\n", mounted ? "mounted" : "NOT mounted" );
-    if ( mounted )
+    if ( mounted ) {
         h2clockStart( "/heroes2/files/save", "/pico-heroes" );
+        h2boardLoad();
+    }
     frank_boot_ok();
     /* the engine's long runs (a map loaded, the computer's turn) cannot feed it:
      * from here on the stall watcher only records (as pico-amiga) */

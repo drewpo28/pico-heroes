@@ -1,6 +1,7 @@
 /* pico-heroes - see arts.h. SPDX-License-Identifier: GPL-2.0-or-later */
 #include "arts.h"
 
+#include "words.h"
 #include "world.h"
 
 #include <algorithm>
@@ -58,14 +59,12 @@ namespace h3
         static const uint8_t PLACE[WORN] = { 17, 16, 15, 14, 13, 18, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 };
         memset( facts, 0, sizeof facts );
         int line = -2, cell = 0;
-        bool quoted = false;
+        Quotes q;
         for ( uint32_t i = 0; p && i < n && line < ARTS; ++i ) {
             const uint8_t c = p[i];
-            if ( c == '"' )
-                quoted = !quoted;
-            else if ( quoted )
+            if ( q.in( static_cast<char>( c ) ) || c == '"' )
                 continue;
-            else if ( c == '\n' )
+            if ( c == '\n' )
                 ++line, cell = 0;
             else if ( c == '\t' )
                 ++cell;

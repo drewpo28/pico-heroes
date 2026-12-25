@@ -236,34 +236,15 @@ namespace h3
                 p = nullptr;
                 n = 0;
             }
-            /* a cell of a line: cells end with tabs, lines with CR LF; a quoted cell may have line ends in it,
-             * they become spaces */
-            void cell( int line, int column, char * to, const uint32_t size, const bool ends = false ) const /* ends: they stay */
+            /* a cell of a line; the line ends in a quoted one become spaces */
+            void cell( const int line, const int column, char * to, const uint32_t size, const bool ends = false ) const /* ends: they stay */
             {
-                uint32_t i = 0, k = 0;
-                for ( bool quoted = false; i < n && ( line || column ); ++i ) {
-                    if ( p[i] == '"' )
-                        quoted = !quoted;
-                    else if ( p[i] == '\n' && !quoted ) {
-                        if ( !line )
-                            break;
-                        --line;
-                    }
-                    else if ( p[i] == '\t' && !quoted && !line )
-                        --column;
-                }
-                const bool quoted = i < n && !line && !column && p[i] == '"';
-                for ( i += quoted; i < n && k + 1 < size && !line && !column; ++i ) {
-                    const uint8_t c = p[i];
-                    if ( quoted && c == '"' && ( ++i >= n || p[i] != '"' ) )
-                        break;
-                    if ( !quoted && ( c == '\t' || c == '\r' || c == '\n' ) )
-                        break;
-                    if ( c == '\n' )
-                        to[k++] = ends ? '\n' : ' ';
-                    else if ( c != '\r' )
-                        to[k++] = static_cast<char>( c );
-                }
+                uint32_t k = 0;
+                if ( size > 1 )
+                    cellRead( p, n, line, column, [&]( const char c ) {
+                        to[k++] = c == '\n' && !ends ? ' ' : c;
+                        return k + 1 < size;
+                    } );
                 to[k] = 0;
             }
         };
@@ -1258,9 +1239,8 @@ namespace h3
                     to.few = static_cast<uint16_t>( v[19] ); /* 18: the spells they cast */
                     to.lots = static_cast<uint16_t>( v[20] );
                 }
-                for ( bool quoted = false; p < end && ( *p != '\n' || quoted ); ++p )
-                    if ( *p == '"' )
-                        quoted = !quoted;
+                for ( Quotes q; p < end && ( q.in( static_cast<char>( *p ) ) || *p != '\n' ); ++p )
+                    ;
                 ++p;
             }
             t.drop();
@@ -1319,11 +1299,12 @@ namespace h3
                 char c[32];
                 uint32_t k = 0;
                 int column = 0;
-                for ( bool quoted = false; i < t.n; ++i ) {
+                for ( Quotes q; i < t.n; ++i ) {
                     const char ch = static_cast<char>( t.p[i] );
+                    const bool quoted = q.in( ch );
                     if ( ch == '"' )
-                        quoted = !quoted;
-                    else if ( quoted || ( ch != '\t' && ch != '\n' ) ) {
+                        continue;
+                    if ( quoted || ( ch != '\t' && ch != '\n' ) ) {
                         if ( k + 1 < sizeof c && ch != '\r' )
                             c[k++] = ch;
                     }

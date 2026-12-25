@@ -25,6 +25,7 @@
 #include "h2heap.h"
 #include "h2input.h"
 #include "h2perf.h"
+#include "h2shared.h"
 #include "h2sound.h"
 #include "h2speed.h"
 #include "hardware/clocks.h"
@@ -421,7 +422,7 @@ namespace
     void selectSpeed( const bool save )
     {
         if ( !h2speedCanKeep() ) {
-            fheroes2::showStandardTextMessage( _( "Frequency" ), _( "There is no room in this board's flash to keep the choice." ), Dialog::OK );
+            fheroes2::showStandardTextMessage( _( "Frequency" ), _( "This board's flash is smaller than 16 MB: there is no room to keep the choice." ), Dialog::OK );
             return;
         }
         const CursorRestorer cursorRestorer( true, Cursor::POINTER );
@@ -580,27 +581,40 @@ namespace
     }
 }
 
-const char * const h2boardKeys[4] = { "board fps line", "board card icon", "board brightness", "board mouse speed" };
-
-void h2boardSet( const std::string & key, const int value )
+namespace
 {
-    if ( key == h2boardKeys[0] )
-        h2perfShow( value != 0 );
-    else if ( key == h2boardKeys[1] )
-        h2displaySetIcon( value != 0 );
-    else if ( key == h2boardKeys[2] )
-        h2displaySetBrightness( value );
-    else if ( key == h2boardKeys[3] )
-        h2inputSetMouseSpeed( value );
+    int kept[5];
+    const h2sharedLine lines[5] = { { "fps line", &kept[0], 0, 1 },
+                                    { "card icon", &kept[1], 0, 1 },
+                                    { "brightness", &kept[2], 1, 9 },
+                                    { "mouse speed", &kept[3], 1, 9 },
+                                    { "hdmi sound", &kept[4], 0, 1 } };
+
+    void takeKept()
+    {
+        kept[0] = h2perfShown();
+        kept[1] = h2displayIcon();
+        kept[2] = h2displayBrightness();
+        kept[3] = h2inputMouseSpeed();
+        kept[4] = h2soundHdmi();
+    }
 }
 
-std::string h2boardOptions()
+void h2boardLoad()
 {
-    const int values[4] = { h2perfShown(), h2displayIcon(), h2displayBrightness(), h2inputMouseSpeed() };
-    std::string s = "\n# The board: 0 or 1, 0 or 1, 1 to 9, 1 to 9\n";
-    for ( int i = 0; i < 4; ++i )
-        s += std::string( h2boardKeys[i] ) + " = " + std::to_string( values[i] ) + '\n';
-    return s;
+    takeKept(); /* for what the file has not */
+    h2sharedRead( lines, 5 );
+    h2perfShow( kept[0] != 0 );
+    h2displaySetIcon( kept[1] != 0 );
+    h2displaySetBrightness( kept[2] );
+    h2inputSetMouseSpeed( kept[3] );
+    h2soundSetHdmi( kept[4] != 0 );
+}
+
+void h2boardSave()
+{
+    takeKept();
+    h2sharedWrite( lines, 5 );
 }
 
 void h2boardDrawOption( const fheroes2::Rect & roi, const int32_t textWidth )

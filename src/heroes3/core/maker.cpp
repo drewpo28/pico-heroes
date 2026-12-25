@@ -13,6 +13,7 @@
 
 #include "ground.h"
 #include "towns.h"
+#include "words.h"
 #include "world.h"
 
 namespace h3
@@ -238,10 +239,11 @@ namespace h3
                 for ( int i = 0; i < cells; ++i )
                     cell[i][0] = 0;
                 int i = 0, k = 0;
-                for ( bool quoted = false; p < end; ++p ) {
+                for ( Quotes q; p < end; ++p ) {
+                    const bool quoted = q.in( *p );
                     if ( *p == '"' )
-                        quoted = !quoted;
-                    else if ( *p == '\n' && !quoted )
+                        continue;
+                    if ( *p == '\n' && !quoted )
                         break;
                     else if ( *p == '\t' && !quoted ) {
                         ++i;

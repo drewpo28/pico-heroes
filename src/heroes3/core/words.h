@@ -18,6 +18,58 @@ namespace h3
         Word( const int i ) : n( i ) {}
         Word( const unsigned i ) : n( static_cast<int>( i ) ) {}
     };
+    /* A cell of the game's texts is quoted when it begins with a quote: tabs and line ends are then text up to the closing
+     * one, and two quotes are one. A quote elsewhere is a letter like others: a translation may have an odd one */
+    struct Quotes
+    {
+        enum : uint8_t { BEGINS, PLAIN, INSIDE, SHUT } at = BEGINS;
+        bool in( const char c ) /* the next letter; true: it is no end of a cell or of a line */
+        {
+            if ( at == INSIDE )
+                at = c == '"' ? SHUT : INSIDE;
+            else if ( c == '"' && at != PLAIN )
+                at = INSIDE;
+            else
+                at = c == '\t' || c == '\n' ? BEGINS : PLAIN;
+            return at == INSIDE;
+        }
+        bool mark( const char c ) const /* after in(): this quote is none of the text's; of two the second one is */
+        {
+            return c == '"' && at == SHUT;
+        }
+    };
+    /* the cell of a text of n bytes, both from 0, without its quotes and CRs; true: there is one */
+    template <class F>
+    bool cellRead( const uint8_t * const p, const uint32_t n, int line, int column, const F & letter ) /* false from letter(): enough */
+    {
+        Quotes q;
+        uint32_t i = 0;
+        for ( ; i < n && ( line || column ); ++i ) {
+            const char c = static_cast<char>( p[i] );
+            if ( q.in( c ) )
+                continue;
+            if ( c == '\n' ) {
+                if ( !line )
+                    return false;
+                --line;
+            }
+            else if ( c == '\t' && !line )
+                --column;
+        }
+        if ( line || column )
+            return false;
+        for ( bool first = true; i < n; ++i, first = false ) {
+            const char c = static_cast<char>( p[i] );
+            const bool in = q.in( c );
+            if ( !in && ( c == '\t' || c == '\n' ) )
+                break;
+            if ( c == '\r' || q.mark( c ) || ( first && c == '"' ) )
+                continue;
+            if ( !letter( c ) )
+                break;
+        }
+        return true;
+    }
     void wordsFrom( const Lod * texts ); /* Archives::open() */
     void wordsDrop();
     /* a line of genrltxt.txt; another file's, from 0, and its column. Quoted line ends stay */

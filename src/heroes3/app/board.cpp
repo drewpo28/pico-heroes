@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 
 #include "../board/screen.h"
 #include "../board/speaker.h"
@@ -19,6 +20,7 @@
 #include "frank/storage.h"
 #include "h2clock.h"
 #include "h2display.h"
+#include "h2shared.h"
 #include "h2speed.h"
 #include "hardware/clocks.h"
 #include "input.h"
@@ -35,13 +37,7 @@ void h2displayHold( const bool on )
 
 namespace
 {
-    constexpr const char * FILE_NAME = "/pico-heroes/settings.cfg";
-    const struct
-    {
-        const char * name;
-        int * value;
-        int min, max;
-    } options[16] = { { "fps line", &settings.figures, 0, 1 },
+    const h2sharedLine options[16] = { { "fps line", &settings.figures, 0, 1 },
                      { "card icon", &settings.icon, 0, 1 },
                      { "brightness", &settings.brightness, 1, 9 },
                      { "mouse speed", &settings.mouse, 1, 9 },
@@ -99,7 +95,7 @@ namespace
     void selectSpeed()
     {
         if ( !h2speedCanKeep() ) {
-            menuAsk( "Frequency", "There is no room in this board's flash to keep the choice." );
+            menuAsk( "Frequency", "This board's flash is smaller than 16 MB: there is no room to keep the choice." );
             return;
         }
         static const char * const about[3] = { "The clock of the processor: 252 MHz is the usual one. A faster one makes the game faster, and the board warmer.",
@@ -218,36 +214,14 @@ namespace
 
 void settingsLoad()
 {
-    static FIL f;
-    char text[640];
-    UINT n = 0;
-    if ( f_open( &f, FILE_NAME, FA_READ ) == FR_OK ) {
-        f_read( &f, text, sizeof text - 1, &n );
-        f_close( &f );
-        for ( const auto & o : options )
-            if ( const char * p = strstr( text, o.name ) )
-                if ( ( p = strchr( p, '=' ) ) )
-                    *o.value = std::max( o.min, std::min( atoi( p + 1 ), o.max ) );
-    }
+    h2sharedRead( options, std::size( options ) );
     apply();
 }
 
 void settingsSave()
 {
-    static FIL f;
-    char text[420];
-    int n = 0;
-    for ( const auto & o : options )
-        n += snprintf( text + n, sizeof text - n, "%s = %d\n", o.name, *o.value );
-    UINT done = 0;
     screenCard( true );
-    if ( f_open( &f, FILE_NAME, FA_CREATE_ALWAYS | FA_WRITE ) != FR_OK ) {
-        printf( "h3: the settings are not saved\n" );
-        return;
-    }
-    if ( f_write( &f, text, n, &done ) != FR_OK || static_cast<int>( done ) != n )
-        printf( "h3: the settings are not saved\n" );
-    f_close( &f );
+    h2sharedWrite( options, std::size( options ) );
 }
 
 void boardAfterStart()
@@ -361,6 +335,8 @@ void boardDialog()
                 save = true;
                 speakerStart( h3::prefs.hdmi );
             }
+            else if ( click )
+                menuAsk( names[SOUND], "This board, or the picture it gives now, has no sound over the HDMI cable: the sound goes to the board's own output." );
             break;
         case SPEED:
             if ( click )

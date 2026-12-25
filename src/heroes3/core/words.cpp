@@ -20,24 +20,6 @@ namespace h3
             } file[FILES];
             int next;
         } t H3_COLD;
-
-        /* where the cell begins; n: there is none */
-        uint32_t find( const uint8_t * const p, const uint32_t n, int line, int column )
-        {
-            uint32_t i = 0;
-            for ( bool quoted = false; i < n && ( line || column ); ++i ) {
-                if ( p[i] == '"' )
-                    quoted = !quoted;
-                else if ( p[i] == '\n' && !quoted ) {
-                    if ( !line )
-                        return n;
-                    --line;
-                }
-                else if ( p[i] == '\t' && !quoted && !line )
-                    --column;
-            }
-            return i;
-        }
     }
 
     void wordsDrop()
@@ -77,26 +59,30 @@ namespace h3
         const uint32_t n = t.file[at].n;
         if ( !p )
             return;
-        uint32_t i = find( p, n, line, column ), k = 0;
+        uint32_t k = 0;
         const Word * w = with.begin();
-        const bool quoted = i < n && p[i] == '"';
-        for ( i += quoted; i < n && k + 1 < size; ++i ) {
-            const uint8_t c = p[i];
-            if ( quoted && c == '"' && ( ++i >= n || p[i] != '"' ) )
-                break;
-            if ( !quoted && ( c == '\t' || c == '\r' || c == '\n' ) )
-                break;
-            if ( c == '\r' )
-                continue;
-            if ( c != '%' || i + 1 >= n ) {
-                to[k++] = static_cast<char>( c );
-                continue;
+        char held[2] = {}; /* a % and a + after it, till it is known what they are */
+        const auto put = [&]( const char c ) {
+            if ( k + 1 < size )
+                to[k++] = c;
+        };
+        cellRead( p, n, line, column, [&]( const char c ) {
+            if ( !held[0] ) {
+                if ( c == '%' )
+                    held[0] = c;
+                else
+                    put( c );
+                return k + 1 < size;
             }
-            const bool plus = p[i + 1] == '+' && i + 2 < n;
-            const uint8_t what = p[i + 1 + plus];
-            if ( what == '%' )
-                to[k++] = '%';
-            else if ( what == 's' || what == 'd' ) {
+            if ( c == '+' && !held[1] ) {
+                held[1] = c;
+                return true;
+            }
+            const bool plus = held[1];
+            held[0] = held[1] = 0;
+            if ( c == '%' )
+                put( '%' );
+            else if ( c == 's' || c == 'd' ) {
                 if ( w != with.end() ) {
                     char number[14];
                     const char * s = w->s;
@@ -108,11 +94,16 @@ namespace h3
                 }
             }
             else {
-                to[k++] = '%';
-                continue;
+                put( '%' );
+                if ( plus )
+                    put( '+' );
+                put( c );
             }
-            i += 1 + plus;
-        }
+            return k + 1 < size;
+        } );
+        for ( const char c : held )
+            if ( c )
+                put( c );
         to[k] = 0;
     }
 
