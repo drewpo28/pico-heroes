@@ -330,6 +330,15 @@ namespace h3
         uint16_t standsAs[2][MOST_HEROES + 1]; /* the thing of each in person's and in other's list, NO_EXTRA */
         /* ---- several persons, see seats.inc ---- */
         Setup setup H3_COLD;
+        struct Came /* what "random" in it turned out to be; as at first in it where nothing did */
+        {
+            uint8_t town[8], hero[8], bonus[8];
+        } came H3_COLD;
+        void cameNone()
+        {
+            memset( &came, ANYONE, sizeof came );
+            memset( came.bonus, BONUS_ANY, sizeof came.bonus );
+        }
         bool planned;              /* it says something */
         uint8_t starts = NO_PLAYER; /* who is at the board first */
         uint8_t persons;          /* bits: */
@@ -2151,22 +2160,28 @@ namespace h3
             return w->heroes == MOST_HEROES || ( w == &other && w->heroes >= std::min<int>( left, WANDERING ) );
         }
         /* the hero chosen for a player before the game: one at the gate of his main town, or the first random one the map has for him */
-        bool wished( Hero & h, const int thing, const int owner )
+        bool wishes( const int thing, const int owner ) /* this is the one */
         {
-            const int id = planned && owner < 8 ? setup.hero[owner] : ANYONE;
-            if ( id >= 156 || m->seat[owner].hero == id )
-                return false;
             const bool gate = m->seat[owner].newHero && m->seat[owner].mainTown;
             if ( gate != ( thing < 0 ) )
                 return false;
             for ( int i = 0; i < thing; ++i )
                 if ( m->thing[i].owner == owner && m->kind[m->thing[i].kind].id == ANY_HERO )
                     return false;
-            if ( thing >= 0 && m->kind[m->thing[thing].kind].id != ANY_HERO )
-                return false;
-            h.id = static_cast<uint8_t>( id );
-            h.type = static_cast<uint8_t>( id < 144 ? id / 8 : h.type );
-            return true;
+            return thing < 0 || m->kind[m->thing[thing].kind].id == ANY_HERO;
+        }
+        void whoComes( Hero & h, const Extra * const e, const int thing, const int owner )
+        {
+            const int id = planned && owner < 8 ? setup.hero[owner] : ANYONE;
+            const bool his = planned && owner < 8 && wishes( thing, owner );
+            if ( his && id < 156 && m->seat[owner].hero != id ) {
+                h.id = static_cast<uint8_t>( id );
+                h.type = static_cast<uint8_t>( id < 144 ? id / 8 : h.type );
+            }
+            else
+                whoIs( h, e );
+            if ( his && starting )
+                came.hero[owner] = h.id;
         }
         /* another player's hero as the map has him: each time he is made the same */
         Hero rival H3_COLD;
@@ -2185,8 +2200,7 @@ namespace h3
             if ( const Veteran * const v = comesAt( i ) )
                 marchHero( rival, *v );
             else {
-                if ( !wished( rival, i, t.owner ) )
-                    whoIs( rival, e );
+                whoComes( rival, e, i, t.owner );
                 makeHero( rival, e, true );
             }
             if ( const Post * const p = postOf( i ) )
@@ -5293,8 +5307,7 @@ namespace h3
             h.z = town[n].z;
             h.type = static_cast<uint8_t>( town[n].type * 2 + random( 2 ) );
             h.dir = 4;
-            if ( !wished( h, -1, p ) )
-                whoIs( h, nullptr );
+            whoComes( h, nullptr, -1, p );
             makeHero( h, nullptr, true );
             addHero( h );
         }
@@ -5310,6 +5323,9 @@ namespace h3
                 what = BONUS_GOLD;
             const uint8_t type = m->seat[p].mainTown || w->heroes == 0 ? static_cast<uint8_t>( ownType() ) : static_cast<uint8_t>( w->list[0].type / 2 );
             const int rare = worldRare( type );
+            came.bonus[p] = static_cast<uint8_t>( what );
+            if ( came.town[p] == ANYONE ) /* he has none on the map */
+                came.town[p] = type;
             if ( what == BONUS_GOLD )
                 w->have[GOLD] += 500 + static_cast<int>( sum % 6 ) * 100;
             else if ( what == BONUS_ART ) {
@@ -5440,6 +5456,7 @@ namespace h3
             hasSea |= map.tile[i].terrain == 8;
 
         starting = true;
+        cameNone();
         for ( int p = 0; p < 8; ++p ) { /* all his random towns are of one kind */
             const Seat & s = map.seat[p];
             const uint16_t may = s.towns ? s.towns : 255;
@@ -5447,6 +5464,8 @@ namespace h3
             while ( !( may >> kind & 1 ) || n-- )
                 ++kind;
             typeOf[p] = planned && s.anyTown && setup.town[p] < TOWN_TYPES ? setup.town[p] : static_cast<uint8_t>( kind );
+            if ( s.anyTown )
+                came.town[p] = typeOf[p];
         }
 
         Templates all = {};
@@ -5538,8 +5557,7 @@ namespace h3
                     if ( const Veteran * const v = comesAt( i ) )
                         marchHero( h, *v );
                     else {
-                        if ( !wished( h, i, p ) )
-                            whoIs( h, e );
+                        whoComes( h, e, i, p );
                         makeHero( h, e, true );
                     }
                     if ( i == lossThing )
@@ -8097,6 +8115,7 @@ namespace h3
             uint8_t outs, bare[8], lossHero; /* from stage 8 on */
             uint8_t unheard, dayFirst;       /* from stage 11 on: the persons */
             Setup setup;
+            Came came; /* from stage 12 on */
         };
         constexpr uint32_t tag( const char ( &s )[5] )
         {
@@ -8177,10 +8196,11 @@ namespace h3
         memcpy( s.seeds, seeds, sizeof seeds );
         s.player = w->player;
         s.placeSeed = placeSeed;
-        s.stage = 11;
+        s.stage = 12;
         s.unheard = unheard;
         s.dayFirst = dayFirst;
         s.setup = setup;
+        s.came = came;
         s.outs = outs;
         memcpy( s.bare, bare, sizeof bare );
         s.lossHero = lossHero;
@@ -8331,6 +8351,10 @@ namespace h3
         }
         else
             unheard = 0;
+        if ( now.stage >= 12 )
+            came = now.came;
+        else
+            cameNone();
         if ( q )
             memcpy( inns, q, sizeof inns );
         memset( gift, 0, sizeof gift );

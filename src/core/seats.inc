@@ -15,6 +15,19 @@ namespace h3
     {
         return setup;
     }
+    Setup worldCame()
+    {
+        Setup to = setup;
+        for ( int p = 0; p < 8 && planned; ++p ) {
+            if ( to.town[p] >= TOWN_TYPES )
+                to.town[p] = came.town[p];
+            if ( to.hero[p] >= 156 && came.hero[p] < 156 )
+                to.hero[p] = came.hero[p];
+            if ( came.bonus[p] != BONUS_ANY )
+                to.bonus[p] = came.bonus[p];
+        }
+        return to;
+    }
     bool worldSeveral()
     {
         return several();

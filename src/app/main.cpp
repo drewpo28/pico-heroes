@@ -988,7 +988,7 @@ namespace
         cursor = nullptr;
         show();
         const uint64_t from = time_us_64();
-        const bool shown = h3::scenarioInfo( archives, MAPS, playedMap, now, h3::worldSetup() );
+        const bool shown = h3::scenarioInfo( archives, MAPS, playedMap, now, h3::worldCame() );
         printf( "h3: the scenario: %lu ms%s%s\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), shown ? "" : ", ", shown ? "" : h3::lastError );
         if ( shown ) {
             showNew();

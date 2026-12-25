@@ -537,7 +537,8 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       screen (69 ms) and in a battle (69 ms), a war machine's words, what the right button tells of creatures, the status lines of the map and the town.
       Found there and mended: the loading picture took 1.5 to 1.7 s of a black screen, longer than a small map; now it is made once and kept in the swap file (`swapKeep`), 0.16 s and 0.4 MB
       the next time (on the PC `h3start` compares both). A window with pictures and nothing to choose did not close by Esc.
-      Another than the original's: the scenario's information says "Random" where that was chosen; what came out of it is not kept.
+    - The scenario's information tells which town, hero and bonus came out of "Random" for each player, as VCMI does (`worldCame`); it is in the saved games. Those saved before this
+      still say "Random". A restart draws anew. On the PC: `h3seats` compares it with the towns and heroes that are there (32 maps), `h3save` keeps it. NOT hw-tested.
     - NOT hw-tested: the windows of events and of guarded things, the tavern's and the market's words, the other boards (they build; Z0 is the tightest, 96.8 % of the SRAM).
 ### Against VCMI, point by point
 

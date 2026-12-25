@@ -135,6 +135,12 @@ int main( int argc, char ** argv )
         return ok;
     };
     worldDifficulty( 1 );
+    Seats seats;
+    if ( !mapSeats( map.c_str(), seats ) )
+        return printf( "%s\n", lastError ), 1;
+    const Setup usual = setupUsual( seats, 1, nullptr );
+    if ( setupPersons( usual ) )
+        worldSetup( &usual );
     if ( !load( nullptr ) )
         return printf( "%s\n", lastError ), 1;
     if ( !worldPlays() )
@@ -308,7 +314,7 @@ int main( int argc, char ** argv )
         static Setup with;
         with = {};
         if ( planned )
-            with = worldSetup();
+            with = worldCame();
         SavedGame now = games[3];
         now.head.when = 0;
         const std::string file = std::string( argv[2] ) + "/" + now.head.map.file;

@@ -219,6 +219,7 @@ namespace h3
     int setupPersons( const Setup & s );
     void worldSetup( const Setup * s, int first = NO_PLAYER ); /* for the next worldStart(); nullptr: nothing is chosen. first: who of the persons is at the board */
     const Setup & worldSetup();
+    Setup worldCame(); /* the same with what "random" turned out to be in this game */
     bool saveSetup( const uint8_t * save, uint32_t n, Setup & to, int & player ); /* of a saved game; false: nothing was chosen for it */
     /* several persons at one board: when the turn comes to another of them, worldHanded() says so once; the one at the
      * board is he then, and all that was drawn for the other one is not right any more */

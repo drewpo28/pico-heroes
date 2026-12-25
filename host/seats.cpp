@@ -484,6 +484,34 @@ int main( int argc, char ** argv )
     for ( int i = 0; i < worldTowns(); ++i ) /* what the map leaves to chance */
         if ( const Town & t = worldTown( i ); t.owner < 8 && plain.kind[plain.thing[t.thing].kind].id == 77 && setup.town[t.owner] != ANYONE )
             check( t.type == setup.town[t.owner], "the town he chose", t.type, setup.town[t.owner] );
+    /* what "random" turned out to be */
+    const Setup is = worldCame();
+    int unknown = 0;
+    for ( int p = 0; p < 8; ++p ) {
+        if ( !( head.players >> p & 1 ) )
+            continue;
+        check( setup.town[p] == ANYONE || is.town[p] == setup.town[p], "the town chosen is told", p, is.town[p] );
+        check( setup.hero[p] >= 156 || is.hero[p] == setup.hero[p], "the hero chosen is told", p, is.hero[p] );
+        check( setup.bonus[p] == BONUS_ANY || is.bonus[p] == setup.bonus[p] || is.bonus[p] == BONUS_GOLD, "the bonus chosen is told", p, is.bonus[p] );
+        bool has = false;
+        for ( int i = 0; i < worldTowns(); ++i )
+            has |= worldTown( i ).owner == p;
+        if ( has )
+            check( is.town[p] < TOWN_TYPES && is.bonus[p] != BONUS_ANY, "nothing is random any more", p, is.town[p] );
+        for ( int i = 0; i < worldTowns(); ++i )
+            if ( const Town & t = worldTown( i ); t.owner == p && plain.kind[plain.thing[t.thing].kind].id == 77 )
+                check( t.type == is.town[p], "the town that came", t.type, is.town[p] );
+        const Seat & s = seats.of[p];
+        const bool random = setup.hero[p] == ANYONE && ( ( s.newHero && s.mainTown ) || s.anyHero );
+        unknown += random && is.hero[p] >= 156;
+        if ( p == world().player && random ) {
+            bool any = false;
+            for ( int i = 0; i < world().heroes; ++i )
+                any |= world().list[i].id == is.hero[p];
+            check( any, "the hero that came", is.hero[p], world().heroes );
+        }
+    }
+    check( !unknown, "a hero is random still", unknown );
     plain.drop();
     /* the heroes that were chosen: the person's own; the others' when they come to the board */
     const auto came = [&] {
