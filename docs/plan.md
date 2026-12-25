@@ -397,10 +397,12 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     academy with the level after it, the merchants with both sides (0.23 s), the empty portal. RAM 94.24 % on DV.
     NOT hw-tested: the other buildings, a deal, the gate, the weeks' texts, what creatures cast, other boards (they build).
     What was not there is done since: the creatures of a "month of" (13), and the level a hero gains in a town (the Dungeon's academy) is told over the town, at once after the building's words, not when one
-    leaves it (`hero.cpp`: the window lies over whatever is there). On the PC `h3town` opens it in towns of all nine kinds, with a choice and without one: nothing wrong. NOT hw-tested.
+    leaves it (`hero.cpp`: the window lies over whatever is there). On the PC `h3town` opens it in towns of all nine kinds, with a choice and without one: nothing wrong.
+    hw-confirmed 2026-12-25 (DV; a test build gave the experience): the window over a Rampart's town in 114 ms, a skill chosen, the town whole after it.
     Found on the way and mended: a guarded dwelling where a hero was beaten and the first of its guards fell crashed the game when the next hero came, a person's or the computer's (the name of nobody was read);
     now those who are left are told, as in VCMI. It showed as a rare crash of `h3camp`, whose worlds differ each time. `h3deeds` now loses at every such dwelling and comes again (53 maps; the old code crashes
-    there); `h3camp` 110 times, nothing wrong. NOT hw-tested.
+    there); `h3camp` 110 times, nothing wrong.
+    hw-confirmed 2026-12-25 (DV; a test build emptied the first cells): the Dragon Vault told of the 2 Bone Dragons left, and the battle with them began. NOT hw-tested: both on the other boards (they build).
 12. **Sound and music**. **Done** (`sound`, `mp3`, `cues`, `prefs`, `film`; `speaker` on the board). All is 22050 Hz: the sounds out of
     `Heroes3.snd` and `H3ab_ahd.snd` (PCM and ADPCM), the music out of `/heroes3/mp3` by a decoder of our own that makes half the rate at once. Core 0 reads the card
     (`soundFeed`: 320 KB for the sounds, 64 KB for the music's file), core 1 decodes and mixes when the picture leaves it time (`speakerPump`). The output is the board's own (I2S) or HDMI
