@@ -471,7 +471,10 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       week or two by the computer, saves and several persons on maps of all four sizes: nothing wrong.
     - Known: the pictures of the ground differ from the hand-made maps' on 4 % of the tiles, mostly another one of equal right (`groundDraw` against the 159 maps). No quests of random maps but for artifacts, no
       heroes' placeholders, no rivers.
-    - NOT hw-tested: all of the random maps: the window, how long a map takes to make on the board, the largest ones in play.
+    - hw-confirmed 2026-12-25 on DV (504 MHz): the window with its choices; a medium map with the underground (8SM0f, 2254 things) made in 1.9 s and loaded in 1.7, an XL one with the
+      underground, islands and eight players (8MM6, 8909 things, the second try) in 9.8 s and 2.8. In play on the XL one: 7.0 MB of the 8 taken, 124 FPS, a town opens in 1.8 s, the seven others'
+      turn 7.6 s, the autosave 0.17 s (250 KB) and loaded again in 2.9 s; Restart; the list of random maps and their deletion.
+    - NOT hw-tested: random maps on the other boards, sailing between a random map's islands, more than two days on the XL one.
     - Found with this, older than it: `h3fog` over "Knee Deep in the Dead" says the next day's picture differs in one place (328, 531). Not looked into yet.
 ### Against VCMI, point by point
 
