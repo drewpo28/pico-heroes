@@ -234,7 +234,10 @@ namespace h3
         YardIs is;
         const Town & t = town[n];
         const int visitor = worldVisitor( t );
-        if ( t.owner != w->player || !( t.has & bit( id ) ) || !worldYard( t, id, is ) || ( is.guest && visitor < 0 ) )
+        const bool market = id == MARKETPLACE; /* its other side */
+        if ( market )
+            is = { STALL_GIVE, false };
+        if ( t.owner != w->player || !( t.has & bit( id ) ) || ( !market && !worldYard( t, id, is ) ) || ( is.guest && visitor < 0 ) )
             return false;
         openStall( is.kind, t.thing );
         stall.town = n;

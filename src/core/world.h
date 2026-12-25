@@ -310,6 +310,7 @@ namespace h3
         STALL_DOCK,     /* where boats are built */
         STALL_RELICS,   /* artifacts for resources: the other side of a town's STALL_BLACK */
         STALL_BONES,    /* creatures become skeletons */
+        STALL_GIVE,     /* resources for another player: the other side of STALL_POST, and of a town's market */
         STALL_THIEVES,  /* a den of them: what is known of the players. This one and the next have no stall.cpp */
         STALL_PUZZLE    /* another obelisk was seen */
     };
@@ -587,6 +588,10 @@ namespace h3
     HireState worldHireState( const Town & t, int offer );
     bool worldHire( int town, int offer );
     void worldRumor( const Lod & texts, char * to, uint32_t size ); /* this week's */
+    /* resources for another player of the game: he has them at once; a person at this board hears of it at the beginning of his turn */
+    int worldOthers( uint8_t to[8] ); /* whom he may give them: how many */
+    const char * worldColour( int player ); /* "Red" */
+    bool worldGive( int resource, int player, int sum );
     /* the market: so many of one resource for so many of another. The more markets, the better; false: the same resource */
     bool marketRate( int markets, int give, int want, int & gives, int & gets );
     int worldMarkets(); /* in the player's towns */

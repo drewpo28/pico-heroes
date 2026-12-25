@@ -260,6 +260,8 @@ namespace h3
             if ( town >= 0 && town < worldTowns() )
                 musicPlay( TOWN_TUNES[std::min<int>( worldTown( town ).type, 8 )], true, true );
             break;
+        case CUE_QUICK: /* its end sounds: cuesFought() */
+            break;
         case CUE_BATTLE:
             if ( fresh ) {
                 musicStop();

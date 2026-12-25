@@ -261,6 +261,35 @@ namespace h3
         return f.side[me].hero && f.canFlee( me ) && have[me] < 10000 && have[me] < 0.3 * have[!me];
     }
 
+    bool fightOut( Fight & f, Haste & h, const uint64_t until, const int stays )
+    {
+        while ( f.winner < 0 && h.blows < 3000 ) {
+            f.tells = 0;
+            const int now = f.now, by = f.aiming() || now < 0 ? -1 : f.team( now );
+            if ( by >= 0 && !f.arranging && h.thought[by] != f.round && f.side[by].hero && f.led( now ) ) { /* once a round */
+                if ( !h.ponders && by != stays && hopeless( f, by ) ) {
+                    f.flee( by );
+                    break;
+                }
+                if ( !h.ponders )
+                    ponderBegin( f, false );
+                Cast c = {};
+                h.ponders = f.side[by].book && !f.cast[by] && !ponder( f, until, c );
+                if ( h.ponders )
+                    return false;
+                h.thought[by] = f.round;
+                if ( c.id )
+                    f.castSpell( c.id, c.hex, c.to );
+                ++h.blows;
+                continue;
+            }
+            f.act( f.think() );
+            if ( !( ++h.blows & 7 ) && nowUs() >= until )
+                return f.winner >= 0;
+        }
+        return true;
+    }
+
     int eagleEye( const Fight & f, const int me, const Hero & h, uint8_t * to )
     {
         static const uint8_t chance[4] = { 0, 40, 50, 60 };

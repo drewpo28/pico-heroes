@@ -62,11 +62,15 @@ namespace h3
             BECOME,
             ARTS_OF,
             OFFER_RELIC,
+            CAN_GIVE,
+            MORE_GIFTS,
+            HOW_TO_GIVE,
+            PLAYERS,
             LINES
         };
         constexpr int CELLS[LINES] = { 158, 160, 161, 162, 163, 164, 165, 169, 268, 270, 271, 273, 314, 315, 316, 317,
                                        319, 345, 433, 476, 477, 478, 479, 480, 481, 604, 605, 606, 607, 608, 609, 610, 710, 36, 330,
-                                       486, 487, 488, 489, 272, 269 };
+                                       486, 487, 488, 489, 272, 269, 166, 167, 168, 170 };
         enum Act : uint8_t
         {
             NO_ACT,
@@ -81,6 +85,7 @@ namespace h3
             GUILD,
             HALF, /* a garrison's */
             SELLS, /* the merchants' other side */
+            GIVES, /* the market's */
             RAISE /* + 0..6: a stack at the fort, 7: all */
         };
         struct Button
@@ -130,11 +135,29 @@ namespace h3
         }
         bool market()
         {
-            return t.is.kind <= STALL_ALTAR || t.is.kind == STALL_RELICS;
+            return t.is.kind <= STALL_ALTAR || t.is.kind == STALL_RELICS || t.is.kind == STALL_GIVE;
+        }
+        bool posts() /* resources, for others or for somebody */
+        {
+            return t.is.kind == STALL_POST || t.is.kind == STALL_GIVE;
+        }
+        int markets()
+        {
+            return t.is.town < 0 ? STALL_MARKETS : worldMarkets();
+        }
+        int others()
+        {
+            uint8_t to[8];
+            return worldOthers( to );
+        }
+        int other( const int i ) /* the player in this cell */
+        {
+            uint8_t to[8];
+            return i >= 0 && i < worldOthers( to ) ? to[i] : 0;
         }
         bool slides()
         {
-            return t.is.kind == STALL_POST || creatures() || t.is.kind == STALL_DWELLING;
+            return posts() || creatures() || t.is.kind == STALL_DWELLING;
         }
 
         void touchWindow()
@@ -211,6 +234,8 @@ namespace h3
                 return ARMY;
             if ( t.is.kind == STALL_RELICS && !side )
                 return 0;
+            if ( t.is.kind == STALL_GIVE && side )
+                return others();
             if ( market() )
                 return 7;
             if ( t.is.kind == STALL_GARRISON )
@@ -245,6 +270,10 @@ namespace h3
                 if ( t.arts )
                     return { 315 + ( i < 20 ? i % 5 * 54 : 81 + 54 * ( i - 20 ) ), 53 + ( i < 20 ? i / 5 * 70 : 280 ), 44, 44 };
                 return { ( side ? 334 : 45 ) + last % 3 * 83, 110 + last / 3 * 98, 59, 64 };
+            case STALL_GIVE:
+                if ( side )
+                    return { 333 + last % 3 * 83, 84 + last / 3 * 118, 58, 64 };
+                return { 40 + last % 3 * 83, 183 + last / 3 * 79, 69, 66 };
             case STALL_FREELANCE:
                 if ( !side )
                     return { 45 + last % 3 * 83, 123 + last / 3 * 98, 59, 64 };
@@ -282,6 +311,10 @@ namespace h3
             gives = gets = 0;
             if ( t.give < 0 || t.want < 0 )
                 return false;
+            if ( t.is.kind == STALL_GIVE ) {
+                gives = gets = 1;
+                return true;
+            }
             if ( t.is.kind == STALL_RELICS )
                 return worldRelicRate( artAt( hero(), t.give ), t.want, gives, gets );
             if ( t.is.kind == STALL_BLACK ) {
@@ -290,7 +323,7 @@ namespace h3
                 gives = art ? worldWarePrice( art, t.give ) : 0;
                 return art;
             }
-            return t.is.kind == STALL_FREELANCE ? worldHireling( hero().army[t.give].who, t.want, gives, gets ) : t.is.kind == STALL_POST && marketRate( STALL_MARKETS, t.give, t.want, gives, gets );
+            return t.is.kind == STALL_FREELANCE ? worldHireling( hero().army[t.give].who, t.want, gives, gets ) : t.is.kind == STALL_POST && marketRate( markets(), t.give, t.want, gives, gets );
         }
         /* all of the others go already: one of these must stay */
         int spare( const int i )
@@ -310,6 +343,7 @@ namespace h3
             case STALL_FREELANCE:
                 return rate( gives, gets ) ? spare( t.give ) / gives : 0;
             case STALL_POST:
+            case STALL_GIVE:
                 return rate( gives, gets ) ? world().have[t.give] / gives : 0;
             case STALL_DWELLING: {
                 int n;
@@ -331,7 +365,7 @@ namespace h3
         };
         Track track()
         {
-            return t.is.kind == STALL_DWELLING ? Track{ 173, 279, 140 } : t.is.kind == STALL_ALTAR ? Track{ 231, 481, 137 } : Track{ t.is.kind == STALL_POST ? 230 : 232, 489, 137 };
+            return t.is.kind == STALL_DWELLING ? Track{ 173, 279, 140 } : t.is.kind == STALL_ALTAR ? Track{ 231, 481, 137 } : Track{ posts() ? 230 : 232, 489, 137 };
         }
         void setMany( const int n )
         {
@@ -462,6 +496,13 @@ namespace h3
             int gives, gets;
             switch ( t.is.kind ) {
             case STALL_POST:
+                if ( others() )
+                    add( GIVES, t.to[0], 18, 520 );
+                [[fallthrough]];
+            case STALL_GIVE:
+                if ( t.is.kind == STALL_GIVE )
+                    add( GIVES, t.to[1], 516, 485 );
+                [[fallthrough]];
             case STALL_FREELANCE:
                 add( MOST, t.most, 228, 520, most() > 0 );
                 add( DEAL, t.deal, 306, 520, t.many > 0 );
@@ -660,6 +701,18 @@ namespace h3
             touchWindow();
         }
 
+        void postSide() /* for others, or for somebody */
+        {
+            const bool gives = t.is.kind == STALL_POST;
+            if ( !ground( gives ? "tpmrkpts.pcx" : "tpmrkres.pcx" ) )
+                return;
+            t.is.kind = gives ? STALL_GIVE : STALL_POST;
+            t.dealt = false;
+            t.give = t.want = -1;
+            t.many = 0;
+            touchWindow();
+        }
+
         void deal()
         {
             switch ( t.is.kind ) {
@@ -668,7 +721,11 @@ namespace h3
                     t.done = true;
                 break;
             case STALL_POST:
-                if ( worldDeal( t.give, t.want, t.many, STALL_MARKETS ) )
+                if ( worldDeal( t.give, t.want, t.many, markets() ) )
+                    nobodyChosen();
+                break;
+            case STALL_GIVE:
+                if ( worldGive( t.give, other( t.want ), t.many ) )
                     nobodyChosen();
                 break;
             case STALL_BLACK:
@@ -798,6 +855,9 @@ namespace h3
             case SELLS:
                 merchantSide();
                 break;
+            case GIVES:
+                postSide();
+                break;
             case HALF:
                 t.half = !t.half;
                 touchWindow();
@@ -827,7 +887,7 @@ namespace h3
                 if ( !side )
                     snprintf( s, sizeof s, "%d", world().have[r] );
                 else if ( t.give >= 0 ) {
-                    const bool can = t.is.kind == STALL_RELICS ? worldRelicRate( artAt( hero(), t.give ), r, gives, gets ) : t.is.kind == STALL_FREELANCE ? worldHireling( hero().army[t.give].who, r, gives, gets ) : marketRate( STALL_MARKETS, t.give, r, gives, gets );
+                    const bool can = t.is.kind == STALL_RELICS ? worldRelicRate( artAt( hero(), t.give ), r, gives, gets ) : t.is.kind == STALL_FREELANCE ? worldHireling( hero().army[t.give].who, r, gives, gets ) : marketRate( markets(), t.give, r, gives, gets );
                     if ( !can )
                         snprintf( s, sizeof s, "%.31s", t.line[SAME] );
                     else if ( gives == 1 )
@@ -866,7 +926,7 @@ namespace h3
             char s[400], what[2][40] = {}, n[2][16];
             int gives, gets;
             const bool offer = rate( gives, gets );
-            say( b, 299, 27, t.is.kind == STALL_POST ? t.line[TRADING_POST] : t.is.name, inkYellow, BIG );
+            say( b, 299, 27, t.is.kind == STALL_POST && t.is.town < 0 ? t.line[TRADING_POST] : t.is.name, inkYellow, BIG );
             if ( offer ) {
                 snprintf( n[0], sizeof n[0], "%d", gets );
                 snprintf( n[1], sizeof n[1], "%d", gives );
@@ -938,6 +998,39 @@ namespace h3
             }
             if ( !black && !sells )
                 drawSlider( b );
+        }
+
+        void drawGive( const Band & b )
+        {
+            char s[400];
+            say( b, 299, 27, t.is.town < 0 ? t.line[TRADING_POST] : t.is.name, inkYellow, BIG );
+            const bool offer = t.give >= 0 && t.want >= 0;
+            if ( offer ) {
+                char what[40];
+                worldResource( t.give, what, sizeof what );
+                const char * const with[] = { what, worldColour( other( t.want ) ) };
+                fill( s, sizeof s, t.line[CAN_GIVE], with, 2 );
+            }
+            else
+                snprintf( s, sizeof s, "%s", t.line[t.dealt ? MORE_GIFTS : HOW_TO_GIVE] );
+            speech( b, 29, 48, 256, 75, s );
+            say( b, 157, 149, t.line[OWN] );
+            say( b, 445, 57, t.line[PLAYERS] );
+            drawResources( b, 0, 0, 0 );
+            for ( int i = 0; i < others(); ++i ) {
+                const Cell c = cell( 1, i );
+                put( b, t.house, other( i ), c.x, c.y );
+                say( b, c.x + 29, c.y + 76, worldColour( other( i ) ) );
+                if ( i == t.want )
+                    ring( b, c.x, c.y, c.w, c.h );
+            }
+            if ( offer ) {
+                put( b, t.goods, t.give, 142, 458 );
+                number( b, 158, 506, t.many );
+                put( b, t.house, other( t.want ), 416, 451 );
+                say( b, 445, 527, worldColour( other( t.want ) ) );
+            }
+            drawSlider( b );
         }
 
         void drawAltar( const Band & b )
@@ -1240,6 +1333,9 @@ namespace h3
             case STALL_GARRISON:
                 drawGarrison( b );
                 break;
+            case STALL_GIVE:
+                drawGive( b );
+                break;
             default:
                 drawMarket( b );
             }
@@ -1330,6 +1426,8 @@ namespace h3
                 if ( const int art = worldWare( t.is.thing, i ) )
                     worldArt( static_cast<uint16_t>( art ), s, sizeof s );
             }
+            else if ( i >= 0 && t.is.kind == STALL_GIVE && side )
+                snprintf( s, sizeof s, "%s", worldColour( other( i ) ) );
             else if ( i >= 0 && market() )
                 worldResource( i, s, sizeof s );
             else if ( i >= 0 && t.is.kind == STALL_UNIVERSITY && t.course[i] < ABILITIES )
@@ -1361,7 +1459,7 @@ namespace h3
         bool loadAll()
         {
             const Lod &pic = t.a->pictures, &spr = t.a->sprites;
-            static const char * const backs[] = { "tpmrkres.pcx", "tpmrkabs.pcx", "tpmrkcrs.pcx", "altarmon.pcx", "univers1.pcx", "aphlftbk.pcx", "tprcrt.pcx", "tptavern.pcx", "garrison.pcx", "tpship.pcx", "tpmrkass.pcx", "sktrnbk.pcx" };
+            static const char * const backs[] = { "tpmrkres.pcx", "tpmrkabs.pcx", "tpmrkcrs.pcx", "altarmon.pcx", "univers1.pcx", "aphlftbk.pcx", "tprcrt.pcx", "tptavern.pcx", "garrison.pcx", "tpship.pcx", "tpmrkass.pcx", "sktrnbk.pcx", "tpmrkpts.pcx" };
             t.arts = t.is.kind == STALL_ALTAR && worldGood( hero() );
             if ( !t.back.load( pic, t.arts ? "altrart2.pcx" : backs[t.is.kind] ) )
                 return false;
@@ -1374,6 +1472,11 @@ namespace h3
                 sprite( t.goods, "resource.def" );
                 sprite( t.okay, "iok6432.def" );
                 sprite( t.deal, t.is.kind == STALL_ALTAR ? "altsacr.def" : "tpmrkb.def" );
+            }
+            if ( posts() ) {
+                sprite( t.to[0], "tpmrkbu1.def" );
+                sprite( t.to[1], "tpmrkbu5.def" );
+                sprite( t.house, "crest58.def" );
             }
             if ( t.is.kind != STALL_BLACK && t.is.kind != STALL_RELICS && ( market() || t.is.kind == STALL_DWELLING ) ) {
                 sprite( t.most, "ircbtns.def" );
@@ -1496,7 +1599,7 @@ namespace h3
         t.mark = spritesMark();
         t.open = true;
         lastError = nullptr;
-        static const int16_t sizes[][2] = { { 601, 593 }, { 601, 593 }, { 601, 593 }, { 601, 595 }, { 465, 388 }, { 652, 348 }, { 485, 395 }, { 395, 504 }, { 549, 396 }, { 328, 389 }, { 601, 593 }, { 600, 485 } };
+        static const int16_t sizes[][2] = { { 601, 593 }, { 601, 593 }, { 601, 593 }, { 601, 595 }, { 465, 388 }, { 652, 348 }, { 485, 395 }, { 395, 504 }, { 549, 396 }, { 328, 389 }, { 601, 593 }, { 600, 485 }, { 601, 593 } };
         t.x = ( GAME_W - sizes[s.kind][0] ) / 2;
         t.y = ( GAME_H - sizes[s.kind][1] ) / 2;
         worldLine( a.pictures, CELLS, LINES, t.line[0], sizeof t.line[0] );
@@ -1671,6 +1774,15 @@ namespace h3
                     const int line = act == OKAY ? 568 : act == DEAL ? ( t.arts ? 584 : 585 ) : act == MOST ? 578 : act == ALL ? ( t.arts ? 571 : 579 ) : act == SWEEP ? 570 : act == SWITCH ? ( t.arts ? 572 : 580 ) : -1;
                     return line >= 0 && tipHelp( to, *t.a, line );
                 }
+                if ( posts() ) {
+                    const bool gives = t.is.kind == STALL_GIVE;
+                    const int line = act == DEAL ? gives ? 603 : 595 : act == MOST ? gives ? 604 : 596 : act == GIVES ? gives ? 605 : 597 : act == OKAY ? gives ? 607 : 600 : -1;
+                    char s[80] = "";
+                    if ( line >= 0 )
+                        worldCell( t.a->pictures, "help.txt", line, 0, s, sizeof s );
+                    tipText( to, "", s );
+                    return s[0];
+                }
                 return t.is.kind == STALL_UNIVERSITY && act == OKAY && tipHelp( to, *t.a, t.want >= 0 ? 631 : 632 );
             }
         const Hero & h = hero();
@@ -1740,6 +1852,10 @@ namespace h3
         }
         if ( !market() )
             return false;
+        if ( t.is.kind == STALL_GIVE && side ) {
+            snprintf( to.title, sizeof to.title, "%s", worldColour( other( i ) ) );
+            return true;
+        }
         worldResource( i, to.title, sizeof to.title );
         return true;
     }

@@ -41,7 +41,8 @@ namespace h3
         CUE_NOTHING, /* the caller's own music */
         CUE_MAP,
         CUE_TOWN,
-        CUE_BATTLE
+        CUE_BATTLE,
+        CUE_QUICK /* a battle that only its result is seen of */
     };
     void cuesStep( CueAt at, int town = -1 );
     void cuesFought( const char * tune ); /* a battle is over: once, till the screen goes */

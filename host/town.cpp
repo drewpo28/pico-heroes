@@ -440,15 +440,93 @@ namespace
             check( false, lastError );
         return bad;
     }
+
+    /* the market's other side: resources for another player */
+    int presents( const h3::Archives & a, const int town, const std::string & n )
+    {
+        using namespace h3;
+        Town & t = const_cast<Town &>( worldTown( town ) );
+        World & w = const_cast<World &>( world() );
+        const int chosen = w.now;
+        int bad = 0;
+        uint32_t dice = 7;
+        const auto roll = [&]( const int k ) { return static_cast<int>( ( dice = dice * 69069 + 1 ) >> 16 ) % k; };
+        const auto check = [&]( const bool ok, const char * what, const int x = 0, const int y = 0 ) {
+            if ( !ok )
+                printf( "  WRONG %s: %s (%d, %d)\n", n.c_str(), what, x, y ), ++bad;
+            return ok;
+        };
+        t.owner = w.player;
+        t.has |= 1ull << 14; /* a market */
+        if ( !townOpen( a, town ) )
+            return check( false, lastError ), bad;
+        uint8_t to[8];
+        if ( check( worldOthers( to ), "there are others" ) ) {
+        const auto push = [&]( const int x, const int y ) { stallMouse( 99 + x, 3 + y, false, false, 0 ), stallMouse( 99 + x, 3 + y, true, true, 0 ), stallMouse( 99 + x, 3 + y, false, false, 0 ); };
+        townMarket();
+        bad += !same( "the market", 0 );
+        save( n + "-shop" );
+        click( 100 + 40, 3 + 535 );
+        Stall s;
+        touchAll();
+        show();
+        if ( check( worldStall( s ) && s.kind == STALL_GIVE && s.town == town, "the button for gifts" ) && check( stallOpen( a, s ), "its window" ) ) {
+            bad += !same( "gifts", 0 );
+            save( n + "-give" );
+            w.have[GOLD] = 12345;
+            const int had = worldGold( to[0] );
+            push( 40 + 83 + 30, 183 + 158 + 30 );
+            push( 333 + 30, 84 + 30 );
+            push( 230 + 60, 489 + 8 );
+            bad += !same( "some of it", 0 );
+            save( n + "-give2" );
+            push( 228 + 20, 520 + 10 );
+            bad += !same( "all of it", 0 );
+            push( 306 + 20, 520 + 10 );
+            bad += !same( "given", 0 );
+            save( n + "-give3" );
+            check( !w.have[GOLD] && worldGold( to[0] ) == had + 12345, "he has it", w.have[GOLD], worldGold( to[0] ) - had );
+            check( !worldGive( GOLD, to[0], 1 ) && !worldGive( WOOD, w.player, 1 ) && !worldGive( WOOD, to[0], -5 ), "what cannot be given" );
+            bad += hold( a, out, n + "-give", 40, [&]( const int x, const int y, h3::Tip & t ) { return stallTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
+            push( 516 + 20, 485 + 10 );
+            bad += !same( "and back to the market", 0 );
+            save( n + "-shop2" );
+            for ( int i = 0; i < 400 && bad < 9 && !stallDone(); ++i ) {
+                int64_t before = 0;
+                for ( const int r : w.have )
+                    before += r;
+                const int x = 20 + roll( 560 ), y = 40 + roll( 520 );
+                if ( x < 516 || y < 515 )
+                    push( x, y );
+                if ( !( i % 7 ) )
+                    bad += !same( "clicked about in the market", i );
+                for ( const int r : w.have )
+                    check( r >= 0, "nothing below zero", r );
+                if ( i % 50 == 49 ) {
+                    for ( int & r : w.have )
+                        r += 5000;
+                    touchAll();
+                }
+            }
+            stallClose();
+            check( w.now == chosen, "the chosen hero stays", w.now, chosen );
+        }
+        bad += !same( "the town after the gifts", 0 );
+    }
+        townClose();
+        return bad;
+    }
 }
 
 int main( int argc, char ** argv )
 {
     if ( argc < 4 )
-        return printf( "h3town DATA-DIR MAP OUT-DIR\n" ), 1;
+        return printf( "h3town DATA-DIR MAP OUT-DIR [gifts]\n" ), 1;
     where = argv[3];
     memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
     h3::Archives a;
+    const bool gifts = argc > 4; /* anything: only the presents, for they want other players */
+    h3::worldRivals( gifts );
     if ( !a.open( argv[1] ) || !h3::swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures )
          || !h3::screenLoad( a, h3::ADVENTURE, argv[2], true ) || !h3::cacheSize( 2048 * 1024 ) )
         return printf( "%s\n", h3::lastError ), 1;
@@ -456,6 +534,15 @@ int main( int argc, char ** argv )
     bool done[h3::TOWN_TYPES] = {};
     h3::present( out, band, h3::SCALED, 0, 0, strip, nullptr, 0 );
     save( "map" );
+    if ( gifts ) {
+        for ( int i = 0; i < h3::worldTowns(); ++i )
+            if ( h3::worldTown( i ).owner == h3::world().player && !done[h3::worldTown( i ).type] ) {
+                done[h3::worldTown( i ).type] = true;
+                bad += presents( a, i, "t" + std::to_string( h3::worldTown( i ).type ) );
+            }
+        printf( "%d wrong\n", bad );
+        return bad != 0;
+    }
     for ( int i = 0; i < h3::worldTowns(); ++i ) {
         const h3::Town & t = h3::worldTown( i );
         if ( done[t.type] )

@@ -28,6 +28,7 @@ namespace h3
             EFFECTS,
             REMINDER,
             OUTLINES,
+            QUICK,
             ROWS
         };
         struct Line
@@ -38,7 +39,8 @@ namespace h3
         };
         const Line LINE[ROWS] = { { 28, 77, 46, 32, 48, 4, &prefs.hero, 570, 349 },    { 28, 144, 46, 32, 48, 4, &prefs.enemy, 571, 353 }, { 28, 210, 62, 32, 64, 3, &prefs.scroll, 572, 357 },
                                   { 28, 276, 94, 32, 96, 2, &prefs.hdmi, 0, 0 },         { 29, 359, 18, 36, 19, 10, &prefs.music, 395, 326 }, { 29, 425, 18, 36, 19, 10, &prefs.sounds, 396, 336 },
-                                  { 246, 55, 32, 24, 0, 1, &prefs.reminder, 574, 361 }, { 246, 87, 32, 24, 0, 1, &prefs.outlines, 577, 366 } };
+                                  { 246, 55, 32, 24, 0, 1, &prefs.reminder, 574, 361 }, { 246, 87, 32, 24, 0, 1, &prefs.outlines, 577, 366 },
+                                  { 246, 119, 32, 24, 0, 1, &prefs.quick, 575, 362 } };
         constexpr int PICTURES = 11; /* of the first three rows */
 
         struct State
@@ -193,8 +195,8 @@ namespace h3
             return false;
         }
         t.back.remap();
-        /* four of the check boxes are for what is not here: the leather beside them goes over them */
-        for ( int y = 118; y < 243 && y < t.back.h; ++y )
+        /* three of the check boxes are for what is not here: the leather beside them goes over them */
+        for ( int y = 150; y < 243 && y < t.back.h; ++y )
             memcpy( t.back.px + y * t.back.w + 244, t.back.px + y * t.back.w + 288, 38 );
         return true;
     }

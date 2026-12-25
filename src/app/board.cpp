@@ -41,7 +41,7 @@ namespace
         const char * name;
         int * value;
         int min, max;
-    } options[15] = { { "fps line", &settings.figures, 0, 1 },
+    } options[16] = { { "fps line", &settings.figures, 0, 1 },
                      { "card icon", &settings.icon, 0, 1 },
                      { "brightness", &settings.brightness, 1, 9 },
                      { "mouse speed", &settings.mouse, 1, 9 },
@@ -55,7 +55,8 @@ namespace
                       { "enemy speed", &h3::prefs.enemy, 0, 3 },
                       { "scroll speed", &h3::prefs.scroll, 0, 2 },
                       { "reminder", &h3::prefs.reminder, 0, 1 },
-                      { "outlines", &h3::prefs.outlines, 0, 1 } };
+                      { "outlines", &h3::prefs.outlines, 0, 1 },
+                      { "quick combat", &h3::prefs.quick, 0, 1 } };
 
     enum Item
     {

@@ -466,6 +466,12 @@ namespace h3
     void ponderBegin( const Fight & f, bool seen ); /* a spell for the one whose turn it is; seen: more thoroughly */
     bool ponder( const Fight & f, uint64_t until, Cast & to ); /* true: he has thought it over */
     bool hopeless( const Fight & f, int me ); /* his hero better leaves */
+    struct Haste /* a battle that nobody sees: how far it is thought of */
+    {
+        int thought[2] = { -1, -1 }, blows = 0;
+        bool ponders = false;
+    };
+    bool fightOut( Fight & f, Haste & h, uint64_t until, int stays = -1 ); /* the computer plays for both; true: it is over, or without an end (no winner). stays: whose hero never flees */
     int eagleEye( const Fight & f, int side, const Hero & h, uint8_t * to ); /* the spells that he learns of the enemy's: at most SPELLS */
 
     uint8_t beastCasts( int who ); /* how many times it can use a spell of its own in a battle */

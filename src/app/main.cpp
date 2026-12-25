@@ -262,6 +262,11 @@ namespace
     h3::Figure strip[] = { { "FPS", "", 80 }, { "Processor", "", 126 }, { "Picture", "", 110 }, { "Memory", "", 126 }, { "Card", "", 118 }, { "", "", 80 } };
     bool stripNew;
 
+    bool onField() /* a battle with all that is to be seen of it */
+    {
+        return fighting && !h3::battleQuick();
+    }
+
     /* the pointer's picture now; an artifact hangs at it */
     h3::Sprite * pointerSprite( int & frame )
     {
@@ -280,7 +285,7 @@ namespace
             x = s->fullW / 2;
             y = s->fullH / 2;
         }
-        else if ( fighting && !reading )
+        else if ( onField() && !reading )
             h3::battlePointer( x, y );
         else
             h3::pointerSpot( pointing, x, y );
@@ -318,7 +323,7 @@ namespace
         if ( cursor ) {
             static int was, wasFrame;
             int x, y, frame;
-            pointing = inTown >= 0 || ruling || meeting || reading || inHero || rising || asking || dealing || choosing || gating || viewing ? 0 : fighting ? h3::battlePointer( x, y ) : aiming >= 0 ? aimPointer() : h3::pointerFrame( input.x, input.y );
+            pointing = inTown >= 0 || ruling || meeting || reading || inHero || rising || asking || dealing || choosing || gating || viewing || h3::battleQuick() ? 0 : fighting ? h3::battlePointer( x, y ) : aiming >= 0 ? aimPointer() : h3::pointerFrame( input.x, input.y );
             pointerPoint( x, y );
             h3::Sprite * const s = pointerSprite( frame );
             const h3::Frame & f = s->frame[frame];
@@ -369,8 +374,8 @@ namespace
     {
         static const uint8_t black[256][3] = {};
         screenPalette( black );
-        cursor = h3::spriteLoad( archives.sprites, fighting ? "crcombat.def" : "cradvntr.def" ); /* loaded already: this finds it */
-        if ( fighting )
+        cursor = h3::spriteLoad( archives.sprites, onField() ? "crcombat.def" : "cradvntr.def" ); /* loaded already: this finds it */
+        if ( onField() )
             wand = h3::spriteLoad( archives.sprites, "crspell.def" );
         show();
         screenPalette( h3::palette );
@@ -1338,7 +1343,7 @@ namespace
         reading = false;
         const int spell = done ? -1 : h3::bookChosen();
         h3::bookClose();
-        cursor = h3::spriteLoad( archives.sprites, fighting ? "crcombat.def" : "cradvntr.def" );
+        cursor = h3::spriteLoad( archives.sprites, onField() ? "crcombat.def" : "cradvntr.def" );
         if ( fighting && spell >= 0 )
             h3::battleCast( spell );
         else if ( spell >= 0 )
@@ -1348,14 +1353,14 @@ namespace
     void fight( const h3::Battle & b )
     {
         if ( h3::worldSeveral() && b.mine && !b.both ) /* another person than the one before the board may be meant */
-            say( h3::worldPersonName( h3::world().player ), "Your forces are attacked. It is you who commands them now." );
+            say( h3::worldPersonName( h3::world().player ), h3::prefs.quick ? "Your forces are attacked." : "Your forces are attacked. It is you who commands them now." );
         cursor = nullptr;
         show();
-        h3::cuesStep( h3::CUE_BATTLE );
+        h3::cuesStep( h3::prefs.quick && !b.both ? h3::CUE_QUICK : h3::CUE_BATTLE );
         notice( "To battle!" );
         const uint64_t from = time_us_64();
         fighting = h3::battleOpen( archives, b );
-        printf( "h3: a battle with %s: %lu ms, cache %lu KB, memory left %lu KB%s%s\n", b.name, static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), h3::cacheSize() / 1024,
+        printf( "h3: a%s battle with %s: %lu ms, cache %lu KB, memory left %lu KB%s%s\n", h3::battleQuick() ? " quick" : "", b.name, static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), h3::cacheSize() / 1024,
                 static_cast<uint32_t>( frank_psram_free() / 1024 ), fighting ? "" : ", ", fighting ? "" : h3::lastError );
         h3::touchAll();
         showNew();
@@ -2234,7 +2239,7 @@ namespace
             if ( input.ask && to == STAY && !waits && !splitting && !drilling )
                 ask();
             if ( to == STAY )
-                h3::cuesStep( fighting ? h3::CUE_BATTLE : inTown >= 0 ? h3::CUE_TOWN : h3::CUE_MAP, inTown );
+                h3::cuesStep( fighting ? h3::battleQuick() ? h3::CUE_QUICK : h3::CUE_BATTLE : inTown >= 0 ? h3::CUE_TOWN : h3::CUE_MAP, inTown );
             const uint64_t t = time_us_64();
             if ( to != HAND ) /* what the next one sees is not for this one */
                 show();

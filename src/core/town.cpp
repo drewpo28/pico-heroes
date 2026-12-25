@@ -55,7 +55,8 @@ namespace h3
             MOST,
             LESS,
             MORE,
-            GUILD
+            GUILD,
+            GIVE
         };
         enum ShopText
         {
@@ -96,7 +97,7 @@ namespace h3
             Sprite *place[MOST_PLACES], *creature[LEVELS][2];
             Sprite *icons, *plates, *marks, *halls, *forts, *towns, *town, *large, *small, *crest, *corner, *up, *down;
             Sprite * engine; /* the war machine in the smith's window */
-            Sprite *okay, *buy30, *no30, *buy32, *no32, *most, *slider, *goods, *hireHero, *guild, *deal, *okay32;
+            Sprite *okay, *buy30, *no30, *buy32, *no32, *most, *slider, *goods, *hireHero, *guild, *deal, *okay32, *give32;
             bool seen[MOST_PLACES];
             int grows;        /* the place of the building that was built just now, -1 */
             uint32_t growMs;
@@ -544,6 +545,8 @@ namespace h3
                 add( MOST, t.most, SHOP_X + 228, SHOP_Y + 520, can );
                 add( BUY, t.deal, SHOP_X + 306, SHOP_Y + 520, t.many > 0 );
                 add( CANCEL, t.okay32, SHOP_X + 516, SHOP_Y + 520 );
+                if ( uint8_t others[8]; worldOthers( others ) )
+                    add( GIVE, t.give32, SHOP_X + 18, SHOP_Y + 520 );
                 add( LESS, t.slider, k.x, k.y, can );
                 add( MORE, t.slider, k.x + k.w - 16, k.y, can, 2 );
             }
@@ -777,6 +780,10 @@ namespace h3
                 break;
             case CANCEL:
                 openWindow( NONE );
+                break;
+            case GIVE: /* worldStall() has it then */
+                openWindow( NONE );
+                worldYardOpen( t.number, MARKETPLACE );
                 break;
             case GUILD:
                 t.next = -5;
@@ -1672,7 +1679,7 @@ namespace h3
                          { &t.town, "itpt" },       { &t.large, "twcrport" },   { &t.small, "cprsmall" },  { &t.crest, "crest58" },  { &t.corner, "tsbtns" },
                          { &t.up, "iam014" },       { &t.down, "iam015" },      { &t.okay, "tpmage1" },    { &t.buy30, "ibuy30" },   { &t.no30, "icancel" },
                          { &t.buy32, "iby6432" },   { &t.no32, "icn6432" },     { &t.most, "ircbtns" },    { &t.slider, "igpcrdiv" }, { &t.goods, "resource" },
-                         { &t.hireHero, "tptav01" }, { &t.guild, "tptav02" }, { &t.deal, "tpmrkb" }, { &t.okay32, "iok6432" } };
+                         { &t.hireHero, "tptav01" }, { &t.guild, "tptav02" }, { &t.deal, "tpmrkb" }, { &t.okay32, "iok6432" }, { &t.give32, "tpmrkbu1" } };
             for ( const auto & l : list ) {
                 snprintf( name, sizeof name, "%s.def", l.name );
                 if ( !( *l.to = spriteLoad( spr, name ) ) )

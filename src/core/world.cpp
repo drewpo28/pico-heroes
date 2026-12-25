@@ -438,6 +438,8 @@ namespace h3
             return id == HERO || id == ANY_HERO;
         }
 
+        int gift[8][8][RESOURCES] H3_COLD; /* to a person, from this one: he does not know of it yet */
+
         inline int herd( const Thing & t )
         {
             return t.amount & ~SAME_AMOUNT;
@@ -5059,6 +5061,7 @@ namespace h3
         handed = leaves = duel = starting = vacant = false;
         boardOf = NO_PLAYER;
         persons = unheard = 0;
+        memset( gift, 0, sizeof gift );
         memset( inns, 0, sizeof inns );
         w = &person;
         for ( Kept & k : kept )
@@ -5789,10 +5792,27 @@ namespace h3
                 bare[p] = static_cast<uint8_t>( towned[p] ? 0 : std::min( bare[p] + 1, WEEK_WITHOUT ) );
             unheard |= persons;
         }
+        void gifts() /* of the other persons */
+        {
+            for ( int p = 0; p < 8; ++p ) {
+                int ( &g )[RESOURCES] = gift[person.player & 7][p];
+                if ( std::none_of( g, g + RESOURCES, []( const int n ) { return n; } ) )
+                    continue;
+                place.thing = -1;
+                fromGeneral( 359 );
+                place.bare = true;
+                snprintf( place.about[0], sizeof place.about[0], "%s", worldPersonName( p )[0] ? worldPersonName( p ) : worldColour( p ) );
+                for ( int r = 0; r < RESOURCES; ++r )
+                    if ( g[r] )
+                        picture( ASK_RESOURCE, r, "%+d", g[r] );
+                memset( g, 0, sizeof g );
+            }
+        }
         void morning() /* the one at the board hears of the new day */
         {
             const bool week = person.day && person.day % 7 == 0;
             dayBrings();
+            gifts();
             if ( !person.day )
                 return;
             if ( week )
@@ -7207,6 +7227,30 @@ namespace h3
         return n;
     }
 
+    int worldOthers( uint8_t to[8] )
+    {
+        int n = 0;
+        for ( int p = 0; p < 8; ++p )
+            if ( p != w->player && playing( p ) )
+                to[n++] = static_cast<uint8_t>( p );
+        return n;
+    }
+    const char * worldColour( const int player )
+    {
+        static char s[8];
+        colourName( player, s, sizeof s );
+        return s;
+    }
+    bool worldGive( const int resource, const int player, const int sum )
+    {
+        if ( w != &person || resource < 0 || resource >= RESOURCES || player < 0 || player > 7 || player == w->player || !playing( player ) || sum <= 0 || sum > w->have[resource] )
+            return false;
+        w->have[resource] -= sum;
+        seat[player].have[resource] += sum;
+        if ( human( player ) )
+            gift[player][w->player][resource] += sum;
+        return true;
+    }
     bool worldDeal( const int give, const int want, const int times, const int markets )
     {
         int gives, gets;
@@ -8125,6 +8169,8 @@ namespace h3
                   && piece( tag( "POST" ), post, sizeof( Post ), posts ) && piece( tag( "HOLE" ), hole, 3, holes ) && piece( tag( "BOAT" ), boat, sizeof( WorldBoat ), boats )
                   && piece( tag( "SEEN" ), seen, 1, ( m->size * m->size * m->levels + 7 ) / 8 ) && piece( tag( "SEAT" ), seat, sizeof seat[0], 8 )
                   && piece( tag( "KEPT" ), kept, sizeof( Kept ), KEPT ) && ( !several() || piece( tag( "INNS" ), inns, sizeof( Tavern ), 8 ) );
+        if ( const uint8_t * const g = reinterpret_cast<const uint8_t *>( gift ); std::any_of( g, g + sizeof gift, []( const uint8_t n ) { return n; } ) )
+            ok = ok && piece( tag( "GIFT" ), gift, sizeof gift[0], 8 );
         if ( marching )
             ok = ok && piece( tag( "CAMP" ), &crusade, sizeof crusade, 1 ) && piece( tag( "VETS" ), veteran, sizeof( Veteran ), veterans );
         for ( int p = 0; p < 8; ++p )
@@ -8255,6 +8301,10 @@ namespace h3
             unheard = 0;
         if ( q )
             memcpy( inns, q, sizeof inns );
+        memset( gift, 0, sizeof gift );
+        Chunk given;
+        if ( const uint8_t * const from = pieceOf( p, n, tag( "GIFT" ), given ); from && given.each == sizeof gift[0] && given.count == 8 )
+            memcpy( gift, from, sizeof gift );
         for ( int i = 0; i < beens; ++i )
             if ( been[i].hero == 255 )
                 been[i].hero = static_cast<uint8_t>( 240 + now.player );

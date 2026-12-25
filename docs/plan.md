@@ -476,6 +476,15 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       turn 7.6 s, the autosave 0.17 s (250 KB) and loaded again in 2.9 s; Restart; the list of random maps and their deletion.
     - NOT hw-tested: random maps on the other boards, sailing between a random map's islands, more than two days on the XL one.
     - Found with this, older than it: `h3fog` over "Knee Deep in the Dead" says the next day's picture differs in one place (328, 531). Not looked into yet.
+    - The fifth part, done: Quick Combat and resources for other players.
+      The third box of System Options (`prefs.quick`, kept on the card): the computer plays for both sides, only the result is seen, over the map and in its palette (`quickOpen` in `battle.cpp`). The rules
+      are those by which computer players fight each other (`fightOut` in `wits.cpp`, used by both). The person's hero casts his spells, and does not flee. Two persons against each other always fight
+      themselves; a battle that finds no end, or no memory for its window, is shown as usual.
+      The market of a town and the trading post have their other side, the original's window for giving (`STALL_GIVE`): all players still in the game, any resource. The computer has it at once, a person at the
+      same board is told by whom and how much at the beginning of his turn; it is kept in saved games (`GIFT`), older ones load as before. The computer gives nothing to anybody.
+      On the PC: `h3battle` fights each battle quickly first, `h3town ... gifts` gives and clicks about, `h3seats` gives to each of the others every turn and compares what is told: nothing wrong; those also under
+      the sanitizers. A quick battle takes 20 to 100 ms there.
+    - NOT hw-tested: Quick Combat (how long it takes on the board) and the giving of resources.
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own
@@ -502,9 +511,9 @@ The rules:
 | Movement | ground, roads, the slowest creature, the native ground, sea, flying and walking on water | |
 | Magic | all of battle, all ten of the map, special grounds, the computer's in battle | the computer's on the map |
 | Creatures | their qualities, wards against magic, what they do with a blow, casters, crystals of the dragons | |
-| Battle | walls, towers, moat, machines, tactics, the enemy hero's spells, retreat, surrender | a quick battle for the person's own (13) |
+| Battle | walls, towers, moat, machines, tactics, the enemy hero's spells, retreat, surrender, Quick Combat | |
 | Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard, all the special ones, weeks and months | creatures that appear in a "month of" |
-| Players | one person, the others' turns by the computer, their ships, allies | giving resources (13) |
+| Players | one person, the others' turns by the computer, their ships, allies, giving resources | |
 | Screens | high scores, world view, kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps | |
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps

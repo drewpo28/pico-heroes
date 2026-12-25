@@ -30,8 +30,8 @@ namespace h3
             } tried[ERRANDS]; /* today */
         } ai;
         Fight quick H3_COLD; /* a battle nobody looks at */
-        bool quicks, ponders;
-        int blows, thought[2];
+        bool quicks;
+        Haste haste;
         struct Beast
         {
             uint8_t x, y;
@@ -815,34 +815,10 @@ namespace h3
                 }
                 quick.begin( s[0], s[1], battle.ground, battle.field, battle.seed, battle.siege, battle.around );
                 quicks = true;
-                ponders = false;
-                blows = 0;
-                thought[0] = thought[1] = -1;
+                haste = {};
             }
-            while ( quick.winner < 0 && blows < 3000 ) {
-                quick.tells = 0;
-                const int now = quick.now, by = quick.aiming() || now < 0 ? -1 : quick.team( now );
-                if ( by >= 0 && !quick.arranging && thought[by] != quick.round && quick.side[by].hero && quick.led( now ) ) { /* once a round */
-                    if ( !ponders && hopeless( quick, by ) ) {
-                        quick.flee( by );
-                        break;
-                    }
-                    if ( !ponders )
-                        ponderBegin( quick, false );
-                    Cast c = {};
-                    ponders = quick.side[by].book && !quick.cast[by] && !ponder( quick, until, c );
-                    if ( ponders )
-                        return;
-                    thought[by] = quick.round;
-                    if ( c.id )
-                        quick.castSpell( c.id, c.hex, c.to );
-                    ++blows;
-                    continue;
-                }
-                quick.act( quick.think() );
-                if ( !( ++blows & 7 ) && nowUs() >= until )
-                    return;
-            }
+            if ( !fightOut( quick, haste, until ) )
+                return;
             quicks = fights = false;
             Force left[2][ARMY];
             noArmy( left[0] );

@@ -11,6 +11,7 @@ namespace h3
 {
     bool battleOpen( const Archives & a, const Battle & what ); /* false: lastError, and the map is back */
     void battleClose();
+    bool battleQuick(); /* by prefs.quick it was fought already: only its result is to be read, over the map */
     void battleStep( uint32_t ms );
     void battleMouse( int x, int y, bool click, bool held ); /* 800x600 */
     void battleKey( char k ); /* w wait, d defend, a the computer plays for him, r retreat, s surrender, c the book, 27 no spell, \r the result is read;

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "../src/core/battle.h"
+#include "../src/core/prefs.h"
 #include "../src/core/book.h"
 #include "../src/core/fight.h"
 #include "../src/core/scene.h"
@@ -1002,6 +1003,56 @@ namespace
 
     /* number: also the ground and the way it is played: by clicks at random places, or by the computer */
     /* from 1000 on the same ones, but the person is the one who is attacked; from 2000 on he surrenders, if he may */
+    /* the same one as Quick Combat: only its result, over the map */
+    void quickly( const Archives & a, const Battle & w, const int told )
+    {
+        static uint8_t map[sizeof out];
+        memcpy( map, out, sizeof out );
+        const size_t memory = memoryNow;
+        const uint64_t from = nowUs();
+        prefs.quick = 1;
+        const bool opens = battleOpen( a, w );
+        const int took = static_cast<int>( nowUs() - from );
+        prefs.quick = 0;
+        if ( !opens || !battleQuick() ) {
+            check( false, lastError ? lastError : "a quick battle", told );
+            battleClose();
+            return;
+        }
+        check( battleQuick() && battleFight().winner >= 0 && !battleWaits(), "it is over at once", told );
+        check( !( battleFight().fled && battleFight().winner != w.mine ), "the person's hero does not flee", told );
+        for ( int i = 0; i < 20; ++i ) {
+            battleMouse( roll( 800 ), roll( 500 ), i & 1, false );
+            battleStep( 40 );
+        }
+        same( "a quick battle's result", 0, told );
+        save( "quick" + std::to_string( told ) );
+        size_t changed = 0;
+        for ( int y = 0; y < OUT_H; ++y )
+            for ( int x = 0; x < OUT_W; ++x )
+                changed += ( x < 165 * 4 / 5 - 1 || x > 640 * 4 / 5 + 1 ) && map[y * OUT_W + x] != out[y * OUT_W + x];
+        check( !changed, "the map around it", told, int( changed ) );
+        Outcome how, theirHow;
+        static Force left[2][ARMY];
+        int experience = 0;
+        check( !battleDone( how, theirHow, left[0], left[1], experience ), "it is to be read", told );
+        battleMouse( 580, 540, true, true );
+        battleMouse( 580, 540, false, false );
+        check( battleDone( how, theirHow, left[0], left[1], experience ), "its button", told );
+        check( ( how == BATTLE_WON ) == ( battleFight().winner == w.mine ), "whose it is", told );
+        int stacks[2] = {};
+        for ( int s = 0; s < 2; ++s )
+            for ( const Force & f : left[s] )
+                stacks[s] += f.who != NOBODY && f.many;
+        check( how == BATTLE_WON ? stacks[0] : !stacks[0], "what is left", stacks[0], stacks[1] );
+        printf( "  quick %d: %s, %d rounds, %d stacks, %d us, memory %zu KB\n", told, how == BATTLE_WON ? "won" : "lost", battleFight().round, stacks[how != BATTLE_WON], took, memoryPeak / 1024 );
+        battleClose();
+        touchAll();
+        show();
+        check( !memcmp( map, out, sizeof out ), "the map after a quick battle", told );
+        check( memoryNow == memory, "a quick battle's memory", int( memoryNow - memory ) );
+    }
+
     void screen( const Archives & a, const int told )
     {
         const bool defends = told / 1000 & 1;
@@ -1069,6 +1120,9 @@ namespace
         touchAll();
         show();
         memcpy( map, out, sizeof out );
+        memoryPeak = 0;
+        if ( !sells )
+            quickly( a, w, told );
         memoryPeak = 0;
         if ( !battleOpen( a, w ) ) {
             check( false, lastError, number );

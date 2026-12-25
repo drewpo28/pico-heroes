@@ -368,6 +368,7 @@ namespace
         }
     }
 
+    int given[8][8][RESOURCES], gifts, told; /* to whom, from whom */
     bool turn( const bool raids )
     {
         settle();
@@ -386,6 +387,19 @@ namespace
         leave();
         left[who].is = !out;
         const int day = world().day;
+        uint8_t to[8];
+        for ( int i = 0, n = worldOthers( to ); i < n; ++i ) { /* a gift for each of them */
+            const int p = to[i], what = dice( RESOURCES ), sum = 1 + dice( 9 ), had = world().have[what];
+            check( p != who, "not for himself" );
+            if ( had < sum ) {
+                check( !worldGive( what, p, sum ), "he has not so much", had, sum );
+                continue;
+            }
+            check( worldGive( what, p, sum ) && world().have[what] == had - sum, "a gift", what, sum );
+            if ( setup.who[p] )
+                given[p][who][what] += sum, ++gifts;
+        }
+        left[who].gold = world().have[GOLD];
         worldEndTurn();
         for ( int i = 0; worldTurning(); ++i ) {
             if ( i > 400000 )
@@ -405,6 +419,31 @@ namespace
             check( world().player == player, "for the same one", world().player, player );
             check( keep() == now, "and saved again the same" );
             mornings += worldMorning();
+            static Ask q;
+            int ( &g )[8][RESOURCES] = given[player];
+            for ( int i = 0; i < 40 && worldAsks( a.pictures, q ); ++i ) { /* each of them is told, with the sums */
+                for ( int p = 0; p < 8 && strstr( q.text, "sends you a gift" ); ++p ) {
+                    const char * const name = worldPersonName( p )[0] ? worldPersonName( p ) : worldColour( p );
+                    if ( strncmp( q.text, name, strlen( name ) ) || q.text[strlen( name )] != ' ' || !std::any_of( g[p], g[p] + RESOURCES, []( const int n ) { return n; } ) )
+                        continue;
+                    int n = 0;
+                    for ( const int r : g[p] )
+                        if ( r ) {
+                            char s[16];
+                            snprintf( s, sizeof s, "%+d", r );
+                            check( n < q.options && !strcmp( q.option[n], s ), "what he sent", p, r );
+                            ++n;
+                        }
+                    check( n == q.options, "and nothing more", n, q.options );
+                    memset( g[p], 0, sizeof g[p] );
+                    ++told;
+                    break;
+                }
+                worldAnswer( 0 );
+            }
+            for ( const auto & from : g )
+                for ( const int r : from )
+                    check( !r, "a gift nobody told of", player, r );
         }
         order();
         back();
@@ -471,6 +510,6 @@ int main( int argc, char ** argv )
         printf( "%d duels on the screen, orders %d and %d\n", shown, sides[0], sides[1] );
     printf( "%d persons, day %d, ending %d, handed %d, mornings %d, duels %d (won %d), attacked by computers %d; %d choices\n", setupPersons( setup ), day + 1, worldEnding(), handed, mornings, duels, wonDuels, defended,
             choices );
-    printf( "%d wrong\n", bad );
+    printf( "%d gifts, told of %d times\n%d wrong\n", gifts, told, bad );
     return bad != 0;
 }

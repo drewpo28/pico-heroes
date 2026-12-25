@@ -14,6 +14,7 @@
 
 #include "cues.h"
 #include "panel.h"
+#include "prefs.h"
 
 namespace h3
 {
@@ -169,6 +170,7 @@ namespace h3
 
         struct State
         {
+            bool quick; /* nobody sees more of it than the result */
             bool open, automatic, over, read, asks, sells, told; /* sells: it is asked about the surrender */
             bool ponders;            /* a hero of the computer thinks of a spell */
             int thought[2];          /* the round he did it in last */
@@ -510,7 +512,7 @@ namespace h3
             /* where the original has a film: the field, and who stayed on it */
             const Band view = b.cut( X + 107, Y + 70, 256, 120 );
             if ( view.w && view.h ) {
-                t.back.draw( view, X + 107 - 272, Y + 70 - 230 );
+                t.back.draw( view, X + 107 - ( t.quick ? 0 : 272 ), Y + 70 - ( t.quick ? 0 : 230 ) );
                 for ( int i = 0, n = 0; i < f.count && n < 3; ++i )
                     if ( f.f[i].many && f.f[i].side == f.winner && t.actor[i].s && !f.machine( i ) ) {
                         const Group * g = groupOf( t.actor[i], HOLDING );
@@ -1892,6 +1894,99 @@ namespace h3
         }
     }
 
+    /* the two sides, and what is known of them */
+    static void begin( const Archives & a, const Battle & what )
+    {
+        t.a = &a;
+        t.armed = t.over_ = t.marked = -1;
+        t.first = NO_HEX;
+        t.luck = what.seed | 1;
+        t.aim.about = t.aim.hex = t.aim.tail = -1;
+        const Hero & h = what.left ? *what.left : world().hero();
+        t.me = what.mine;
+        t.both = what.both;
+        t.own = t.me ? what.hero : &h;
+        FightSide side[2] = { fightSide( h ), what.hero ? fightSide( *what.hero ) : FightSide{} };
+        worldAtHome( side[1], what );
+        for ( int s = 0; s < 2; ++s )
+            memcpy( side[s].army, what.army[s], sizeof side[s].army );
+        side[1].noMagic = what.hush;
+        t.foe = t.me ? &h : what.hero;
+        t.thought[0] = t.thought[1] = -1;
+        t.fight.begin( side[0], side[1], what.ground, what.field, what.seed, what.siege, what.around );
+        memset( t.stood, NO_HEX, sizeof t.stood );
+        t.goes = NO_HEX;
+        snprintf( t.left, sizeof t.left, "%s", h.name );
+        snprintf( t.right, sizeof t.right, "%.31s", what.name );
+
+        static const char * const fields[][3] = { { "drtr", "drmt", "drdd" }, { "des", "des", "des" }, { "grmt", "grtr", "grtr" }, { "snmt", "sntr", "sntr" }, { "swmp", "swmp", "swmp" },
+                                                  { "rgh", "rgh", "rgh" },    { "sub", "sub", "sub" }, { "lava", "lava", "lava" }, { "deck", "deck", "deck" } };
+        static const char * const special[FIELDS] = { "", "bch", "deck", "cur", "mag", "hg", "ef", "cf", "lp", "ff", "rk", "mc", "boat" };
+        snprintf( t.field, sizeof t.field, "cmbk%s.pcx", what.field ? special[what.field] : fields[std::min<int>( what.ground, 8 )][what.seed / 7 % 3] );
+        if ( t.fight.siege.fort )
+            snprintf( t.field, sizeof t.field, "sg%sback.pcx", SIEGES[t.fight.siege.type].name );
+    }
+
+    /* the original's Quick Combat: the computer plays for both, the result is over the map and in its palette */
+    static void drawQuick( const Band & b )
+    {
+        sceneUnder( b );
+        drawResult( b );
+    }
+    static bool quickOpen( const Archives & a, const Battle & what )
+    {
+        t = {};
+        begin( a, what );
+        for ( Haste h; !fightOut( t.fight, h, nowUs() + 50000, t.me ); )
+            alive();
+        if ( t.fight.winner < 0 )
+            return false;
+        t.cache = cacheSize();
+        cacheSize( 0 );
+        t.mark = spritesMark();
+        t.open = t.quick = true;
+        lastError = nullptr;
+        bool ok = t.back.load( a.pictures, t.field );
+        if ( ok ) { /* the part of it that is seen */
+            t.back.remap();
+            Image part;
+            part.px = static_cast<uint8_t *>( bigAlloc( 256 * 120 ) );
+            ok = part.px && t.back.px && t.back.w >= 272 + 256 && t.back.h >= 230 + 120;
+            for ( int y = 0; y < 120 && ok; ++y )
+                memcpy( part.px + y * 256, t.back.px + ( 230 + y ) * t.back.w + 272, 256 );
+            part.w = 256;
+            part.h = 120;
+            t.back.drop();
+            t.back = part;
+        }
+        char name[16];
+        ok = ok && t.result.load( a.pictures, "cpresult.pcx" );
+        portraitName( ( what.left ? *what.left : world().hero() ).portrait(), name, sizeof name, true );
+        ok = ok && t.face.load( a.pictures, name );
+        if ( ok && what.hero ) {
+            portraitName( what.hero->portrait(), name, sizeof name, true );
+            ok = t.faceTheir.load( a.pictures, name );
+        }
+        for ( int i = 0, n = 0; ok && i < t.fight.count && n < 3; ++i )
+            if ( const Fighter & f = t.fight.f[i]; f.many && f.side == t.fight.winner && !t.fight.machine( i ) ) {
+                snprintf( name, sizeof name, "%s.def", CREATURE_DEF[f.who] );
+                ok = ( t.actor[i].s = spriteLoad( a.sprites, name ) ) != nullptr;
+                ++n;
+            }
+        ok = ok && ( t.okay = spriteLoad( a.sprites, "iok6432.def" ) ) && ( t.small = spriteLoad( a.sprites, "cprsmall.def" ) ) && ( t.large = spriteLoad( a.sprites, "twcrport.def" ) ) && swapSync();
+        for ( Image * const i : { &t.result, &t.face, &t.faceTheir } )
+            i->remap();
+        if ( !ok || !t.result.px ) {
+            battleClose();
+            return false;
+        }
+        cacheGive( t.cache );
+        finish();
+        sceneWindow( drawQuick, RESULT_X, RESULT_Y, t.result.w, t.result.h );
+        touchAll();
+        return true;
+    }
+
     int battleSeen( const int who )
     {
         return t.stood[who];
@@ -1911,8 +2006,16 @@ namespace h3
         return t.idle && !t.over && !t.automatic;
     }
 
+    bool battleQuick()
+    {
+        return t.open && t.quick;
+    }
+
     bool battleOpen( const Archives & a, const Battle & what )
     {
+        /* two persons fight themselves; and if it finds no end, or no memory, it is seen as all the others */
+        if ( prefs.quick && !what.both && quickOpen( a, what ) )
+            return true;
         t = {};
         t.cache = cacheSize();
         cacheSize( 0 ); /* its memory is lent to the loading */
@@ -1925,37 +2028,11 @@ namespace h3
         t.mark = spritesMark();
         t.cover = sceneCover( nullptr );
         t.open = true;
-        t.a = &a;
-        t.armed = t.over_ = t.marked = -1;
-        t.first = NO_HEX;
-        t.luck = what.seed | 1;
-        t.aim.about = t.aim.hex = t.aim.tail = -1;
+        begin( a, what );
         const Hero & h = what.left ? *what.left : world().hero();
-        t.me = what.mine;
-        t.both = what.both;
-        t.own = t.me ? what.hero : &h;
-        FightSide side[2] = { fightSide( h ), what.hero ? fightSide( *what.hero ) : FightSide{} };
-        worldAtHome( side[1], what );
-        for ( int s = 0; s < 2; ++s )
-            memcpy( side[s].army, what.army[s], sizeof side[s].army );
-        side[1].noMagic = what.hush;
-        t.foe = t.me ? &h : what.hero;
-        t.thought[0] = t.thought[1] = -1;
-        t.fight.begin( side[0], side[1], what.ground, what.field, what.seed, what.siege, what.around );
         const Siege & siege = t.fight.siege;
         const SiegeFacts & walls = SIEGES[siege.type];
-        memset( t.stood, NO_HEX, sizeof t.stood );
-        t.goes = NO_HEX;
-        snprintf( t.left, sizeof t.left, "%s", h.name );
-        snprintf( t.right, sizeof t.right, "%.31s", what.name );
-
-        static const char * const fields[][3] = { { "drtr", "drmt", "drdd" }, { "des", "des", "des" }, { "grmt", "grtr", "grtr" }, { "snmt", "sntr", "sntr" }, { "swmp", "swmp", "swmp" },
-                                                  { "rgh", "rgh", "rgh" },    { "sub", "sub", "sub" }, { "lava", "lava", "lava" }, { "deck", "deck", "deck" } };
         char name[16];
-        static const char * const special[FIELDS] = { "", "bch", "deck", "cur", "mag", "hg", "ef", "cf", "lp", "ff", "rk", "mc", "boat" };
-        snprintf( t.field, sizeof t.field, "cmbk%s.pcx", what.field ? special[what.field] : fields[std::min<int>( what.ground, 8 )][what.seed / 7 % 3] );
-        if ( siege.fort )
-            snprintf( t.field, sizeof t.field, "sg%sback.pcx", walls.name );
         lastError = nullptr;
         /* the largest pictures first: they take the most memory while they are unpacked */
         bool ok = paletteBegin() && t.back.load( a.pictures, t.field ) && t.result.load( a.pictures, "cpresult.pcx" ) && t.bar.load( a.pictures, "cbar.pcx" )
@@ -2156,8 +2233,10 @@ namespace h3
                 i.drop();
         cacheSize( 0 );
         spritesRelease( t.mark );
-        paletteBack( t.palette );
-        inksFind();
+        if ( t.palette ) {
+            paletteBack( t.palette );
+            inksFind();
+        }
         const uint32_t bytes = t.cache;
         t.open = false;
         cacheGive( bytes );
@@ -2165,7 +2244,7 @@ namespace h3
 
     void battleStep( const uint32_t real )
     {
-        if ( !t.open )
+        if ( !t.open || t.quick )
             return;
         const uint32_t ms = t.automatic ? real * 2 : real;
         const int flag = static_cast<int>( t.clock / 120 );
