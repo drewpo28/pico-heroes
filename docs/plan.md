@@ -534,7 +534,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       dismissed there, and the map's chosen hero stays chosen. `h3town` tests it in every kind of town. hw-confirmed 2026-12-25 (DV): his screen 0.25 s, the meeting 0.49 s, one in the garrison dismissed.
       "Replay Opponent Turn" (`src/core/past.inc`; VCMI's button only closes the menu): the others' heroes walk once more what they walked since the player's own turn, where he knows the map; what they took or
       won is there again till they come to it. Only a picture: `h3seats` compares the game before and after. As in the original it is for several persons at the board; against the computer alone it is
-      grey. Any key or click ends it. It is not in the saved games: grey after a loading. A 34 KB record in PSRAM, 4096 steps. NOT hw-tested.
+      grey. Any key or click ends it. It is not in the saved games: grey after a loading. A 34 KB record in PSRAM, 4096 steps. hw-confirmed 2026-12-25 (DV): grey till another one has moved, two computers seen walking, ended by Esc and seen again; another person's steps and a thing turned back were not caught in a picture.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
       On the PC: every window of a question is opened, drawn, answered and compared (`asks` in `host/hold.h`); samples of 7 to 18 maps for each program, 30 battles, `h3rivals` a week on all 159 maps:
       nothing wrong; the programs with the new windows under the sanitizers. The loading picture takes 3.5 MB at most while it is made.
