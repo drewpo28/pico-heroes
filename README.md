@@ -1,39 +1,128 @@
-# pico-heroes3
+# pico-heroes
 
-Heroes of Might and Magic III on RP2350 boards with 8 MB of PSRAM, a microSD card and HDMI,
-on top of [murr-sdk](https://github.com/rh1tech/murr).
+Heroes of Might and Magic II and III in one firmware for RP2350 boards with 8 MB of PSRAM, a microSD card
+and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start screen asks which one to play.
 
-A scenario can be played against the computer: the map, towns, heroes, battles with spells and sieges, the sea, saved games,
-victory and defeat. The right mouse button (a pad's West), held, tells what is under the pointer. The original's sounds and music come through
-HDMI or the board's own output (System Options, Esc); what is missing is in the plan. A second firmware measures how fast the original's pictures are drawn from a swap file on the card.
+- **Heroes III** is an engine of our own: scenarios, campaigns, random maps, the tutorial; against the computer or
+  several persons by turns at one board; towns, battles with spells and sieges, the sea, saved games, high scores.
+- **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 
-- `src/heroes3/core`: the formats (LOD, DEF, PCX, FNT, H3M), the palette, the sprite swap and cache,
-  the rules, the screens. Portable.
-- `src/heroes3/app`: the firmware with the game. `src/heroes3/test`: the test firmware. `host/`: the same core on the PC.
+Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
+[Heroes III](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
 
-The plan and the measurements are in [docs/plan.md](docs/plan.md).
+**The original games' files are needed** (tried with GOG's editions: Heroes III Complete, Heroes II Gold). They are not in this
+repository and must not be added to it. [Which ones, and where they go](#files-on-the-sd-card).
 
-You need the original game's files (tried with GOG's Complete edition). They are not in this
-repository and must not be added to it.
+## Boards and firmware
+
+| Board | | Firmware |
+|---|---|---|
+| `DV` | Pimoroni Pico DV Demo Base with a Pico Plus 2 | `build-dv/DVp2-pico-heroes.uf2` |
+| `M1` | Murmulator 1.x | `build-m1/m1p2-pico-heroes.uf2` |
+| `M2` | Murmulator 2.0 | `build-m2/m2p2-pico-heroes.uf2` |
+| `Z0` | Waveshare RP2350-PiZero | `build-z0/z0p2-pico-heroes.uf2` |
+| `OL` | Olimex RP2350pc | `build-ol/PCp2-pico-heroes.uf2` |
+
+The games were played on `DV`; for the other boards the firmware is built.
+
+To put it on a board: hold BOOTSEL while it is plugged in and copy the `.uf2` to the drive that appears, or `./flash.sh DV`.
+
+The USB port takes a mouse and a keyboard (a hub too).
+
+## Files on the SD card
+
+The card is FAT32 or exFAT. Each game needs only its own files; with one of them the other is not to be chosen. Capital and
+small letters in names are the same. Leave some 200 MB free: each game makes a swap file of 96 MB on the card.
+
+```
+/heroes2/
+    data/                 HEROES2.AGG, HEROES2X.AGG
+    maps/                 *.MP2, *.MX2, *.H2C, *.HXC
+    anim/                 *.SMK
+    files/data/           resurrection.h2d
+/heroes3/
+    data/                 H3sprite.lod, H3bitmap.lod, H3ab_bmp.lod, Heroes3.snd, H3ab_ahd.snd, VIDEO.VID
+    maps/                 *.h3m, Tutorial.tut
+    mp3/                  *.mp3
+```
+
+### Heroes II
+
+| | From the game's folder | To the card | |
+|---|---|---|---|
+| **needed** | `DATA/HEROES2.AGG` (41 MB) | `/heroes2/data/` | pictures, sounds, music |
+| **needed** | `resurrection.h2d`, **not in the original game** | `/heroes2/files/data/` | fheroes2's own pictures. Take [`files/data/resurrection.h2d`](https://github.com/ihhub/fheroes2/tree/1.1.18/files/data) of fheroes2 **1.1.18**: one of another version may be refused. Without it the game does not start |
+| **needed** | `MAPS/*.MP2` | `/heroes2/maps/` | the scenarios |
+| | `DATA/HEROES2X.AGG` (2.5 MB), `MAPS/*.MX2` | `/heroes2/data/`, `/heroes2/maps/` | The Price of Loyalty and its scenarios |
+| | `MAPS/*.H2C`, `MAPS/*.HXC` | `/heroes2/maps/` | the campaigns, of the game and of The Price of Loyalty |
+| | `DATA/*.SMK`; on the CD also `HEROES2/ANIM/*.SMK` | `/heroes2/anim/` | the films |
+
+The music is the MIDI in `HEROES2.AGG`; the `MUSIC/*.ogg` of GOG's edition are not played and need not be copied.
+
+### Heroes III
+
+| | From the game's folder | To the card | |
+|---|---|---|---|
+| **needed** | `Data/H3sprite.lod` (62 MB), `Data/H3bitmap.lod` (101 MB) | `/heroes3/data/` | pictures, texts, the campaigns of The Restoration of Erathia and Shadow of Death |
+| **needed** | `Maps/*.h3m` (5 MB) | `/heroes3/maps/` | the scenarios |
+| | `Maps/Tutorial.tut` | `/heroes3/maps/` | the tutorial |
+| | `Data/Heroes3.snd` (42 MB), `Data/H3ab_ahd.snd` (1.5 MB) | `/heroes3/data/` | the sounds |
+| | `Mp3/*.mp3` (76 MB) | `/heroes3/mp3/` | the music |
+| | `Data/H3ab_bmp.lod` (42 MB) | `/heroes3/data/` | the campaigns of Armageddon's Blade |
+| | `Data/VIDEO.VID` (600 MB) | `/heroes3/data/` | the films at the end of a game and in the campaigns |
+
+Without the files that are not marked as needed the game goes on, only without what they give. Instead of the whole `VIDEO.VID` three films out of it
+will do for the end of a game: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` (11 MB). `H3ab_spr.lod` and `H3ab_ahd.vid` are not used.
+
+### What the games write
+
+| | |
+|---|---|
+| `/heroes2/files/save/`, `/heroes2/fheroes2.cfg` | Heroes II: saved games, settings |
+| `/pico-heroes3/saves/` | Heroes III: saved games; `Autosave` is written every day |
+| `/pico-heroes3/campaigns/` | how far each campaign has come |
+| `/pico-heroes3/scores.bin`, `triumphs.bin` | high scores, those of campaigns |
+| `/heroes3/maps/random/` | random maps |
+| `/heroes2/swap.bin`, `/pico-heroes3/swap.bin` | the swap files, 96 MB each; made again if deleted |
+
+## Playing Heroes III
+
+The right mouse button (a pad's West), held, tells what is under the pointer. Esc on the map opens System Options: speeds, sound, save, load.
+
+| Key | |
+|---|---|
+| `V` `K` `Q` `P` | on the map: the world from above, the kingdom, the quest log, the puzzle |
+| `C` | the hero's spells |
+| `D` | dig for the grail: a whole day of the hero |
+| `T` `B` `G` `S` `H` | in a town: tavern, market, guild of magic, blacksmith, shipyard |
+| Del | in the lists of saved games and of random maps: deletes the chosen one |
+| `F` | figures: frames a second, memory |
+
+- **Several persons at one board**: New Game, Multiplayer, their names; then a click on a player's flag in the
+  options says who plays it. "Advanced Options" also sets each player's town, hero and bonus and the length of a turn.
+- **Campaigns**: New Game, Campaign, one of the three games, one of its campaigns. A click on the map there or the up and down arrows
+  choose the scenario, left and right the bonus. The game can be saved within a scenario as always.
+  Campaigns by other authors are not played yet.
+- **Random maps**: "Random Map" where a scenario is chosen, then BEGIN. "Show Random Maps" has those made before; games saved on
+  a map that is deleted are lost with it.
 
 ## Build
 
 ```
 git submodule update --init
-./build.sh DV            # both games -> build-dv/DVp2-pico-heroes.uf2, at 252 MHz, flash and PSRAM at 63
-./build.sh DV test       # the test -> build-dv/dv_heroes3-test.uf2
+./build.sh DV            # both games, starts at 252 MHz, flash and PSRAM at 63
 ./build.sh DV -fast      # starts at the board's 504 MHz
-./build.sh all
+./build.sh DV test       # the test -> build-dv/dv_heroes3-test.uf2
+./build.sh all           # every board
 ./flash.sh DV            # onto a board in BOOTSEL
 ```
 
-The USB port takes a mouse and a keyboard (a hub too). The console is on the debug UART of `DV` and `OL`;
-the others have none, its pins are PS/2's.
+The Pico SDK and the toolchain come from `PICO_SDK_PATH` / `PICO_TOOLCHAIN_PATH`, else from `~/.pico-sdk`, where the VS Code
+extension puts them. The clocks can be changed in the board's settings on the start screen.
 
-Boards: `DV` (Pimoroni Pico DV Demo Base with a Pico Plus 2), `M1`, `M2` (Murmulator 1.x, 2.0),
-`Z0` (Waveshare RP2350-PiZero), `OL` (Olimex RP2350pc).
+The console is on the debug UART of `DV` and `OL`; the others have none, its pins are PS/2's.
 
-The version is `PORT_VERSION` in `CMakeLists.txt`, HoMM2's in `src/heroes2/CMakeLists.txt`.
+The version is `PORT_VERSION` in `CMakeLists.txt`, Heroes II's in `src/heroes2/CMakeLists.txt`.
 
 In VS Code the default build task (Ctrl+Shift+B, or F7 if bound to
 `workbench.action.tasks.build`) asks for the board and builds both games; the "Flash both games"
@@ -41,39 +130,18 @@ task puts both on the board through a CMSIS-DAP probe. F5 flashes the chosen ELF
 (Cortex-Debug): `<board>_heroes.elf` is both games with HoMM3's symbols. To debug HoMM2 flash that
 once, then take `<board>_heroes2.elf` and choose HoMM2 on the start screen.
 
+## Sources
+
+- `src/heroes3/core`: Heroes III, portable: the formats (LOD, DEF, PCX, FNT, H3M), the palette, the sprite swap and cache, the rules, the screens.
+- `src/heroes3/app`: the firmware with the start screen and Heroes III. `src/heroes3/board`: the core's platform on the board.
+  `src/heroes3/two`: the jump to Heroes II. `src/heroes3/test`: the test firmware.
+- `src/heroes2`: Heroes II: the engine (`fheroes2/`) and the port (`src/port/`).
+- `host/`: the core of Heroes III and its tests on the PC. `tools/`: flashing, files to the card, tables.
+
 ## The test
 
-Copy from the game's folder to the card:
-
-| From | To |
-|---|---|
-| `Data/H3sprite.lod`, `Data/H3bitmap.lod` (171 MB) | `/heroes3/data/` |
-| `Maps/*.h3m`, and `Maps/Tutorial.tut` for the tutorial | `/heroes3/maps/` |
-| `Data/Heroes3.snd` (42 MB), and `Data/H3ab_ahd.snd` if there is one: the sounds; the game goes without | `/heroes3/data/` |
-| `Data/H3ab_bmp.lod` (42 MB): the campaigns of Armageddon's Blade; the others are in `H3bitmap.lod` | `/heroes3/data/` |
-| `Mp3/*.mp3`: the music; the game goes without | `/heroes3/mp3/` |
-| `Data/VIDEO.VID` (629 MB; only for the films, at the end of a game and in the campaigns; it goes without) | `/heroes3/data/` |
-
-Instead of `VIDEO.VID` single films out of it will do: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` (11 MB) for the end of a game. In a
-campaign the voice and the text come without a film too.
-
-Saved games are in `/pico-heroes3/saves/`: Esc on the map opens the menu to save and load, `Autosave` is written
-every day. In the list Del deletes a game. `D` on the map digs for the grail: a whole day of the hero.
-`V` on the map shows the world from above, `K` the kingdom, `Q` the quest log, `P` the puzzle; `H` in a town opens its shipyard.
-The high scores are in `/pico-heroes3/scores.bin`, those of campaigns in `triumphs.bin`.
-
-Campaigns: New Game, Campaign, one of the three games, one of its campaigns. A click on the map there or the up and down arrows choose the
-scenario, left and right the bonus. How far a campaign has come is kept with each victory in `/pico-heroes3/campaigns/`, where the
-scenarios' maps come too; the game can be saved within a scenario as always. Campaigns by other authors are not played yet.
-
-Random maps: "Random Map" on the screen where a scenario is chosen, then BEGIN. The map is made from the game's own templates and
-written to `/heroes3/maps/random/`; "Show Random Maps" has those made before, Del deletes the chosen one (games saved on it are lost with it).
-
-"Advanced Options" on the screen of scenarios sets each player's town, hero and bonus and the length of a turn.
-Several persons can play by turns at one board: New Game, Multiplayer, their names, then a click on a player's flag in the
-options says who plays it.
-
-Or through the debug probe, with the test running (350 KB/s; what is there already is skipped):
+A second firmware measures how fast the original's pictures are drawn from a swap file on the card. It needs `H3sprite.lod`,
+`H3bitmap.lod` and the maps of Heroes III on the card. With the test running they can be put there through the debug probe (350 KB/s; what is there already is skipped):
 `tools/put.py build-dv/dv_heroes3-test.elf /heroes3/data H3sprite.lod H3bitmap.lod`.
 
 The test runs by itself at the start. The figures are on the screen, on the console
@@ -89,7 +157,9 @@ a key, the screens follow by turns; with the first input they stop changing.
 | `F`, `R` | the figures at the top; the test again |
 | mouse, arrows, pad | the pointer; the map scrolls at the screen's edges |
 
-On the PC: `host/build.sh`, then `build-host/h3maps FILE.h3m...` and
+## Tests on the PC
+
+`host/build.sh`, then `build-host/h3maps FILE.h3m...` and
 `build-host/h3host DATA-DIR FILE.h3m OUT-DIR`; the list of scenarios: `build-host/h3choose DATA-DIR MAPS-DIR OUT-DIR`;
 heroes, tavern and garrison: `build-host/h3heroes DATA-DIR FILE.h3m OUT-DIR`;
 guilds of magic and the book: `build-host/h3magic DATA-DIR FILE.h3m OUT-DIR`;
