@@ -72,6 +72,7 @@ extern "C" volatile uint32_t psxv_irq_us __attribute__( ( weak ) );
 namespace
 {
     constexpr const char * AGG = "/heroes2/data/HEROES2.AGG";
+    constexpr const char * EXTRA2 = "/heroes2/files/data/resurrection.h2d"; /* fheroes2's own: the original has none, HoMM2 ends at once without it */
     constexpr const char * DATA = "/heroes3/data";
     constexpr const char * SPRITES = "/heroes3/data/H3sprite.lod";
     constexpr const char * PICTURES = "/heroes3/data/H3bitmap.lod";
@@ -3167,7 +3168,7 @@ namespace
         screenClear( 0 );
         screenPalette( rgb );
         static const char * const text[] = { "HEROES " FW_VERSION " " FW_BOARD, "", nullptr, "", "Copy from the original games:", "", "Heroes II: DATA/HEROES2.AGG",
-                                             "  to /heroes2/data", " MAPS/*.* to /heroes2/maps", "", "Heroes III: Data/H3sprite.lod,", "  Data/H3bitmap.lod to /heroes3/data",
+                                             "  to /heroes2/data", " MAPS/*.* to /heroes2/maps", " and from fheroes2 1.1.18:", "  resurrection.h2d", "  to /heroes2/files/data", "", "Heroes III: Data/H3sprite.lod,", "  Data/H3bitmap.lod to /heroes3/data",
                                              " Maps/*.h3m to /heroes3/maps", "  Data/Heroes3.snd to /heroes3/data", " Mp3/*.mp3 to /heroes3/mp3" };
         int y = 0;
         for ( const char * s : text )
@@ -3271,6 +3272,10 @@ namespace
             else if ( item == h3::START_HEROES2 ) {
                 if ( !heroes2There() ) {
                     menuAsk( "", "This firmware is without it: put the whole heroes.uf2 on the board." );
+                    continue;
+                }
+                if ( !there( EXTRA2 ) ) {
+                    menuAsk( "", "Heroes II needs one more file, resurrection.h2d. The original game has none: take it from fheroes2 1.1.18 (github.com/ihhub/fheroes2, the folder files/data) and copy it to /heroes2/files/data." );
                     continue;
                 }
                 settings.game = 2;

@@ -541,6 +541,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       where they go, in 8 bytes that lay idle, so the saved games are the same; `host/ways.h` tests it in `h3rivals` and `h3seats`).
       The guild above the first level: hw-confirmed 2026-12-25 (DV, by the user). Found then: the second click of a double one on a town worked inside it and opened the guild; what is pressed
       while the game is busy for more than 0.15 s is dropped now (`inputPoll`).
+      Without `resurrection.h2d` (fheroes2's own file) HoMM2 ended at once without a word: the start screen now tells which file is missing and where to take it, and so does the page shown without any game. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
       On the PC: every window of a question is opened, drawn, answered and compared (`asks` in `host/hold.h`); samples of 7 to 18 maps for each program, 30 battles, `h3rivals` a week on all 159 maps:
       nothing wrong; the programs with the new windows under the sanitizers. The loading picture takes 3.5 MB at most while it is made.
