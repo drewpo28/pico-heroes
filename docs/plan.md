@@ -484,7 +484,9 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       same board is told by whom and how much at the beginning of his turn; it is kept in saved games (`GIFT`), older ones load as before. The computer gives nothing to anybody.
       On the PC: `h3battle` fights each battle quickly first, `h3town ... gifts` gives and clicks about, `h3seats` gives to each of the others every turn and compares what is told: nothing wrong; those also under
       the sanitizers. A quick battle takes 20 to 100 ms there.
-    - NOT hw-tested: Quick Combat (how long it takes on the board) and the giving of resources.
+    - hw-confirmed 2026-12-25 on DV (504 MHz): the third box; a quick battle with 29 skeletons in 0.46 s with its window, the losses and the mana are the hero's; the market's other side (7.1 MB of the 8 taken
+      over the town), all the gold given to a computer player; the others' turn after it 1.3 s for six of them on a large map.
+    - NOT hw-tested: a quick battle of large armies, of a siege or with two heroes who cast; a gift told to another person; the trading post; other boards (they build).
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own
