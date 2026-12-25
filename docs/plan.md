@@ -395,7 +395,10 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     all the others as before, nothing wrong; under the sanitizers the new parts, saves and battles.
     hw-confirmed 2026-12-24 (DV, 504 MHz): a game saved before this stage loaded; the stack's window, the window to divide one (58 ms; closed without dividing), the buttons of the formations seen; with the buildings and the hero put there by the debugger the vortex and the
     academy with the level after it, the merchants with both sides (0.23 s), the empty portal. RAM 94.24 % on DV.
-    NOT hw-tested: the other buildings, a deal, the gate, the weeks' texts, what creatures cast, other boards (they build).
+    hw-confirmed 2026-12-25 (DV; a test build gave whole towns of all nine kinds): what the buildings say and give (stables, Order of Fire, Mana Vortex), the castle gate to another town, the transformer's deal
+    (seven stacks, a dragon into bone dragons), six archangels sold to the freelancers, an artifact bought, the university's window; the words of a creature's week and month, the plague and the imps' week;
+    in a battle Ice Bolt of the faerie dragons, Bloodlust of the ogre magi, the enchanters by themselves. A town opens in 1.6 to 2.8 s, 4.6 and 7.7 s when its pictures come to the swap for the first time.
+    NOT hw-tested: a spell of the genies' (offered, not cast), demons and the archangels' raising, a lesson at the university, creatures through the Portal of Summoning, the grails' buildings, other boards (they build).
     What was not there is done since: the creatures of a "month of" (13), and the level a hero gains in a town (the Dungeon's academy) is told over the town, at once after the building's words, not when one
     leaves it (`hero.cpp`: the window lies over whatever is there). On the PC `h3town` opens it in towns of all nine kinds, with a choice and without one: nothing wrong.
     hw-confirmed 2026-12-25 (DV; a test build gave the experience): the window over a Rampart's town in 114 ms, a skill chosen, the town whole after it.
@@ -504,7 +507,9 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       have the mana: 655 portals, 124 doors, 42 flights, 43 boats; Water Walk with it as the only spell): nothing wrong, the turns take no longer; a few of those under the sanitizers.
     - hw-confirmed 2026-12-25 on DV (504 MHz), with a build whose computer heroes know the spells: a week on Thousand Islands (Allies), XL: 20 boats called, 10 doors, 4 portals; the others' turn 4.8 to 9.0 s,
       the longest share 0.37 s; 6.8 of 8 MB; saved and loaded. Found there and mended: a hero with a boat beside him, too tired to board it that day, called it again and again.
-    - NOT hw-tested: Fly and Water Walk of the computer's, a spell of his seen by the person, the other boards (they build).
+    - hw-confirmed 2026-12-25 on DV (504 MHz; a test build gave the spells and showed the person the whole map): a week on Myth and Legend (XL, 8 players): Fly 4 times, Water Walk twice, the caster followed on the screen.
+      With everything in sight the others' turn takes 43 to 56 s, for all their ways are shown; 11 to 26 FPS then (the longest share 0.45 s); 6.8 of 8 MB.
+    - NOT hw-tested: the other boards (they build).
     - The seventh part, done: the creatures of a "month of" (`newcomers` in `yards.inc`), after VCMI: with such a month (or one of imps, when somebody has the Deity of Fire) a group for each 200 free tiles
       of land comes to the map, aggressive, as many in each as in the map's random ones, none beside others. The month is of one of the twelve that the original has for it; before, it could be any.
       They are things behind those of the map and the heroes' (`NEWCOMERS`, 256; who is beaten leaves his place to the next one); saved games of both kinds load. A creature's picture that was not on the
@@ -512,7 +517,8 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       `h3seats` for 30: nothing wrong; a few under the sanitizers.
     - hw-confirmed 2026-12-25 on DV (504 MHz), with a build that has such a month every week: on Reclamation (XL) 17 groups in 30 ms, on Arrogance (S) 3 griffins' groups in 8 ms and their picture, new to the
       map, in 2 ms; the words, the hint and the sword over them, saved and loaded again; an older saved game loads.
-    - NOT hw-tested: a fight with them, more than one such month in a game, a picture that is not in the swap yet, the other boards (they build).
+    - hw-confirmed 2026-12-25 on DV: two such months in a game (imps, then wolf riders), a group of 37 imps asked about, fought (the battle in 1.4 s) and gone from the map after it.
+    - NOT hw-tested: a picture that is not in the swap yet, the other boards (they build).
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own
