@@ -348,6 +348,8 @@ namespace h3
         {
             return *reinterpret_cast<const Hero *>( k.hero );
         }
+        uint8_t cheated; /* a code was used in this game: cheats.inc */
+        Ending wished;   /* by one of them */
         uint8_t grail[4]; /* where it is; 0: nowhere, 1 in the ground, 2 found */
         constexpr int HOLES = 64;
         uint8_t hole[HOLES][3];
@@ -1239,7 +1241,7 @@ namespace h3
                     to.few = static_cast<uint16_t>( v[19] ); /* 18: the spells they cast */
                     to.lots = static_cast<uint16_t>( v[20] );
                 }
-                for ( Quotes q; p < end && ( q.in( static_cast<char>( *p ) ) || *p != '\n' ); ++p )
+                for ( Quotes q( t.p, t.n ); p < end && ( q.in( static_cast<char>( *p ) ) || *p != '\n' ); ++p )
                     ;
                 ++p;
             }
@@ -1262,8 +1264,8 @@ namespace h3
             for ( int line = 0; p < end; ++line ) {
                 int v[RESOURCES];
                 p = numbers( p, end, v, RESOURCES );
-                while ( p < end && *p != '\n' )
-                    ++p;
+                for ( Quotes q( t.p, t.n ); p < end && ( q.in( static_cast<char>( *p ) ) || *p != '\n' ); ++p )
+                    ;
                 ++p;
                 for ( int type = 0; type < TOWN_TYPES; ++type ) {
                     int id = -1;
@@ -1299,7 +1301,7 @@ namespace h3
                 char c[32];
                 uint32_t k = 0;
                 int column = 0;
-                for ( Quotes q; i < t.n; ++i ) {
+                for ( Quotes q( t.p, t.n ); i < t.n; ++i ) {
                     const char ch = static_cast<char>( t.p[i] );
                     const bool quoted = q.in( ch );
                     if ( ch == '"' )
@@ -5112,7 +5114,8 @@ namespace h3
         memset( grail, 0, sizeof grail );
         spare.thing = NO_EXTRA;
         plays = false;
-        ended = GOES_ON;
+        cheated = 0;
+        ended = wished = GOES_ON;
         m = nullptr;
         memset( &person, 0, sizeof person );
         memset( &other, 0, sizeof other );
@@ -5944,8 +5947,11 @@ namespace h3
         return i;
     }
 
+    void tricksStep();
     void worldStep( const uint32_t ms )
     {
+        if ( plays && !turning )
+            tricksStep();
         person.messageMs = person.messageMs > ms ? person.messageMs - ms : 0;
         if ( worldReplaying() )
             pastStep( ms );
@@ -6861,7 +6867,11 @@ namespace h3
             ends( 660 );
             ended = WON;
         }
-        if ( !ended && lostSpecially() )
+        if ( !ended && wished == WON ) {
+            ends( 660 );
+            ended = WON;
+        }
+        if ( !ended && ( wished == LOST || lostSpecially() ) )
             ended = LOST;
         if ( ended == LOST )
             ends( 96 );
@@ -6972,6 +6982,11 @@ namespace h3
     {
         if ( plays )
             lookAround();
+    }
+
+    bool worldClosed( const int x, const int y, const int z )
+    {
+        return ground && ( ground[tileOf( x, y, z )] & ( BLOCKED | VISIT ) ) == BLOCKED;
     }
 
     bool worldSeen( const int x, const int y, const int z ) /* by the person */
@@ -7259,8 +7274,9 @@ namespace h3
         Text list = {};
         list.load( lod, "randtvrn.txt" );
         int lines = 0;
+        Quotes q( list.p, list.n );
         for ( uint32_t i = 0; i < list.n; ++i )
-            lines += list.p[i] == '\n';
+            lines += !q.in( static_cast<char>( list.p[i] ) ) && list.p[i] == '\n';
         list.cell( lines ? static_cast<int>( ( w->day / 7 + 1 ) * 7919u % static_cast<uint32_t>( lines ) ) : 0, 0, to, size );
         list.drop();
     }
@@ -7555,21 +7571,13 @@ namespace h3
             list->cell( line, 1, about, aboutSize );
     }
 
-    bool worldBuild( const int i, const int id )
+    static void raise( Town & t, const int id )
     {
-        Town & t = town[i];
-        if ( worldBuildState( t, id ) != CAN )
-            return false;
-        for ( int r = 0; r < RESOURCES; ++r )
-            w->have[r] -= cost[t.type][id][r];
         int before[LEVELS];
         for ( int l = 0; l < LEVELS; ++l )
             before[l] = worldGrowth( t, l );
         t.has |= bit( id );
         complete( t );
-        t.built = true;
-        if ( w == &person )
-            soundPlay( "BUILDTWN" );
         teach();
         if ( id == SPECIAL_2 || id == GRAIL )
             lookAround();
@@ -7577,6 +7585,19 @@ namespace h3
             summon( t, w->day );
         if ( id >= DWELLING && id < DWELLING_UP ) /* the first ones come at once; for the rest one waits a week */
             t.pool[id - DWELLING] = static_cast<uint16_t>( t.pool[id - DWELLING] + worldGrowth( t, id - DWELLING ) - before[id - DWELLING] );
+    }
+
+    bool worldBuild( const int i, const int id )
+    {
+        Town & t = town[i];
+        if ( worldBuildState( t, id ) != CAN )
+            return false;
+        for ( int r = 0; r < RESOURCES; ++r )
+            w->have[r] -= cost[t.type][id][r];
+        raise( t, id );
+        t.built = true;
+        if ( w == &person )
+            soundPlay( "BUILDTWN" );
         return true;
     }
 
@@ -8133,6 +8154,7 @@ namespace h3
             uint8_t unheard, dayFirst;       /* from stage 11 on: the persons */
             Setup setup;
             Came came; /* from stage 12 on */
+            uint8_t cheated; /* from stage 13 on, with the heroes' tricks */
         };
         constexpr uint32_t tag( const char ( &s )[5] )
         {
@@ -8213,7 +8235,8 @@ namespace h3
         memcpy( s.seeds, seeds, sizeof seeds );
         s.player = w->player;
         s.placeSeed = placeSeed;
-        s.stage = 12;
+        s.stage = 13;
+        s.cheated = cheated;
         s.unheard = unheard;
         s.dayFirst = dayFirst;
         s.setup = setup;
@@ -8374,6 +8397,16 @@ namespace h3
             cameNone();
         if ( q )
             memcpy( inns, q, sizeof inns );
+        cheated = now.stage >= 13 ? now.cheated : 0;
+        if ( now.stage < 13 ) { /* there was nothing in that byte */
+            for ( Hero & a : w->list )
+                a.tricks = 0;
+            for ( Hero & a : w->offer )
+                a.tricks = 0;
+            for ( Tavern & i : inns )
+                for ( Hero & a : i.offer )
+                    a.tricks = 0;
+        }
         memset( gift, 0, sizeof gift );
         Chunk given;
         if ( const uint8_t * const from = pieceOf( p, n, tag( "GIFT" ), given ); from && given.each == sizeof gift[0] && given.count == 8 )
@@ -8381,7 +8414,7 @@ namespace h3
         for ( int i = 0; i < beens; ++i )
             if ( been[i].hero == 255 )
                 been[i].hero = static_cast<uint8_t>( 240 + now.player );
-        ended = GOES_ON;
+        ended = wished = GOES_ON;
         judged.day = -1;
         spare.thing = NO_EXTRA;
         w->day = now.day;
@@ -8408,6 +8441,9 @@ namespace h3
         if ( c ) {
             memcpy( seat, c, sizeof seat );
             copy( kept, sizeof( Kept ), r, those );
+            for ( Kept & k : kept )
+                if ( now.stage < 13 )
+                    k.hero[WAY + offsetof( Hero, tricks ) - BEHIND] = 0;
             for ( Kept & k : kept )
                 if ( k.player < 8 && k.thing != NO_EXTRA && k.thing >= m->things )
                     k.player = 255;
@@ -8458,3 +8494,5 @@ namespace h3
 #include "seats.inc"
 
 #include "march.inc"
+
+#include "cheats.inc"

@@ -94,6 +94,8 @@ namespace h3
     /* band: GAME_W * BAND_H bytes of SRAM; draw() draws what is over on a finished band */
     void present( uint8_t * out, uint8_t * band, Fit fit, int winX, int winY, void ( *draw )( const Band & ), const Over * over, int overs );
     void touch( int x, int y, int w, int h ); /* a piece of the 800x600 screen is to be drawn anew */
+    void typeLine( const char * s ); /* what is typed instead of the line under the map, a town or a battle; "": nothing */
+    const char * typeLine();
     void touchAll();                          /* all of it: also when somebody else drew into the picture */
 
     /* the game's own fonts */

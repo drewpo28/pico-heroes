@@ -125,7 +125,7 @@ namespace h3
         Spot seenFrame; /* on the small map instead of the view's; w 0: none */
         Spot spots[64] H3_COLD;
         int spotCount;
-        char line[96], hint[96]; /* under the map */
+        char line[96], hint[96], typedNow[96]; /* under the map */
 
         struct Stack
         {
@@ -417,23 +417,89 @@ namespace h3
             return true;
         }
 
-        uint8_t ground[10]; /* on the small map, in the map's own palette: a town's is there when its lookout tower is built */
+        /* on the small map, in the map's own palette: a town's is there when its lookout tower is built. Then where one cannot go */
+        uint8_t ground[10], closed[10], livery[8];
+        bool miniOld;        /* something of it is another now */
+        uint32_t miniHeroes; /* where they stood when it was made */
+        uint32_t miniMs;
         void miniColours()
         {
-            static const uint8_t colours[10][3] = { { 82, 56, 8 },     { 222, 207, 140 }, { 0, 65, 0 },    { 181, 199, 198 }, { 74, 134, 107 },
-                                                    { 132, 113, 49 }, { 132, 48, 0 },    { 74, 73, 74 }, { 8, 81, 148 },    { 0, 0, 0 } };
-            for ( int i = 0; i < 10; ++i )
-                ground[i] = paletteNearest( colours[i][0], colours[i][1], colours[i][2] );
+            static const uint8_t colours[2][10][3] = {
+                { { 82, 56, 8 }, { 222, 207, 140 }, { 0, 65, 0 }, { 181, 199, 198 }, { 74, 134, 107 }, { 132, 113, 49 }, { 132, 48, 0 }, { 74, 73, 74 }, { 8, 81, 148 }, { 0, 0, 0 } },
+                { { 57, 40, 8 }, { 165, 158, 107 }, { 0, 48, 0 }, { 140, 158, 156 }, { 33, 89, 66 }, { 99, 81, 33 }, { 90, 8, 0 }, { 41, 40, 41 }, { 8, 81, 148 }, { 0, 0, 0 } }
+            };
+            for ( int i = 0; i < 10; ++i ) {
+                ground[i] = paletteNearest( colours[0][i][0], colours[0][i][1], colours[0][i][2] );
+                closed[i] = paletteNearest( colours[1][i][0], colours[1][i][1], colours[1][i][2] );
+            }
+            for ( int i = 0; i < 8; ++i )
+                livery[i] = static_cast<uint8_t>( PAL_PLAYER + i );
         }
-        void makeMini( const int x0 = 0, const int y0 = 0, const int x1 = 255, const int y1 = 255 ) /* tiles */
+        uint32_t heroesStand()
         {
-            const auto from = []( const int tile ) { return std::max( 0, tile ) * MINI / theMap.size; };
-            const auto to = []( const int tile ) { return std::min( MINI, ( tile + 1 ) * MINI / theMap.size + 1 ); };
-            for ( int y = from( y0 ); mini && y < to( y1 ); ++y )
-                for ( int x = from( x0 ); x < to( x1 ); ++x ) {
-                    const int tx = x * theMap.size / MINI, ty = y * theMap.size / MINI;
-                    mini[y * MINI + x] = worldSeen( tx, ty, camZ ) ? ground[theMap.at( tx, ty, camZ ).terrain % 10] : PAL_BLACK;
+            uint32_t sum = 0;
+            for ( int i = 0; i < world().heroes; ++i )
+                sum = sum * 16777619u + ( world().list[i].x | world().list[i].y << 8 | world().list[i].z << 16 | world().list[i].owner << 24 ) + 1;
+            return sum;
+        }
+        /* the ground, and in the colour of its owner whatever has one: the towns, the mines, the heroes. true: it is another */
+        bool makeMini()
+        {
+            miniOld = false;
+            miniHeroes = heroesStand();
+            miniMs = clockMs;
+            const int size = theMap.size;
+            uint8_t * const tiles = mini ? static_cast<uint8_t *>( bigAlloc( static_cast<uint32_t>( size * size ) ) ) : nullptr;
+            if ( !tiles )
+                return false;
+            for ( int y = 0; y < size; ++y )
+                for ( int x = 0; x < size; ++x ) {
+                    const int soil = worldSeen( x, y, camZ ) ? theMap.at( x, y, camZ ).terrain % 10 : 9;
+                    tiles[y * size + x] = soil == 9 ? uint8_t( PAL_BLACK ) : worldClosed( x, y, camZ ) ? closed[soil] : ground[soil];
                 }
+            const auto mark = [&]( const int x, const int y, const int owner ) {
+                if ( x >= 0 && y >= 0 && x < size && y < size && worldSeen( x, y, camZ ) )
+                    tiles[y * size + x] = livery[owner & 7];
+            };
+            for ( int i = 0; i < theMap.things; ++i ) {
+                const Thing & t = theMap.thing[i];
+                if ( t.owner >= 8 || t.z != camZ )
+                    continue;
+                const Kind & k = theMap.kind[t.kind];
+                for ( int r = 0; r < 6; ++r )
+                    for ( int c = 0, all = k.block[r] | k.visit[r]; all >> c; ++c )
+                        if ( all >> c & 1 )
+                            mark( t.x - c, t.y - r, t.owner );
+            }
+            for ( int i = 0; i < world().heroes; ++i )
+                if ( const Hero & h = world().list[i]; h.z == camZ )
+                    mark( h.x, h.y, h.owner );
+            bool other = false;
+            for ( int y = 0, was = -1; y < MINI; ++y ) {
+                uint8_t row[MINI];
+                const int ty = y * size / MINI;
+                if ( ty == was )
+                    memcpy( row, mini + ( y - 1 ) * MINI, MINI );
+                else
+                    for ( int x = 0; x < MINI; ++x )
+                        row[x] = tiles[ty * size + x * size / MINI];
+                was = ty;
+                other |= memcmp( mini + y * MINI, row, MINI ) != 0;
+                memcpy( mini + y * MINI, row, MINI );
+            }
+            bigFree( tiles );
+            return other;
+        }
+        void miniStep() /* before the picture; while the others play not at each step of theirs */
+        {
+            if ( !miniOld && heroesStand() == miniHeroes )
+                return;
+            if ( worldTurning() && clockMs - miniMs < 250 ) {
+                miniOld = true;
+                return;
+            }
+            if ( makeMini() )
+                touch( MINI_X, MINI_Y, MINI, MINI );
         }
 
         bool loadTown( const Archives & a )
@@ -723,7 +789,9 @@ namespace h3
 
             const World & w = world();
             char now[sizeof line];
-            if ( w.messageMs )
+            if ( typeLine()[0] )
+                snprintf( now, sizeof now, "%s", typeLine() );
+            else if ( w.messageMs )
                 snprintf( now, sizeof now, "%s", w.message );
             else if ( hint[0] || !worldPlays() || w.now == MOST_HEROES )
                 snprintf( now, sizeof now, "%s", hint[0] ? hint : theMap.name );
@@ -833,6 +901,7 @@ namespace h3
                 return;
             placeActors();
             flowStep();
+            miniStep();
             touchGame();
             panelStep( camZ );
         }
@@ -1406,9 +1475,22 @@ namespace h3
         snprintf( hint, sizeof hint, "%s", s );
     }
 
+    void typeLine( const char * const s )
+    {
+        if ( !strcmp( s, typedNow ) )
+            return;
+        snprintf( typedNow, sizeof typedNow, "%s", s );
+        touch( 0, 553, GAME_W, GAME_H - 553 );
+    }
+    const char * typeLine()
+    {
+        return typedNow;
+    }
+
     void sceneThing( const int number )
     {
         worldChanges( number );
+        miniOld = true;
         const Thing & t = theMap.thing[number];
         const Sprite * s = theMap.kind[t.kind].sprite;
         strangers |= !s && worldNewcomer( number );
@@ -1427,9 +1509,7 @@ namespace h3
         stale = true;
         if ( now != ADVENTURE )
             return;
-        if ( z == camZ )
-            makeMini( x0, y, x1, y );
-        touch( MINI_X, MINI_Y, MINI, MINI ); /* even so: the view may be back when it is drawn */
+        miniOld = true; /* made anew before the next picture */
         if ( z == shown.z && ( y + 2 ) * 32 > shown.y && ( y - 1 ) * 32 < shown.y + MAP_H ) /* with the edges, which are beside */
             spot( ( x0 - 1 ) * 32, ( y - 1 ) * 32, ( x1 - x0 + 3 ) * 32, 96 );
     }

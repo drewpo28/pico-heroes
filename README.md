@@ -97,9 +97,26 @@ The right mouse button (a pad's West), held, tells what is under the pointer. Es
 | `V` `K` `Q` `P` | on the map: the world from above, the kingdom, the quest log, the puzzle |
 | `C` | the hero's spells |
 | `D` | dig for the grail: a whole day of the hero |
+| Tab | on the map, in a town, in a battle: a line to type a code, Enter does it, Esc closes it |
 | `T` `B` `G` `S` `H` | in a town: tavern, market, guild of magic, blacksmith, shipyard |
 | Del | in the lists of saved games and of random maps: deletes the chosen one |
 | `F` | figures: frames a second, memory |
+
+Codes, the original's and VCMI's (all of them: `src/heroes3/core/cheats.inc`). A game with a code has no place among the high scores; with several players at one board there are none.
+
+| Code | |
+|---|---|
+| `nwctheconstruct` | 100000 gold, 100 of each resource |
+| `nwcwhatisthematrix`, `nwcignoranceisbliss` | the map is seen, is hidden |
+| `nwczion` | all the buildings of the chosen town |
+| `nwcthereisnospoon`, `nwclotsofguns` | all spells and 999 spell points; the war machines |
+| `nwcnebuchadnezzar`, `nwcneo` | movement without end; the next level (`vcmilevel 3`, `vcmiexp 5000`) |
+| `nwcfollowthewhiterabbit`, `nwcmorpheus` | luck, morale |
+| `nwctrinity`, `nwcagents` | 5 archangels, 10 black knights in each empty slot |
+| `vcmiarmy blackdragon 7` | any creature, by its name in one word or its number |
+| `vcmiteleport 10 20` | the hero goes there; without numbers, to the pointer |
+| `nwcoracle`, `nwcarchitect` | the obelisks, the Grail |
+| `nwcredpill`, `nwcbluepill`, `vcmideathpunch` | the game is won, is lost; the battle is won |
 
 - **Several persons at one board**: New Game, Multiplayer, their names; then a click on a player's flag in the
   options says who plays it. "Advanced Options" also sets each player's town, hero and bonus and the length of a turn.

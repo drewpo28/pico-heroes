@@ -789,6 +789,8 @@ namespace h3
                         draw( b, *t.buttons[i], buttonFrame( i, *t.buttons[i] ), BUTTON_X[i], BUTTON_Y );
                 if ( shown( NEXT ) )
                     ;
+                else if ( typeLine()[0] )
+                    textMiddle( b, 416, 571, typeLine(), PAL_WHITE );
                 else if ( t.hover[0] )
                     textMiddle( b, 416, 571, t.hover, PAL_WHITE );
                 else
@@ -2047,6 +2049,17 @@ namespace h3
     bool battleWaits()
     {
         return t.idle && !t.over && !t.automatic;
+    }
+
+    bool battleCheat()
+    {
+        if ( !battleWaits() || t.both || t.fight.winner >= 0 )
+            return false;
+        spellEnd();
+        tellAnew();
+        t.fight.slay( !t.me );
+        touch( 0, 0, GAME_W, GAME_H );
+        return true;
     }
 
     bool battleQuick()

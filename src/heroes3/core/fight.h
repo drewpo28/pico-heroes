@@ -323,6 +323,7 @@ namespace h3
         Order think() const;         /* what the computer would do */
         bool canFlee() const { return !side[0].noRetreat && !side[1].noRetreat; }
         bool canFlee( const int who ) const { return canFlee() && !( who && siege.fort && !side[1].tunnel ); }
+        void slay( int whose ); /* all of the side, by a code */
         void flee( int who = 0, bool forGold = false ); /* the side's hero leaves the field */
 
         const Nature & nature( int i ) const

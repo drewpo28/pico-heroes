@@ -66,6 +66,7 @@ namespace h3
         /* spells till the day's end: 1 + a fifth of the % that a tile takes more; how often he went through the door; 1 + how well */
         uint8_t fly, wade, doors, disguise, visions;
         uint8_t face; /* 1 + the portrait, if it is another than his usual one */
+        uint8_t tricks; /* ENDLESS, LUCKY, BRAVE: by a code, for good */
         int portrait() const { return face ? face - 1 : id; }
         int gives( int gift, int of = -1 ) const; /* what those he wears do, all together */
         int value( int i ) const;                 /* a primary skill with them */
@@ -523,6 +524,23 @@ namespace h3
     void worldSide( int side ); /* before all these, when both are persons: whose the result is */
     void worldFought( Outcome how, const Force * mine, const Force * theirs, int experience, Outcome theirHow = BATTLE_LOST ); /* theirHow: when he won */
     /* ---- the end of the game ---- */
+    /* ---- codes, see cheats.inc: "vcmiteleport 10 20" ---- */
+    enum : uint8_t
+    {
+        ENDLESS = 1,
+        LUCKY = 2,
+        BRAVE = 4
+    };
+    enum Cheat : uint8_t
+    {
+        CHEAT_NONE,  /* world().message says why */
+        CHEAT_DONE,  /* and what it did */
+        CHEAT_BATTLE /* nothing is done: battleCheat() */
+    };
+    Cheat worldCheat( const char * line, int town, int x, int y ); /* the town it may be for, the tile of the pointer; -1: none */
+    void worldCheats();  /* one was used in a battle */
+    bool worldCheated(); /* ever in this game */
+
     enum Ending : uint8_t
     {
         GOES_ON,
@@ -571,6 +589,7 @@ namespace h3
     constexpr int STRANGERS = 56;
     int worldStrangers( Stranger * to );
     const Hero * worldMover(); /* the one of them who walks where the person sees it; nullptr */
+    bool worldClosed( int x, int y, int z ); /* nobody can stand there or come to it */
     bool worldSeen( int x, int y, int z ); /* the player knows the tile; one outside of the map: false */
     void worldLookAround(); /* what is seen from all that the player has: at once for the heroes' steps, this is for any other change */
     void worldName( int x, int y, int z, char * to, uint32_t size ); /* what stands there */

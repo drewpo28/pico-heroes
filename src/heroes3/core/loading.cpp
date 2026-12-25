@@ -216,6 +216,10 @@ namespace h3
                 in = !in;
             else if ( in && file[i] != '\r' )
                 credits.text[k++] = static_cast<char>( file[i] );
+        if ( k == n ) /* a translation without the quotes */
+            for ( uint32_t i = 0; i < size; ++i )
+                if ( file[i] != '\r' )
+                    credits.text[k++] = static_cast<char>( file[i] );
         credits.text[k] = 0;
         bigFree( file );
         credits.yellow = paletteNearest( SKIN_YELLOW[0], SKIN_YELLOW[1], SKIN_YELLOW[2] );

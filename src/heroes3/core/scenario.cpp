@@ -834,15 +834,14 @@ namespace h3
         }
 
         /* cell of a line of the game's texts: up to the tab or the line's end */
-        void line( const uint8_t * p, const uint32_t n, int number, char * to, const uint32_t size, const char * otherwise )
+        void line( const uint8_t * p, const uint32_t n, const int number, char * to, const uint32_t size, const char * otherwise )
         {
-            uint32_t i = 0, k = 0;
-            Quotes q; /* a text in quotes may be of several lines */
-            for ( ; p && i < n && number; ++i )
-                number -= !q.in( static_cast<char>( p[i] ) ) && p[i] == '\n';
-            for ( ; p && i < n && k + 1 < size && p[i] != '\r' && p[i] != '\n' && p[i] != '\t'; ++i )
-                if ( p[i] != '"' )
-                    to[k++] = static_cast<char>( p[i] );
+            uint32_t k = 0;
+            if ( p )
+                cellRead( p, n, number, 0, [&]( const char c ) {
+                    to[k++] = c == '\n' ? ' ' : c;
+                    return k + 1 < size;
+                } );
             to[k] = 0;
             if ( !k )
                 snprintf( to, size, "%s", otherwise );

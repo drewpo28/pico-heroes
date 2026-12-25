@@ -768,8 +768,8 @@ namespace
                 uint32_t each;
                 memcpy( &each, file.data() + i + 4, 4 );
                 const uint8_t * const end = file.data() + i + 12 + each;
-                const uint8_t * const p = end - 36 - sizeof( Setup ) - 24; /* before what "random" was, the artifacts that came out already, the end of the game, the persons and what was chosen */
-                    if ( p[0] == 12 && p[5] == 1 ) {
+                const uint8_t * const p = end - 4 - 36 - sizeof( Setup ) - 24; /* before the codes' mark, what "random" was, the artifacts that came out already, the end of the game, the persons and what was chosen */
+                    if ( p[0] == 13 && p[5] == 1 ) {
                         gx = p[2];
                         gy = p[3];
                         gz = p[4];

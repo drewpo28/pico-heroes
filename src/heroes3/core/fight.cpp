@@ -1218,6 +1218,21 @@ namespace h3
         return true;
     }
 
+    void Fight::slay( const int whose )
+    {
+        if ( winner >= 0 )
+            return;
+        arranging = stonesLeft = 0;
+        for ( int i = 0; i < count; ++i )
+            if ( f[i].side == whose && f[i].many ) {
+                const int gone = f[i].many;
+                f[i].many = f[i].risen = 0;
+                f[i].hp = 0;
+                add( TOLD_HURT, -1, i, f[i].at, f[i].at, 0, gone );
+            }
+        over();
+    }
+
     void Fight::flee( const int who, const bool forGold )
     {
         if ( winner >= 0 || !canFlee( who ) )

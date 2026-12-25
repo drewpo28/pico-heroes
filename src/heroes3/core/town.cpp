@@ -1195,7 +1195,7 @@ namespace h3
         /* ---- drawing ---- */
         void statusDraw( const Band & b, const int x )
         {
-            textMiddle( b, x, 556, t.status, PAL_WHITE );
+            textMiddle( b, x, 556, typeLine()[0] ? typeLine() : t.status, PAL_WHITE );
         }
 
         /* the buildings, the picture's corner at x, y; moves: with what moves in them */

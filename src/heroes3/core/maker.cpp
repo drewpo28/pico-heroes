@@ -239,7 +239,7 @@ namespace h3
                 for ( int i = 0; i < cells; ++i )
                     cell[i][0] = 0;
                 int i = 0, k = 0;
-                for ( Quotes q; p < end; ++p ) {
+                for ( Quotes q( p, end - p ); p < end; ++p ) {
                     const bool quoted = q.in( *p );
                     if ( *p == '"' )
                         continue;

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../src/heroes3/core/scene.h"
+#include "../src/heroes3/core/words.h"
 #include "fight.h"
 #include "platform.h"
 
@@ -190,6 +191,63 @@ namespace
     }
 }
 
+/* a translation's texts: the same rows and cells without the quotes, with an odd quote, and with LF alone for the rows' ends */
+int texts( const h3::Lod & lod )
+{
+    int bad = 0, cells = 0;
+    for ( const char * const file : { "genrltxt.txt", "advevent.txt", "arraytxt.txt", "help.txt", "sptraits.txt", "sstraits.txt", "artraits.txt", "crtraits.txt", "overview.txt", "jktext.txt" } ) {
+        uint32_t n = 0;
+        uint8_t * const p = lod.load( file, n );
+        if ( !p ) {
+            printf( "WRONG: no %s\n", file );
+            ++bad;
+            continue;
+        }
+        const std::string whole( reinterpret_cast<char *>( p ), n );
+        h3::bigFree( p );
+        std::string bare, odd, unix;
+        for ( const char c : whole ) {
+            if ( c != '"' )
+                bare += c;
+            if ( c != '\r' )
+                unix += c;
+        }
+        odd = bare;
+        if ( const size_t at = odd.find( "\r\n" ); at != std::string::npos )
+            odd.insert( at, "\"" ); /* and one that opens and never closes */
+        if ( const size_t at = odd.find( "\r\n", odd.size() / 2 ); at != std::string::npos )
+            odd.insert( at + 2, "\"" );
+        const auto cell = []( const std::string & s, const int line, const int column, std::string & to ) {
+            to.clear();
+            return h3::cellRead( reinterpret_cast<const uint8_t *>( s.data() ), static_cast<uint32_t>( s.size() ), line, column, [&]( const char c ) {
+                if ( c != '"' )
+                    to += c;
+                return true;
+            } );
+        };
+        int wrong = 0;
+        for ( int line = 0, column = 0;; ) {
+            std::string is, other;
+            if ( !cell( whole, line, column, is ) ) {
+                if ( !column )
+                    break;
+                ++line;
+                column = 0;
+                continue;
+            }
+            for ( const std::string * const s : { &bare, &odd, &unix } )
+                wrong += !cell( *s, line, column, other ) || other != is;
+            ++cells;
+            ++column;
+        }
+        if ( wrong )
+            printf( "WRONG: %s: %d cells of a translation are not the same\n", file, wrong );
+        bad += wrong != 0;
+    }
+    printf( "texts: %d cells, %s\n", cells, bad ? "WRONG" : "the same in a translation" );
+    return bad;
+}
+
 int main( int argc, char ** argv )
 {
     if ( argc < 4 )
@@ -200,7 +258,7 @@ int main( int argc, char ** argv )
     if ( !a.open( argv[1] ) || !h3::swapOpen( ( to + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures ) )
         return printf( "%s\n", h3::lastError ), 1;
     printf( "archives open: %zu KB\n", memoryNow / 1024 );
-    int bad = 0;
+    int bad = texts( a.pictures );
     const bool walk = argc > 4;
     if ( walk )
         walkSteps = atoi( argv[4] );

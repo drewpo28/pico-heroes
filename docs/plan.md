@@ -553,6 +553,12 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       Of one row the trees and the mountains are drawn first now, then the places to come to: the snow sawmill has its flag on the roof, and at 12 of the 88 on the game's maps nothing of it was seen; the
       things' order in memory, which the saved games go by, is as it was. A magic well's window was empty: the likely reason, not seen in the file itself, is a stray quote in the translation; a quote counts
       only where a cell begins now (`cellRead` in `words.h`; all cells of the English texts read as before), and a window without its text is told of in the log. NOT hw-tested.
+      It was not that, or not only: with the Russian files System Options had the words of battles, each six rows too early (drew's photo, 2026-12-26). There a text of several lines seems to stand without
+      quotes; a row ends with CR LF only now, an LF alone is of the text, as VCMI reads it. `h3host` reads the game's texts also without quotes, with odd ones, and with LF only. The file itself was not seen; NOT hw-tested.
+    - The small map (2026-12-26): where nobody can go is darker, and towns, mines and heroes have the colour of their owner, as in the original; before it was the ground alone. Made anew before a picture when
+      something of it changed, while the others play four times a second at most. NOT hw-tested: what it takes on a big map.
+    - Codes (2026-12-26, `cheats.inc`): Tab, a line instead of the one under the map, Enter; the list is in the README. The game is marked (`cheated`, saved from stage 13 on; `Crusade::spare` for a campaign) and
+      its result is not among the high scores; none with several persons at the board. `h3cheats` tries them, 0 wrong on all maps of the original. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
       On the PC: every window of a question is opened, drawn, answered and compared (`asks` in `host/hold.h`); samples of 7 to 18 maps for each program, 30 battles, `h3rivals` a week on all 159 maps:
       nothing wrong; the programs with the new windows under the sanitizers. The loading picture takes 3.5 MB at most while it is made.

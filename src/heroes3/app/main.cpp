@@ -8,7 +8,8 @@
  * tavern, B the market, G the guild of magic, S the blacksmith, H the shipyard; C the hero's spells; a click on
  * the chosen hero's box: his screen, there up, down and H the other heroes, D dismisses; in a battle
  * W waits, D or the space defends, C opens the book of spells (Esc: no spell), A lets the computer
- * play, R retreats; before it, with the skill of tactics, N another stack, Enter begins. In the list
+ * play, R retreats; before it, with the skill of tactics, N another stack, Enter begins.
+ * Tab on the map, in a town or in a battle: a line for the codes (core/cheats.inc), Enter does it. In the list
  * of scenarios: up, down, pages and letters choose, left and right the difficulty, Enter begins.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -1492,9 +1493,107 @@ namespace
         h3::worldFought( h3::BATTLE_FLED, b.army[b.mine], b.army[!b.mine], 0 );
     }
 
+    /* ---- codes ---- */
+    struct
+    {
+        bool on;
+        char s[44];
+        uint64_t till; /* the answer in a town or a battle is seen, 0: there is none */
+    } typed;
+
+    void typeEnd()
+    {
+        typed.on = false;
+        typed.till = 0;
+        h3::typeLine( "" );
+    }
+    /* the pointer's tile; false: it is beside the map */
+    bool typeTile( int & x, int & y )
+    {
+        return !fighting && inTown < 0 && h3::tileAt( input.x, input.y, x, y );
+    }
+    void typeDone()
+    {
+        const int town = inTown;
+        typeEnd();
+        if ( !typed.s[0] )
+            return;
+        int x = -1, y = -1;
+        if ( !typeTile( x, y ) )
+            x = y = -1;
+        const h3::Cheat did = h3::worldCheat( typed.s, town >= 0 ? town : h3::panelChosen(), x, y );
+        printf( "h3: the code %s: %s\n", typed.s, did == h3::CHEAT_BATTLE ? "for a battle" : h3::world().message );
+        const char * answer = h3::world().message;
+        if ( did == h3::CHEAT_BATTLE ) {
+            answer = fighting && h3::battleCheat() ? "" : "This is for a battle, when it is your turn";
+            if ( !answer[0] )
+                h3::worldCheats();
+        }
+        else if ( town >= 0 && did == h3::CHEAT_DONE )
+            enterTown( town ); /* all of it is drawn anew */
+        else if ( town < 0 && !fighting && did == h3::CHEAT_DONE )
+            h3::touchAll();
+        if ( answer[0] && ( did == h3::CHEAT_BATTLE || town >= 0 || fighting ) ) { /* the map shows the message itself */
+            h3::typeLine( answer );
+            typed.till = time_us_64() + 4000000;
+        }
+    }
+    /* after inputPoll(): while a code is typed the keys and the clicks are not for the game */
+    void typeKeys( const bool may )
+    {
+        if ( typed.till && time_us_64() > typed.till )
+            typeEnd();
+        for ( int i = 0; i < input.keyCount; ++i ) {
+            const uint8_t k = input.keys[i];
+            if ( !typed.on ) {
+                if ( k != KEY_TAB || !may || h3::worldSeveral() )
+                    continue;
+                typeEnd();
+                typed.on = true;
+                typed.s[0] = 0;
+                input.keyCount = i; /* those before it are the game's */
+                input.click = false;
+                break;
+            }
+            const size_t n = strlen( typed.s );
+            const char c = static_cast<char>( k >= KEY_A && k <= KEY_Z ? 'a' + k - KEY_A : k == KEY_0 ? '0' : k >= KEY_1 && k < KEY_0 ? '1' + k - KEY_1 : k == KEY_SPACE ? ' ' : 0 );
+            if ( k == KEY_ESC || k == KEY_TAB )
+                typeEnd();
+            else if ( k == KEY_ENTER || k == 0x58 )
+                typeDone();
+            else if ( k == KEY_BACKSPACE && n )
+                typed.s[n - 1] = 0;
+            else if ( c && n + 1 < sizeof typed.s && ( n || c != ' ' ) ) {
+                typed.s[n] = c;
+                typed.s[n + 1] = 0;
+            }
+            if ( !typed.on ) { /* the rest is not for the game either */
+                input.keyCount = 0;
+                input.click = false;
+                return;
+            }
+        }
+        if ( !typed.on )
+            return;
+        if ( input.click )
+            typeEnd();
+        else {
+            char s[80];
+            int x, y;
+            if ( typeTile( x, y ) )
+                snprintf( s, sizeof s, "> %s_   (%d, %d)", typed.s, x, y );
+            else
+                snprintf( s, sizeof s, "> %s_", typed.s );
+            h3::typeLine( s );
+        }
+        input.keyCount = 0;
+        input.click = false;
+    }
+
     Leave battleControl( const uint32_t ms )
     {
         inputPoll( false );
+        typeKeys( !h3::battleQuick() && h3::battleWaits() && !h3::battleFight().arranging ); /* the tactics have buttons in the line's place */
         for ( int i = 0; i < input.keyCount; ++i ) {
             const uint8_t k = input.keys[i];
             if ( k == KEY_W )
@@ -1563,7 +1662,7 @@ namespace
     /* ---- the end of a game ---- */
     struct
     {
-        bool won, ofCampaign;
+        bool won, ofCampaign, cheated;
         h3::Result result;
         char land[48];
     } outcome;
@@ -1694,7 +1793,9 @@ namespace
         cursor = nullptr;
         show();
         h3::scoresClose();
-        if ( !named )
+        if ( outcome.cheated )
+            printf( "h3: codes were used: not for the high scores\n" );
+        if ( !named || outcome.cheated )
             return;
         snprintf( s.land, sizeof s.land, "%s", outcome.land );
         s.days = static_cast<uint16_t>( std::min( outcome.result.days, 9999 ) );
@@ -1906,6 +2007,7 @@ namespace
     void townControl()
     {
         inputPoll( false );
+        typeKeys( true );
         for ( int i = 0; i < input.keyCount; ++i ) {
             const uint8_t k = input.keys[i];
             if ( k == KEY_ESC )
@@ -1969,6 +2071,7 @@ namespace
                 h3::worldReplayEnd();
             return STAY;
         }
+        typeKeys( aiming < 0 && h3::worldPlays() && h3::worldCalm() );
         Leave to = STAY;
         for ( int i = 0, n = input.keyCount; i < n && to == STAY; ++i ) {
             const uint8_t k = input.keys[i];
@@ -2243,6 +2346,7 @@ namespace
         if ( !campaign.load( archives, h3::campaignNumber( c.file ) ) )
             return refuse( h3::lastError );
         c.of[c.now] = { static_cast<uint16_t>( std::min( outcome.result.days, 9999 ) ), static_cast<uint16_t>( outcome.result.points ) };
+        c.spare |= outcome.cheated; /* the whole campaign */
         if ( !c.has( c.now ) && c.wins < h3::STAGES )
             c.won[c.wins++] = c.now;
         uint8_t awaited[20];
@@ -2263,6 +2367,7 @@ namespace
         ruling = NO_REALM;
         h3::kingdomForget();
         aiming = -1;
+        typeEnd();
         if ( h3::worldSeveral() ) { /* nothing is shown till he sits there */
             char s[80];
             h3::said( s, sizeof s, 14, { h3::worldPersonName( h3::world().player ) } );
@@ -2388,6 +2493,7 @@ namespace
                 else if ( const h3::Ending e = h3::worldEnding(); e != h3::GOES_ON ) {
                     outcome.won = e == h3::WON;
                     outcome.ofCampaign = h3::worldMarches();
+                    outcome.cheated = h3::worldCheated();
                     outcome.result = h3::worldResult();
                     snprintf( outcome.land, sizeof outcome.land, "%s", h3::worldMapName() );
                     if ( outcome.won && outcome.ofCampaign )
@@ -2937,6 +3043,7 @@ namespace
             outcome.result.days += c.of[c.won[i]].days;
         }
         points = points * 5 / std::max<int>( c.wins, 1 );
+        outcome.cheated = c.spare;
         outcome.result.points = points;
         outcome.result.base = points * 10 / part[c.difficulty];
         outcome.result.difficulty = c.difficulty;

@@ -36,5 +36,6 @@ namespace h3
     const Hero * battleHero(); /* the person's; nullptr: a town fights without one, or there is no battle */
     int battleSeen( int who ); /* the hex a stack is shown on now; the rules have it at the end of what is told already */
     bool battleWaits(); /* for the player's order */
+    bool battleCheat(); /* he wins it at once; false: not now */
     bool battleTip( int x, int y, Tip & to ); /* the right button's; false: nothing */
 }

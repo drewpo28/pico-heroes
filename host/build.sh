@@ -21,7 +21,7 @@ all=
 for f in src/heroes3/core/*.cpp host/platform.cpp; do all="$all $O/$(basename "$f" .cpp).o"; done
 # source:program
 for p in maps:h3maps h3host:h3host town:h3town start:h3start choose:h3choose heroes:h3heroes magic:h3magic battle:h3battle levels:h3levels save:h3save arts:h3arts fog:h3fog \
-         places:h3places deeds:h3deeds ends:h3ends scores:h3scores sea:h3sea rivals:h3rivals moods:h3moods rules:h3rules realm:h3realm seats:h3seats camp:h3camp sound:h3sound random:h3random; do
+         places:h3places deeds:h3deeds ends:h3ends scores:h3scores sea:h3sea rivals:h3rivals moods:h3moods rules:h3rules realm:h3realm seats:h3seats camp:h3camp sound:h3sound random:h3random cheats:h3cheats; do
     [ -f host/${p%:*}.cpp ] || continue
     echo "$CXX host/${p%:*}.cpp $all build-host/z/*.o -o build-host/${p#*:}"
 done | xargs -P "$(nproc)" -I{} sh -c "{}"

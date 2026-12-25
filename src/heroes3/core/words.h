@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <cstring>
 #include <initializer_list>
 
 #include "h3.h"
@@ -18,20 +19,29 @@ namespace h3
         Word( const int i ) : n( i ) {}
         Word( const unsigned i ) : n( static_cast<int>( i ) ) {}
     };
-    /* A cell of the game's texts is quoted when it begins with a quote: tabs and line ends are then text up to the closing
-     * one, and two quotes are one. A quote elsewhere is a letter like others: a translation may have an odd one */
+    /* A cell of the game's texts is quoted when it begins with a quote: line ends are then text up to the closing one, and
+     * two quotes are one. A quote elsewhere is a letter like others: a translation may have an odd one. A tab ends a cell
+     * and CR LF a row, whatever the quotes; an LF alone is of the text: the Russian files seem to have no quotes around
+     * such ones. In a file without any CR an LF outside the quotes ends the row */
     struct Quotes
     {
         enum : uint8_t { BEGINS, PLAIN, INSIDE, SHUT } at = BEGINS;
+        const bool bare; /* no CRs in the file */
+        char was = 0;
+        Quotes( const void * const file, const size_t n ) : bare( !file || !memchr( file, '\r', n ) ) {}
         bool in( const char c ) /* the next letter; true: it is no end of a cell or of a line */
         {
-            if ( at == INSIDE )
+            const bool ends = c == '\t' || ( c == '\n' && ( was == '\r' || ( bare && at != INSIDE ) ) );
+            was = c;
+            if ( ends )
+                at = BEGINS;
+            else if ( at == INSIDE )
                 at = c == '"' ? SHUT : INSIDE;
             else if ( c == '"' && at != PLAIN )
                 at = INSIDE;
             else
-                at = c == '\t' || c == '\n' ? BEGINS : PLAIN;
-            return at == INSIDE;
+                at = PLAIN;
+            return at == INSIDE || ( c == '\n' && !ends );
         }
         bool mark( const char c ) const /* after in(): this quote is none of the text's; of two the second one is */
         {
@@ -42,7 +52,7 @@ namespace h3
     template <class F>
     bool cellRead( const uint8_t * const p, const uint32_t n, int line, int column, const F & letter ) /* false from letter(): enough */
     {
-        Quotes q;
+        Quotes q( p, n );
         uint32_t i = 0;
         for ( ; i < n && ( line || column ); ++i ) {
             const char c = static_cast<char>( p[i] );

@@ -59,7 +59,7 @@ namespace h3
         static const uint8_t PLACE[WORN] = { 17, 16, 15, 14, 13, 18, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 };
         memset( facts, 0, sizeof facts );
         int line = -2, cell = 0;
-        Quotes q;
+        Quotes q( p, n );
         for ( uint32_t i = 0; p && i < n && line < ARTS; ++i ) {
             const uint8_t c = p[i];
             if ( q.in( static_cast<char>( c ) ) || c == '"' )
