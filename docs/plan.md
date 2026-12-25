@@ -494,8 +494,10 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       He never casts Scuttle Boat, Visions, Disguise and the two views: he would have no use for what they show.
       Found with it: a portal could put the person's hero on top of a friend's who stands at that gate.
       On the PC: `h3rivals` over all 159 maps for two weeks as usual (10 boats called, one portal: few of them know the spells so early), and for ten days with `H3_MAGES` (all their heroes know the spells and
-      have the mana: 654 portals, 124 doors, 40 flights, 36 boats; Water Walk with it as the only spell): nothing wrong, the turns take no longer; a few of those under the sanitizers.
-    - NOT hw-tested: the sixth part (the five boards build).
+      have the mana: 655 portals, 124 doors, 42 flights, 43 boats; Water Walk with it as the only spell): nothing wrong, the turns take no longer; a few of those under the sanitizers.
+    - hw-confirmed 2026-12-25 on DV (504 MHz), with a build whose computer heroes know the spells: a week on Thousand Islands (Allies), XL: 20 boats called, 10 doors, 4 portals; the others' turn 4.8 to 9.0 s,
+      the longest share 0.37 s; 6.8 of 8 MB; saved and loaded. Found there and mended: a hero with a boat beside him, too tired to board it that day, called it again and again.
+    - NOT hw-tested: Fly and Water Walk of the computer's, a spell of his seen by the person, the other boards (they build).
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own

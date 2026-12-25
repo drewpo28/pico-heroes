@@ -537,12 +537,15 @@ namespace h3
                     toY = y;
                 }
             };
+            bool waiting = false; /* one that he can walk to, but not today any more */
             for ( int i = 0; i < boats; ++i )
-                if ( boat[i].z == h.z )
+                if ( boat[i].z == h.z ) {
                     nearer( boat[i].x, boat[i].y );
+                    waiting |= reach[boat[i].y * m->size + boat[i].x] <= limit;
+                }
             if ( toX >= 0 )
                 return A_WAY;
-            if ( mayCast( SUMMON_BOAT ) && ( boats || worldMastery( h, SUMMON_BOAT ) > 1 ) ) { /* one comes to him, at the water */
+            if ( !waiting && mayCast( SUMMON_BOAT ) && ( boats || worldMastery( h, SUMMON_BOAT ) > 1 ) ) { /* one comes to him, at the water */
                 const auto shore = [&]( const int x, const int y ) {
                     for ( int d = 0; d < 8; ++d )
                         if ( const int nx = x + DX[d], ny = y + DY[d]; nx >= 0 && ny >= 0 && nx < m->size && ny < m->size && ( ground[level + ny * m->size + nx] & ( DARK | WET | BLOCKED | VISIT ) ) == WET )
