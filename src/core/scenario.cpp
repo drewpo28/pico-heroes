@@ -32,11 +32,14 @@ namespace h3
             BACK,
             SETTINGS, /* to them, and */
             LISTING,  /* to the list */
+            MAKER,    /* to the random maps */
             NAMES_DONE,
             NAMES_BACK,
             LESS, /* minutes */
             MORE,
-            PLAYER = 64 /* + 8 * player + 2 * SetupPart, + 1: the next one; + 6: his flag */
+            MADE, /* the random maps that there are */
+            PLAYER = 64, /* + 8 * player + 2 * SetupPart, + 1: the next one; + 6: his flag */
+            WISH = 128 /* + 12 * its row + its place in it */
         };
         constexpr int ROW_X = 57, ROW_Y = 128, PANEL_H = 50, NAMES_X = 218, NAMES_Y = 96; /* the settings' rows; the window with the names */
         struct Button
@@ -53,11 +56,38 @@ namespace h3
             { "gspbut4.def", CARD + 142, 456, LEVEL + 1 }, { "gspbut5.def", CARD + 174, 456, LEVEL + 2 }, { "gspbut6.def", CARD + 206, 456, LEVEL + 3 },
             { "gspbut7.def", CARD + 238, 456, LEVEL + 4 }, { "scnrbeg.def", CARD + 21, 541, BEGIN }, { "scnrback.def", CARD + 191, 541, BACK },
             { "gspbutt.def", CARD + 21, 516, SETTINGS }, { "gspbutt.def", CARD + 21, 86, LISTING },
+            { "gspbutt.def", CARD + 21, 111, MAKER },
             { "mubchck.def", NAMES_X + 95, NAMES_Y + 338, NAMES_DONE }, { "mubcanc.def", NAMES_X + 205, NAMES_Y + 338, NAMES_BACK },
         };
         constexpr int BUTTON_COUNT = sizeof BUTTONS / sizeof BUTTONS[0];
         const char * const LEVELS_[5] = { "Easy", "Normal", "Hard", "Expert", "Impossible" };
         const char * const RATING[5] = { "80%", "100%", "130%", "160%", "200%" };
+
+        /* what a random map is to be like, as the original's window has it */
+        constexpr int WISHES = 8, WISH_X = 3;
+        struct Choice
+        {
+            const char * def;
+            int16_t x;
+            int8_t value;
+        };
+        struct WishRow
+        {
+            int16_t y;
+            uint8_t many, help; /* help: the first one's line, the others' come after it */
+            Choice of[9];
+        };
+        constexpr WishRow WISH_ROWS[WISHES] = {
+            { 81, 4, 198, { { "ransizs.def", 158, 0 }, { "ransizm.def", 205, 1 }, { "ransizl.def", 252, 2 }, { "ransizx.def", 299, 3 } } },
+            { 81, 1, 202, { { "ranundr.def", 346, 1 } } },
+            { 153, 9, 204, { { "rannum1.def", 67, 1 }, { "rannum2.def", 99, 2 }, { "rannum3.def", 131, 3 }, { "rannum4.def", 163, 4 }, { "rannum5.def", 195, 5 }, { "rannum6.def", 227, 6 }, { "rannum7.def", 259, 7 }, { "rannum8.def", 291, 8 }, { "ranrand.def", 323, -1 } } },
+            { 219, 9, 214, { { "rannum0.def", 67, 0 }, { "rannum1.def", 99, 1 }, { "rannum2.def", 131, 2 }, { "rannum3.def", 163, 3 }, { "rannum4.def", 195, 4 }, { "rannum5.def", 227, 5 }, { "rannum6.def", 259, 6 }, { "rannum7.def", 291, 7 }, { "ranrand.def", 323, -1 } } },
+            { 285, 9, 224, { { "rannum0.def", 67, 0 }, { "rannum1.def", 99, 1 }, { "rannum2.def", 131, 2 }, { "rannum3.def", 163, 3 }, { "rannum4.def", 195, 4 }, { "rannum5.def", 227, 5 }, { "rannum6.def", 259, 6 }, { "rannum7.def", 291, 7 }, { "ranrand.def", 323, -1 } } },
+            { 351, 8, 234, { { "rannum0.def", 67, 0 }, { "rannum1.def", 99, 1 }, { "rannum2.def", 131, 2 }, { "rannum3.def", 163, 3 }, { "rannum4.def", 195, 4 }, { "rannum5.def", 227, 5 }, { "rannum6.def", 259, 6 }, { "ranrand.def", 323, -1 } } },
+            { 419, 4, 243, { { "rannone.def", 67, 0 }, { "rannorm.def", 152, 1 }, { "ranisld.def", 237, 2 }, { "ranrand.def", 323, -1 } } },
+            { 485, 4, 248, { { "ranweak.def", 67, 0 }, { "rannorm.def", 152, 1 }, { "ranstrg.def", 237, 2 }, { "ranrand.def", 323, -1 } } },
+        };
+        constexpr int SHOW_X = 54, SHOW_Y = 535; /* the button to those there are */
 
         struct Bar /* a slider: arrows at its ends */
         {
@@ -103,16 +133,25 @@ namespace h3
             Seats seats;
             bool known;  /* those of the chosen map */
             bool shows;  /* they are shown, not the list */
+            /* ---- random maps ---- */
+            Wish * wish; /* the caller's; nullptr: there are none */
+            Wish exact;  /* nothing left to chance */
+            MapHead made;
+            bool random; /* one is chosen, not a map of the list */
+            bool maker;  /* and its window is on the left */
+            bool ofMade; /* the list has the random maps, not the others */
+            Sprite * choice[WISHES][9];
+            Sprite * show;
             bool names;  /* the persons' names are asked for */
             int at;      /* the one being typed */
             int persons; /* of them */
             bool slides; /* the thumb of the minutes is held */
             Sprite *less, *more, *towns, *gifts, *flag[8];
             uint8_t faceOf[8];
-            char heroName[8][20], townName[TOWN_TYPES][20], gift[4][16], says[24][120], minutes[11][16], who[3][24];
+            char heroName[8][20], townName[TOWN_TYPES][20], gift[4][16], says[32][120], minutes[11][16], who[3][24];
         };
         State s H3_COLD;
-        Image back, list, card, strip, table, paper;
+        Image back, list, card, strip, table, paper, frame;
         Image panel[8], face[8], anyFace, noFace;
         enum Says
         {
@@ -127,7 +166,12 @@ namespace h3
             TO_SETTINGS,
             ASK_NAMES,
             FREE, /* no handicap */
-            CPU
+            CPU,
+            TO_MAKER,
+            MAKER_TITLE,
+            MAKER_TITLE_2,
+            WISH_SIZE, /* and six more */
+            WISH_LAST = WISH_SIZE + 6
         };
         constexpr uint8_t MINUTES[11] = { 1, 2, 4, 6, 8, 10, 15, 20, 25, 30, 0 };
         enum Caption
@@ -152,11 +196,21 @@ namespace h3
         }
         const MapHead * now()
         {
+            if ( s.random )
+                return &s.made;
             return s.games ? ( game() ? &game()->head.map : nullptr ) : s.chosen >= 0 && s.chosen < s.shown ? &s.heads[s.order[s.chosen]] : nullptr;
         }
         const char * nameAt( const int i )
         {
             return s.games ? s.games[i].name : s.heads[i].name;
+        }
+        bool listed() /* the list is on the left */
+        {
+            return !s.shows && !s.maker;
+        }
+        bool isMade( const MapHead & h )
+        {
+            return !strncmp( h.file, RANDOM_MAPS, strlen( RANDOM_MAPS ) );
         }
         int rows()
         {
@@ -266,7 +320,9 @@ namespace h3
             char path[160];
             snprintf( path, sizeof path, "%s/%s", s.dir, h->file );
             const uint8_t limit = s.setup->limit;
-            if ( !mapSeats( path, s.seats ) )
+            if ( s.random )
+                mapSeatsOf( s.exact, s.seats );
+            else if ( !mapSeats( path, s.seats ) )
                 memset( &s.seats, 0, sizeof s.seats );
             *s.setup = setupUsual( s.seats, static_cast<uint8_t>( s.persons ), s.setup );
             s.setup->limit = limit;
@@ -309,11 +365,40 @@ namespace h3
             touch( CARD, TOP, 375, 585 );
         }
 
+        /* a random map is chosen, or another one */
+        void renew()
+        {
+            s.exact = *s.wish;
+            if ( s.exact.players >= 0 )
+                s.exact.players = std::max<int8_t>( s.exact.players, static_cast<int8_t>( s.persons ) );
+            s.exact.settle();
+            if ( s.exact.players < s.persons ) {
+                s.exact.players = static_cast<int8_t>( s.persons );
+                s.exact.settle();
+            }
+            const int all = s.exact.players + s.exact.computers;
+            MapHead & h = s.made;
+            memset( &h, 0, sizeof h );
+            snprintf( h.name, sizeof h.name, "%.47s", s.says[TO_MAKER] );
+            h.version = 0x1C;
+            h.size = static_cast<uint8_t>( 36 * ( s.exact.size + 1 ) );
+            h.levels = s.exact.under ? 2 : 1;
+            h.difficulty = 1;
+            h.humans = static_cast<uint8_t>( ( 1 << s.exact.players ) - 1 );
+            h.players = static_cast<uint8_t>( ( 1 << all ) - 1 );
+            h.win = h.loss = 255;
+            memset( h.team, 255, sizeof h.team );
+            s.about[0] = 0;
+            s.text.at = s.text.most = 0;
+            s.known = false;
+            touchAll();
+        }
+
         void makeOrder( const int keep ) /* keep: a number among the heads */
         {
             s.shown = 0;
             for ( int i = 0; i < s.count && s.shown < MOST; ++i )
-                if ( ( s.size == 4 || sizeOf( headAt( i ) ) == s.size ) && ( s.persons < 2 || bits( headAt( i ).humans ) >= s.persons ) )
+                if ( ( s.size == 4 || sizeOf( headAt( i ) ) == s.size ) && ( s.persons < 2 || bits( headAt( i ).humans ) >= s.persons ) && ( s.games || isMade( headAt( i ) ) == s.ofMade ) )
                     s.order[s.shown++] = static_cast<uint16_t>( i );
             std::sort( s.order, s.order + s.shown, []( const uint16_t a, const uint16_t b ) { return a != b && compare( a, b ) < 0; } );
             const uint16_t * const at = keep < 0 ? s.order + s.shown : std::find( s.order, s.order + s.shown, keep );
@@ -496,6 +581,75 @@ namespace h3
             textMiddle( b, 323, 559, s.minutes[at], PAL_WHITE );
             put( b, s.thumb, s.slides, 75 + at * 146 / 10, 557 );
         }
+        int8_t & wishOf( const int row )
+        {
+            Wish & a = *s.wish;
+            int8_t * const all[WISHES] = { &a.size, nullptr, &a.players, &a.teams, &a.computers, &a.computerTeams, &a.water, &a.strength };
+            return *all[row];
+        }
+        bool wishOn( const int row, const int i )
+        {
+            return row == 1 ? s.wish->under : wishOf( row ) == WISH_ROWS[row].of[i].value;
+        }
+        bool wishMay( const int row, const int i )
+        {
+            const Wish & a = *s.wish;
+            const int v = WISH_ROWS[row].of[i].value;
+            switch ( v < 0 ? 0 : row ) {
+            case 2:
+                return v >= s.persons;
+            case 3:
+                return a.players < 0 || v < a.players;
+            case 4:
+                return a.players < 0 ? v + s.persons <= 8 : v + a.players <= 8 && v + a.players > 1;
+            case 5:
+                return a.computers < 0 ? a.players < 0 || v < std::max( 1, 8 - a.players ) : v < std::max<int>( 1, a.computers );
+            default:
+                return true;
+            }
+        }
+        /* what cannot be together any more is left to chance */
+        void wishChoose( const int row, const int i )
+        {
+            if ( !wishMay( row, i ) )
+                return;
+            if ( row == 1 )
+                s.wish->under = !s.wish->under;
+            else
+                wishOf( row ) = WISH_ROWS[row].of[i].value;
+            for ( const int other : { 4, 3, 5 } )
+                for ( int k = 0; k < WISH_ROWS[other].many; ++k )
+                    if ( wishOn( other, k ) && !wishMay( other, k ) )
+                        wishOf( other ) = -1;
+            renew();
+        }
+        void drawMaker( const Band & b )
+        {
+            frame.draw( b.cut( 40, 0, CARD - 40, GAME_H ), 3, TOP ); /* what is left of it is no picture */
+            textMiddle( b, WISH_X + 222, 26, s.says[MAKER_TITLE], inkYellow, BIG );
+            textMiddle( b, WISH_X + 222, 50, s.says[MAKER_TITLE_2], PAL_WHITE );
+            textMiddle( b, WISH_X + 104, 91, s.says[WISH_SIZE], PAL_WHITE );
+            static const int16_t y[6] = { 133, 199, 265, 331, 398, 465 };
+            for ( int i = 0; i < 6; ++i )
+                left( b, WISH_X + 68, y[i], s.says[WISH_SIZE + 1 + i], PAL_WHITE );
+            for ( int r = 0; r < WISHES; ++r )
+                for ( int i = 0; i < WISH_ROWS[r].many; ++i ) {
+                    Sprite * const p = s.choice[r][i];
+                    const int look = s.armed == WISH + 12 * r + i && s.inside ? 1 : wishOn( r, i ) ? 3 : 0; /* some have three pictures: the last is that of the chosen one. None is for what cannot be */
+                    if ( wishMay( r, i ) )
+                        put( b, p, p ? std::min<int>( look, p->frames - 1 ) : 0, WISH_X + WISH_ROWS[r].of[i].x, WISH_ROWS[r].y );
+                }
+            put( b, s.show, s.armed == MADE && s.inside, WISH_X + SHOW_X, SHOW_Y );
+        }
+        int wishAt( const int x, const int y ) /* WISH + ..., MADE */
+        {
+            const auto on = [x, y]( const Sprite * const p, const int l, const int t ) { return p && x >= l && y >= t && x < l + p->fullW && y < t + p->fullH; };
+            for ( int r = 0; r < WISHES; ++r )
+                for ( int i = 0; i < WISH_ROWS[r].many; ++i )
+                    if ( on( s.choice[r][i], WISH_X + WISH_ROWS[r].of[i].x, WISH_ROWS[r].y ) )
+                        return WISH + 12 * r + i;
+            return on( s.show, WISH_X + SHOW_X, SHOW_Y ) ? +MADE : +NO_ACT;
+        }
         void drawNames( const Band & b )
         {
             paper.draw( b, NAMES_X, NAMES_Y );
@@ -512,7 +666,7 @@ namespace h3
         }
         bool there( const Button & k ) /* it is on the screen, maybe under the names */
         {
-            return ofNames( k ) ? s.names : k.act == SETTINGS || k.act == LISTING ? s.setup != nullptr : !s.shows || k.act >= LEVEL;
+            return ofNames( k ) ? s.names : k.act == MAKER ? s.wish != nullptr : k.act == SETTINGS || k.act == LISTING ? s.setup != nullptr : listed() || k.act >= LEVEL;
         }
         void drawButtons( const Band & b, const bool names )
         {
@@ -523,8 +677,8 @@ namespace h3
                 const bool on = k.act == SIZE + s.size || k.act == LEVEL + level();
                 const bool dead = ( k.act == BEGIN && !ready() ) || ( k.act == NAMES_DONE && typed() < 2 );
                 put( b, s.button[i], s.armed == k.act && s.inside ? 1 : dead ? 2 : on ? 3 : 0, k.x, k.y );
-                if ( k.act == SETTINGS || k.act == LISTING )
-                    textMiddle( b, k.x + 100, k.y + 4, s.says[k.act == SETTINGS ? TO_SETTINGS : TO_LIST], PAL_WHITE );
+                if ( k.act >= SETTINGS && k.act <= MAKER )
+                    textMiddle( b, k.x + 100, k.y + 4, s.says[k.act == SETTINGS ? TO_SETTINGS : k.act == LISTING ? TO_LIST : TO_MAKER], PAL_WHITE );
             }
         }
 
@@ -541,6 +695,8 @@ namespace h3
             }
             if ( s.shows )
                 drawSettings( b );
+            else if ( s.maker )
+                drawMaker( b );
             else
                 drawLists( b );
             drawCard( b );
@@ -578,11 +734,27 @@ namespace h3
                 scenarioHarder( a - LEVEL - s.level );
             else if ( a == BEGIN && ready() )
                 s.next = SCENARIO_BEGIN;
-            else if ( a == SETTINGS || a == LISTING ) {
-                s.shows = a == SETTINGS;
+            else if ( a == SETTINGS ) {
+                s.shows = true;
+                s.maker = false;
                 seat();
                 touchAll();
             }
+            else if ( a == LISTING || a == MADE ) {
+                const int keep = s.order[std::max( 0, s.chosen )];
+                s.shows = s.maker = s.random = false;
+                s.ofMade = a == MADE;
+                s.known = false;
+                makeOrder( keep );
+                touchAll();
+            }
+            else if ( a == MAKER ) {
+                s.shows = false;
+                s.maker = s.random = true;
+                renew();
+            }
+            else if ( a >= WISH )
+                wishChoose( ( a - WISH ) / 12, ( a - WISH ) % 12 );
             else if ( a == NAMES_DONE )
                 scenarioAccept();
             else if ( a == NAMES_BACK )
@@ -608,6 +780,8 @@ namespace h3
         {
             const MapHead * const h = now();
             player = box = -1;
+            if ( s.maker )
+                return wishAt( x, y );
             top = ROW_Y;
             for ( int p = 0; p < 8 && h && s.shows && s.known; ++p ) {
                 const Seat & a = s.seats.of[p];
@@ -696,7 +870,9 @@ namespace h3
                 uint8_t to;
                 uint16_t line;
             } more[] = { { TITLE, 516 }, { TITLE_2, 517 }, { HEAD, 518 }, { HEAD + 1, 519 }, { HEAD + 2, 520 }, { HEAD + 3, 521 }, { TIME, 522 }, { RANDOM, 523 }, { NONE, 524 },
-                         { TO_LIST, 501 }, { TO_SETTINGS, 502 }, { ASK_NAMES, 447 }, { CPU, 469 } };
+                         { TO_LIST, 501 }, { TO_SETTINGS, 502 }, { ASK_NAMES, 447 }, { CPU, 469 }, { TO_MAKER, 741 },
+                         { MAKER_TITLE, 739 }, { MAKER_TITLE_2, 740 }, { WISH_SIZE, 753 }, { WISH_SIZE + 1, 754 }, { WISH_SIZE + 2, 755 }, { WISH_SIZE + 3, 756 },
+                         { WISH_SIZE + 4, 757 }, { WISH_SIZE + 5, 758 }, { WISH_LAST, 759 } };
             if ( !s.setup )
                 return;
             for ( const auto & i : more )
@@ -715,7 +891,7 @@ namespace h3
     }
 
     static bool openList( const Archives & a, const char * dir, const MapHead * heads, const SavedGame * games, const SavedGame * saves, const int count, const int chosen,
-                          const int difficulty, const bool over, Setup * const persons = nullptr, const bool several = false )
+                          const int difficulty, const bool over, Setup * const persons = nullptr, const bool several = false, Wish * const random = nullptr )
     {
         if ( !over )
             screenDrop();
@@ -738,6 +914,8 @@ namespace h3
         s.a = &a;
         s.setup = persons;
         s.names = several;
+        s.wish = persons ? random : nullptr;
+        s.ofMade = heads && chosen >= 0 && chosen < count && isMade( heads[chosen] );
         s.persons = 1;
         s.heads = heads;
         s.games = games;
@@ -768,10 +946,16 @@ namespace h3
             ok = ok && table.load( a.pictures, "advoptbk.pcx" ) && anyFace.load( a.pictures, "hpsrand.pcx" ) && noFace.load( a.pictures, "hpsyyy.pcx" )
                  && ( s.less = spriteLoad( a.sprites, "adoplfa.def" ) ) && ( s.more = spriteLoad( a.sprites, "adoprta.def" ) ) && ( s.towns = spriteLoad( a.sprites, "itpa.def" ) )
                  && ( s.gifts = spriteLoad( a.sprites, "scnrstar.def" ) );
+        if ( s.wish ) {
+            ok = ok && frame.load( a.pictures, "ranmapbk.pcx" ) && ( s.show = spriteLoad( a.sprites, "ranshow.def" ) );
+            for ( int k = 0; k < WISHES; ++k )
+                for ( int i = 0; i < WISH_ROWS[k].many; ++i )
+                    ok = ok && ( s.choice[k][i] = spriteLoad( a.sprites, WISH_ROWS[k].of[i].def ) );
+        }
         if ( several )
             ok = ok && paper.load( a.pictures, "muhotsea.pcx" );
         for ( int i = 0; i < BUTTON_COUNT; ++i )
-            if ( BUTTONS[i].act < SETTINGS || ( BUTTONS[i].act < NAMES_DONE ? persons != nullptr : several ) )
+            if ( BUTTONS[i].act < SETTINGS || ( BUTTONS[i].act < NAMES_DONE ? persons && ( BUTTONS[i].act != MAKER || s.wish ) : several ) )
                 ok = ok && ( s.button[i] = spriteLoad( a.sprites, BUTTONS[i].act != BEGIN || !games ? BUTTONS[i].def : saves ? "scnrsav.def" : "scnrlod.def" ) );
         const struct
         {
@@ -799,7 +983,7 @@ namespace h3
         strip.remap();
         for ( Image & i : panel )
             i.remap();
-        for ( Image * const i : { &table, &paper, &anyFace, &noFace } )
+        for ( Image * const i : { &table, &paper, &anyFace, &noFace, &frame } )
             i->remap();
         loadTexts( a.pictures );
         cacheSize( 256 * 1024 );
@@ -808,9 +992,9 @@ namespace h3
         return true;
     }
 
-    bool scenarioOpen( const Archives & a, const char * dir, const MapHead * heads, const int count, const int chosen, const int difficulty, Setup * const persons, const bool several )
+    bool scenarioOpen( const Archives & a, const char * dir, const MapHead * heads, const int count, const int chosen, const int difficulty, Setup * const persons, const bool several, Wish * const random )
     {
-        return openList( a, dir, heads, nullptr, nullptr, count, chosen, difficulty, false, persons, several );
+        return openList( a, dir, heads, nullptr, nullptr, count, chosen, difficulty, false, persons, several, random );
     }
     bool savesOpen( const Archives & a, const char * dir, const SavedGame * games, const int count, const int chosen, const bool over )
     {
@@ -834,7 +1018,7 @@ namespace h3
         list.drop();
         card.drop();
         strip.drop();
-        for ( Image * const i : { &table, &paper, &anyFace, &noFace } )
+        for ( Image * const i : { &table, &paper, &anyFace, &noFace, &frame } )
             i->drop();
         for ( int i = 0; i < 8; ++i ) {
             panel[i].drop();
@@ -851,7 +1035,7 @@ namespace h3
         }
         else
             spritesDrop();
-        memset( &s, 0, sizeof s );
+        memset( static_cast<void *>( &s ), 0, sizeof s );
         if ( over )
             cacheGive( bytes );
     }
@@ -865,6 +1049,18 @@ namespace h3
     bool scenarioNames()
     {
         return s.names;
+    }
+    bool scenarioMade( Wish & to )
+    {
+        if ( !s.random )
+            return false;
+        seat();
+        to = s.exact;
+        for ( int i = 0; i < 8; ++i ) {
+            to.town[i] = static_cast<int8_t>( s.setup->town[i] < TOWN_TYPES ? s.setup->town[i] : -1 );
+            to.hero[i] = s.setup->hero[i] < 156 ? s.setup->hero[i] : 255;
+        }
+        return true;
     }
     void scenarioSeat()
     {
@@ -942,12 +1138,14 @@ namespace h3
             touch( NAMES_X, NAMES_Y + 80, 363, 250 );
             return;
         }
+        if ( s.random )
+            return;
         take( s.saves ? std::max( s.chosen + rows, 0 ) : s.chosen + rows );
     }
 
     void scenarioLetter( const char c )
     {
-        for ( int i = 1; i <= s.shown; ++i ) {
+        for ( int i = 1; i <= s.shown && !s.random; ++i ) {
             const int at = ( s.chosen + i ) % s.shown;
             if ( ( nameAt( s.order[at] )[0] | 32 ) == ( c | 32 ) ) {
                 choose( at );
@@ -964,9 +1162,14 @@ namespace h3
         touch( CARD + 20, 430, 345, 80 );
     }
 
+    bool scenarioReady()
+    {
+        return ready();
+    }
+
     int scenarioChosen()
     {
-        return s.chosen >= 0 && s.chosen < s.shown ? s.order[s.chosen] : -1;
+        return !s.random && s.chosen >= 0 && s.chosen < s.shown ? s.order[s.chosen] : -1;
     }
 
     int scenarioDifficulty()
@@ -1009,13 +1212,13 @@ namespace h3
         const int row = s.names ? +NO_ACT : rowAt( x, y, player, box, top );
         if ( s.armed >= LESS && ( ( row == s.armed ) != s.inside || !held ) ) {
             s.inside = row == s.armed;
-            touch( 0, ROW_Y, CARD, 460 );
+            touch( 0, 70, CARD, 520 );
         }
         if ( click && row ) {
             s.armed = static_cast<uint8_t>( row );
             s.inside = true;
             buttonSound();
-            touch( 0, ROW_Y, CARD, 460 );
+            touch( 0, 70, CARD, 520 );
         }
         if ( s.slides || ( click && !s.names && s.shows && in( 75, 556, 161, 20 ) ) ) {
             s.slides = held;
@@ -1029,7 +1232,7 @@ namespace h3
             }
         }
         const bool onText = in( CARD + 20, 150, 340, 120 );
-        if ( wheel && !s.names && ( onText || !s.shows ) )
+        if ( wheel && !s.names && ( onText || listed() ) )
             scroll( onText ? s.text : s.list, ( onText ? s.text : s.list ).at - wheel * ( onText ? 1 : 3 ) );
         if ( click ) {
             if ( under ) {
@@ -1038,7 +1241,7 @@ namespace h3
                 s.inside = true;
                 touch( under->x, under->y, 200, 48 );
             }
-            else if ( !s.shows && !s.names && in( LIST_X, ROWS_Y, LIST_W, rows() * ROW_H ) ) {
+            else if ( listed() && !s.names && in( LIST_X, ROWS_Y, LIST_W, rows() * ROW_H ) ) {
                 const int row = s.list.at + ( y - ROWS_Y ) / ROW_H;
                 if ( row < s.shown ) {
                     const bool twice = row == s.clicked && s.clock - s.clickedAt < 500;
@@ -1050,7 +1253,7 @@ namespace h3
                 }
             }
             for ( Bar * r : { &s.list, &s.text } ) {
-                if ( !in( r->x, r->y, 16, r->h ) || r->most <= 0 || s.names || ( r == &s.list && s.shows ) )
+                if ( !in( r->x, r->y, 16, r->h ) || r->most <= 0 || s.names || ( r == &s.list && !listed() ) )
                     continue;
                 s.held = r;
                 s.arrow = y < r->y + 16 ? -1 : y >= r->y + r->h - 16 ? 1 : 0;
@@ -1091,8 +1294,8 @@ namespace h3
                 return tipHelp( to, a, 24 + k.act - LEVEL );
             if ( k.act >= SORT && k.act < LEVEL )
                 return tipHelp( to, a, sorts[k.act - SORT] );
-            if ( k.act == SETTINGS || k.act == LISTING )
-                return tipHelp( to, a, k.act == SETTINGS ? 46 : 45 );
+            if ( k.act >= SETTINGS && k.act <= MAKER )
+                return tipHelp( to, a, k.act == SETTINGS ? 46 : k.act == LISTING ? 45 : 47 );
             if ( ofNames( k ) )
                 return false;
             if ( k.act < SORT )
@@ -1101,6 +1304,10 @@ namespace h3
         }
         if ( s.names )
             return false;
+        if ( s.maker ) {
+            const int act = wishAt( x, y );
+            return act && tipHelp( to, a, act == MADE ? 252 : WISH_ROWS[( act - WISH ) / 12].help + ( act - WISH ) % 12 );
+        }
         if ( s.shows ) {
             int p, box, top;
             const int act = rowAt( x, y, p, box, top );
@@ -1140,7 +1347,7 @@ namespace h3
             snprintf( to.text, sizeof to.text, "%s%s", name, more );
             return true;
         }
-        if ( !in( LIST_X, ROWS_Y, LIST_W, rows() * ROW_H ) )
+        if ( !listed() || !in( LIST_X, ROWS_Y, LIST_W, rows() * ROW_H ) )
             return false;
         const int row = s.list.at + ( y - ROWS_Y ) / ROW_H;
         if ( row >= s.shown )

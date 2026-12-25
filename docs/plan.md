@@ -155,7 +155,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    (11 ms) till the files change. `build-host/h3choose` checks it on the PC. Seen on the board: a size,
    an order, a difficulty, a letter, End, a row, a double click, the list's slider (its arrow and a click
    on its way), Begin, Back, and there from a game; dragging the slider NOT hw-tested. The advanced options
-   came with stage 13; a random map is not there. The special victory and loss conditions are shown; the game
+   and the random maps came with stage 13. The special victory and loss conditions are shown; the game
    knows them since stage 8.
    Several heroes and the tavern (`world`, `meet`, `town`): hw-confirmed 2026-12-23 (DV, 252 MHz): the
    tavern, hiring, a hero into the garrison and out of it, two on the map, their meeting and a stack given
@@ -458,8 +458,21 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       NOT hw-tested: a scenario won by playing, the other 19 campaigns, the music by ear, other boards.
     - Known: Back stays on the land's screen after a victory (the original hides it; nothing is lost by it here). The moving pictures (BIK) under the mouse on the wall are left out.
       Campaigns by other authors cannot be played.
-    - Not there yet: random maps.
-
+    - The fourth and last part, done: random maps (`maker`: the map; `ground`: which picture each tile gets; `scenario`: the original's window for them). The game's own files say what is possible:
+      `rmg.txt` the 52 templates, zones with their towns, mines and treasures and the ways between them, `objects.txt` how each object lies and on which ground. What a thing is worth and how strong
+      a guard is for it is VCMI's (`spoils.inc` by `tools/spoils.py`, `ground.inc` by `tools/ground.py`); the layout is our own: zones pushed apart as soft discs, rims that nobody passes but
+      through a guarded gap, a gate below the ground, two monoliths, a border guard with his tent, or docks at one sea; a net of ways nothing is far from; treasures behind their guards; roads; obstacles in the rest.
+    - The window: size, underground, players, teams, water, monsters, each may be left to chance; numbers that cannot be are not shown. The advanced options work as with any map: a town chosen there is the
+      one on the map, a hero chosen there sits in no prison. "Show Random Maps" lists those made before; Del deletes one. The map is made at BEGIN and written to `/heroes3/maps/random/SEED.h3m`,
+      a usual map of The Shadow of Death: saved games and Restart find it there. A game whose random map was deleted cannot be loaded.
+    - On the PC: `h3random` (new) makes maps by their numbers, reads each back and looks whether every tile has a picture, nothing lies on anything, a hero gets to everything, and to another
+      player only past a guard (but where the template itself leaves the way open: Ring and some others). 2424 maps of all sizes, nothing wrong; one number is always the same map.
+      A small one takes 45 ms on the PC, an extra large one with two levels 0.45 s, 1.2 at most; 1.4 MB of memory for it. The largest had 11 991 things (the game's own maps: 7009). Whole games of a
+      week or two by the computer, saves and several persons on maps of all four sizes: nothing wrong.
+    - Known: the pictures of the ground differ from the hand-made maps' on 4 % of the tiles, mostly another one of equal right (`groundDraw` against the 159 maps). No quests of random maps but for artifacts, no
+      heroes' placeholders, no rivers.
+    - NOT hw-tested: all of the random maps: the window, how long a map takes to make on the board, the largest ones in play.
+    - Found with this, older than it: `h3fog` over "Knee Deep in the Dead" says the next day's picture differs in one place (328, 531). Not looked into yet.
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own
@@ -489,7 +502,7 @@ The rules:
 | Battle | walls, towers, moat, machines, tactics, the enemy hero's spells, retreat, surrender | a quick battle for the person's own (13) |
 | Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard, all the special ones, weeks and months | creatures that appear in a "month of" |
 | Players | one person, the others' turns by the computer, their ships, allies | giving resources (13) |
-| Screens | high scores, world view, kingdom, puzzle, quests, thieves' guild, options, campaigns | random maps (13) |
+| Screens | high scores, world view, kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps | |
 
 A town of a kind not seen yet is packed into the swap: 5-7.5 s, later 2.1-2.2 s (DV). The heaviest maps
 leave little PSRAM while a town loads: 8125 KB on the PC with The Mandate of Heaven (NOT hw-tested),

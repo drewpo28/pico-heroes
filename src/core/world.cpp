@@ -7347,6 +7347,33 @@ namespace h3
         }
     }
 
+    bool worldFigures( const Lod & texts, Figures & to )
+    {
+        const bool beasts = creature != nullptr, spells = spell != nullptr;
+        const bool ok = ( beasts || readCreatures( texts ) ) && ( spells || readSpells( texts ) );
+        for ( int i = 0; ok && i < CREATURES; ++i ) {
+            to.value[i] = creature[i].value;
+            to.growth[i] = creature[i].growth;
+            to.few[i] = creature[i].few;
+            to.lots[i] = creature[i].lots;
+        }
+        for ( int i = 0; ok && i < SPELLS; ++i ) {
+            to.level[i] = spell[i].level;
+            to.schools[i] = spell[i].schools;
+        }
+        memcpy( to.home, HOMES, sizeof to.home );
+        static_assert( sizeof to.home == sizeof HOMES );
+        if ( !beasts ) {
+            bigFree( creature );
+            creature = nullptr;
+        }
+        if ( !spells ) {
+            bigFree( spell );
+            spell = nullptr;
+        }
+        return ok;
+    }
+
     void worldLine( const Lod & texts, const int * lines, const int count, char * to, const uint32_t each )
     {
         Text list;

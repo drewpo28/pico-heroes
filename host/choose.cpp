@@ -125,11 +125,14 @@ int main( int argc, char ** argv )
     }
     if ( const int left = bad; !left ) { /* the settings, of one person and of several */
         static h3::Setup setup;
+        static h3::Wish wish = h3::WISH_USUAL;
+        wish.seed = 7;
+        int wishes = 0;
         for ( const bool several : { false, true } ) {
             h3::scenarioClose();
             setup = {};
             snprintf( setup.name[0], sizeof setup.name[0], "Player" );
-            if ( !h3::scenarioOpen( a, argv[2], heads.data(), static_cast<int>( heads.size() ), 40, 1, &setup, several ) )
+            if ( !h3::scenarioOpen( a, argv[2], heads.data(), static_cast<int>( heads.size() ), 40, 1, &setup, several, &wish ) )
                 return printf( "%s\n", h3::lastError ), 1;
             printf( "with the settings: %zu KB, palette %.1f dB\n", memoryNow / 1024, h3::palettePsnr() );
             if ( several ) {
@@ -147,6 +150,59 @@ int main( int argc, char ** argv )
                 if ( h3::scenarioNames() || strcmp( setup.name[1], "A" ) || strcmp( setup.name[2], "B" ) || setup.name[3][0] )
                     printf( "WRONG names: %s, %s, %s\n", setup.name[0], setup.name[1], setup.name[2] ), ++bad;
             }
+            click( 393 + 60, 120 ); /* a random map */
+            save( several ? "random-several" : "random" );
+            for ( int k = 0; k < 2500 && !bad; ++k ) {
+                const int what = random( 12 );
+                if ( what < 8 )
+                    click( 60 + random( 340 ), 75 + random( 500 ) );
+                else if ( what < 10 )
+                    h3::scenarioMouse( random( 800 ), random( 600 ), random( 2 ), random( 2 ), 0 );
+                else if ( !random( 6 ) )
+                    click( 393 + 60, random( 2 ) ? 525 : 95 );
+                else
+                    click( 393 + 60, 120 );
+                if ( k == 40 )
+                    save( several ? "random-several-2" : "random-2" );
+                h3::scenarioStep( 50 );
+                h3::scenarioNext();
+                show();
+                memcpy( kept, out, sizeof out );
+                h3::touchAll();
+                show();
+                if ( memcmp( kept, out, sizeof out ) )
+                    printf( "WRONG: random maps, step %d (%d) differs\n", k, what ), ++bad;
+                h3::Wish w;
+                if ( !h3::scenarioMade( w ) )
+                    continue;
+                ++wishes;
+                int persons = 0, all = 0;
+                for ( int p = 0; p < 8; ++p ) {
+                    persons += setup.who[p] != 0;
+                    all += setup.town[p] != 0 || setup.hero[p] != 0;
+                }
+                const auto off = []( const int got, const int wanted ) { return wanted >= 0 && got != wanted; };
+                if ( persons != ( several ? 3 : 1 ) || w.players < persons || w.players + w.computers < 2 || w.players + w.computers > 8 || w.teams >= w.players || ( w.computers && w.computerTeams >= w.computers ) || w.water < 0
+                     || w.strength < 0 || off( w.players, wish.players ) || off( w.computers, wish.computers ) || off( w.water, wish.water ) || off( w.strength, wish.strength ) || off( w.size, wish.size ) )
+                    printf( "WRONG: a random map with %d persons for %d and %d (%d, %d asked), teams %d, %d\n", persons, w.players, w.computers, wish.players, wish.computers, w.teams, w.computerTeams ), ++bad;
+            }
+            wish = h3::WISH_USUAL;
+            wish.seed = 7;
+            click( 393 + 60, 95 );
+            const int chosen = h3::scenarioChosen();
+            click( 393 + 60, 120 );
+            bad += hold( a, out, several ? "random-s" : "random", 60, [&]( const int x, const int y, h3::Tip & t ) { return h3::scenarioTip( x, y, t, a ); }, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
+            click( 393 + 60, 525 );
+            save( several ? "random-seats-several" : "random-seats" );
+            click( 393 + 60, 120 );
+            click( 3 + 170, 435 );
+            click( 3 + 360, 98 );
+            click( 3 + 240, 98 );
+            click( 3 + 170, 170 );
+            save( several ? "random-several-3" : "random-3" );
+            click( 393 + 60, 95 );
+            if ( h3::scenarioChosen() != chosen )
+                printf( "WRONG: %d was chosen, now %d\n", chosen, h3::scenarioChosen() ), ++bad;
             click( 393 + 60, 525 );
             for ( int k = 0; k < 9; ++k ) { /* a town, a hero of it, a bonus for the first two */
                 click( 57 + 168 + 5, 128 + 10 + 50 * ( k & 1 ) );
@@ -176,6 +232,7 @@ int main( int argc, char ** argv )
                             break;
                         }
             }
+            click( 393 + 60, 95 ); /* it may be at the random maps, and there are none */
             click( 393 + 60, 525 );
             save( several ? "settings-several-2" : "settings-2" );
             const h3::MapHead & h = heads[h3::scenarioChosen()];
@@ -190,6 +247,7 @@ int main( int argc, char ** argv )
                 printf( "WRONG: %d persons on %s\n", persons, h.name ), ++bad;
             bad += hold( a, out, several ? "settings-s" : "settings", 60, [&]( const int x, const int y, h3::Tip & t ) { return h3::scenarioTip( x, y, t, a ); }, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
         }
+        printf( "%d random maps looked at\n", wishes );
         h3::scenarioClose();
         open( 40 );
     }

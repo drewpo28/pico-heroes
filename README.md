@@ -66,6 +66,9 @@ Campaigns: New Game, Campaign, one of the three games, one of its campaigns. A c
 scenario, left and right the bonus. How far a campaign has come is kept with each victory in `/pico-heroes3/campaigns/`, where the
 scenarios' maps come too; the game can be saved within a scenario as always. Campaigns by other authors are not played yet.
 
+Random maps: "Random Map" on the screen where a scenario is chosen, then BEGIN. The map is made from the game's own templates and
+written to `/heroes3/maps/random/`; "Show Random Maps" has those made before, Del deletes the chosen one (games saved on it are lost with it).
+
 "Advanced Options" on the screen of scenarios sets each player's town, hero and bonus and the length of a turn.
 Several persons can play by turns at one board: New Game, Multiplayer, their names, then a click on a player's flag in the
 options says who plays it.
@@ -106,7 +109,8 @@ the high scores and the films: `build-host/h3scores DATA-DIR OUT-DIR`;
 the overview of the kingdom, quest log, puzzle, thieves' guild: `build-host/h3realm DATA-DIR FILE.h3m OUT-DIR`;
 several persons at one board: `build-host/h3seats DATA-DIR MAPS-DIR FILE.h3m OUT-DIR [DAYS [PERSONS]]`;
 the campaigns' screens: `build-host/h3camp DATA-DIR OUT-DIR`, and one campaign (0..19) from its beginning to its end, films too: `build-host/h3camp DATA-DIR OUT-DIR NUMBER [WAY]`;
-sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`.
+sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`;
+random maps: `build-host/h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]`, each with a picture from above.
 
 ## Licence
 

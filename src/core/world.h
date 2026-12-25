@@ -234,6 +234,13 @@ namespace h3
     void worldDrop();
     void worldRivals( bool play ); /* the computer plays for the others from the next worldStart() on; else they only stand there */
     const World & world();
+    struct Figures /* what the maker of maps wants to know of the rules */
+    {
+        int value[CREATURES];
+        uint16_t growth[CREATURES], few[CREATURES], lots[CREATURES]; /* how many stand on a map at the start: from, to */
+        uint8_t level[SPELLS], schools[SPELLS], home[80]; /* home: who lives in a dwelling, by its sub */
+    };
+    bool worldFigures( const Lod & texts, Figures & to ); /* without a world too */
     bool worldPlays();
     constexpr int MOST_LEVELS = 74;
     int worldExperience( int level ); /* what a level needs */

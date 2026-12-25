@@ -141,13 +141,35 @@ namespace
         } );
     }
 
+    /* the random maps made here, after the others: they are few */
+    void readMade()
+    {
+        char dir[40];
+        snprintf( dir, sizeof dir, "%s/%.*s", MAPS, static_cast<int>( strlen( h3::RANDOM_MAPS ) ) - 1, h3::RANDOM_MAPS );
+        const int from = mapCount;
+        files( dir, ".h3m", ".h3m", []( const FILINFO & i, const size_t len ) {
+            if ( mapCount < MAX_MAPS && len + strlen( h3::RANDOM_MAPS ) < sizeof heads[0].file )
+                snprintf( heads[mapCount++].file, sizeof heads[0].file, "%s%.40s", h3::RANDOM_MAPS, i.fname );
+        } );
+        int good = from;
+        for ( int i = from; i < mapCount; ++i ) {
+            char path[120];
+            snprintf( path, sizeof path, "%s/%s", MAPS, heads[i].file );
+            h3::MapHead h;
+            if ( h3::mapHead( path, h ) ) {
+                memcpy( h.file, heads[i].file, sizeof h.file );
+                heads[good++] = h;
+            }
+            h3::alive();
+        }
+        mapCount = good;
+    }
+
     /* What the list of scenarios shows of each map: kept in a file, read from the maps when they are others.
      * told() is called before the long way. Files that are no maps leave the list */
     template <class F>
-    void readHeads( F told )
+    void readOwnHeads( F told )
     {
-        if ( headsRead )
-            return;
         headsRead = true;
         static FIL f FRANK_PSRAM_BSS;
         char name[40];
@@ -202,6 +224,15 @@ namespace
             kept = f_close( &f ) == FR_OK && kept;
         }
         printf( "h3: the heads of %d maps of %d files read: %lu ms%s\n", good, count, static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ), kept ? "" : ", not kept" );
+    }
+
+    template <class F>
+    void readHeads( F told )
+    {
+        if ( headsRead )
+            return;
+        readOwnHeads( told );
+        readMade();
     }
 
     /* ---- the game ---- */
@@ -637,7 +668,7 @@ namespace
                 case 0x58:
                     if ( names )
                         h3::scenarioAccept();
-                    else if ( toSave ? h3::scenarioName()[0] != 0 : h3::scenarioChosen() >= 0 )
+                    else if ( toSave ? h3::scenarioName()[0] != 0 : h3::scenarioReady() )
                         to = h3::SCENARIO_BEGIN;
                     break;
                 case KEY_ESC:
@@ -2236,6 +2267,45 @@ namespace
     bool goesOn; /* or the game in wanted */
     bool crusading; /* or the campaigns' screens */
     bool taught; /* or the tutorial, its head is in playing */
+    h3::Wish wish = h3::WISH_USUAL; /* the random map the person asked for last */
+    h3::Made made FRANK_PSRAM_BSS;
+    /* makes it, and it is the last in the list; false: lastError */
+    bool makeMap( const h3::Wish & as )
+    {
+        if ( mapCount >= MAX_MAPS )
+            return h3::lastError = "There are too many maps on the card.", false;
+        char path[120], file[24];
+        snprintf( file, sizeof file, "%s%08lX.h3m", h3::RANDOM_MAPS, static_cast<unsigned long>( as.seed ) );
+        snprintf( path, sizeof path, "%s/%.*s", MAPS, static_cast<int>( strlen( h3::RANDOM_MAPS ) ) - 1, h3::RANDOM_MAPS );
+        f_mkdir( path );
+        snprintf( path, sizeof path, "%s/%s", MAPS, file );
+        const uint64_t t = time_us_64();
+        screenCard( true );
+        bool ok = f_open( &saving, path, FA_CREATE_NEW | FA_WRITE ) == FR_OK;
+        if ( !ok )
+            return h3::lastError = "The random map cannot be written to the card.", false;
+        ok = h3::mapMake( archives.pictures, as, []( const void * const p, const uint32_t n ) {
+            UINT done = 0;
+            return f_write( &saving, p, n, &done ) == FR_OK && done == n;
+        }, made );
+        const bool closed = f_close( &saving ) == FR_OK;
+        if ( ok && !closed )
+            h3::lastError = "The random map cannot be written to the card.";
+        ok = ok && closed;
+        printf( "h3: a random map %s, %s: %d zones, %d things, %d guards, %d KB, %d tries, %lu ms%s%s\n", file, made.pattern, made.zones, made.things, made.guards, made.bytes / 1024, made.tries,
+                static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ), ok ? "" : ", NOT done: ", ok ? "" : made.wrong ? made.wrong : h3::lastError );
+        h3::MapHead & h = heads[mapCount];
+        if ( ok )
+            ok = h3::mapHead( path, h );
+        if ( !ok ) {
+            f_unlink( path );
+            return false;
+        }
+        snprintf( h.file, sizeof h.file, "%s", file );
+        settings.map = mapCount++;
+        return true;
+    }
+
     /* the game's own list of scenarios; false: Back, or trouble */
     bool chooseMap()
     {
@@ -2246,21 +2316,33 @@ namespace
         if ( !many )
             memset( planned.name, 0, sizeof planned.name );
         planned.limit = 0;
+        wish.seed = static_cast<uint32_t>( time_us_64() ) | 1; /* another map each time */
         if ( !planned.name[0][0] )
             snprintf( planned.name[0], sizeof planned.name[0], "%.15s", scores.last[0] ? scores.last : "Player" );
-        if ( !h3::scenarioOpen( archives, MAPS, heads, mapCount, std::min( settings.map, mapCount - 1 ), settings.difficulty, &planned, many ) ) {
+        if ( !h3::scenarioOpen( archives, MAPS, heads, mapCount, std::min( settings.map, mapCount - 1 ), settings.difficulty, &planned, many, &wish ) ) {
             refuse( h3::lastError );
             return false;
         }
         showNew();
         h3::musicPlay( "MainMenu" );
+        h3::Wish asked;
+        bool random = false;
         printf( "h3: the list of scenarios: %lu ms\n", static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ) );
         h3::ScenarioDo to;
-        do
-            to = listRun( false );
-        while ( to == h3::SCENARIO_DELETE ); /* not the maps */
-        if ( to == h3::SCENARIO_BEGIN )
+        while ( ( to = listRun( false ) ) == h3::SCENARIO_DELETE ) {
+            const int at = h3::scenarioChosen(); /* only of the random ones */
+            if ( at < 0 || strncmp( heads[at].file, h3::RANDOM_MAPS, strlen( h3::RANDOM_MAPS ) ) || !sure( heads[at].name, "Is this map to be deleted? Games saved on it cannot be loaded then." ) )
+                continue;
+            char path[120];
+            snprintf( path, sizeof path, "%s/%s", MAPS, heads[at].file );
+            f_unlink( path );
+            memmove( heads + at, heads + at + 1, static_cast<size_t>( --mapCount - at ) * sizeof heads[0] );
+            h3::scenarioCount( mapCount );
+        }
+        if ( to == h3::SCENARIO_BEGIN ) {
             h3::scenarioSeat();
+            random = h3::scenarioMade( asked );
+        }
         isPlanned = to == h3::SCENARIO_BEGIN && h3::setupPersons( planned );
         if ( h3::scenarioChosen() >= 0 )
             settings.map = h3::scenarioChosen();
@@ -2269,9 +2351,13 @@ namespace
         cursor = nullptr;
         show(); /* without the pointer */
         if ( to == h3::SCENARIO_BEGIN )
-            notice( "Loading the map...\nThe first time takes longer." );
+            notice( random ? "Creating the random map..." : "Loading the map...\nThe first time takes longer." );
         h3::scenarioClose();
         h3::cacheSize( 0 );
+        if ( random && !makeMap( asked ) ) {
+            refuse( h3::lastError );
+            return false;
+        }
         return to == h3::SCENARIO_BEGIN;
     }
 
