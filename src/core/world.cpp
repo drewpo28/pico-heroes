@@ -4537,8 +4537,11 @@ namespace h3
                     place.thing = i;
                     fromGeneral( 422, DWELLING_4 );
                     snprintf( place.about[0], sizeof place.about[0], "%s", nameOf( t ) );
-                    snprintf( place.about[1], sizeof place.about[1], "%u", guards[0].many );
-                    snprintf( place.about[2], sizeof place.about[2], "%s", creature[guards[0].who].plural );
+                    const Force * f = guards; /* the first may have fallen in a fight before */
+                    while ( f->who >= CREATURES || !f->many )
+                        ++f;
+                    snprintf( place.about[1], sizeof place.about[1], "%u", f->many );
+                    snprintf( place.about[2], sizeof place.about[2], "%s", creature[f->who].plural );
                     yesNo();
                 }
                 else

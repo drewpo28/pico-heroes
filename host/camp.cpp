@@ -380,7 +380,7 @@ namespace
                     check( w.list[k].id != h.id, "nobody twice", h.id );
                 for ( const Force & f : h.army )
                     check( ( f.who == NOBODY ) == !f.many, "an army", f.who, f.many );
-                if ( p && !( s.awaits[h.id / 8] >> h.id % 8 & 1 ) && is.keeps & KEEPS_EXPERIENCE && h.level != p->h.level )
+                if ( p && !( s.awaits[h.id / 8] >> h.id % 8 & 1 ) && is.keeps & KEEPS_EXPERIENCE && ( h.level != p->h.level || h.experience != p->h.experience ) )
                     p = nullptr; /* he found no place, and the map has one of this name */
                 if ( !p )
                     continue;

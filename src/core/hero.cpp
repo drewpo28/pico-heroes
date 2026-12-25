@@ -63,6 +63,7 @@ namespace h3
             int list[WANDERING];
             uint32_t cache;
             const Archives * a;
+            Under before; /* what the window lies over: a new level may come in a town */
             Doll doll;
             bool wrong; /* it does not go there */
             Image back, face, small[WANDERING];
@@ -99,7 +100,10 @@ namespace h3
         {
             if ( !t.open )
                 return;
-            sceneCover( nullptr );
+            if ( t.before.there )
+                sceneBack( t.before );
+            else
+                sceneCover( nullptr );
             t.back.drop();
             t.face.drop();
             for ( Image & i : t.small )
@@ -118,7 +122,7 @@ namespace h3
                 return false;
             }
             cacheGive( t.cache );
-            sceneWindow( cover, x, y, w, h );
+            t.before = sceneOver( cover, x, y, w, h );
             return true;
         }
         void face( Image & to, const bool large, const int id )
@@ -425,7 +429,7 @@ namespace h3
         }
         void drawLevel( const Band & b )
         {
-            sceneUnder( b );
+            sceneUnder( b, t.before.draw );
             textCover( LX, LY, LW, LH );
             const Hero & h = hero();
             char s[64];

@@ -2154,6 +2154,9 @@ namespace
                 static h3::Stall yard;
                 if ( inTown >= 0 && h3::worldStall( yard ) )
                     placeOpens( yard );
+                else if ( inTown >= 0 && !inGuild && !gating && !ruling )
+                    if ( const h3::Rise * const n = h3::worldRise() ) /* what a building taught him */
+                        newLevel( *n );
             }
             else {
                 to = control( ms );

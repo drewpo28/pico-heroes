@@ -11,6 +11,7 @@
 
 #include "../src/core/doll.h"
 #include "../src/core/gate.h"
+#include "../src/core/hero.h"
 #include "../src/core/panel.h"
 #include "../src/core/stall.h"
 #include "../src/core/town.h"
@@ -265,6 +266,42 @@ namespace
             check( !gave.empty(), "they give something" );
         printf( "  gives: %s | skills %+d, experience %+d, mana %d, moves %+d\n", gave.c_str(), sum() - before.skill[0] - before.skill[1] - before.skill[2] - before.skill[3],
                 h.experience - before.experience, h.mana, h.points - before.points );
+        for ( int time = 0; time < 2; ++time ) { /* a new level over the town, then one without a choice */
+            h.experience = worldExperience( h.level + 1 );
+            const Able able[2] = { h.able[0], h.able[1] };
+            if ( time )
+                for ( Able & k : h.able )
+                    k = { static_cast<uint8_t>( &k - h.able ), 3 };
+            const Rise * const rise = worldRise();
+            touchAll();
+            show();
+            static uint8_t street[sizeof out];
+            memcpy( street, out, sizeof out );
+            const size_t memory = memoryNow;
+            const uint32_t cache = cacheSize();
+            if ( !check( rise && levelOpen( a, *rise ), "a new level", h.level, time ) ) {
+                worldRose( 0 );
+                break;
+            }
+            bad += !same( "a new level over the town", time );
+            if ( !time )
+                save( n + "-level" );
+            bad += hold( a, out, n + "-level", 9, [&]( const int x, const int y, h3::Tip & t ) { return levelTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
+            levelKey( 'r' );
+            bad += !same( "the other one", time );
+            levelKey( '\r' );
+            int choice;
+            check( levelDone( choice ), "it is done", choice );
+            levelClose();
+            check( memoryNow == memory && cacheSize() == cache, "the memory after a level", int( memoryNow - memory ), int( cacheSize() - cache ) );
+            show();
+            check( !memcmp( street, out, sizeof out ), "the town after a level", time );
+            worldRose( choice );
+            check( !worldRise(), "one level", h.level );
+            if ( time )
+                h.able[0] = able[0], h.able[1] = able[1];
+        }
+        h.level = before.level;
         h.experience = before.experience;
         for ( int & r : w.have )
             r = 50000;

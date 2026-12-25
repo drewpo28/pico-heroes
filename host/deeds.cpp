@@ -26,7 +26,7 @@ namespace
 {
     uint8_t out[OUT_W * OUT_H], before[sizeof out], map0[sizeof out], band[GAME_W * BAND_H];
     std::string where;
-    int bad;
+    int bad, beaten;
     uint32_t r = 1;
     int roll( const int m )
     {
@@ -416,6 +416,49 @@ namespace
         h.army[0] = { 0, 1000 };
         for ( int & n : all().have )
             n = 100000;
+    }
+
+    /* a guarded dwelling: he is beaten, and those in the first cells fell; the next one is told who is left and fights with them */
+    void homes()
+    {
+        const Map & m = map();
+        for ( int i = 0; i < m.things; ++i ) {
+            const Thing & t = m.thing[i];
+            const int id = m.kind[t.kind].id;
+            if ( t.z == NOWHERE || ( id != 17 && id != 20 ) || t.owner == world().player )
+                continue;
+            ready();
+            hear( id );
+            worldPostLeave();
+            const Hero kept = me();
+            if ( !go( t ) )
+                continue;
+            fights(); /* those who watch the place */
+            hear( id );
+            const Battle * const b = worldBattle();
+            if ( !b || b->thing != i )
+                continue;
+            Force half[ARMY], who[ARMY];
+            for ( Force & f : half )
+                f = { NOBODY, 0 };
+            half[3] = { b->army[1][0].who, 7 };
+            const int now = world().now;
+            worldFought( BATTLE_LOST, half, half, 0 );
+            World & v = all();
+            memmove( v.list + now + 1, v.list + now, sizeof( Hero ) * ( MOST_HEROES - 1 - now ) );
+            v.list[now] = kept;
+            ++v.heroes;
+            v.now = now;
+            hear( id );
+            if ( !go( t ) )
+                continue;
+            check( worldAsks( a->pictures, q ) && strstr( q.text, worldCreature( half[3].who ).plural ) && strchr( q.text, '7' ), "who is left in the dwelling", id, half[3].who );
+            worldAnswer( 0 );
+            check( fights( who ) == 1 && soldiers( who ) == 7, "those left in the dwelling", id, soldiers( who ) );
+            hear( id );
+            ++beaten;
+        }
+        printf( "%d dwellings with guards who won once\n", beaten );
     }
 
     void deeds()
@@ -859,6 +902,7 @@ int main( int argc, char ** argv )
     deeds();
     borders( true );
     treasure();
+    homes();
     printf( "said:" );
     for ( const auto & n : asked )
         printf( " %d:%d", n.first, n.second );
