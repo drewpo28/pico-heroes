@@ -172,6 +172,13 @@ PSRAM; it could be a constant in flash.
     sprites written, the same map right again (hw-confirmed 2026-12-23, DV). At that start the
     USB mouse and keyboard did not work, at the next they did; likely the index's erase, with
     interrupts off, while they were being found. The input now starts after it: NOT hw-tested.
+    Stalls of seconds with the sound broken, told by the user, were the store's erases: from the log of a game (DV, 2026-12-25)
+    0.32 s for a block of 64 KB, 1 ms for a sprite written; 32 blocks and 1401 sprites at the start of a battle, 11.5 s, and the sound
+    ran dry as often as blocks were erased (14 for 13, 32 for 32, 7 for 7). In the next game, the store full and nothing erased, it never
+    did after the start (hw-confirmed 2026-12-25, DV). So all that is not blank is erased at the start now, once, half a minute at most,
+    with a notice; in the game sprites are only written. NOT hw-tested.
+    Small sprites for the swap file took 2 ms each (514 in one go); those next to each other in the file are written together now,
+    32 KB at a time. NOT hw-tested. What is left of a battle's start is the decoding, and packing the sprites, 0.25 s.
   - The FPS figure counts pictures shown: 4 on a still map (its animation's step is 250 ms),
     200 with the mouse moving (only the cursor's square is drawn). It tells the speed only with
     the CPU near 100%.

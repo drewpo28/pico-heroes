@@ -6,6 +6,10 @@
  * entry goes in after its sprite is there and read back right, so a power cut costs the
  * sprite being written. When it is full the rest goes to the swap file as before.
  *
+ * A block of 64 KB takes 0.3 s to erase, and the sound stands still in it (core 1 must not
+ * read the PSRAM). So all that is not blank is erased at the start, once, with a notice;
+ * in the game sprites are only written, about 1 ms each.
+ *
  * Another firmware run on the board in between may write into the middle and leave the
  * entries (pico-heroes2 by itself has its store at 0x380000, over this one; the other way
  * round hw-confirmed 2026-12-23, DV). So the start looks at one sprite in every 64 KB and
@@ -17,6 +21,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "h2display.h"
 #include "h2flash.h"
 #include "h2pager.h"
 #include "h2store.h"
@@ -52,7 +57,7 @@ namespace
     bool on;
     uint32_t entries;
     uint32_t end;    /* the next sprite's place, from STORE_AT */
-    uint32_t erased; /* blank from `end` up to here */
+    uint32_t erased; /* blank from `end` up to here: after the start all, or up to a bad block */
     uint32_t foundN;
     uint32_t putN;
     uint32_t wrongN; /* not what their entries say */
@@ -141,6 +146,28 @@ namespace
         return nullptr;
     }
 
+    /* what is not blank from `erased` on; it ends early at a block that does not erase */
+    void eraseRest( const uint32_t size )
+    {
+        uint32_t todo = 0, done = 0;
+        for ( uint32_t at = erased; at < size; at += BLOCK )
+            todo += !blank( at, at + BLOCK );
+        const uint64_t t0 = time_us_64();
+        for ( ; erased < size; erased += BLOCK ) {
+            if ( blank( erased, erased + BLOCK ) )
+                continue;
+            char s[40];
+            snprintf( s, sizeof s, "Preparing the flash: %u%%", static_cast<unsigned>( done++ * 100 / todo ) );
+            h2displayNotice( s, "Once only. It takes up to half a minute." );
+            if ( !eraseBlock( erased ) )
+                break;
+        }
+        if ( todo ) {
+            h2displayNotice( nullptr, nullptr );
+            printf( "h2store: %u blocks erased in %u ms\n", static_cast<unsigned>( done ), static_cast<unsigned>( ( time_us_64() - t0 ) / 1000 ) );
+        }
+    }
+
     void off( const char * why )
     {
         printf( "h2store: off: %s\n", why );
@@ -218,6 +245,7 @@ void h2storeStart()
         end = ( static_cast<uint32_t>( reinterpret_cast<const uint8_t *>( p ) - base ) + 15 ) & ~15u;
         break;
     }
+    eraseRest( size );
     on = true;
     h2storeReport();
 }
@@ -241,16 +269,9 @@ uint8_t * h2storePut( const uint8_t * px, const uint32_t n )
     hash( px, n, h1, h2 );
     if ( uint8_t * p = find( px, h1, h2, n ) )
         return p;
-    if ( entries >= ENTRIES || end + n > STORE_END - STORE_AT )
+    if ( entries >= ENTRIES || end + n > erased )
         return nullptr;
     const uint64_t t0 = time_us_64();
-    while ( erased < end + n ) {
-        if ( !eraseBlock( erased ) ) {
-            off( "a block does not erase" );
-            return nullptr;
-        }
-        erased += BLOCK;
-    }
     const Entry e = { h1, h2, end, n };
     if ( !program( end, px, n ) || !program( entries * sizeof( Entry ), reinterpret_cast<const uint8_t *>( &e ), sizeof e ) ) {
         off( "it does not take what is written" );

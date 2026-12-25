@@ -212,6 +212,34 @@ namespace
         swapUs += time_us_64() - t0;
     }
 
+    /* Small sprites go out by the hundred, 2 ms each by itself: those whose places in the
+     * file follow one another are written at once. Emptied before evictBatch() is over. */
+    constexpr uint32_t PILE = 32u << 10;
+    H2_PSRAM_BSS uint8_t pile[PILE] __attribute__( ( aligned( 4 ) ) );
+    uint32_t pileAt;
+    uint32_t pileN;
+
+    void pileOut()
+    {
+        if ( pileN )
+            swapIo( pileAt, pile, pileN, true );
+        pileN = 0;
+    }
+
+    void swapWrite( const uint32_t off, uint8_t * p, const uint32_t n )
+    {
+        if ( pileN && ( pileAt + pileN != off || pileN + n > PILE ) )
+            pileOut();
+        if ( n > PILE ) {
+            swapIo( off, p, n, true );
+            return;
+        }
+        if ( !pileN )
+            pileAt = off;
+        memcpy( pile + pileN, p, n );
+        pileN += n;
+    }
+
     bool swapOpen()
     {
         FRESULT r = f_open( &swapFile, SWAP_NAME, FA_READ | FA_WRITE | FA_OPEN_ALWAYS );
@@ -343,7 +371,7 @@ namespace
         }
         if ( e.dirty ) {
             /* whole sectors (the slot is): FatFs would read and rewrite a partial tail */
-            swapIo( e.disk - 1, d.get(), swapSize( e.size ), true );
+            swapWrite( e.disk - 1, d.get(), swapSize( e.size ) );
             outB += e.size;
             ++outN;
             e.dirty = false;
@@ -374,6 +402,7 @@ namespace
             freed += blkSz( e.size );
             evict( e );
         }
+        pileOut();
         return freed;
     }
 

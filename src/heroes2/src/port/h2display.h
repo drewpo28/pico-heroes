@@ -22,6 +22,9 @@ bool h2displayIcon();
 void h2displaySetBrightness( int level );
 int h2displayBrightness();
 
+/* Two lines on a black screen before the engine draws; nullptr: black again */
+void h2displayNotice( const char * what, const char * more );
+
 void h2osdShow( bool on ); /* the bar with the figures (h2bar.h), F12 */
 const uint8_t * h2picture( int x, int y ); /* for compose.cpp: what is on the screen */
 

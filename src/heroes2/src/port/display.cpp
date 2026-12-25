@@ -16,9 +16,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 
 #include "frank/platform.h"
 #include "frank/video.h"
+#include "font5x7.h"
 #include "h2bar.h"
 #include "h2compose.h"
 #include "h2display.h"
@@ -243,6 +245,28 @@ bool h2displayStart()
     frank_launch_core1( core1 );
     printf( "h2: picture %dx%d, %s\n", W, H, frank_video_backend() );
     return true;
+}
+
+void h2displayNotice( const char * what, const char * more )
+{
+    H2_PSRAM_BSS static uint8_t rgb[256 * 3];
+    memset( rgb, 0, sizeof rgb );
+    memset( frame, 0, sizeof frame );
+    if ( what ) {
+        static const uint8_t colours[6] = { 255, 210, 90, 200, 200, 200 };
+        memcpy( rgb + 3, colours, sizeof colours );
+        int line = 0;
+        for ( const char * s : { what, more } ) {
+            ++line;
+            int x = ( W - static_cast<int>( strlen( s ) ) * 12 ) / 2;
+            for ( ; *s && x >= 0 && x + 12 <= W; ++s, x += 12 )
+                for ( int r = 0; r < 14; ++r )
+                    for ( int c = 0; c < 10; ++c )
+                        if ( font5x7[glyph( *s )][r / 2] & ( 0x10 >> ( c / 2 ) ) )
+                            frame[( H / 2 - 48 + line * 28 + r ) * W + x + c] = static_cast<uint8_t>( line );
+        }
+    }
+    frank_video_set_palette( rgb, 3 );
 }
 
 void h2displayBusy( const bool on )
