@@ -15,6 +15,7 @@
 #include "../src/heroes3/core/save.h"
 #include "../src/heroes3/core/scene.h"
 #include "platform.h"
+#include "ways.h"
 #include "zlib.h"
 
 using namespace h3;
@@ -124,6 +125,7 @@ namespace
     }
 
     double longest, spent;
+    Ways ways;
     int shares, walks;
     void settle( const Archives & a ) /* whatever is asked is answered */
     {
@@ -144,6 +146,7 @@ namespace
     {
         static Ask q;
         static Stall stall;
+        ways.give();
         worldEndTurn();
         for ( int i = 0; worldTurning(); ++i ) {
             if ( i > 400000 )
@@ -170,6 +173,7 @@ namespace
                 defend( *b );
         }
         settle( a );
+        ways.check();
         return true;
     }
 
@@ -410,6 +414,8 @@ int main( int argc, char ** argv )
     }
     if ( worldEnding() == GOES_ON && worldCalm() )
         covers( a );
+    bad += ways.bad;
+    printf( "ways: %d given, %d kept, %d shut\n", ways.set, ways.kept, ways.shut );
     printf( "%d wrong\n", bad );
     return bad != 0;
 }

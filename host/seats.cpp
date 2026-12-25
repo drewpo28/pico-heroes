@@ -14,6 +14,7 @@
 #include "../src/heroes3/core/save.h"
 #include "../src/heroes3/core/scene.h"
 #include "platform.h"
+#include "ways.h"
 #include "zlib.h"
 
 using namespace h3;
@@ -21,6 +22,7 @@ using namespace h3;
 namespace
 {
     Archives a;
+    Ways ways;
     std::string file;
     MapHead head;
     Seats seats;
@@ -476,6 +478,8 @@ namespace
             walks();
         worldJudge();
         settle();
+        for ( int i = 0; i < 8 && !worldCalm() && worldEnding() == GOES_ON; ++i ) /* an answer may have begun a battle */
+            fights(), settle();
         if ( worldEnding() != GOES_ON )
             return false;
         order();
@@ -497,6 +501,7 @@ namespace
                 given[p][who][what] += sum, ++gifts;
         }
         left[who].gold = world().have[GOLD];
+        ways.give();
         worldEndTurn();
         for ( int i = 0; worldTurning(); ++i ) {
             if ( i > 400000 )
@@ -546,6 +551,7 @@ namespace
                 for ( const int r : from )
                     check( !r, "a gift nobody told of", player, r );
         }
+        ways.check();
         order();
         back();
         replay();
@@ -642,6 +648,8 @@ int main( int argc, char ** argv )
     printf( "%d persons, day %d, ending %d, handed %d, mornings %d, duels %d (won %d), attacked by computers %d; %d choices\n", setupPersons( setup ), day + 1, worldEnding(), handed, mornings, duels, wonDuels, defended,
             choices );
     printf( "%d replays of %d walks, %d things turned back, the longest %d s\n", replays, replayed, turnedBack, pastFrames / 25 );
+    bad += ways.bad;
+    printf( "ways: %d given, %d kept, %d shut\n", ways.set, ways.kept, ways.shut );
     printf( "%d gifts, told of %d times\n%d wrong\n", gifts, told, bad );
     return bad != 0;
 }

@@ -2110,13 +2110,29 @@ namespace h3
             h.walking = false;
             h.done = 0;
         }
-        void pack( Kept & to, const Hero & h )
+        /* a person's hero keeps where he was going, not the way there: it is found anew, sameWay() */
+        constexpr int GOES = 0x5741; /* in .at: .steps is the place */
+        void pack( Kept & to, const Hero & h, const int owner )
         {
             packHero( to.hero, h );
+            const bool goes = human( owner ) && h.z != NOWHERE && h.at < h.steps;
+            const Step last = goes ? h.path[h.steps - 1] : Step{};
+            const decltype( h.steps ) place = last.y << 8 | last.x;
+            const decltype( h.at ) mark = goes ? GOES : 0;
+            memcpy( to.hero + WAY, &place, sizeof place );
+            memcpy( to.hero + WAY + offsetof( Hero, at ) - BEHIND, &mark, sizeof mark );
         }
         void unpack( Hero & h, const Kept & from )
         {
             unpackHero( h, from.hero );
+            decltype( h.steps ) place;
+            decltype( h.at ) mark;
+            memcpy( &place, from.hero + WAY, sizeof place );
+            memcpy( &mark, from.hero + WAY + offsetof( Hero, at ) - BEHIND, sizeof mark );
+            if ( mark == GOES && ( place & 255 ) < m->size && place >> 8 >= 0 && place >> 8 < m->size ) {
+                h.steps = 1;
+                h.path[0] = { static_cast<uint8_t>( place & 255 ), static_cast<uint8_t>( place >> 8 & 255 ), UNFOUND, 0 };
+            }
         }
         /* a hero's thing is where he is; his own one from the map, or one of those the map has to spare */
         void stand( uint16_t & thing, const Hero & h, const int owner )
@@ -2151,7 +2167,7 @@ namespace h3
         {
             for ( Kept & k : kept )
                 if ( k.player == 255 ) {
-                    pack( k, h );
+                    pack( k, h, owner );
                     stand( thing, h, owner );
                     k.thing = thing;
                     k.player = static_cast<uint8_t>( owner );
@@ -2234,7 +2250,7 @@ namespace h3
         {
             for ( Kept & k : kept )
                 if ( k.player < 8 && k.thing == i )
-                    pack( k, rival );
+                    pack( k, rival, k.player );
         }
 
         /* who stands there and does not let the hero in; not wild creatures, not a town. false: nobody */
@@ -5733,6 +5749,8 @@ namespace h3
 
     void worldGo()
     {
+        if ( plays && someone() && !me().walking && me().at < me().steps && me().path[me().at].dir == UNFOUND )
+            sameWay();
         if ( plays && someone() && !me().walking && me().at < me().steps ) {
             me().walking = true;
             me().done = 0;
@@ -5893,6 +5911,7 @@ namespace h3
             if ( playing( p ) )
                 return othersBegin();
         newDay();
+        makeGround();
         worldMorning();
     }
 
@@ -6328,7 +6347,7 @@ namespace h3
                 of->offered[slot] = true;
             else { /* till the new week, or till his player calls him: heroIn() */
                 to.z = NOWHERE;
-                pack( *room, to );
+                pack( *room, to, NO_PLAYER );
                 room->thing = NO_EXTRA;
                 room->player = static_cast<uint8_t>( 8 + owner );
             }

@@ -752,10 +752,12 @@ namespace h3
         void drawPath( const Band & b )
         {
             const World & w = world();
-            if ( shrinking || !arrows || arrows->frames < 50 || !worldPlays() || w.hero().z != camZ )
+            if ( shrinking || !arrows || arrows->frames < 50 || !worldPlays() || worldTurning() || w.hero().z != camZ )
                 return;
             for ( int i = w.hero().at; i < w.hero().steps; ++i ) {
                 const Step & s = w.hero().path[i];
+                if ( s.dir == UNFOUND )
+                    continue;
                 const int x = s.x * 32 - camX + MAP_X, y = s.y * 32 - camY + MAP_Y;
                 if ( x >= b.x + b.w || y >= b.y + b.h || x + 32 <= b.x || y + 32 <= b.y )
                     continue;

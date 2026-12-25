@@ -418,18 +418,16 @@ namespace
     {
         static uint16_t been; /* the kinds loaded since the start: the first time takes longer */
         const h3::Town & t = h3::worldTown( number );
-        if ( inTown >= 0 ) {
-            cursor = nullptr;
-            inTown = -1;
-            h3::townClose();
-            screenPalette( h3::palette );
-        }
         cursor = nullptr;
         show();
         if ( !( been >> t.type & 1 ) ) {
             char s[64];
             snprintf( s, sizeof s, "Entering %s...", t.name );
             notice( s );
+        }
+        if ( inTown >= 0 ) { /* its picture stays with its palette till the other one is there: showNew() changes both */
+            inTown = -1;
+            h3::townClose();
         }
         const uint64_t from = time_us_64();
         const bool ok = h3::townOpen( archives, number );

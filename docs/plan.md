@@ -535,6 +535,10 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       "Replay Opponent Turn" (`src/heroes3/core/past.inc`; VCMI's button only closes the menu): the others' heroes walk once more what they walked since the player's own turn, where he knows the map; what they took or
       won is there again till they come to it. Only a picture: `h3seats` compares the game before and after. As in the original it is for several persons at the board; against the computer alone it is
       grey. Any key or click ends it. It is not in the saved games: grey after a loading. A 34 KB record in PSRAM, 4096 steps. hw-confirmed 2026-12-25 (DV): grey till another one has moved, two computers seen walking, ended by Esc and seen again; another person's steps and a thing turned back were not caught in a picture.
+      Mended after the user's play on DV, 2026-12-25, the three NOT hw-tested yet: from one town to another the old picture lost its palette for a frame (now both change at once); a guild above the
+      first level said "no memory", for `tpmage.pcx` lay packed and unpacked at once, 2.5 MB (a picture is inflated in pieces of 24 KB now, a deep one kept in 15 bits a pixel; all 4809 pictures are
+      byte for byte the same on the PC); a hero's way was wiped at the turn's end (now it stays and is counted anew next day; where the board changes hands or a game with several persons is loaded, the waiting heroes keep only
+      where they go, in 8 bytes that lay idle, so the saved games are the same; `host/ways.h` tests it in `h3rivals` and `h3seats`).
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
       On the PC: every window of a question is opened, drawn, answered and compared (`asks` in `host/hold.h`); samples of 7 to 18 maps for each program, 30 battles, `h3rivals` a week on all 159 maps:
       nothing wrong; the programs with the new windows under the sanitizers. The loading picture takes 3.5 MB at most while it is made.

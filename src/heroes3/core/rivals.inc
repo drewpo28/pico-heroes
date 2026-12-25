@@ -1029,10 +1029,10 @@ namespace h3
                         }
                 if ( dawns )
                     newDay();
+                makeGround(); /* his heroes are no things any more: the ways are looked for in the morning */
                 handed = another || several();
                 if ( !handed )
                     worldMorning();
-                makeGround();
                 sameWay();
                 ++changes;
                 return;
@@ -1050,7 +1050,7 @@ namespace h3
         void othersBegin()
         {
             hush();
-            clearPath();
+            scenePath(); /* his way is kept for tomorrow, but not seen while the others play */
             pastBegin();
             turning = true;
             turn = person.player;
@@ -1058,10 +1058,8 @@ namespace h3
                 memset( casts, 0, sizeof casts );
             if ( w->day % 7 == 0 )
                 noSea = wantsBoat = noPort = 0;
-            for ( int i = 0; i < person.heroes; ++i ) {
-                person.list[i].steps = person.list[i].at = 0;
+            for ( int i = 0; i < person.heroes; ++i )
                 stand( standsAs[0][i], person.list[i], person.player );
-            }
             nextOne();
         }
         void othersStep( const uint32_t ms )

@@ -2,6 +2,7 @@
  * pico-heroes3 - LOD archives.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include <algorithm>
 #include <cstring>
 #include <strings.h>
 
@@ -119,6 +120,101 @@ namespace h3
     {
         const int i = find( name );
         return i >= 0 && !_dir[i].packed && n <= _dir[i].size && fileRead( _file, _dir[i].offset, to, n );
+    }
+
+    bool Lod::pour( const char * name, void * const with, bool ( *const to )( void *, const uint8_t *, uint32_t ) ) const
+    {
+        const int i = find( name );
+        if ( i < 0 ) {
+            lastError = "not in the archive";
+            return false;
+        }
+        const Entry & e = _dir[i];
+        constexpr uint32_t WINDOW = 32768, STATE = 12288; /* zlib's; its state is in the fast memory, but for the time of a reading */
+        uint8_t * const block = static_cast<uint8_t *>( bigAlloc( 2 * PIECE + WINDOW + STATE ) );
+        if ( !block ) {
+            lastError = "no memory";
+            return false;
+        }
+        uint8_t * const out = block + PIECE;
+        struct Room
+        {
+            uint8_t * window;
+            void * state;
+            uint32_t bytes;
+        } room = { block + 2 * PIECE, nullptr, 0 };
+        z_stream z;
+        memset( &z, 0, sizeof z );
+        z.opaque = &room;
+        z.zalloc = []( void * const with, const uInt items, const uInt size ) -> void * {
+            Room & r = *static_cast<Room *>( with );
+            if ( items * size == WINDOW )
+                return r.window;
+            r.bytes = items * size;
+            return r.state = r.bytes > STATE ? nullptr : scratch( r.bytes );
+        };
+        z.zfree = []( void *, void * ) {};
+        bool ok = !e.packed || inflateInit2( &z, 15 ) == Z_OK;
+        if ( !ok )
+            lastError = "no memory for zlib";
+        const bool begun = ok && e.packed;
+        const uint32_t stored = e.packed ? e.packed : e.size;
+        uint32_t read = 0, had = 0;
+        const auto next = [&]() -> uint32_t { /* from the card */
+            const uint32_t n = std::min( PIECE, stored - read );
+            const uint64_t t = nowUs();
+            uint8_t * const aside = room.window + WINDOW;
+            if ( room.state )
+                memcpy( aside, room.state, room.bytes );
+            if ( n && !fileRead( _file, e.offset + read, block, n ) ) {
+                lastError = "card read failed";
+                return 0;
+            }
+            if ( room.state )
+                memcpy( room.state, aside, room.bytes );
+            stats.readUs += nowUs() - t;
+            stats.readBytes += n;
+            read += n;
+            alive();
+            return n;
+        };
+        while ( ok && had < e.size ) {
+            if ( !e.packed ) {
+                const uint32_t n = next();
+                ok = n && to( with, block, n );
+                had += n;
+                continue;
+            }
+            const uint32_t want = std::min( PIECE, e.size - had );
+            z.next_out = out;
+            z.avail_out = want;
+            while ( ok && z.avail_out ) {
+                if ( !z.avail_in ) {
+                    z.next_in = block;
+                    z.avail_in = next();
+                    ok = z.avail_in;
+                    if ( !ok ) {
+                        if ( read == stored )
+                            lastError = "bad zlib data";
+                        break;
+                    }
+                }
+                const uint64_t t = nowUs();
+                const int r = inflate( &z, Z_NO_FLUSH );
+                stats.inflateUs += nowUs() - t;
+                if ( r != Z_OK && !( r == Z_STREAM_END && !z.avail_out && had + want == e.size ) ) {
+                    lastError = "bad zlib data";
+                    ok = false;
+                }
+            }
+            stats.inflatedBytes += want;
+            had += want;
+            ok = ok && to( with, out, want );
+        }
+        if ( begun )
+            inflateEnd( &z );
+        bigFree( block );
+        return ok;
     }
 
     uint8_t * Lod::load( const char * name, uint32_t & size ) const

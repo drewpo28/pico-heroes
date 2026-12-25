@@ -29,6 +29,7 @@ namespace h3
         uint8_t x, y, dir;
         uint8_t turn; /* 0: today */
     };
+    constexpr uint8_t UNFOUND = 255; /* .dir: only where he goes is known, the way is found when he is chosen or sent */
 
     constexpr uint8_t NOWHERE = 255;
     struct Hero

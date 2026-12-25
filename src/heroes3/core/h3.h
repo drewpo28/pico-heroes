@@ -58,6 +58,10 @@ namespace h3
             return find( name ) >= 0;
         }
         uint8_t * load( const char * name, uint32_t & size ) const; /* bigFree() it */
+        /* the same in pieces of PIECE bytes, but for the last one: neither what is packed nor what comes out lies in the memory
+         * at once. to: false stops it, and false comes back */
+        static constexpr uint32_t PIECE = 24576;
+        bool pour( const char * name, void * with, bool ( *to )( void * with, const uint8_t * p, uint32_t n ) ) const;
         int find( const char * name ) const; /* its number, -1: no such */
         bool begin( const char * name, void * to, uint32_t n ) const; /* only the first bytes, of one that lies unpacked */
         uint32_t count() const
@@ -167,9 +171,11 @@ namespace h3
     {
         int w = 0, h = 0;
         uint8_t * px = nullptr;
-        uint8_t * raw = nullptr;
+        uint8_t * raw = nullptr; /* till remap(): deep: 15 bits a pixel, else 8 and the palette behind them */
+        uint32_t size = 0, got = 0; /* of the file */
         bool deep = false, holes = false; /* holes: its cyan is not drawn */
         bool load( const Lod & lod, const char * name, bool withHoles = false );
+        bool piece( const uint8_t * p, uint32_t n );
         void remap();
         void drop();
         void draw( const Band & b, int x, int y ) const;

@@ -790,34 +790,18 @@ namespace h3
     {
         drop();
         holes = withHoles;
-        uint32_t size = 0;
-        raw = lod.load( name, size );
-        if ( !raw )
-            return false;
-        w = static_cast<int>( le32( raw + 4 ) );
-        h = static_cast<int>( le32( raw + 8 ) );
-        const uint32_t n = static_cast<uint32_t>( w * h );
-        deep = le32( raw ) != n;
-        if ( size < 12 + ( deep ? n * 3 : n + 768 ) ) {
-            lastError = "bad PCX";
+        size = got = 0;
+        if ( !lod.pour( name, this, []( void * const to, const uint8_t * p, const uint32_t n ) { return static_cast<Image *>( to )->piece( p, n ); } ) || got != size ) {
+            if ( size && got != size )
+                lastError = "bad PCX";
             drop();
             return false;
         }
-        const uint8_t * p = raw + 12;
-        if ( deep )
-            for ( uint32_t i = 0; i < n; ) { /* the neighbours are often alike, and the counters are in PSRAM */
-                const uint32_t v = ( p[0] | p[1] << 8 | p[2] << 16 ) & 0xF8F8F8;
-                const uint8_t * const first = p;
-                uint32_t run = 0;
-                do
-                    ++run, p += 3;
-                while ( i + run < n && ( ( p[0] | p[1] << 8 | p[2] << 16 ) & 0xF8F8F8 ) == v );
-                paletteCount( first[2], first[1], first[0], run );
-                i += run;
-            }
-        else {
+        const uint32_t n = static_cast<uint32_t>( w * h );
+        if ( !deep ) {
             static uint32_t used[256] H3_COLD;
-            livery( raw + 12 + n );
+            const uint8_t * const p = raw;
+            livery( raw + n );
             memset( used, 0, sizeof used );
             for ( uint32_t i = 0; i < n; ++i )
                 ++used[p[i]];
@@ -829,20 +813,61 @@ namespace h3
         return true;
     }
 
+    /* one of 24 bits is kept in 15: neither the counting nor the search for the nearest colour looks at more */
+    bool Image::piece( const uint8_t * p, uint32_t n )
+    {
+        if ( !raw ) { /* the first one */
+            if ( n < 12 )
+                return false;
+            w = static_cast<int>( le32( p + 4 ) );
+            h = static_cast<int>( le32( p + 8 ) );
+            const uint32_t all = static_cast<uint32_t>( w * h );
+            deep = le32( p ) != all;
+            size = deep ? all * 3 : all + 768;
+            got = 0;
+            raw = w > 0 && h > 0 && w <= 4096 && h <= 4096 ? static_cast<uint8_t *>( bigAlloc( deep ? all * 2 : size ) ) : nullptr;
+            if ( !raw ) {
+                lastError = "no memory for a picture";
+                return false;
+            }
+            p += 12;
+            n -= 12;
+        }
+        n = std::min( n, size - got ); /* some have more behind them */
+        if ( !deep )
+            memcpy( raw + got, p, n );
+        else { /* PIECE is made of threes, and so is the header */
+            uint16_t * to = reinterpret_cast<uint16_t *>( raw ) + got / 3;
+            for ( const uint8_t * const end = p + n / 3 * 3; p < end; ) { /* the neighbours are often alike, and the counters are in PSRAM */
+                const uint8_t * const first = p;
+                const uint32_t v = ( p[0] | p[1] << 8 | p[2] << 16 ) & 0xF8F8F8;
+                const uint16_t is = static_cast<uint16_t>( ( p[2] >> 3 ) << 10 | ( p[1] >> 3 ) << 5 | p[0] >> 3 );
+                uint32_t run = 0;
+                do
+                    ++run, p += 3, *to++ = is;
+                while ( p < end && ( ( p[0] | p[1] << 8 | p[2] << 16 ) & 0xF8F8F8 ) == v );
+                paletteCount( first[2], first[1], first[0], run );
+            }
+        }
+        got += n;
+        return true;
+    }
+
     void Image::remap()
     {
         if ( !raw )
             return;
         const uint32_t n = static_cast<uint32_t>( w * h );
-        const uint8_t * p = raw + 12;
+        const uint8_t * p = raw;
         px = static_cast<uint8_t *>( bigAlloc( n ) );
         if ( px && deep ) {
             uint32_t was = ~0u;
             uint8_t is = 0;
-            for ( uint32_t i = 0; i < n; ++i, p += 3 ) {
-                const uint32_t v = ( p[0] | p[1] << 8 | p[2] << 16 ) & 0xF8F8F8;
+            const uint16_t * const from = reinterpret_cast<const uint16_t *>( raw );
+            for ( uint32_t i = 0; i < n; ++i ) {
+                const uint32_t v = from[i];
                 if ( v != was )
-                    is = paletteQuick( p[2], p[1], p[0] );
+                    is = paletteQuick( v >> 10 << 3, ( v >> 5 & 31 ) << 3, ( v & 31 ) << 3 );
                 was = v;
                 px[i] = is;
                 if ( !( i & 16383 ) )
