@@ -44,6 +44,11 @@ void inputPoll( const bool menu )
     static uint64_t last;
     const uint64_t now = time_us_64();
     const float s = std::min<uint64_t>( now - last, 100000 ) / 1000000.0f;
+    /* what was pressed while something was loading was not meant for the window that came of it: the second click on
+       a town opened its guild. Some reports are still in the mouse then */
+    static uint64_t deafTill;
+    if ( now - last > 150000 )
+        deafTill = now + 60000;
     last = now;
     const int wasX = input.x, wasY = input.y;
     input.keyCount = 0;
@@ -152,4 +157,8 @@ void inputPoll( const bool menu )
     input.ask = asks && !input.asks;
     input.asks = asks;
     input.moved = input.x != wasX || input.y != wasY;
+    if ( now < deafTill ) {
+        input.click = input.ask = false;
+        input.keyCount = input.wheel = 0;
+    }
 }
