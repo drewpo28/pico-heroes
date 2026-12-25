@@ -183,7 +183,7 @@ h2speed h2speedDefault()
 
 bool h2speedCanKeep()
 {
-    return PICO_FLASH_SIZE_BYTES >= AT + FLASH_SECTOR_SIZE && frank_flash_size() >= AT + FLASH_SECTOR_SIZE
+    return h2flashSize() >= AT + FLASH_SECTOR_SIZE
            && ( record->magic == MAGIC || record->magic == UNSET );
 }
 

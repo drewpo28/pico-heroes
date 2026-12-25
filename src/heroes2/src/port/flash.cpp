@@ -11,6 +11,7 @@
 
 #include <cstring>
 
+#include "frank/flash.h"
 #include "h2display.h"
 #include "hardware/flash.h"
 #include "hardware/regs/addressmap.h"
@@ -36,6 +37,19 @@ static void __no_inline_not_in_flash_func( flashOp )( const uint32_t offset, con
     __dsb();
     __isb();
     restore_interrupts( irq );
+}
+
+uint32_t h2flashSize()
+{
+    static uint32_t size;
+    if ( !size ) {
+        size = frank_flash_size(); /* the chip's own word at the start; if it gave none, the build's 16 MB */
+        /* a smaller chip shows its beginning again behind its end: the first image, never blank */
+        const uint8_t * const flash = reinterpret_cast<const uint8_t *>( XIP_BASE );
+        while ( size > ( 2u << 20 ) && !memcmp( flash, flash + size / 2, 4096 ) )
+            size /= 2;
+    }
+    return size;
 }
 
 void h2flashWrite( const uint32_t offset, const uint8_t * data, const uint32_t n )

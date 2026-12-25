@@ -1,7 +1,7 @@
 /*
  * pico-heroes2 - small sprites kept in the flash: see h2store.h.
  *
- * The flash from STORE_AT to STORE_END: 128 KB of 16-byte entries (the first is the
+ * The flash from STORE_AT to 64 KB before its end (a chip of 4 MB has no room for it): 128 KB of 16-byte entries (the first is the
  * header), then the sprites one after another, 16-byte aligned. Only appended to: the
  * entry goes in after its sprite is there and read back right, so a power cut costs the
  * sprite being written. When it is full the rest goes to the swap file as before.
@@ -34,7 +34,7 @@ extern "C" const uint8_t __flash_binary_end[];
 namespace
 {
     constexpr uint32_t STORE_AT = 0x400000; /* HoMM2's image is below, up to here (../../ld): 2.9 of 3.5 MB */
-    constexpr uint32_t STORE_END = 0xFF0000; /* the last 64 KB may be a Bluetooth stack's, settings, ... */
+    constexpr uint32_t RESERVE = 65536; /* the flash's end: a Bluetooth stack's, settings, ... */
     constexpr uint32_t BLOCK = 65536;
     constexpr uint32_t INDEX = 2 * BLOCK;
     constexpr uint32_t ENTRIES = INDEX / 16;
@@ -54,6 +54,7 @@ namespace
     const uint8_t * const base = reinterpret_cast<const uint8_t *>( XIP_BASE + STORE_AT );
     const Entry * const index_ = reinterpret_cast<const Entry *>( XIP_BASE + STORE_AT );
     H2_PSRAM_BSS uint16_t table[2 * ENTRIES]; /* open addressing, by h1; 0: free (entry 0 is the header) */
+    uint32_t room; /* bytes from STORE_AT, by the chip on this board */
     bool on;
     uint32_t entries;
     uint32_t end;    /* the next sprite's place, from STORE_AT */
@@ -199,8 +200,10 @@ namespace
 
 void h2storeStart()
 {
-    const uint32_t size = STORE_END - STORE_AT;
-    if ( PICO_FLASH_SIZE_BYTES < STORE_END || reinterpret_cast<uintptr_t>( __flash_binary_end ) > reinterpret_cast<uintptr_t>( base ) ) {
+    const uint32_t flash = h2flashSize();
+    room = flash >= STORE_AT + 2 * INDEX + RESERVE ? flash - RESERVE - STORE_AT : 0;
+    const uint32_t size = room;
+    if ( !room || reinterpret_cast<uintptr_t>( __flash_binary_end ) > reinterpret_cast<uintptr_t>( base ) ) {
         off( "no room in this flash" );
         return;
     }
@@ -286,12 +289,12 @@ uint8_t * h2storePut( const uint8_t * px, const uint32_t n )
 
 bool h2storeOwns( const void * p )
 {
-    return static_cast<const uint8_t *>( p ) >= base && static_cast<const uint8_t *>( p ) < base + ( STORE_END - STORE_AT );
+    return static_cast<const uint8_t *>( p ) >= base && static_cast<const uint8_t *>( p ) < base + room;
 }
 
 void h2storeReport()
 {
     printf( "h2store: %s, %u sprites, %u of %u KB; found %u, wrong %u, written %u in %u ms, %u blocks erased\n", on ? "on" : "off",
-            static_cast<unsigned>( entries ? entries - 1 : 0 ), static_cast<unsigned>( end / 1024 ), static_cast<unsigned>( ( STORE_END - STORE_AT ) / 1024 ),
+            static_cast<unsigned>( entries ? entries - 1 : 0 ), static_cast<unsigned>( end / 1024 ), static_cast<unsigned>( room / 1024 ),
             static_cast<unsigned>( foundN ), static_cast<unsigned>( wrongN ), static_cast<unsigned>( putN ), static_cast<unsigned>( putUs / 1000 ), static_cast<unsigned>( eraseN ) );
 }

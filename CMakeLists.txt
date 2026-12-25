@@ -20,6 +20,10 @@ set(PICO_CXX_ENABLE_EXCEPTIONS 1)   # HoMM2's engine throws and uses dynamic_cas
 set(PICO_CXX_ENABLE_RTTI 1)
 pico_sdk_init()
 
+# A socket takes modules with 4 MB of flash and with 16: what there is is asked of the chip at the start
+# (h2flashSize()). The board file's 4 MB of M1 would make the SDK stop at a write beyond them.
+add_compile_definitions(PICO_FLASH_SIZE_BYTES=16777216)
+
 # The clocks the board starts at: 252 MHz, 1.30 V, the flash and the PSRAM at 63; the Board
 # window has the faster ones (src/heroes2/src/port/speed.cpp). ./build.sh -fast starts at the
 # board's own 504 MHz, for the measurements.

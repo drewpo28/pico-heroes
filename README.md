@@ -27,6 +27,9 @@ The games were played on `DV`; for the other boards the firmware is built.
 
 To put it on a board: hold BOOTSEL while it is plugged in and copy the `.uf2` to the drive that appears, or `./flash.sh DV`.
 
+The module on the board may have 4 MB of flash or 16: the firmware asks the chip. It needs 4; with 16 Heroes II keeps its unpacked pictures in the
+rest, so it waits for the card less, and the clocks chosen in the board's settings are kept.
+
 The USB port takes a mouse and a keyboard (a hub too).
 
 ## Files on the SD card

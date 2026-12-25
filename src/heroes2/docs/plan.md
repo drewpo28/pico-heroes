@@ -178,7 +178,10 @@ PSRAM; it could be a constant in flash.
     did after the start (hw-confirmed 2026-12-25, DV). So all that is not blank is erased at the start now, once, half a minute at most,
     with a notice; in the game sprites are only written. NOT hw-tested.
     Small sprites for the swap file took 2 ms each (514 in one go); those next to each other in the file are written together now,
-    32 KB at a time. NOT hw-tested. What is left of a battle's start is the decoding, and packing the sprites, 0.25 s.
+    32 KB at a time: works, but wins little, 411 in 0.45 s against 514 in 0.62 s; it is the bytes that count (hw-confirmed 2026-12-25, DV). What is left of a battle's start is the decoding, and packing the sprites, 0.25 s.
+    A socket board (M1, and nearly any other) takes modules with 4 MB of flash and with 16. The store and the kept clocks went by the
+    build's size, M1's 4 MB, and were off there on a module with 16; now by the chip's own (`h2flashSize`, which also looks whether
+    the flash repeats itself behind its end). With 4 MB there is no room for them: the firmware takes it all. NOT hw-tested.
   - The FPS figure counts pictures shown: 4 on a still map (its animation's step is 250 ms),
     200 with the mouse moving (only the cursor's square is drawn). It tells the speed only with
     the CPU near 100%.
