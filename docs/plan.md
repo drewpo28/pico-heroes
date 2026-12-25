@@ -503,7 +503,9 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       They are things behind those of the map and the heroes' (`NEWCOMERS`, 256; who is beaten leaves his place to the next one); saved games of both kinds load. A creature's picture that was not on the
       map is loaded when it comes. On the PC: `h3rules` over 90 weeks (on 40 maps 9 groups a month, 36 at most), with a look at them and a saved game; `h3rivals` over all maps for five weeks, seven maps for 60 days,
       `h3seats` for 30: nothing wrong; a few under the sanitizers.
-    - NOT hw-tested: the seventh part (the five boards build).
+    - hw-confirmed 2026-12-25 on DV (504 MHz), with a build that has such a month every week: on Reclamation (XL) 17 groups in 30 ms, on Arrogance (S) 3 griffins' groups in 8 ms and their picture, new to the
+      map, in 2 ms; the words, the hint and the sword over them, saved and loaded again; an older saved game loads.
+    - NOT hw-tested: a fight with them, more than one such month in a game, a picture that is not in the swap yet, the other boards (they build).
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own
