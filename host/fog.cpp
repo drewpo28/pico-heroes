@@ -159,7 +159,24 @@ namespace
         me() = kept;
         worldLookAround();
         worldEndTurn();
-        check( now() == last, "the next day", count( now() ), count( last ) );
+        /* a Necropolis with its cover hides what is around it from its enemies each night, but not what they see just then */
+        Seen hidden( last.size() );
+        const auto foe = [&]( const int owner ) { return owner < 8 && owner != world().player && ( m.team[owner] == 255 || m.team[owner] != m.team[world().player] ); };
+        int covers = 0;
+        for ( int i = 0; i < worldTowns(); ++i )
+            if ( const Town & t = worldTown( i ); t.type == 4 && foe( t.owner ) && t.has >> SPECIAL_1 & 1 ) {
+                circle( hidden, t.x, t.y, t.z, 20 );
+                ++covers;
+            }
+        const Seen next = now();
+        int gone = 0, wrong = 0;
+        for ( size_t i = 0; i < next.size(); ++i ) {
+            gone += last[i] && !next[i];
+            wrong += next[i] != last[i] && ( next[i] || !hidden[i] || want[i] );
+        }
+        check( !wrong, "the next day", wrong, gone );
+        if ( covers )
+            printf( "%d covers of darkness: %d tiles are dark again\n", covers, gone );
     }
 
     /* the hero is put before each place that shows more */

@@ -475,7 +475,8 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       underground, islands and eight players (8MM6, 8909 things, the second try) in 9.8 s and 2.8. In play on the XL one: 7.0 MB of the 8 taken, 124 FPS, a town opens in 1.8 s, the seven others'
       turn 7.6 s, the autosave 0.17 s (250 KB) and loaded again in 2.9 s; Restart; the list of random maps and their deletion.
     - NOT hw-tested: random maps on the other boards, sailing between a random map's islands, more than two days on the XL one.
-    - Found with this, older than it: `h3fog` over "Knee Deep in the Dead" says the next day's picture differs in one place (328, 531). Not looked into yet.
+    - `h3fog` over "Knee Deep in the Dead" said that the next day 328 tiles are seen, not 531: no fault of the game. An enemy's Necropolis has its cover of darkness there and hides 20 tiles around it
+      each night, as in VCMI. The check knows the rule now; all 159 maps: nothing wrong.
     - The fifth part, done: Quick Combat and resources for other players.
       The third box of System Options (`prefs.quick`, kept on the card): the computer plays for both sides, only the result is seen, over the map and in its palette (`quickOpen` in `battle.cpp`). The rules
       are those by which computer players fight each other (`fightOut` in `wits.cpp`, used by both). The person's hero casts his spells, and does not flee. Two persons against each other always fight
