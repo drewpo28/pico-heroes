@@ -9,13 +9,13 @@
 #include <cstring>
 #include <string>
 
-#include "../src/core/doll.h"
-#include "../src/core/gate.h"
-#include "../src/core/hero.h"
-#include "../src/core/meet.h"
-#include "../src/core/panel.h"
-#include "../src/core/stall.h"
-#include "../src/core/town.h"
+#include "../src/heroes3/core/doll.h"
+#include "../src/heroes3/core/gate.h"
+#include "../src/heroes3/core/hero.h"
+#include "../src/heroes3/core/meet.h"
+#include "../src/heroes3/core/panel.h"
+#include "../src/heroes3/core/stall.h"
+#include "../src/heroes3/core/town.h"
 #include "hold.h"
 #include "platform.h"
 

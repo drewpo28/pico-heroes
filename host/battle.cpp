@@ -9,11 +9,11 @@
 #include <cstring>
 #include <string>
 
-#include "../src/core/battle.h"
-#include "../src/core/prefs.h"
-#include "../src/core/book.h"
-#include "../src/core/fight.h"
-#include "../src/core/scene.h"
+#include "../src/heroes3/core/battle.h"
+#include "../src/heroes3/core/prefs.h"
+#include "../src/heroes3/core/book.h"
+#include "../src/heroes3/core/fight.h"
+#include "../src/heroes3/core/scene.h"
 #include "hold.h"
 #include "platform.h"
 #include "wild.h"

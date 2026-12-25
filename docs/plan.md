@@ -136,7 +136,7 @@ its server alone, live heap (64 bits; pointers of 32 bits would take perhaps 40-
 
 The AI, the client and its pictures are not in it: the client aborted when the game started, before
 a turn was played. The rules alone are two times all the PSRAM even at 32 bits: **VCMI as it is does
-not fit.** So there is **an engine of our own** (drew, 2026-12-23) on `src/core`, with compact tables made from
+not fit.** So there is **an engine of our own** (drew, 2026-12-23) on `src/heroes3/core`, with compact tables made from
 the game's own text files, and VCMI as the reference for the rules (its licence allows taking code).
 
 ## Stages
@@ -144,7 +144,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
 1. The test firmware, its figures from DV. **Done.**
 2. Faster scaled adventure map; the sprites packed into the swap once. **Done.**
 3. A hero walks the adventure map, the panel, towns: building and hiring. **Done, hw-confirmed 2026-12-23
-   (DV, 504 MHz)**: `src/app`, `src/core/world`, `panel`, `town`. `build-host/h3town` checks a town on the PC.
+   (DV, 504 MHz)**: `src/heroes3/app`, `src/heroes3/core/world`, `panel`, `town`. `build-host/h3town` checks a town on the PC.
    HoMM3's own main menu (`mainmenu`) and the pointer that shows what a click does, with the days of the
    way (`pointerFrame`): hw-confirmed 2026-12-23 (DV, 252 MHz, 125 FPS). The way is counted 200 tiles a
    frame while the pointer rests; `h3host` checks it against the click. Load game and high scores
@@ -532,7 +532,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       A second click on a chosen hero in a town opens his screen over the town, for the one in the garrison too; with two
       heroes there the two meet instead, both as in VCMI (its Shift, which gives the screen then too, is not there). A hero may be
       dismissed there, and the map's chosen hero stays chosen. `h3town` tests it in every kind of town. hw-confirmed 2026-12-25 (DV): his screen 0.25 s, the meeting 0.49 s, one in the garrison dismissed.
-      "Replay Opponent Turn" (`src/core/past.inc`; VCMI's button only closes the menu): the others' heroes walk once more what they walked since the player's own turn, where he knows the map; what they took or
+      "Replay Opponent Turn" (`src/heroes3/core/past.inc`; VCMI's button only closes the menu): the others' heroes walk once more what they walked since the player's own turn, where he knows the map; what they took or
       won is there again till they come to it. Only a picture: `h3seats` compares the game before and after. As in the original it is for several persons at the board; against the computer alone it is
       grey. Any key or click ends it. It is not in the saved games: grey after a loading. A 34 KB record in PSRAM, 4096 steps. hw-confirmed 2026-12-25 (DV): grey till another one has moved, two computers seen walking, ended by Esc and seen again; another person's steps and a thing turned back were not caught in a picture.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.

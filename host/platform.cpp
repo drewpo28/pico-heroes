@@ -11,7 +11,7 @@
 #include <strings.h>
 
 #include "platform.h"
-#include "../src/core/words.h"
+#include "../src/heroes3/core/words.h"
 
 size_t memoryNow, memoryPeak, memoryLimit = SIZE_MAX;
 

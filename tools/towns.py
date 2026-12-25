@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What VCMI (GPL-2.0-or-later, github.com/vcmi/vcmi, config/factions and config/creatures) knows
-of the towns, as tables for src/core/town.cpp and world.cpp:
-    tools/towns.py DIR > src/core/towns.inc
+of the towns, as tables for src/heroes3/core/town.cpp and world.cpp:
+    tools/towns.py DIR > src/heroes3/core/towns.inc
 DIR has castle.json ... conflux.json of factions and cr/castle.json ... of creatures.
 SPDX-License-Identifier: GPL-2.0-or-later"""
 import json

@@ -4,7 +4,7 @@
 # ./build.sh BOARD   (MURR_SDK may point at another murr-sdk)
 cmake_minimum_required(VERSION 3.19)
 
-set(PORT_VERSION "0.0.1")   # the firmware's version; HoMM2's own is in heroes2/CMakeLists.txt
+set(PORT_VERSION "0.0.1")   # the firmware's version; HoMM2's own is in src/heroes2/CMakeLists.txt
 
 set(FRANK_BOARD "DV" CACHE STRING "Board: DV M1 M2 Z0 OL")
 if(NOT MURR_SDK)
@@ -21,7 +21,7 @@ set(PICO_CXX_ENABLE_RTTI 1)
 pico_sdk_init()
 
 # The clocks the board starts at: 252 MHz, 1.30 V, the flash and the PSRAM at 63; the Board
-# window has the faster ones (heroes2/src/port/speed.cpp). ./build.sh -fast starts at the
+# window has the faster ones (src/heroes2/src/port/speed.cpp). ./build.sh -fast starts at the
 # board's own 504 MHz, for the measurements.
 if(NOT H3_FASTEST)
     set(FRANK_CPU_MHZ 252)
@@ -43,7 +43,7 @@ target_compile_options(zlib PRIVATE -O2 -w -fno-short-enums)
 get_directory_property(BOARD_NAME DIRECTORY ${FRANK_SDK_DIR} DEFINITION FRANK_BOARD_NAME)
 
 # ---- heroes3: the start screen and HoMM3, the first image; test: the measurements ----
-file(GLOB H3_CORE CONFIGURE_DEPENDS src/core/*.cpp src/board/*.cpp src/two/*.cpp)
+file(GLOB H3_CORE CONFIGURE_DEPENDS src/heroes3/core/*.cpp src/heroes3/board/*.cpp src/heroes3/two/*.cpp)
 function(h3_firmware target name main)
     add_executable(${target} ${main} ${ARGN} ${H3_CORE})
     target_compile_definitions(${target} PRIVATE FW_NAME="${name}" FW_VERSION="${PORT_VERSION}" FW_BOARD="${FRANK_BOARD}" FW_BOARD_NAME="${BOARD_NAME}"
@@ -55,19 +55,26 @@ function(h3_firmware target name main)
     target_link_libraries(${target} zlib frank_video frank_audio frank_storage frank_input hardware_flash)
     target_link_options(${target} PRIVATE LINKER:--defsym=__dso_handle=0)   # murr-sdk's linker script lacks it
     frank_firmware(${target} NAME ${name})
-    # HoMM2's image begins there (src/two/two.h)
+    # HoMM2's image begins there (src/heroes3/two/two.h)
     target_link_options(${target} PRIVATE LINKER:--defsym=__frank_flash_reserve=0x100000)
 endfunction()
 # the clocks' choice, the date and the flash's writing are the same code as HoMM2's
-file(GLOB H3_APP CONFIGURE_DEPENDS src/app/*.cpp)
-h3_firmware(heroes3 heroes3 ${H3_APP} heroes2/src/port/flash.cpp heroes2/src/port/speed.cpp heroes2/src/port/clock.cpp)
-target_include_directories(heroes3 PRIVATE heroes2/src/port)
-h3_firmware(test heroes3-test src/test/main.cpp)
+file(GLOB H3_APP CONFIGURE_DEPENDS src/heroes3/app/*.cpp)
+h3_firmware(heroes3 heroes3 ${H3_APP} src/heroes2/src/port/flash.cpp src/heroes2/src/port/speed.cpp src/heroes2/src/port/clock.cpp)
+target_include_directories(heroes3 PRIVATE src/heroes2/src/port)
+h3_firmware(test heroes3-test src/heroes3/test/main.cpp)
 
 # ---- HoMM2, the second image; the two in one file ----
-add_subdirectory(heroes2)
+add_subdirectory(src/heroes2 heroes2)
 string(TOLOWER "${FRANK_BOARD}" BL)
-set(BOTH ${CMAKE_BINARY_DIR}/${BL}_heroes.uf2)
+# the firmware's file is named as in the sister projects: m1p2 m2p2 DVp2 PCp2 z0p2
+set(TAG_DV DVp2)
+set(TAG_OL PCp2)
+set(TAG ${TAG_${FRANK_BOARD}})
+if(NOT TAG)
+    set(TAG ${BL}p2)
+endif()
+set(BOTH ${CMAKE_BINARY_DIR}/${TAG}-pico-heroes.uf2)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_command(OUTPUT ${BOTH}
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/tools/uf2join.py ${BOTH}

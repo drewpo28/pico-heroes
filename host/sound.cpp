@@ -14,10 +14,10 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/cues.h"
-#include "../src/core/film.h"
-#include "../src/core/scene.h"
-#include "../src/core/world.h"
+#include "../src/heroes3/core/cues.h"
+#include "../src/heroes3/core/film.h"
+#include "../src/heroes3/core/scene.h"
+#include "../src/heroes3/core/world.h"
 #include "platform.h"
 
 using namespace h3;

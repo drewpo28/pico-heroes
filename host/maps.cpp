@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
-#include "../src/core/map.h"
+#include "../src/heroes3/core/map.h"
 #include "platform.h"
 
 int main( int argc, char ** argv )

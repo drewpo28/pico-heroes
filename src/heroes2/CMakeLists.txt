@@ -1,4 +1,4 @@
-# HoMM2 (fheroes2) as the second image of the firmware: see ../src/two/two.h
+# HoMM2 (fheroes2) as the second image of the firmware: see ../heroes3/two/two.h
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 set(PORT_VERSION "0.0.1")   # HoMM2's version
@@ -44,8 +44,8 @@ set_source_files_properties(${H2}/thirdparty/libsmacker/smacker.c PROPERTIES
 set_source_files_properties(${H2}/fheroes2/game/fheroes2.cpp PROPERTIES COMPILE_DEFINITIONS main=fheroes2_main)
 
 file(GLOB H2_PORT CONFIGURE_DEPENDS src/port/*.cpp)
-add_executable(heroes2 ${H2_PORT} ../src/two/two.cpp)
-target_include_directories(heroes2 PRIVATE src/port src/port/newlib ../src/two ${H2}/engine ${H2_INCLUDES}
+add_executable(heroes2 ${H2_PORT} ../heroes3/two/two.cpp)
+target_include_directories(heroes2 PRIVATE src/port src/port/newlib ../heroes3/two ${H2}/engine ${H2_INCLUDES}
     ${CMAKE_BINARY_DIR}/hostinc/SDL2 ${CMAKE_BINARY_DIR}/hostinc)
 target_compile_definitions(heroes2 PRIVATE FW_BOARD_NAME="${BOARD_NAME}" FW_NAME="heroes2" FW_VERSION="${PORT_VERSION}" FW_BOARD="${FRANK_BOARD}"
     H2_NO_THREADS=1 PICO_ON_DEVICE=1

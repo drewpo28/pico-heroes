@@ -7,9 +7,9 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/ask.h"
-#include "../src/core/split.h"
-#include "../src/core/tip.h"
+#include "../src/heroes3/core/ask.h"
+#include "../src/heroes3/core/split.h"
+#include "../src/heroes3/core/tip.h"
 #include "platform.h"
 
 /* what: bool( x, y, Tip & ), the screen's own; show: draws into out; save: a name of a picture. Gives how many things are wrong */

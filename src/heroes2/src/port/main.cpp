@@ -51,7 +51,7 @@ int main()
     char * argv[] = { name, nullptr };
     const int rc = fheroes2_main( 1, argv );
     printf( "h2: fheroes2 returned %d\n", rc );
-    /* "Quit" in the main menu: the start screen with the two games (src/two) */
+    /* "Quit" in the main menu: the start screen with the two games (src/heroes3/two) */
     sleep_ms( 50 );
     frank_reboot_clean( false );
 }

@@ -11,12 +11,12 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/options.h"
-#include "../src/core/paint.h"
-#include "../src/core/prefs.h"
-#include "../src/core/save.h"
-#include "../src/core/scenario.h"
-#include "../src/core/scene.h"
+#include "../src/heroes3/core/options.h"
+#include "../src/heroes3/core/paint.h"
+#include "../src/heroes3/core/prefs.h"
+#include "../src/heroes3/core/save.h"
+#include "../src/heroes3/core/scenario.h"
+#include "../src/heroes3/core/scene.h"
 #include "fight.h"
 #include "platform.h"
 

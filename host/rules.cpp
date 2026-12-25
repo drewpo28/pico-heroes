@@ -10,10 +10,10 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/fight.h"
-#include "../src/core/panel.h"
-#include "../src/core/save.h"
-#include "../src/core/scene.h"
+#include "../src/heroes3/core/fight.h"
+#include "../src/heroes3/core/panel.h"
+#include "../src/heroes3/core/save.h"
+#include "../src/heroes3/core/scene.h"
 #include "platform.h"
 
 namespace

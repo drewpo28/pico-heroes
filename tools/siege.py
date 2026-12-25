@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Where the walls of the nine towns stand on the battlefield, from VCMI (GPL-2.0-or-later, github.com/vcmi/vcmi,
 config/factions with config/spells/moats.json beside them, config/creatures):
-    tools/siege.py CONFIG-DIR > src/core/siege.inc
+    tools/siege.py CONFIG-DIR > src/heroes3/core/siege.inc
 SPDX-License-Identifier: GPL-2.0-or-later"""
 import json
 import os

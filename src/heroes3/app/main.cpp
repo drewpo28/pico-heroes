@@ -2,7 +2,7 @@
  * pico-heroes3 - the first image: the start screen with the two games, and HoMM3 itself.
  *
  * From the card: /heroes3/data/H3sprite.lod, H3bitmap.lod and /heroes3/maps/ *.h3m of the
- * original game, data/Heroes3.snd and mp3/ *.mp3 for the sound; HoMM2 is an image of its own (src/two). In the game a click on the map shows
+ * original game, data/Heroes3.snd and mp3/ *.mp3 for the sound; HoMM2 is an image of its own (src/heroes3/two). In the game a click on the map shows
  * the way, the second one goes; the sides of the screen and the arrows scroll. E the day's end,
  * H the next hero, U the level under, V the world from above, Enter goes, F or F12 figures, Esc the menu (save, load); in a town T the
  * tavern, B the market, G the guild of magic, S the blacksmith, H the shipyard; C the hero's spells; a click on

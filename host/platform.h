@@ -1,6 +1,6 @@
 #pragma once
 #include <cstddef>
-#include "../src/core/h3.h"
+#include "../src/heroes3/core/h3.h"
 extern size_t memoryNow, memoryPeak, memoryLimit;
 
 /* the memory without the game's texts, which stay once they were asked for */

@@ -8,9 +8,9 @@
 #include <cstring>
 #include <string>
 
-#include "../src/core/meet.h"
-#include "../src/core/panel.h"
-#include "../src/core/town.h"
+#include "../src/heroes3/core/meet.h"
+#include "../src/heroes3/core/panel.h"
+#include "../src/heroes3/core/town.h"
 #include "fight.h"
 #include "hold.h"
 #include "platform.h"

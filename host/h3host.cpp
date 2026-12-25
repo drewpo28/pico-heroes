@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/scene.h"
+#include "../src/heroes3/core/scene.h"
 #include "fight.h"
 #include "platform.h"
 

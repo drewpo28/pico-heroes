@@ -9,11 +9,11 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/ask.h"
-#include "../src/core/fight.h"
-#include "../src/core/hero.h"
-#include "../src/core/split.h"
-#include "../src/core/towns.h"
+#include "../src/heroes3/core/ask.h"
+#include "../src/heroes3/core/fight.h"
+#include "../src/heroes3/core/hero.h"
+#include "../src/heroes3/core/split.h"
+#include "../src/heroes3/core/towns.h"
 #include "hear.h"
 #include "hold.h"
 #include "platform.h"

@@ -20,7 +20,7 @@
 
 namespace h3
 {
-    /* ---- what the platform gives (src/board/platform.cpp, host/platform.cpp) ---- */
+    /* ---- what the platform gives (src/heroes3/board/platform.cpp, host/platform.cpp) ---- */
     struct File;
     File * fileOpen( const char * name, bool create );
     void fileClose( File * );

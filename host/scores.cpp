@@ -7,9 +7,9 @@
 #include <cstring>
 #include <string>
 
-#include "../src/core/film.h"
-#include "../src/core/paint.h"
-#include "../src/core/scores.h"
+#include "../src/heroes3/core/film.h"
+#include "../src/heroes3/core/paint.h"
+#include "../src/heroes3/core/scores.h"
 #include "platform.h"
 
 using namespace h3;

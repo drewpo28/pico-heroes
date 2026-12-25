@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What the artifacts give and what the combined ones are made of, from VCMI (GPL-2.0-or-later, github.com/vcmi/vcmi):
-    tools/arts.py CONFIG-DIR > src/core/arts.inc
+    tools/arts.py CONFIG-DIR > src/heroes3/core/arts.inc
 Where they are worn, their price and class are read from the game's own artraits.txt.
 SPDX-License-Identifier: GPL-2.0-or-later"""
 import json

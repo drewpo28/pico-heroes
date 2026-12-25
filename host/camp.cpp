@@ -10,13 +10,13 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/arts.h"
-#include "../src/core/film.h"
-#include "../src/core/journey.h"
-#include "../src/core/paint.h"
-#include "../src/core/save.h"
-#include "../src/core/sound.h"
-#include "../src/core/stall.h"
+#include "../src/heroes3/core/arts.h"
+#include "../src/heroes3/core/film.h"
+#include "../src/heroes3/core/journey.h"
+#include "../src/heroes3/core/paint.h"
+#include "../src/heroes3/core/save.h"
+#include "../src/heroes3/core/sound.h"
+#include "../src/heroes3/core/stall.h"
 #include "fight.h"
 #include "hold.h"
 #include "platform.h"

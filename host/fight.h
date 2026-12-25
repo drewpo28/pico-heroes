@@ -4,7 +4,7 @@
  */
 #pragma once
 
-#include "../src/core/fight.h"
+#include "../src/heroes3/core/fight.h"
 
 /* the battle that waits, if there is one, is fought by the computer; the hero wins in any case, so that the walk goes on */
 inline bool fightWaiting()

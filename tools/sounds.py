@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Which of the original's sounds belong to what, from VCMI (GPL-2.0-or-later, github.com/vcmi/vcmi):
-    tools/sounds.py CONFIG-DIR > src/core/sounds.inc
+    tools/sounds.py CONFIG-DIR > src/heroes3/core/sounds.inc
 SPDX-License-Identifier: GPL-2.0-or-later"""
 import json
 import os

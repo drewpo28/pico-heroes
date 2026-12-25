@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """How the grounds meet: which picture of a ground a tile gets by what is around it, out of VCMI's config (GPL-2.0-or-later):
-  tools/ground.py VCMI-DIR > src/core/ground.inc
+  tools/ground.py VCMI-DIR > src/heroes3/core/ground.inc
 SPDX-License-Identifier: GPL-2.0-or-later"""
 import json, re, sys
 

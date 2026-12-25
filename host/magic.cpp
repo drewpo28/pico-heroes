@@ -7,9 +7,9 @@
 #include <cstring>
 #include <string>
 
-#include "../src/core/book.h"
-#include "../src/core/guild.h"
-#include "../src/core/town.h"
+#include "../src/heroes3/core/book.h"
+#include "../src/heroes3/core/guild.h"
+#include "../src/heroes3/core/town.h"
 #include "hold.h"
 #include "platform.h"
 

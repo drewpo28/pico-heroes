@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What the objects of a random map are worth, how often and how many there may be, out of VCMI's config (GPL-2.0-or-later):
-  tools/spoils.py VCMI-DIR > src/core/spoils.inc
+  tools/spoils.py VCMI-DIR > src/heroes3/core/spoils.inc
 SPDX-License-Identifier: GPL-2.0-or-later"""
 import glob, json, os, re, sys
 

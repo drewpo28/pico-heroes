@@ -11,8 +11,8 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/paint.h"
-#include "../src/core/scenario.h"
+#include "../src/heroes3/core/paint.h"
+#include "../src/heroes3/core/scenario.h"
 #include "hold.h"
 #include "platform.h"
 

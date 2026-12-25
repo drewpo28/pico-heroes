@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a hero knows at the start: his spell and his secondary skills, and what he is a master of, from VCMI (GPL-2.0-or-later, github.com/vcmi/vcmi, config/heroes,
 config/creatures and config/spells):
-    tools/heroes.py CONFIG-DIR > src/core/heroes.inc
+    tools/heroes.py CONFIG-DIR > src/heroes3/core/heroes.inc
 SPDX-License-Identifier: GPL-2.0-or-later"""
 import json
 import os

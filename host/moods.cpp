@@ -10,10 +10,10 @@
 #include <map>
 #include <string>
 
-#include "../src/core/ask.h"
-#include "../src/core/fight.h"
-#include "../src/core/save.h"
-#include "../src/core/stall.h"
+#include "../src/heroes3/core/ask.h"
+#include "../src/heroes3/core/fight.h"
+#include "../src/heroes3/core/save.h"
+#include "../src/heroes3/core/stall.h"
 #include "platform.h"
 
 using namespace h3;

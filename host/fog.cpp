@@ -10,10 +10,10 @@
 
 #include <zlib.h>
 
-#include "../src/core/ask.h"
-#include "../src/core/hero.h"
-#include "../src/core/save.h"
-#include "../src/core/towns.h"
+#include "../src/heroes3/core/ask.h"
+#include "../src/heroes3/core/hero.h"
+#include "../src/heroes3/core/save.h"
+#include "../src/heroes3/core/towns.h"
 #include "hear.h"
 #include "hold.h"
 #include "platform.h"

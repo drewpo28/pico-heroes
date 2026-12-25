@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What creatures do in battles beside their numbers, and what stands on the battlefields, from VCMI (GPL-2.0-or-later,
 github.com/vcmi/vcmi, config/creatures and config/obstacles.json):
-    tools/battle.py CONFIG-DIR > src/core/battle.inc
+    tools/battle.py CONFIG-DIR > src/heroes3/core/battle.inc
 SPDX-License-Identifier: GPL-2.0-or-later"""
 import json
 import os

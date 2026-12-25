@@ -10,15 +10,15 @@ CXX="c++ -std=c++17 -O2 -g -Wall -Wextra $H3_CXXFLAGS -Ithird_party/zlib"
 # the core once, only what changed; other flags have a place of their own
 O=build-host/o$(echo "$CXX" | cksum | cut -d' ' -f1)
 mkdir -p $O
-newest=$(ls -t src/core/*.h src/core/*.inc src/board/*.h host/*.h 2>/dev/null | head -1)
+newest=$(ls -t src/heroes3/core/*.h src/heroes3/core/*.inc src/heroes3/board/*.h host/*.h 2>/dev/null | head -1)
 todo=
-for f in src/core/*.cpp host/platform.cpp; do
+for f in src/heroes3/core/*.cpp host/platform.cpp; do
     o=$O/$(basename "$f" .cpp).o
     [ "$o" -nt "$f" ] && [ "$o" -nt "$newest" ] || todo="$todo $f"
 done
 [ -z "$todo" ] || echo $todo | tr ' ' '\n' | xargs -P "$(nproc)" -I{} sh -c "$CXX -c {} -o $O/\$(basename {} .cpp).o"
 all=
-for f in src/core/*.cpp host/platform.cpp; do all="$all $O/$(basename "$f" .cpp).o"; done
+for f in src/heroes3/core/*.cpp host/platform.cpp; do all="$all $O/$(basename "$f" .cpp).o"; done
 # source:program
 for p in maps:h3maps h3host:h3host town:h3town start:h3start choose:h3choose heroes:h3heroes magic:h3magic battle:h3battle levels:h3levels save:h3save arts:h3arts fog:h3fog \
          places:h3places deeds:h3deeds ends:h3ends scores:h3scores sea:h3sea rivals:h3rivals moods:h3moods rules:h3rules realm:h3realm seats:h3seats camp:h3camp sound:h3sound random:h3random; do

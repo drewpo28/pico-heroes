@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-constexpr uint32_t HEROES2_AT = 0x100000; /* in the flash; also in heroes2/ld/pico_flash_region.ld */
+constexpr uint32_t HEROES2_AT = 0x100000; /* in the flash; also in src/heroes2/ld/pico_flash_region.ld */
 
 bool heroes2There();                     /* the flash holds it */
 [[noreturn]] void heroes2Start();        /* restarts the board into it, from either image */

@@ -12,12 +12,12 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/ask.h"
-#include "../src/core/atlas.h"
-#include "../src/core/book.h"
-#include "../src/core/gate.h"
-#include "../src/core/stall.h"
-#include "../src/core/town.h"
+#include "../src/heroes3/core/ask.h"
+#include "../src/heroes3/core/atlas.h"
+#include "../src/heroes3/core/book.h"
+#include "../src/heroes3/core/gate.h"
+#include "../src/heroes3/core/stall.h"
+#include "../src/heroes3/core/town.h"
 #include "fight.h"
 #include "hear.h"
 #include "platform.h"

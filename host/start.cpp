@@ -5,11 +5,11 @@
 #include <cstdio>
 #include <string>
 
-#include "../src/core/dialog.h"
-#include "../src/core/loading.h"
-#include "../src/core/mainmenu.h"
-#include "../src/core/paint.h"
-#include "../src/core/start.h"
+#include "../src/heroes3/core/dialog.h"
+#include "../src/heroes3/core/loading.h"
+#include "../src/heroes3/core/mainmenu.h"
+#include "../src/heroes3/core/paint.h"
+#include "../src/heroes3/core/start.h"
 #include "platform.h"
 
 static uint8_t out[640 * 480];

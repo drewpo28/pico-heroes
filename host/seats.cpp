@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/battle.h"
-#include "../src/core/save.h"
-#include "../src/core/scene.h"
+#include "../src/heroes3/core/battle.h"
+#include "../src/heroes3/core/save.h"
+#include "../src/heroes3/core/scene.h"
 #include "platform.h"
 #include "zlib.h"
 

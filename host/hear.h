@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-#include "../src/core/world.h"
+#include "../src/heroes3/core/world.h"
 
 inline void hearAll( const h3::Lod & texts )
 {

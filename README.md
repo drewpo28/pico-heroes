@@ -7,9 +7,9 @@ A scenario can be played against the computer: the map, towns, heroes, battles w
 victory and defeat. The right mouse button (a pad's West), held, tells what is under the pointer. The original's sounds and music come through
 HDMI or the board's own output (System Options, Esc); what is missing is in the plan. A second firmware measures how fast the original's pictures are drawn from a swap file on the card.
 
-- `src/core`: the formats (LOD, DEF, PCX, FNT, H3M), the palette, the sprite swap and cache,
+- `src/heroes3/core`: the formats (LOD, DEF, PCX, FNT, H3M), the palette, the sprite swap and cache,
   the rules, the screens. Portable.
-- `src/app`: the firmware with the game. `src/test`: the test firmware. `host/`: the same core on the PC.
+- `src/heroes3/app`: the firmware with the game. `src/heroes3/test`: the test firmware. `host/`: the same core on the PC.
 
 The plan and the measurements are in [docs/plan.md](docs/plan.md).
 
@@ -20,7 +20,7 @@ repository and must not be added to it.
 
 ```
 git submodule update --init
-./build.sh DV            # both games -> build-dv/dv_heroes.uf2, at 252 MHz, flash and PSRAM at 63
+./build.sh DV            # both games -> build-dv/DVp2-pico-heroes.uf2, at 252 MHz, flash and PSRAM at 63
 ./build.sh DV test       # the test -> build-dv/dv_heroes3-test.uf2
 ./build.sh DV -fast      # starts at the board's 504 MHz
 ./build.sh all
@@ -33,7 +33,7 @@ the others have none, its pins are PS/2's.
 Boards: `DV` (Pimoroni Pico DV Demo Base with a Pico Plus 2), `M1`, `M2` (Murmulator 1.x, 2.0),
 `Z0` (Waveshare RP2350-PiZero), `OL` (Olimex RP2350pc).
 
-The version is `PORT_VERSION` in `CMakeLists.txt`, HoMM2's in `heroes2/CMakeLists.txt`.
+The version is `PORT_VERSION` in `CMakeLists.txt`, HoMM2's in `src/heroes2/CMakeLists.txt`.
 
 In VS Code the default build task (Ctrl+Shift+B, or F7 if bound to
 `workbench.action.tasks.build`) asks for the board and builds both games; the "Flash both games"

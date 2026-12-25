@@ -11,11 +11,11 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/ask.h"
-#include "../src/core/doll.h"
-#include "../src/core/fight.h"
-#include "../src/core/hero.h"
-#include "../src/core/meet.h"
+#include "../src/heroes3/core/ask.h"
+#include "../src/heroes3/core/doll.h"
+#include "../src/heroes3/core/fight.h"
+#include "../src/heroes3/core/hero.h"
+#include "../src/heroes3/core/meet.h"
 #include "hear.h"
 #include "hold.h"
 #include "platform.h"

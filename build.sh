@@ -3,7 +3,7 @@
 #   BOARD: DV M1 M2 Z0 OL (default DV); -fast: starts at the board's 504 MHz instead of 252
 #   TARGET: heroes (default: both games), test (the measurements), heroes3, heroes2
 # The USB port is for a mouse and a keyboard; the console is on UART pins where PS/2 does not need them (DV, OL).
-# Output: build-<board>/<board>_heroes.uf2, <board>_heroes3-test.uf2
+# Output: build-<board>/<name>-pico-heroes.uf2 (both games; the name: DVp2 m1p2 m2p2 z0p2 PCp2), <board>_heroes3-test.uf2
 # PICO_SDK_PATH and PICO_TOOLCHAIN_PATH win over what is found in ~/.pico-sdk.
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -e

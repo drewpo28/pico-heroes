@@ -9,12 +9,12 @@
 #include <cstring>
 #include <string>
 
-#include "../src/core/atlas.h"
-#include "../src/core/doll.h"
-#include "../src/core/kingdom.h"
-#include "../src/core/puzzle.h"
-#include "../src/core/quests.h"
-#include "../src/core/thieves.h"
+#include "../src/heroes3/core/atlas.h"
+#include "../src/heroes3/core/doll.h"
+#include "../src/heroes3/core/kingdom.h"
+#include "../src/heroes3/core/puzzle.h"
+#include "../src/heroes3/core/quests.h"
+#include "../src/heroes3/core/thieves.h"
 #include "hear.h"
 #include "hold.h"
 #include "platform.h"

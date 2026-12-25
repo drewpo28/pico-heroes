@@ -10,8 +10,8 @@
 #include <string>
 #include <vector>
 
-#include "../src/core/ground.h"
-#include "../src/core/maker.h"
+#include "../src/heroes3/core/ground.h"
+#include "../src/heroes3/core/maker.h"
 #include "platform.h"
 
 using namespace h3;

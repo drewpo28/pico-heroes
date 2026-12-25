@@ -10,9 +10,9 @@
 #include <map>
 #include <string>
 
-#include "../src/core/ask.h"
-#include "../src/core/doll.h"
-#include "../src/core/stall.h"
+#include "../src/heroes3/core/ask.h"
+#include "../src/heroes3/core/doll.h"
+#include "../src/heroes3/core/stall.h"
 #include "hear.h"
 #include "hold.h"
 #include "platform.h"
