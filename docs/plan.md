@@ -379,7 +379,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     the computer's play for both, the worst frame 15 ms; a turn of the others 0.2 to 0.3 s on a middle map, 2 to 6 s on Thousand Islands (XL, six of them; the longest share 0.28 s).
     NOT hw-tested: the real mouse's right button and the pad's (held through the debug probe only), surrender, a spell of the computer's seen on the screen, the creatures' offers, retreat and the book in defence,
     a computer player's boat seen sailing, other boards.
-    Not there: the computer never surrenders, casts nothing on the map, does not guard its towns on purpose; giving to allies (13); the right button in the main menu,
+    Not there: the computer never surrenders, does not guard its towns on purpose but through a Town Portal (13); giving to allies (13); the right button in the main menu,
     the world view, the high scores and the question at a gate.
 11. **The rest of the rules** (done). **What creatures do** (`beasts.cpp`): the gazes, curses, poison, disease, blinding, binding, ageing, acid, the death stare, rebirth, fire shields, drained life and mana,
     fear, hate, regeneration; casters by themselves or told to (genies, ogre magi, faerie dragons with F between a spell and a blow, pit lords raising demons that stay with the army).
@@ -487,6 +487,15 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     - hw-confirmed 2026-12-25 on DV (504 MHz): the third box; a quick battle with 29 skeletons in 0.46 s with its window, the losses and the mana are the hero's; the market's other side (7.1 MB of the 8 taken
       over the town), all the gold given to a computer player; the others' turn after it 1.3 s for six of them on a large map.
     - NOT hw-tested: a quick battle of large armies, of a siege or with two heroes who cast; a gift told to another person; the trading post; other boards (they build).
+    - The sixth part, done: the computer players' spells on the map (`rivals.inc`, "the spells for the map"), after what VCMI's Nullkiller casts there, and Dimension Door, which it does not.
+      Town Portal: to creatures that wait for the strongest hero, to a town that a stronger enemy is near to and he could beat, or, when there is nothing left to do, to where there is more. Summon Boat: when
+      there is something behind the sea and no boat to walk to; he goes to the water for it. With nothing left on foot or by boat: Dimension Door past a guard or water to what he sees within the screen, then
+      Fly or Water Walk, asked first with the ways as they would be, and cast only when it is worth it that day. Far away he goes only with mana for the way back, or for something great.
+      He never casts Scuttle Boat, Visions, Disguise and the two views: he would have no use for what they show.
+      Found with it: a portal could put the person's hero on top of a friend's who stands at that gate.
+      On the PC: `h3rivals` over all 159 maps for two weeks as usual (10 boats called, one portal: few of them know the spells so early), and for ten days with `H3_MAGES` (all their heroes know the spells and
+      have the mana: 654 portals, 124 doors, 40 flights, 36 boats; Water Walk with it as the only spell): nothing wrong, the turns take no longer; a few of those under the sanitizers.
+    - NOT hw-tested: the sixth part (the five boards build).
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own
@@ -511,7 +520,7 @@ The rules:
 |---|---|---|
 | Hero | levels, all skills, specialties, artifacts | |
 | Movement | ground, roads, the slowest creature, the native ground, sea, flying and walking on water | |
-| Magic | all of battle, all ten of the map, special grounds, the computer's in battle | the computer's on the map |
+| Magic | all of battle, all ten of the map, special grounds, the computer's in battle and on the map | |
 | Creatures | their qualities, wards against magic, what they do with a blow, casters, crystals of the dragons | |
 | Battle | walls, towers, moat, machines, tactics, the enemy hero's spells, retreat, surrender, Quick Combat | |
 | Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard, all the special ones, weeks and months | creatures that appear in a "month of" |

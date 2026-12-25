@@ -6580,7 +6580,7 @@ namespace h3
     {
         if ( !plays || !someone() || n < 0 || n >= towns || !friendly( town[n].owner ) )
             return;
-        if ( worldVisitor( town[n] ) >= 0 ) {
+        if ( worldVisitor( town[n] ) >= 0 || figureAt( town[n].x, town[n].y, town[n].z ) >= 0 ) { /* a friend's hero, too */
             spoken( 124 );
             return;
         }
@@ -6660,7 +6660,8 @@ namespace h3
                 return CAST_TOWN;
             int all[64];
             worldPortals( all, 64 );
-            if ( worldVisitor( town[all[0]] ) >= 0 )
+            const Town & t = town[all[0]];
+            if ( worldVisitor( t ) >= 0 || figureAt( t.x, t.y, t.z ) >= 0 )
                 return no( 124 );
             worldPortal( all[0] );
             return CAST_DONE;

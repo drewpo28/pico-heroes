@@ -24,6 +24,8 @@ namespace h3
             int town, hero, errands;
             uint8_t x, y, z; /* where the hero began the errand */
             bool farther; /* there was nothing for him in the days next to come */
+            uint8_t wings; /* a spell to go through the air or over the water: 1 what would he reach with it, 2 that was asked */
+            bool ported;   /* he left where nothing was left for him */
             struct
             {
                 uint8_t x, y, z;
@@ -41,6 +43,8 @@ namespace h3
         Beast beast[BEASTS] H3_COLD; /* wild creatures of the hero's level that he knows of */
         int beasts;
         uint8_t wantsBoat, noSea; /* players: one of his has nothing to do on this shore and no boat; the sea was no use this week */
+        uint8_t noPort;           /* nor was it to go to another town */
+        uint16_t casts[TOWN_PORTAL + 1] H3_COLD;
 
         /* ---- how strong ---- */
         double powerOf( const Hero & h )
@@ -273,10 +277,10 @@ namespace h3
         }
 
         /* ---- where to ---- */
-        bool wasTried( const int x, const int y )
+        bool wasTried( const int x, const int y, const int z = me().z )
         {
             for ( int i = 0; i < ai.errands; ++i )
-                if ( ai.tried[i].x == x && ai.tried[i].y == y && ai.tried[i].z == me().z )
+                if ( ai.tried[i].x == x && ai.tried[i].y == y && ai.tried[i].z == z )
                     return true;
             return false;
         }
@@ -296,6 +300,92 @@ namespace h3
             return true;
         }
 
+        /* ---- the spells for the map ---- */
+        bool mayCast( const int id )
+        {
+            const Hero & h = me();
+            return worldKnows( h, id ) && h.mana >= spell[id].cost[worldMastery( h, id )] && ( spell[id].level < 2 || ( lands[tileOf( h.x, h.y, h.z )] & 127 ) != FIELD_CURSED );
+        }
+        /* far away with a spell: for something great, or when there is mana to come back */
+        double atLeast( const int id )
+        {
+            return me().mana >= 2 * spell[id].cost[worldMastery( me(), id )] ? 700 : 2500;
+        }
+        void didCast( const int id )
+        {
+            ++casts[id];
+#ifdef H3_TRACE
+            printf( "    CAST p%d %s: %s at day %d, now %d,%d,%d mana %d points %d\n", w->player, me().name, spell[id].name, w->day, me().x, me().y, me().z, me().mana, me().points );
+#endif
+        }
+        /* an enemy who is stronger than a town of his may come to it in a day or two, and he could beat him */
+        bool threatened( const int n, const double power )
+        {
+            const Town & t = town[n];
+            double own = armyStrength( t.guard );
+            if ( const int k = worldKeeper( t ); k >= 0 )
+                own += powerOf( w->list[k] );
+            own *= walls( t );
+            for ( int i = 0; i < m->things; ++i ) {
+                const Thing & o = m->thing[i];
+                int x, y;
+                if ( o.z != t.z || !hero( m->kind[o.kind].id ) || friendly( o.owner ) || !entrance( o, x, y ) || std::max( std::abs( x - t.x ), std::abs( y - t.y ) ) > 14 || dark( tileOf( x, y, t.z ) ) )
+                    continue;
+                if ( const double them = heroPower( i ); them > own && power > SURE * them )
+                    return true;
+            }
+            return false;
+        }
+        /* what there is to do around a town */
+        double around( const int n, const double power, const bool first )
+        {
+            double sum = 0;
+            for ( int i = 0; i < m->things; ++i ) {
+                const Thing & t = m->thing[i];
+                int x, y;
+                if ( t.z == town[n].z && entrance( t, x, y ) && x < m->size && y < m->size && std::max( std::abs( x - town[n].x ), std::abs( y - town[n].y ) ) <= 25 && !dark( tileOf( x, y, t.z ) )
+                     && ( t.z != me().z || reach[y * m->size + x] == FAR ) )
+                    sum += worthOf( i, power, first );
+            }
+            return sum;
+        }
+        /* Home through a portal: to those who wait for the strongest one, to a town in danger; idle: to where there is more
+         * to do. It has to be better than the best that he found */
+        bool homeward( const double power, const bool first, const bool idle, const double best )
+        {
+            const Hero & h = me();
+            if ( h.boat || h.points < tires( TOWN_PORTAL ) || !mayCast( TOWN_PORTAL ) || ( idle && noPort >> w->player & 1 ) )
+                return false;
+            int all[64], to = -1;
+            const int n = worldPortals( all, worldMastery( h, TOWN_PORTAL ) > 1 ? 64 : 1 );
+            double most = best;
+            for ( int i = 0; i < n; ++i ) {
+                const Town & t = town[all[i]];
+                if ( t.owner != w->player || heroAt( t.x, t.y, t.z, -1 ) >= 0 || figureAt( t.x, t.y, t.z ) >= 0 || wasTried( t.x, t.y, t.z ) )
+                    continue;
+                double value = 0;
+                if ( idle ) {
+                    value = around( all[i], power, first );
+                    value = value < 2500 ? 0 : value;
+                }
+                else {
+                    const double more = first ? gain( h.army, t.guard ) : 0;
+                    value = ( more > 0.35 * power ? std::min( more, 12000.0 ) : 0 ) + ( threatened( all[i], power ) ? 30000 : 0 );
+                }
+                if ( const double v = 0.7 * value / ( 200 + tires( TOWN_PORTAL ) ); v > most ) { /* mana is worth something */
+                    most = v;
+                    to = all[i];
+                }
+            }
+            if ( to < 0 )
+                return false;
+            ai.tried[ai.errands++] = { town[to].x, town[to].y, town[to].z };
+            ai.ported |= idle;
+            ai.farther = false;
+            worldPortal( to );
+            didCast( TOWN_PORTAL );
+            return true;
+        }
         /* ---- over the sea ---- */
         /* The shores: tiles between which one walks without a fight have the same number. Only for the moment: when there is no
          * memory for it he stays where he is */
@@ -452,6 +542,23 @@ namespace h3
                     nearer( boat[i].x, boat[i].y );
             if ( toX >= 0 )
                 return A_WAY;
+            if ( mayCast( SUMMON_BOAT ) && ( boats || worldMastery( h, SUMMON_BOAT ) > 1 ) ) { /* one comes to him, at the water */
+                const auto shore = [&]( const int x, const int y ) {
+                    for ( int d = 0; d < 8; ++d )
+                        if ( const int nx = x + DX[d], ny = y + DY[d]; nx >= 0 && ny >= 0 && nx < m->size && ny < m->size && ( ground[level + ny * m->size + nx] & ( DARK | WET | BLOCKED | VISIT ) ) == WET )
+                            return true;
+                    return false;
+                };
+                if ( shore( h.x, h.y ) && worldCast( SUMMON_BOAT ) == CAST_DONE ) {
+                    didCast( SUMMON_BOAT );
+                    return ONCE_MORE;
+                }
+                for ( int i = 0; i < area; ++i )
+                    if ( reach[i] < least && !( ground[level + i] & ( DARK | WET | BLOCKED | VISIT | GUARDED ) ) && shore( i % m->size, i / m->size ) )
+                        nearer( i % m->size, i / m->size );
+                if ( toX >= 0 )
+                    return A_WAY;
+            }
             int x, y;
             for ( int n = 0; n < towns; ++n )
                 if ( town[n].owner == w->player && town[n].z == h.z && town[n].has & ( 1ull << SHIPYARD ) && worldDockState( n, -1 ) == DOCK_CAN && dockPlace( n, -1, x, y ) == DOCK_CAN && nearTo( x, y ) && worldDockBuild( n, -1 ) )
@@ -491,6 +598,43 @@ namespace h3
             }
             if ( any && best < 1e-3 ) /* there was nothing to look for */
                 noSea |= static_cast<uint8_t>( 1 << w->player );
+        }
+
+        /* no way on foot, but it is near */
+        bool throughDoor( const double power, const bool first )
+        {
+            const Hero & h = me();
+            if ( h.boat || h.points < 2 * tires( DIMENSION_DOOR ) || !mayCast( DIMENSION_DOOR ) || h.doors >= std::max( 2, worldMastery( h, DIMENSION_DOOR ) + 1 ) )
+                return false;
+            const int level = h.z * m->size * m->size;
+            Shores there( level );
+            if ( !there.shore )
+                return false;
+            overseas( there, power, first );
+            const double least = atLeast( DIMENSION_DOOR );
+            double best = 0;
+            int toX = -1, toY = 0;
+            for ( int y = std::max( h.y - REACH_Y, 0 ); y <= std::min( h.y + REACH_Y, m->size - 1 ); ++y )
+                for ( int x = std::max( h.x - REACH_X, 0 ); x <= std::min( h.x + REACH_X, m->size - 1 ); ++x ) {
+                    const int at = y * m->size + x;
+                    const uint16_t shore = there.shore[at];
+                    if ( !shore || reach[at] != FAR || !stays( x, y, h.z ) || wasTried( x, y ) )
+                        continue;
+                    for ( int k = 0; k < there.aims; ++k )
+                        if ( const Shores::Aim & a = there.aim[k]; a.value >= least && ( shore == a.shore[0] || shore == a.shore[1] || shore == a.shore[2] ) )
+                            if ( const double v = a.value / ( 200 + 100 * std::max( std::abs( a.x - x ), std::abs( a.y - y ) ) ); v > best ) {
+                                best = v;
+                                toX = x;
+                                toY = y;
+                            }
+                }
+            if ( toX < 0 )
+                return false;
+            ai.tried[ai.errands++] = { static_cast<uint8_t>( toX ), static_cast<uint8_t>( toY ), h.z };
+            ai.farther = false;
+            worldCastAt( DIMENSION_DOOR, toX, toY );
+            didCast( DIMENSION_DOOR );
+            return true;
         }
 
         /* the way is chosen, or there is nothing for him */
@@ -549,9 +693,17 @@ namespace h3
                         offers( x, y, 20.0 * news * news, -1 );
                 }
             alive();
-            if ( h.boat )
+            if ( ai.wings == 1 ) {
+                if ( best * ( 200 + ( bestX < 0 ? 0 : reach[bestY * m->size + bestX] - start ) ) < atLeast( h.fly ? FLY : WATER_WALK ) )
+                    return NO_WAY;
+            }
+            else if ( homeward( power, first, false, best ) )
+                return ONCE_MORE;
+            else if ( h.boat )
                 ashore( limit, power, first, best, bestX, bestY );
             else if ( bestX < 0 && ai.farther ) {
+                if ( throughDoor( power, first ) )
+                    return ONCE_MORE;
                 if ( toSea( limit, power, first, bestX, bestY ) == ONCE_MORE ) {
                     ++ai.errands;
                     return ONCE_MORE;
@@ -898,8 +1050,10 @@ namespace h3
             clearPath();
             turning = true;
             turn = person.player;
+            if ( !w->day )
+                memset( casts, 0, sizeof casts );
             if ( w->day % 7 == 0 )
-                noSea = wantsBoat = 0;
+                noSea = wantsBoat = noPort = 0;
             for ( int i = 0; i < person.heroes; ++i ) {
                 person.list[i].steps = person.list[i].at = 0;
                 stand( standsAs[0][i], person.list[i], person.player );
@@ -962,7 +1116,8 @@ namespace h3
                     w->now = ai.hero;
                     makeGround();
                     ai.errands = 0;
-                    ai.farther = false;
+                    ai.farther = ai.ported = false;
+                    ai.wings = 0;
                     ai.stage = HIS_FIELD;
                     break;
                 }
@@ -972,7 +1127,7 @@ namespace h3
                         ai.stage = HIS_HERO;
                         break;
                     }
-                    const uint32_t limit = static_cast<uint32_t>( ( ai.farther ? 10 : 3 ) * me().most );
+                    const uint32_t limit = static_cast<uint32_t>( ( ai.wings == 1 ? 1 : ai.farther ? 10 : 3 ) * me().most );
                     fieldBegin();
                     if ( !fieldFar( limit, until ) )
                         return;
@@ -982,11 +1137,38 @@ namespace h3
                     const Way way = chooseWay( limit );
                     if ( way == ONCE_MORE )
                         break;
+                    if ( ai.wings == 1 ) { /* with the spell there is a way, or there is none, either */
+                        const int id = me().fly ? FLY : WATER_WALK;
+                        me().fly = me().wade = 0;
+                        field.good = false;
+                        ai.wings = 2;
+                        if ( way == A_WAY && worldCast( id ) == CAST_DONE ) {
+                            didCast( id );
+                            worldGo();
+                            ai.stage = HIS_WALK;
+                        }
+                        break;
+                    }
                     if ( way == NO_WAY ) {
                         if ( !ai.farther ) {
                             ai.farther = true;
                             break;
                         }
+                        if ( !ai.wings && !me().boat && !me().fly && !me().wade && 2 * me().points >= me().most ) {
+                            const bool flies = mayCast( FLY );
+                            if ( flies || mayCast( WATER_WALK ) ) {
+                                const int well = worldMastery( me(), flies ? FLY : WATER_WALK );
+                                ( flies ? me().fly : me().wade ) = well == 3 ? 1 : well == 2 ? 2 : 3;
+                                field.good = false;
+                                ai.wings = 1;
+                                break;
+                            }
+                        }
+                        const double power = powerOf( me() );
+                        if ( ai.ported ) /* it is no better here */
+                            noPort |= static_cast<uint8_t>( 1 << w->player );
+                        else if ( homeward( power, chief() == w->now, true, 0 ) )
+                            break;
                         ai.stage = HIS_HERO;
                         break;
                     }
@@ -1019,6 +1201,11 @@ namespace h3
             if ( const Hero & h = other.list[i]; h.z != NOWHERE && worldSeen( h.x, h.y, h.z ) )
                 add( h, other.player, h.boat, h.walking, h.done );
         return n;
+    }
+
+    int worldTheirCasts( const int id )
+    {
+        return id < 0 || id > TOWN_PORTAL ? 0 : casts[id];
     }
 
     const Hero * worldMover()

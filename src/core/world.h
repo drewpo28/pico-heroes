@@ -450,6 +450,7 @@ namespace h3
     void worldCastAt( int spell, int x, int y );
     int worldPortals( int * towns, int most ); /* those he may go to; the nearest first */
     void worldPortal( int town );
+    int worldTheirCasts( int spell ); /* how often the computer players did it: for the checks */
     /* what a spell shows of the world; a tile unseen too. -1: nothing, else a picture of vwsymbol.def without the owner's row */
     struct Mark
     {

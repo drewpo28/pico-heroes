@@ -15,6 +15,7 @@
 #include "../src/core/save.h"
 #include "../src/core/scene.h"
 #include "platform.h"
+#include "zlib.h"
 
 using namespace h3;
 
@@ -262,6 +263,41 @@ namespace
         }
     }
 
+    /* H3_MAGES in the environment: the heroes of the others know all the spells for the map, with much mana; its value: how well,
+     * and behind a comma the only spell, if it is not all of them */
+    void mages( std::vector<uint8_t> & all, const int well, const int only )
+    {
+        for ( size_t i = 0; i + 12 < all.size(); ++i ) {
+            uint32_t each, count;
+            memcpy( &each, &all[i + 4], 4 );
+            memcpy( &count, &all[i + 8], 4 );
+            if ( memcmp( &all[i], "KEPT", 4 ) || count < 48 )
+                continue;
+            for ( uint32_t k = 0; k < count; ++k ) {
+                uint8_t * const at = &all[i + 12 + k * each];
+                if ( *at >= 8 )
+                    continue;
+                static Hero h;
+                memcpy( &h, at + 4, offsetof( Hero, path ) );
+                h.book = true;
+                h.mana = 300;
+                for ( int id = SUMMON_BOAT; id <= TOWN_PORTAL; ++id )
+                    if ( !only || id == only )
+                        h.spells[id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
+                for ( int n = 0; n < 3 && well; ++n ) { /* the schools: air, water, earth */
+                    static const uint8_t school[3] = { AIR_MAGIC, WATER_MAGIC, EARTH_MAGIC };
+                    h.able[ABLE - 1 - n] = {};
+                    h.able[ABLE - 1 - n].what = school[n];
+                    h.able[ABLE - 1 - n].level = static_cast<uint8_t>( well );
+                }
+                memcpy( at + 4, &h, offsetof( Hero, path ) );
+            }
+            const uint32_t sum = crc32( crc32( 0, nullptr, 0 ), all.data(), static_cast<uInt>( all.size() - 4 ) );
+            memcpy( &all[all.size() - 4], &sum, 4 );
+            return;
+        }
+    }
+
     /* the person comes to a cover of darkness: the others, who know all, forget what is around it */
     void covers( const Archives & a )
     {
@@ -342,6 +378,13 @@ int main( int argc, char ** argv )
     worldEntered();
     printf( "memory %zu KB\n", memoryNow / 1024 );
     order();
+    const char * const magic = getenv( "H3_MAGES" );
+    if ( magic ) {
+        std::vector<uint8_t> all = keep();
+        const char * const only = strchr( magic, ',' );
+        mages( all, atoi( magic ), only ? atoi( only + 1 ) : 0 );
+        check( load( &all ), "with the spells it is loaded" );
+    }
     std::vector<uint8_t> middle;
     for ( int time = 0; time < 2; ++time ) {
         for ( int day = time ? days / 2 : 0; day < days; ++day ) {
@@ -356,6 +399,7 @@ int main( int argc, char ** argv )
             }
         }
         if ( !time ) {
+            printf( "casts: boat %d, fly %d, water %d, door %d, portal %d\n", worldTheirCasts( SUMMON_BOAT ), worldTheirCasts( FLY ), worldTheirCasts( WATER_WALK ), worldTheirCasts( DIMENSION_DOOR ), worldTheirCasts( TOWN_PORTAL ) );
             save( "last" );
             if ( middle.empty() )
                 break;
