@@ -26,7 +26,7 @@ int main()
     const bool mounted = frank_sd_mount() == FR_OK;
     printf( "h2: card %s\n", mounted ? "mounted" : "NOT mounted" );
     if ( mounted )
-        h2clockStart( "/heroes2/files/save", "/pico-heroes3" );
+        h2clockStart( "/heroes2/files/save", "/pico-heroes" );
     frank_boot_ok();
     /* the engine's long runs (a map loaded, the computer's turn) cannot feed it:
      * from here on the stall watcher only records (as pico-amiga) */

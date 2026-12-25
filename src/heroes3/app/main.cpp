@@ -77,13 +77,13 @@ namespace
     constexpr const char * SPRITES = "/heroes3/data/H3sprite.lod";
     constexpr const char * PICTURES = "/heroes3/data/H3bitmap.lod";
     constexpr const char * FILMS = "/heroes3/data";
-    constexpr const char * SCORES = "/pico-heroes3/scores.bin";
-    constexpr const char * TRIUMPHS = "/pico-heroes3/triumphs.bin"; /* the same for campaigns */
-    constexpr const char * CRUSADES = "/pico-heroes3/campaigns";    /* their maps, and how far each has come */
+    constexpr const char * SCORES = "/pico-heroes/scores.bin";
+    constexpr const char * TRIUMPHS = "/pico-heroes/triumphs.bin"; /* the same for campaigns */
+    constexpr const char * CRUSADES = "/pico-heroes/campaigns";    /* their maps, and how far each has come */
     constexpr const char * MUSIC = "/heroes3/mp3";
     constexpr const char * MAPS = "/heroes3/maps";
-    constexpr const char * OWN = "/pico-heroes3";
-    constexpr const char * SAVES = "/pico-heroes3/saves";
+    constexpr const char * OWN = "/pico-heroes";
+    constexpr const char * SAVES = "/pico-heroes/saves";
     constexpr const char * AUTOSAVE = "Autosave";
 
     uint8_t band[h3::GAME_W * h3::BAND_H] __attribute__( ( aligned( 4 ) ) );
@@ -2680,7 +2680,7 @@ namespace
     /* ---- the campaigns ---- */
     int crusadeSet = -1;             /* the set to choose from; -1: the campaign loaded goes on */
     uint32_t crusadesWon;            /* bits */
-    constexpr const char * CRUSADES_WON = "/pico-heroes3/campaigns/won.bin";
+    constexpr const char * CRUSADES_WON = "/pico-heroes/campaigns/won.bin";
 
     void crusadesRead()
     {

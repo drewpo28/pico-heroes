@@ -35,7 +35,7 @@ void h2displayHold( const bool on )
 
 namespace
 {
-    constexpr const char * FILE_NAME = "/pico-heroes3/settings.cfg";
+    constexpr const char * FILE_NAME = "/pico-heroes/settings.cfg";
     const struct
     {
         const char * name;

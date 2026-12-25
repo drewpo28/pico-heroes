@@ -82,11 +82,11 @@ will do for the end of a game: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` (11 MB
 | | |
 |---|---|
 | `/heroes2/files/save/`, `/heroes2/fheroes2.cfg` | Heroes II: saved games, settings |
-| `/pico-heroes3/saves/` | Heroes III: saved games; `Autosave` is written every day |
-| `/pico-heroes3/campaigns/` | how far each campaign has come |
-| `/pico-heroes3/scores.bin`, `triumphs.bin` | high scores, those of campaigns |
+| `/pico-heroes/saves/` | Heroes III: saved games; `Autosave` is written every day |
+| `/pico-heroes/campaigns/` | how far each campaign has come |
+| `/pico-heroes/scores.bin`, `triumphs.bin` | high scores, those of campaigns |
 | `/heroes3/maps/random/` | random maps |
-| `/heroes2/swap.bin`, `/pico-heroes3/swap.bin` | the swap files, 96 MB each; made again if deleted |
+| `/heroes2/swap.bin`, `/pico-heroes/swap.bin` | the swap files, 96 MB each; made again if deleted |
 
 ## Playing Heroes III
 
@@ -148,7 +148,7 @@ A second firmware measures how fast the original's pictures are drawn from a swa
 `tools/put.py build-dv/dv_heroes3-test.elf /heroes3/data H3sprite.lod H3bitmap.lod`.
 
 The test runs by itself at the start. The figures are on the screen, on the console
-(`~C run~` repeats it) and in `/pico-heroes3/test-<board>.txt`. After 30 seconds, or at once with
+(`~C run~` repeats it) and in `/pico-heroes/test-<board>.txt`. After 30 seconds, or at once with
 a key, the screens follow by turns; with the first input they stop changing.
 
 | Key | |

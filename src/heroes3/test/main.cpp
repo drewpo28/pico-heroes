@@ -3,7 +3,7 @@
  * the sprites in a swap file on the card and a small part of them in PSRAM?
  *
  * From the card: /heroes3/data/H3sprite.lod, H3bitmap.lod and /heroes3/maps/ *.h3m of the
- * original game. It measures, writes /pico-heroes3/test-<board>.txt and then lets one look:
+ * original game. It measures, writes /pico-heroes/test-<board>.txt and then lets one look:
  *   1-4 screens, V how 800x600 goes into 640x480, C the cache, N next map, U the level under,
  *   F figures, R measure again; the mouse, the arrows or a pad move the view.
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -37,7 +37,7 @@ namespace
 {
     constexpr const char * DATA = "/heroes3/data";
     constexpr const char * MAPS = "/heroes3/maps";
-    constexpr const char * OWN = "/pico-heroes3";
+    constexpr const char * OWN = "/pico-heroes";
     constexpr const char * FIRST_MAP = "/heroes3/maps/Myth and Legend.h3m"; /* a big one: 564 sprites */
 
     uint8_t band[h3::GAME_W * h3::BAND_H] __attribute__( ( aligned( 4 ) ) );

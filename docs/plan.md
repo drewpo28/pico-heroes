@@ -151,7 +151,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    came with their stages.
    The game's own screen to choose a scenario (`scenario`): the list with its sizes and orders, the card,
    the difficulty, which sets the resources at the start. hw-confirmed 2026-12-23 (DV, 252 MHz): 1.8 s to
-   open. The beginnings of the 159 maps are read once, 2.5 s, and kept in `/pico-heroes3/maps.bin`
+   open. The beginnings of the 159 maps are read once, 2.5 s, and kept in `/pico-heroes/maps.bin`
    (11 ms) till the files change. `build-host/h3choose` checks it on the PC. Seen on the board: a size,
    an order, a difficulty, a letter, End, a row, a double click, the list's slider (its arrow and a click
    on its way), Begin, Back, and there from a game; dragging the slider NOT hw-tested. The advanced options
@@ -254,7 +254,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    TOWN THNG BEEN KIND, each with the size of one element, and a CRC-32 of it all. Hero, Town, Thing and State may only grow at the end: then
    old files still load, the new fields are zero. The map itself is not in the file, it must be on the card. 32-66 KB.
    Not saved: a battle, a walking hero, an open question (`worldCalm()`).
-   On the card: `/pico-heroes3/saves/NAME.h3s`, at most 200 in the list. Written beside the old one and then renamed. "Autosave" is written at
+   On the card: `/pico-heroes/saves/NAME.h3s`, at most 200 in the list. Written beside the old one and then renamed. "Autosave" is written at
    the beginning of every day. Without a clock set the order of the list is still right, the time is not.
    Screens: System Options (`options`, Esc), the lists to load and to save (`scenario`: `savesOpen`, `saveOpen`), Load Game of the main
    menu; Restart, Main Menu and Quit ask first. Windows over the map share `box`.
@@ -325,7 +325,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
    the winner; a quest for such a hero can be done too (by the code, NOT tested apart). They cast nothing till stage 10. Who has lost everything is told of once.
    The points are counted as VCMI does. Then the original's film: the dragon and its round with the figures over it, a name, the table; at a defeat the guillotine.
    `film.cpp` reads Smacker (after libsmacker), pictures only: loose `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` or all of `VIDEO.VID` in `/heroes3/data`; on the PC every
-   frame is the same as ffmpeg's. Without the films a victory has its figures on black, a defeat goes to the menu. The table, 100 lines, is in `/pico-heroes3/scores.bin`;
+   frame is the same as ffmpeg's. Without the films a victory has its figures on black, a defeat goes to the menu. The table, 100 lines, is in `/pico-heroes/scores.bin`;
    the page for campaigns came with stage 13. In the saves STAT is at stage 8: who is out, days without a town, the hero not to be lost; older games go on.
    On the PC: `h3ends` wins and loses each map in each way it knows (all 159, nothing wrong; 40 under the sanitizers), `h3scores` the table, the films, the screens.
    hw-confirmed 2026-12-23 (DV, 252 MHz): time run out, a treasure of gold (the day and the gold were written into the memory by the probe), both films, 10 frames a
@@ -457,7 +457,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     - The third part, done: the campaigns, all 20 of the three games (`campaign`: the files, what goes on, the bonuses; `march.inc`: what is another in the world; `journey`: the screens).
       The sets' page of the main menu, the set's wall with the campaigns that are open, the land with its regions, the bonuses, the difficulty where the campaign leaves it open, the film with its voice
       and text before a scenario and after it, the epilogue, the campaigns' high scores. Heroes go on with what the campaign lets them keep; those that a later scenario wants by name wait for it.
-      A scenario's map is written to `/pico-heroes3/campaigns/NAME-N.h3m` when it is first wanted, how far one has come to `NAME.bin` there after each victory, what is won to `won.bin`.
+      A scenario's map is written to `/pico-heroes/campaigns/NAME-N.h3m` when it is first wanted, how far one has come to `NAME.bin` there after each victory, what is won to `won.bin`.
       A saved game of a campaign knows its campaign. Rules by VCMI: Yog without magic, Gem as a witch, the level's limit, heroes' names and faces of the map.
     - Armageddon's Blade's campaigns need `Data/H3ab_bmp.lod` on the card, the films their `.SMK` in `/heroes3/data`, else they are left out; the music is the usual `Mp3`.
     - The portraits of the heroes 144-162 were mixed up before; found and corrected with this.
