@@ -538,8 +538,13 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       Found there and mended: the loading picture took 1.5 to 1.7 s of a black screen, longer than a small map; now it is made once and kept in the swap file (`swapKeep`), 0.16 s and 0.4 MB
       the next time (on the PC `h3start` compares both). A window with pictures and nothing to choose did not close by Esc.
     - The scenario's information tells which town, hero and bonus came out of "Random" for each player, as VCMI does (`worldCame`); it is in the saved games. Those saved before this
-      still say "Random". A restart draws anew. On the PC: `h3seats` compares it with the towns and heroes that are there (32 maps), `h3save` keeps it. NOT hw-tested.
-    - NOT hw-tested: the windows of events and of guarded things, the tavern's and the market's words, the other boards (they build; Z0 is the tightest, 96.8 % of the SRAM).
+      still say "Random". A restart draws anew. On the PC: `h3seats` compares it with the towns and heroes that are there (32 maps), `h3save` keeps it.
+      hw-confirmed 2026-12-25 (DV): a new game on Arrogance, the same after saving and a reset; a game saved before it loads.
+    - hw-confirmed 2026-12-25 on DV (the hero put there by the debugger): a guarded artifact's question, its battle and what was found, an event's words, the tavern and the market.
+      Found there and mended: the tavern told "Equipped" instead of who the hero is (a wrong line; all the others were gone through then); the scenario's information did not mark the difficulty;
+      an artifact's name was cut at 27 letters; events were seen on the map as the editor's blue balls, since the first stage.
+      Found on the PC (`h3save`, one game of ten on Adventures of Jared Haret): the creatures of a "month of" could be walked through and watched nobody till the next change on the map.
+    - NOT hw-tested: the other boards (they build; Z0 is the tightest, 96.8 % of the SRAM).
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own

@@ -189,7 +189,7 @@ namespace h3
             return;
         to.all = true;
         to.picture[to.options] = { static_cast<uint8_t>( set ), static_cast<uint8_t>( frame ) };
-        snprintf( to.option[to.options++], sizeof to.option[0], "%.27s", under );
+        snprintf( to.option[to.options++], sizeof to.option[0], "%.39s", under );
     }
     void askOr( Ask & to )
     {

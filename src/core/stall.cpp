@@ -1283,7 +1283,7 @@ namespace h3
                 ring( b, c.x, c.y, c.w, c.h );
                 const Hero & h = w.offer[i];
                 char s[128];
-                said( s, sizeof s, 260, { h.name, h.level, h.rank, worldArtsOf( h ) } );
+                said( s, sizeof s, 216, { h.name, h.level, h.rank, worldArtsOf( h ) } );
                 speech( b, 30, 374, 233, 32, s );
             }
             char s[96] = "";

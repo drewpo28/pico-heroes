@@ -1567,7 +1567,7 @@ namespace h3
                     continue;
                 frameDraw( b, x - 1, Y + 298, CELL_W + 2, CELL_H + 2, inkYellow );
                 const Hero & h = w.offer[i];
-                said( s, sizeof s, 260, { h.name, h.level, h.rank, worldArtsOf( h ) } );
+                said( s, sizeof s, 216, { h.name, h.level, h.rank, worldArtsOf( h ) } );
                 textBox( b, X + 30, Y + 374, 233, 32, s, PAL_WHITE );
             }
             textMiddle( b, X + 197, Y + 482, innTrouble(), PAL_WHITE );

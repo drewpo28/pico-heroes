@@ -3460,7 +3460,7 @@ namespace h3
                 if ( !quiet )
                     picture( set, frame, fmt, n );
             };
-            const auto named = [&]( const char * name ) { snprintf( label(), sizeof place.ask.option[0], "%.27s", name ); };
+            const auto named = [&]( const char * name ) { snprintf( label(), sizeof place.ask.option[0], "%.39s", name ); };
 
             bool learns = g.experience != 0, some = false;
             for ( int i = 0; i < 4; ++i )

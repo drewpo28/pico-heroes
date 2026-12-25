@@ -679,7 +679,7 @@ namespace h3
         {
             for ( int i = 0; i < BUTTON_COUNT; ++i ) {
                 const Button & k = BUTTONS[i];
-                if ( ofNames( k ) != names || !there( k ) )
+                if ( ofNames( k ) != names || !( there( k ) || ( s.info && k.act == LEVEL + level() ) ) ) /* what it is played at is seen, too */
                     continue;
                 const bool on = k.act == SIZE + s.size || k.act == LEVEL + level();
                 const bool dead = ( k.act == BEGIN && !ready() ) || ( k.act == NAMES_DONE && typed() < 2 );

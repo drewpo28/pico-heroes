@@ -388,7 +388,7 @@ namespace h3
             /* only what stands on the map: a template may be listed and not used */
             for ( int i = 0; i < theMap.things; ++i ) {
                 Kind & k = theMap.kind[theMap.thing[i].kind];
-                if ( !k.sprite && k.id != 34 && k.id != 70 ) /* heroes are drawn by themselves */
+                if ( !k.sprite && k.id != 34 && k.id != 70 && k.id != 26 ) /* heroes are drawn by themselves; an event is not seen, its picture is the editor's */
                     k.sprite = spriteLoad( a.sprites, k.def );
                 loadingStep( 4 * theMap.things + 5 * i, 10 * theMap.things );
             }

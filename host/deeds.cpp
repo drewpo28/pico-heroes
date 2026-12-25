@@ -768,8 +768,8 @@ namespace
                 uint32_t each;
                 memcpy( &each, file.data() + i + 4, 4 );
                 const uint8_t * const end = file.data() + i + 12 + each;
-                const uint8_t * const p = end - 36 - sizeof( Setup ); /* before the artifacts that came out already, the end of the game, the persons and what was chosen */
-                    if ( p[0] == 11 && p[5] == 1 ) {
+                const uint8_t * const p = end - 36 - sizeof( Setup ) - 24; /* before what "random" was, the artifacts that came out already, the end of the game, the persons and what was chosen */
+                    if ( p[0] == 12 && p[5] == 1 ) {
                         gx = p[2];
                         gy = p[3];
                         gz = p[4];
@@ -892,6 +892,9 @@ int main( int argc, char ** argv )
     if ( !archives.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), archives.sprites ) || !textLoad( archives.pictures ) || !screenLoad( archives, ADVENTURE, argv[2], true )
          || !cacheSize( 2048 * 1024 ) )
         return printf( "%s\n", lastError ), 1;
+    for ( int i = 0; i < map().kinds; ++i )
+        if ( map().kind[i].id == 26 && map().kind[i].sprite )
+            printf( "WRONG: an event is seen on the map\n" ), ++bad;
     savages();
     if ( !worldPlays() )
         return printf( "nobody to play for\n0 wrong\n" ), 0;

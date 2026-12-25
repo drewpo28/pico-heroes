@@ -155,7 +155,7 @@ namespace h3
             }
             seed = was;
             bigFree( taken );
-            alive();
+            makeGround(); /* they stand in the way and watch */
         }
         void proclaim( const int day ) /* the astrologers, to the person */
         {

@@ -281,7 +281,7 @@ namespace h3
     struct Ask
     {
         char title[40], text[2048]; /* title: may be empty */
-        char option[8][28];
+        char option[8][40];
         struct
         {
             uint8_t set, frame;
