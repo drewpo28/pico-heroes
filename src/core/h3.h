@@ -140,6 +140,9 @@ namespace h3
     bool swapSync();     /* writes the table: what was packed since is there the next time */
     void swapForget();   /* everything is packed anew */
     uint32_t swapUsed();
+    /* something made ready once, in the place of a sprite that is never packed: n bytes. false: not there, or no room */
+    bool swapKept( int sprite, void * to, uint32_t n );
+    bool swapKeep( int sprite, const void * from, uint32_t n );
     void spritesDrop();  /* a new screen: all sprites leave the memory */
     int spritesMark();   /* a screen over this one: what is loaded from now on is its own */
     void spritesRelease( int mark ); /* and leaves; empties the cache */

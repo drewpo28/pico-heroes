@@ -278,7 +278,7 @@ namespace h3
 
     void askKey( const char k )
     {
-        if ( k == 27 ? t.q.refusal || !picks() : k == '\r' && ready( TICK ) )
+        if ( k == 27 ? t.q.refusal || !picks() || t.q.all : k == '\r' && ready( TICK ) )
             press( k == 27 && t.q.refusal ? REFUSE : TICK );
         else if ( k == 'u' || k == 'd' )
             scroll( t.first + ( k == 'u' ? -1 : 1 ) );

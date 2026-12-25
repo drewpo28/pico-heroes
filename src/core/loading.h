@@ -9,7 +9,7 @@
 
 namespace h3
 {
-    /* draws it into out and makes the palette; 2.4 MB of PSRAM while it works, a few KB till loadingDrop(). false: lastError */
+    /* draws it into out and makes the palette; 3.5 MB of PSRAM while it works, 0.4 MB when it is in the swap file already, a few KB till loadingDrop(). false: lastError */
     bool loadingShow( const Lod & sprites, const Lod & pictures, uint8_t * out );
     void loadingStep( int part, int of ); /* so much is done; nothing if it is not shown */
     bool loadingOn();

@@ -134,7 +134,39 @@ int main( int argc, char ** argv )
     if ( memcmp( begun, out, sizeof out ) || memoryNow != menus || ms < 60000 || ms >= 1000000 )
         return printf( "WRONG: after the credits\n" ), 1;
     h3::menuDrop();
-    /* the loading: the bar grows */
+    /* the loading: the bar grows; made, then out of the swap file, without one and with one */
+    if ( !h3::loadingShow( sprites, lod, out ) )
+        return printf( "WRONG: %s\n", h3::lastError ), 1;
+    memcpy( begun, out, sizeof out );
+    h3::loadingDrop();
+    const std::string file = dir + "/swap";
+    remove( file.c_str() );
+    if ( !h3::swapOpen( file.c_str(), sprites ) )
+        return printf( "%s\n", h3::lastError ), 1;
+    static uint8_t colours[2][sizeof h3::palette + sizeof h3::shade + sizeof h3::blendTo], full[2][sizeof out];
+    const uint32_t empty = h3::swapUsed();
+    uint32_t used = 0;
+    for ( int i = 0; i < 3; ++i ) {
+        const size_t now = memoryNow;
+        memoryPeak = memoryNow;
+        memset( out, 0, sizeof out );
+        if ( !h3::loadingShow( sprites, lod, out ) || !h3::loadingOn() || h3::lastError )
+            return printf( "WRONG: %s\n", h3::lastError ? h3::lastError : "no loading" ), 1;
+        printf( "the loading, %s: %zu KB at most\n", i ? "kept" : "made", ( memoryPeak - now ) / 1024 );
+        void * const p = h3::paletteKeep();
+        memcpy( colours[i > 0], p, sizeof colours[0] );
+        h3::bigFree( p );
+        const bool same = !memcmp( begun, out, sizeof out );
+        h3::loadingStep( 1, 1 );
+        memcpy( full[i > 0], out, sizeof out );
+        h3::loadingDrop();
+        if ( !same || h3::swapUsed() == empty || ( i && ( h3::swapUsed() != used || memcmp( full[0], full[1], sizeof out ) || memcmp( colours[0], colours[1], sizeof colours[0] ) ) )
+             || memoryNow != now )
+            return printf( "WRONG: the kept loading differs\n" ), 1;
+        used = h3::swapUsed();
+        if ( i && !h3::swapOpen( file.c_str(), sprites ) )
+            return printf( "WRONG: %s\n", h3::lastError ), 1;
+    }
     const size_t before = memoryNow;
     memoryPeak = memoryNow;
     if ( !h3::loadingShow( sprites, lod, out ) || !h3::loadingOn() )

@@ -20,6 +20,58 @@ namespace h3
             int done;
         } bar H3_COLD;
 
+        /* all of it as it is kept in the swap file, for the next time */
+        constexpr uint32_t KEPT = 0x3142334C; /* "L3B1": change it with the format */
+        constexpr int BLOCKS_PX = BLOCKS * 28 * 28;
+        struct Kept
+        {
+            uint32_t mark;
+            Rect r[BLOCKS];
+            uint32_t at[BLOCKS];
+            uint8_t px[BLOCKS_PX], colours[sizeof palette + sizeof shade + sizeof blendTo], page[W * H];
+        };
+
+        bool keptShow( const int sprite, uint8_t * const out )
+        {
+            Kept * const k = static_cast<Kept *>( bigAlloc( sizeof( Kept ) ) );
+            uint8_t * const colours = k ? static_cast<uint8_t *>( bigAlloc( sizeof k->colours ) ) : nullptr;
+            bar.px = colours ? static_cast<uint8_t *>( bigAlloc( BLOCKS_PX ) ) : nullptr;
+            const bool good = bar.px && swapKept( sprite, k, sizeof( Kept ) ) && k->mark == KEPT && paletteBegin();
+            if ( good ) {
+                memcpy( colours, k->colours, sizeof k->colours );
+                paletteBack( colours ); /* and frees it */
+                memcpy( bar.r, k->r, sizeof bar.r );
+                memcpy( bar.at, k->at, sizeof bar.at );
+                memcpy( bar.px, k->px, BLOCKS_PX );
+                memcpy( out, k->page, W * H );
+                bar.out = out;
+            }
+            else {
+                bigFree( colours );
+                loadingDrop();
+            }
+            bigFree( k );
+            return good;
+        }
+
+        void keep( const int sprite, const uint8_t * const out, const uint32_t bytes )
+        {
+            Kept * const k = bytes <= BLOCKS_PX ? static_cast<Kept *>( bigAlloc( sizeof( Kept ) ) ) : nullptr;
+            void * const colours = k ? paletteKeep() : nullptr;
+            if ( colours ) {
+                memset( k, 0, sizeof( Kept ) );
+                k->mark = KEPT;
+                memcpy( k->r, bar.r, sizeof bar.r );
+                memcpy( k->at, bar.at, sizeof bar.at );
+                memcpy( k->px, bar.px, bytes );
+                memcpy( k->colours, colours, sizeof k->colours );
+                memcpy( k->page, out, W * H );
+                swapKeep( sprite, k, sizeof( Kept ) );
+            }
+            bigFree( colours );
+            bigFree( k );
+        }
+
         constexpr int CREDITS_W = 350 * 4 / 5, CREDITS_X = W - CREDITS_W, MS_A_PIXEL = 25; /* 20 of 800x600 */
         struct
         {
@@ -78,6 +130,10 @@ namespace h3
     {
         loadingDrop();
         lastError = nullptr;
+        const int sprite = sprites.find( "loadprog.def" );
+        if ( keptShow( sprite, out ) )
+            return true;
+        lastError = nullptr;
         canvas = { static_cast<uint8_t *>( bigAlloc( W * H * 3 ) ), 0, 0, W, H };
         uint8_t * const page = canvas.px;
         Picture art;
@@ -111,6 +167,10 @@ namespace h3
         }
         bigFree( page );
         canvas.px = nullptr;
+        if ( good ) {
+            keep( sprite, out, bar.at[BLOCKS - 1] + static_cast<uint32_t>( bar.r[BLOCKS - 1].w * bar.r[BLOCKS - 1].h ) );
+            lastError = nullptr; /* without it, it is made anew the next time */
+        }
         return good;
     }
 

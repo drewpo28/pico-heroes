@@ -140,7 +140,8 @@ int asks( const h3::Archives & a, uint8_t ( &out )[N], const std::string & name,
         save( name + "-asks" + std::to_string( number++ ) );
     printf( "%s asks: %s\n", name.c_str(), q.text );
     int option = -1;
-    h3::askKey( yes || !q.refusal ? '\r' : 27 );
+    const bool told = !q.refusal && ( q.all || q.plain || !q.options ); /* nothing to choose: both keys close it */
+    h3::askKey( told ? number & 1 ? 27 : '\r' : yes || !q.refusal ? '\r' : 27 );
     if ( !h3::askDone( option ) || ( q.refusal && option != ( yes ? 0 : q.options - 1 ) ) )
         wrong( "the answer" );
     h3::askClose();

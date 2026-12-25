@@ -420,6 +420,21 @@ namespace h3
         return swapEnd;
     }
 
+    bool swapKept( const int sprite, void * to, const uint32_t n )
+    {
+        return swap && where && sprite >= 0 && where[sprite].bytes == n && fileRead( swap, where[sprite].at, to, n );
+    }
+
+    bool swapKeep( const int sprite, const void * from, const uint32_t n )
+    {
+        if ( !swap || !where || sprite < 0 || !fileWrite( swap, swapEnd, from, n ) )
+            return false;
+        where[sprite] = { swapEnd, n };
+        swapEnd += n;
+        unsaved = true;
+        return swapSync();
+    }
+
     bool cacheSize( const uint32_t bytes )
     {
         for ( int i = 0; i < count; ++i )

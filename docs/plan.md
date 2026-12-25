@@ -532,8 +532,13 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       Not there: a second click on a chosen hero in a town opens his screen in the original; here it only lets him go.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
       On the PC: every window of a question is opened, drawn, answered and compared (`asks` in `host/hold.h`); samples of 7 to 18 maps for each program, 30 battles, `h3rivals` a week on all 159 maps:
-      nothing wrong; the programs with the new windows under the sanitizers. The loading picture takes 3.5 MB at most while it is shown.
-    - NOT hw-tested: all of the eighth part, on every board (they build; Z0 is the tightest, 96.8 % of the SRAM).
+      nothing wrong; the programs with the new windows under the sanitizers. The loading picture takes 3.5 MB at most while it is made.
+    - hw-confirmed 2026-12-25 on DV (504 MHz): the credits, the loading picture with its bar, Adventure Options (187 ms), the scenario's information, the question before a restart, a stack's window on the hero's
+      screen (69 ms) and in a battle (69 ms), a war machine's words, what the right button tells of creatures, the status lines of the map and the town.
+      Found there and mended: the loading picture took 1.5 to 1.7 s of a black screen, longer than a small map; now it is made once and kept in the swap file (`swapKeep`), 0.16 s and 0.4 MB
+      the next time (on the PC `h3start` compares both). A window with pictures and nothing to choose did not close by Esc.
+      Another than the original's: the scenario's information says "Random" where that was chosen; what came out of it is not kept.
+    - NOT hw-tested: the windows of events and of guarded things, the tavern's and the market's words, the other boards (they build; Z0 is the tightest, 96.8 % of the SRAM).
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own
