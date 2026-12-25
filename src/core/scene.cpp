@@ -183,6 +183,17 @@ namespace h3
         }
 
         /* a hero's class has its own sprite: loaded when the first one of it is on the map */
+        bool strangers; /* creatures came that were not on the map: their picture is to be loaded */
+        void loadStrangers()
+        {
+            strangers = false;
+            for ( int i = theMap.things - 1; i >= 0 && archives && worldNewcomer( i ); --i )
+                if ( Kind & k = theMap.kind[theMap.thing[i].kind]; !k.sprite && k.def[0] ) {
+                    k.sprite = spriteLoad( archives->sprites, k.def );
+                    stale = true;
+                    touchAll();
+                }
+        }
         void loadHeroes()
         {
             int list[WANDERING];
@@ -541,8 +552,16 @@ namespace h3
                 const Sprite * s = theMap.kind[t.kind].sprite;
                 if ( wild && visited( theMap.kind[t.kind] ) )
                     continue;
-                if ( s && s->group[0].count && !( darkness && !wild && ( !bare || visited( theMap.kind[t.kind] ) ) && hidden( t, *s ) ) )
-                    visible[visibleCount++].thing = static_cast<uint16_t>( i );
+                if ( s && s->group[0].count && !( darkness && !wild && ( !bare || visited( theMap.kind[t.kind] ) ) && hidden( t, *s ) ) ) {
+                    int at = visibleCount++;
+                    for ( ; at && worldNewcomer( i ); --at ) { /* behind what is before them: the map's own are in order already */
+                        const Thing & o = theMap.thing[visible[at - 1].thing];
+                        if ( theMap.kind[o.kind].priority || o.y <= t.y )
+                            break;
+                        visible[at].thing = visible[at - 1].thing;
+                    }
+                    visible[at].thing = static_cast<uint16_t>( i );
+                }
             }
         }
 
@@ -1073,6 +1092,8 @@ namespace h3
             return;
         if ( !cover )
             loadHeroes();
+        if ( !cover && strangers )
+            loadStrangers();
         const Hero & h = world().hero();
         const uint8_t x = h.x, y = h.y, z = h.z;
         const bool was = h.walking;
@@ -1362,6 +1383,7 @@ namespace h3
     {
         const Thing & t = theMap.thing[number];
         const Sprite * s = theMap.kind[t.kind].sprite;
+        strangers |= !s && worldNewcomer( number );
         if ( s && t.z == shown.z ) /* the view may be elsewhere now, and back when it is drawn */
             spot( ( t.x + 1 ) * 32 - s->fullW, ( t.y + 1 ) * 32 - s->fullH, s->fullW, s->fullH );
         stale = true;

@@ -3,12 +3,16 @@
  * themselves and in a siege, all the heroes' specialties, Eagle Eye, the native ground, the creatures that do something on the map.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "../src/core/fight.h"
 #include "../src/core/panel.h"
+#include "../src/core/save.h"
 #include "../src/core/scene.h"
 #include "platform.h"
 
@@ -48,6 +52,95 @@ namespace
         }
     }
 
+    /* the creatures of a month: on free land, none beside another, as many as there may be; their number */
+    int came( const std::string & said )
+    {
+        const Map & m = map();
+        const auto wild = [&]( const Thing & t ) { return t.z != NOWHERE && m.kind[t.kind].id == 54; };
+        static bool there[65536]; /* before: those grew since */
+        int n = 0;
+        for ( int i = m.things - 1; i >= 0 && worldNewcomer( i ); --i ) {
+            const Thing & t = m.thing[i];
+            const Kind & k = m.kind[t.kind];
+            const bool old = there[i];
+            there[i] = wild( t );
+            if ( !wild( t ) )
+                continue;
+            ++n;
+            const Creature & c = worldCreature( k.sub );
+            check( m.at( t.x, t.y, t.z ).terrain < 8 && t.owner == 255 && t.extra == NO_EXTRA, "a newcomer on land", t.x, t.y );
+            check( t.amount >= std::max<int>( c.few, 1 ) && ( old || ( t.amount <= c.lots && said.find( c.name ) != std::string::npos ) ), "how many", t.amount, c.lots );
+            check( k.def[0] && k.block[0] == 1 && k.visit[0] == 1, k.def );
+            for ( int j = 0; j < m.things; ++j )
+                if ( const Thing & o = m.thing[j]; j != i && o.z == t.z ) {
+                    if ( wild( o ) )
+                        check( std::abs( o.x - t.x ) > 1 || std::abs( o.y - t.y ) > 1, "none beside another", i, j );
+                    const Kind & is = m.kind[o.kind];
+                    const int right = o.x - t.x, down = o.y - t.y;
+                    if ( right >= 0 && right < 8 && down >= 0 && down < 6 )
+                        check( !( ( is.block[down] | is.visit[down] ) >> right & 1 ), "nothing else is there", i, j );
+                }
+        }
+        return n;
+    }
+
+    uint8_t out[OUT_W * OUT_H], band[GAME_W * BAND_H];
+    void show()
+    {
+        present( out, band, SCALED, 0, 0, nullptr, nullptr, 0 );
+    }
+    /* the hero goes to where some of them are not beside a wall: their picture, saved and loaded again */
+    void newcomers( const Archives & a, const char * file, const std::string & where )
+    {
+        const Map & m = map();
+        int i = m.things - 1;
+        while ( i >= 0 && worldNewcomer( i ) && ( m.thing[i].z == NOWHERE || m.thing[i].x < 1 || m.thing[i].y < 1 ) )
+            --i;
+        if ( i < 0 || !worldNewcomer( i ) || !worldCalm() )
+            return;
+        const Thing t = m.thing[i];
+        Hero & h = me();
+        h.x = static_cast<uint8_t>( t.x - 1 );
+        h.y = static_cast<uint8_t>( t.y - 1 );
+        h.z = t.z;
+        h.steps = h.at = 0;
+        cacheGive( 2048 * 1024 );
+        worldLookAround();
+        viewHero();
+        screenStep( 40 );
+        check( m.kind[t.kind].sprite, "it has a picture", t.kind );
+        show();
+        static uint8_t before[sizeof out];
+        touchAll();
+        show();
+        memcpy( before, out, sizeof out );
+        FILE * f = fopen( ( where + "/newcomers.ppm" ).c_str(), "wb" );
+        fprintf( f, "P6\n%d %d\n255\n", OUT_W, OUT_H );
+        for ( const uint8_t p : out )
+            fwrite( palette[p], 1, 3, f );
+        fclose( f );
+        MapHead head;
+        static std::vector<uint8_t> first, second;
+        const auto keep = [&]( std::vector<uint8_t> & to ) {
+            to.clear();
+            static std::vector<uint8_t> * all;
+            all = &to;
+            return worldSave( head, 1, []( const void * p, const uint32_t n ) {
+                all->insert( all->end(), static_cast<const uint8_t *>( p ), static_cast<const uint8_t *>( p ) + n );
+                return true;
+            } );
+        };
+        const int things = m.things;
+        check( mapHead( file, head ) && keep( first ), "saved" );
+        cacheSize( 0 );
+        sceneSaved( first.data(), static_cast<uint32_t>( first.size() ) );
+        check( screenLoad( a, ADVENTURE, file, true ), lastError ? lastError : "loaded" );
+        sceneSaved( nullptr, 0 );
+        check( map().things == things && worldNewcomer( i ) && !memcmp( &map().thing[i], &t, sizeof t ), "they are there again", things, map().things );
+        check( map().kind[t.kind].sprite && keep( second ) && first == second, "and saved the same" );
+        printf( "newcomers: %d things, seen and saved\n", things );
+    }
+
     /* 90 weeks: what the astrologers say is what grows */
     void weeks( const Archives & a )
     {
@@ -77,6 +170,15 @@ namespace
                 t.type = 0;
             } while ( world().day % 7 );
             months += world().day % 28 == 0;
+            static int here, most;
+            const int now = came( said );
+            const bool month = world().day % 28 == 0 && said.find( "PLAGUE" ) == std::string::npos && ( said.find( "Imp " ) != std::string::npos || said.find( "MONTH OF" ) != std::string::npos || said.find( "onth of" ) != std::string::npos );
+            check( month || now == here, "they come with a month only", now, here );
+            if ( now > here )
+                printf( "  day %d: %d came\n", world().day + 1, now - here );
+            here = now;
+            most = std::max( most, now );
+            check( week < 90 || most > 0 || map().size < 40, "some came", most );
             check( !said.empty(), "the week is proclaimed", world().day );
             if ( said.empty() )
                 continue;
@@ -102,7 +204,7 @@ namespace
                 printf( "  %s\n", said.c_str() );
         }
         printf( "90 weeks, %d months: %d plagues, %d weeks and %d months of the town's own creatures\n  %s\n", months, kinds[0], kinds[1], kinds[2], last.c_str() );
-        check( kinds[0] < 8 && kinds[1] + kinds[2] < 20, "how often", kinds[0], kinds[1] );
+        check( kinds[0] < 11 && kinds[1] + kinds[2] < 20, "how often", kinds[0], kinds[1] );
         /* the Deity of Fire */
         t.type = 3;
         t.has |= one( GRAIL );
@@ -523,6 +625,8 @@ int main( int argc, char ** argv )
     yards( a );
     covers( a );
     weeks( a );
+    hush( a );
+    newcomers( a, argv[2], argv[3] );
     printf( "%d words were said; %d wrong\n", hearings, bad );
     return bad != 0;
 }

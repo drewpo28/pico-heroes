@@ -271,6 +271,7 @@ namespace h3
         bool fights, arrived; /* a battle waits for the player; it is for the tile he came to, not for the one beside */
         int beaten; /* the hero's side was: slots of the tavern filled so far */
         uint32_t placeSeed; /* what the places on the map have is counted from it, the week and their number: never 0 */
+        int ofMap; /* things: those of the map itself, then SPARE_THINGS for heroes, then the newcomers */
         uint32_t tavernSeed, spellSeed, herdSeed, riseSeed; /* their own, so that the rest does not depend on them */
 
         Rise rise;
@@ -2100,7 +2101,7 @@ namespace h3
         void stand( uint16_t & thing, const Hero & h, const int owner )
         {
             if ( thing == NO_EXTRA )
-                for ( int i = m->things - 1; i >= m->things - SPARE_THINGS && thing == NO_EXTRA; --i ) {
+                for ( int i = ofMap + SPARE_THINGS - 1; i >= ofMap && thing == NO_EXTRA; --i ) {
                     bool used = m->thing[i].z != NOWHERE;
                     for ( const Kept & k : kept )
                         used |= k.player < 8 && k.thing == i;
@@ -5110,14 +5111,17 @@ namespace h3
         void spareThings( const bool more )
         {
             const int kind = spareKind();
-            m->things += more ? SPARE_THINGS : 0;
-            for ( int i = m->things - SPARE_THINGS; i < m->things; ++i )
+            if ( more ) {
+                ofMap = m->things;
+                m->things += SPARE_THINGS;
+            }
+            for ( int i = ofMap; i < ofMap + SPARE_THINGS; ++i )
                 m->thing[i] = { 0, 0, NOWHERE, 255, static_cast<uint16_t>( std::max( kind, 0 ) ), 0, 0, NO_EXTRA, 0 };
         }
         /* the map's heroes of the others become those who can move */
         void keepRivals()
         {
-            for ( int i = 0; i < m->things - SPARE_THINGS; ++i ) {
+            for ( int i = 0; i < ofMap; ++i ) {
                 const Thing & t = m->thing[i];
                 int x, y;
                 if ( !hero( m->kind[t.kind].id ) || t.z == NOWHERE || t.owner > 7 || t.owner == w->player || !entrance( t, x, y ) )
@@ -5705,6 +5709,7 @@ namespace h3
         void grow( Town & t, int level, int day );
         void yardsWeek( Town & t, int day );
         void proclaim( int day );
+        void newcomers( int day );
         void summon( Town & t, int day );
         int merchants();
 
@@ -5773,6 +5778,7 @@ namespace h3
                 if ( week )
                     t.owner < 8 ? rivalGuard( t ) : neutralGuard( t, 1 + person.day / 7 );
             }
+            newcomers( person.day );
             for ( int i = 0; i < towns; ++i ) /* the cover of darkness; then each sees again what is around his own */
                 if ( const Town & t = town[i]; t.type == 4 && t.owner < 8 && t.has >> SPECIAL_1 & 1 )
                     shroud( t.owner, t.x, t.y, t.z );
@@ -7080,6 +7086,11 @@ namespace h3
         entered = i;
     }
 
+    bool worldNewcomer( const int thing )
+    {
+        return plays && thing >= ofMap + SPARE_THINGS;
+    }
+
     int worldVisitor( const Town & t )
     {
         if ( plays && w == &other && t.owner == person.player ) { /* seen by the person's windows in the others' turn */
@@ -8221,7 +8232,8 @@ namespace h3
         if ( q && ( rooms.each != sizeof( Tavern ) || rooms.count != 8 ) )
             return false;
         lastError = "the map is not the one the game was saved on";
-        if ( !plays || things.count + ( c ? 0 : SPARE_THINGS ) != static_cast<uint32_t>( m->things ) || places.count != static_cast<uint32_t>( towns )
+        const uint32_t before = static_cast<uint32_t>( ofMap + SPARE_THINGS ); /* any newcomers */
+        if ( !plays || things.count + ( c ? 0 : SPARE_THINGS ) < before || things.count > before + ( c ? NEWCOMERS : -SPARE_THINGS ) || places.count != static_cast<uint32_t>( towns )
              || ( e && ( known.each != 1 || known.count != static_cast<uint32_t>( m->size * m->size * m->levels + 7 ) / 8 ) ) )
             return false;
         const auto copy = [&]( void * const to, const uint32_t each, const uint8_t * from, const Chunk & a ) {
@@ -8250,7 +8262,12 @@ namespace h3
         lastError = nullptr;
         m->kinds = static_cast<int>( kinds.count );
         copy( m->kind, sizeof( Kind ), k, kinds );
-        for ( uint32_t i = 0; i < things.count; ++i ) { /* the number of its extra is this program's own reading of the map */
+        m->things = std::max( m->things, static_cast<int>( things.count ) );
+        for ( uint32_t i = before; i < things.count; ++i ) {
+            copy( m->thing + i, sizeof( Thing ), g + i * things.each, { things.name, things.each, 1 } );
+            m->thing[i].extra = NO_EXTRA;
+        }
+        for ( uint32_t i = 0; i < std::min( things.count, before ); ++i ) { /* the number of its extra is this program's own reading of the map */
             const uint16_t extra = m->thing[i].extra, amount = m->thing[i].amount;
             const uint8_t temper = m->thing[i].temper; /* it does not change either */
             copy( m->thing + i, sizeof( Thing ), g + i * things.each, { things.name, things.each, 1 } );

@@ -498,6 +498,12 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     - hw-confirmed 2026-12-25 on DV (504 MHz), with a build whose computer heroes know the spells: a week on Thousand Islands (Allies), XL: 20 boats called, 10 doors, 4 portals; the others' turn 4.8 to 9.0 s,
       the longest share 0.37 s; 6.8 of 8 MB; saved and loaded. Found there and mended: a hero with a boat beside him, too tired to board it that day, called it again and again.
     - NOT hw-tested: Fly and Water Walk of the computer's, a spell of his seen by the person, the other boards (they build).
+    - The seventh part, done: the creatures of a "month of" (`newcomers` in `yards.inc`), after VCMI: with such a month (or one of imps, when somebody has the Deity of Fire) a group for each 200 free tiles
+      of land comes to the map, aggressive, as many in each as in the map's random ones, none beside others. The month is of one of the twelve that the original has for it; before, it could be any.
+      They are things behind those of the map and the heroes' (`NEWCOMERS`, 256; who is beaten leaves his place to the next one); saved games of both kinds load. A creature's picture that was not on the
+      map is loaded when it comes. On the PC: `h3rules` over 90 weeks (on 40 maps 9 groups a month, 36 at most), with a look at them and a saved game; `h3rivals` over all maps for five weeks, seven maps for 60 days,
+      `h3seats` for 30: nothing wrong; a few under the sanitizers.
+    - NOT hw-tested: the seventh part (the five boards build).
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own
@@ -525,7 +531,7 @@ The rules:
 | Magic | all of battle, all ten of the map, special grounds, the computer's in battle and on the map | |
 | Creatures | their qualities, wards against magic, what they do with a blow, casters, crystals of the dragons | |
 | Battle | walls, towers, moat, machines, tactics, the enemy hero's spells, retreat, surrender, Quick Combat | |
-| Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard, all the special ones, weeks and months | creatures that appear in a "month of" |
+| Towns | the grail's building, halls, dwellings, hordes, guild, market, smith, silo, library, tavern, lookout tower, shipyard, all the special ones, weeks and months with the creatures that come to the map | |
 | Players | one person, the others' turns by the computer, their ships, allies, giving resources | |
 | Screens | high scores, world view, kingdom, puzzle, quests, thieves' guild, options, campaigns, random maps | |
 

@@ -801,6 +801,7 @@ namespace
             for ( int & n : all().have )
                 n = 50000;
             worldEndTurn();
+            alone();
             int sum[RESOURCES], want = 0;
             worldIncome( sum );
             bool towns = false;

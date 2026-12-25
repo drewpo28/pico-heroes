@@ -241,6 +241,7 @@ namespace h3
         uint8_t level[SPELLS], schools[SPELLS], home[80]; /* home: who lives in a dwelling, by its sub */
     };
     bool worldFigures( const Lod & texts, Figures & to ); /* without a world too */
+    bool worldNewcomer( int thing ); /* creatures that came with a month: the last ones on the map's list, wherever they stand */
     bool worldPlays();
     constexpr int MOST_LEVELS = 74;
     int worldExperience( int level ); /* what a level needs */

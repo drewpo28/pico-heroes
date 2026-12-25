@@ -1015,7 +1015,7 @@ namespace h3
             return false;
         }
         kindRoom = kinds;
-        thing = static_cast<Thing *>( bigAlloc( ( count + 1 + SPARE_THINGS ) * sizeof( Thing ) ) );
+        thing = static_cast<Thing *>( bigAlloc( ( count + 1 + SPARE_THINGS + NEWCOMERS ) * sizeof( Thing ) ) );
         if ( !thing ) {
             lastError = "no memory for the map";
             return false;

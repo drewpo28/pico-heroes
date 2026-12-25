@@ -272,6 +272,7 @@ namespace
                         worldEndTurn();
                     while ( world().day % 7 );
                 hearAll( a.pictures );
+                alone();
                 h.x = static_cast<uint8_t>( x );
                 h.y = static_cast<uint8_t>( y + 1 );
                 h.z = t.z;

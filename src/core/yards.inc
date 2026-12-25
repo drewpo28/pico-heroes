@@ -34,6 +34,14 @@ namespace h3
             WEEK_IMPS /* somebody has the Deity of Fire: fifteen more */
         };
         constexpr int IMP = 42;
+        /* whose a month may be, and their pictures on the map; the imps come only for the Deity of Fire */
+        constexpr int MONTHLIES = 13;
+        const struct
+        {
+            uint8_t who;
+            char def[13];
+        } MONTHLY[MONTHLIES] = { { 4, "avwgrif.def" },   { 14, "avwcent0.def" }, { 20, "avwpega0.def" }, { 28, "avwgrem0.def" }, { 44, "avwgog0.def" },   { 60, "avwwigh.def" }, { 70, "avwtrog0.def" },
+                              { 72, "avwharp0.def" }, { 85, "avwgobx0.def" }, { 86, "avwwolf0.def" }, { 100, "avwlizr.def" }, { 104, "avwdfly.def" }, { IMP, "avwimp0.def" } };
         Week weekOf( const int day, int & who ) /* the same whenever it is asked: nothing is kept */
         {
             who = NOBODY;
@@ -47,8 +55,11 @@ namespace h3
                 }
             const uint32_t n = mix( 70001, week ) % 100;
             who = TOWNS[mix( 70002, week ) % TOWN_TYPES].creature[mix( 70003, week ) % LEVELS][0];
-            if ( week % 4 == 0 )
+            if ( week % 4 == 0 ) {
+                if ( n < 40 )
+                    who = MONTHLY[mix( 70003, week ) % ( MONTHLIES - 1 )].who;
                 return n < 40 ? MONTH_OF : n < 50 ? PLAGUE : WEEK_PLAIN;
+            }
             return n < 25 ? WEEK_OF : WEEK_PLAIN;
         }
         void grow( Town & t, const int l, const int day ) /* a week of it */
@@ -62,6 +73,89 @@ namespace h3
             n += week == WEEK_OF && his ? 5 : week == WEEK_IMPS && his ? 15 : 0;
             have = week == PLAGUE ? have / 2 : ( have + n ) * ( week == MONTH_OF && his ? 2 : 1 );
             t.pool[l] = static_cast<uint16_t>( std::min( have, 9999 ) );
+        }
+        /* The month's creatures come to the map: a group for each 200 free tiles of land, none beside others */
+        void newcomers( const int day )
+        {
+            int who;
+            const Week week = weekOf( day, who );
+            if ( !day || day % 28 || ( week != MONTH_OF && week != WEEK_IMPS ) )
+                return;
+            int kind = 0;
+            while ( kind < m->kinds && !( m->kind[kind].id == MONSTER && m->kind[kind].sub == who && m->kind[kind].def[0] ) )
+                ++kind;
+            if ( kind == m->kinds ) {
+                Kind k = {};
+                for ( const auto & c : MONTHLY )
+                    if ( c.who == who )
+                        memcpy( k.def, c.def, sizeof k.def );
+                k.id = MONSTER;
+                k.sub = static_cast<uint8_t>( who );
+                k.type = 2;
+                k.block[0] = k.visit[0] = 1;
+                kind = m->addKind( k );
+            }
+            const int size = m->size, area = size * size * m->levels;
+            uint8_t * const taken = static_cast<uint8_t *>( bigAlloc( area ) );
+            if ( kind < 0 || !taken ) {
+                bigFree( taken );
+                return;
+            }
+            for ( int i = 0; i < area; ++i )
+                taken[i] = m->tile[i].terrain > 7;
+            int left = 0; /* free ones, those still before us */
+            const auto take = [&]( const int x, const int y, const int z, const int around ) {
+                for ( int ny = std::max( y - around, 0 ); ny <= std::min( y + around, size - 1 ); ++ny )
+                    for ( int nx = std::max( x - around, 0 ); nx <= std::min( x + around, size - 1 ); ++nx )
+                        if ( uint8_t & is = taken[tileOf( nx, ny, z )]; !is ) {
+                            is = 1;
+                            --left;
+                        }
+            };
+            for ( int i = 0; i < m->things; ++i ) {
+                const Thing & t = m->thing[i];
+                if ( t.z == NOWHERE )
+                    continue;
+                const Kind & k = m->kind[t.kind];
+                for ( int r = 0; r < 6 && r <= t.y; ++r )
+                    for ( int c = 0; c < 8 && c <= t.x; ++c )
+                        if ( ( k.block[r] | k.visit[r] ) >> c & 1 && t.x - c < size && t.y - r < size )
+                            take( t.x - c, t.y - r, t.z, monster( k.id ) );
+            }
+            for ( int i = 0; i < person.heroes; ++i )
+                if ( const Hero & h = person.list[i]; h.z != NOWHERE )
+                    take( h.x, h.y, h.z, 0 );
+            alive();
+            left = 0;
+            for ( int i = 0; i < area; ++i )
+                left += !taken[i];
+            int need = left / 200;
+            const uint32_t was = seed;
+            seed = mix( 73000, static_cast<uint32_t>( day ) );
+            for ( int i = 0, slot = ofMap + SPARE_THINGS; i < area && need; ++i ) {
+                if ( taken[i] )
+                    continue;
+                const bool here = random( left ) < need;
+                taken[i] = 1;
+                --left;
+                if ( !here )
+                    continue;
+                while ( slot < m->things && m->thing[slot].z != NOWHERE ) /* the place of some who are no more */
+                    ++slot;
+                if ( slot == ofMap + SPARE_THINGS + NEWCOMERS )
+                    break;
+                const int x = i % size, y = i / size % size, z = i / ( size * size );
+                const int many = creature[who].few + random( std::max( 1, creature[who].lots - creature[who].few + 1 ) );
+                m->thing[slot] = { static_cast<uint8_t>( x ), static_cast<uint8_t>( y ), static_cast<uint8_t>( z ), 255, static_cast<uint16_t>( kind ), static_cast<uint16_t>( slot * 7 ),
+                                   static_cast<uint16_t>( std::max( 1, many ) ), NO_EXTRA, 2 };
+                m->things = std::max( m->things, slot + 1 );
+                sceneThing( slot );
+                take( x, y, z, 1 );
+                --need;
+            }
+            seed = was;
+            bigFree( taken );
+            alive();
         }
         void proclaim( const int day ) /* the astrologers, to the person */
         {

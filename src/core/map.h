@@ -160,6 +160,7 @@ namespace h3
     };
 
     constexpr int SPARE_THINGS = 56; /* room for heroes that are not of the map */
+    constexpr int NEWCOMERS = 256;   /* and behind them for the creatures that a month brings */
     enum Win : uint8_t /* the format's numbers */
     {
         WIN_ART,
