@@ -36,6 +36,7 @@ namespace h3
             void * palette;
             int mark;
             uint32_t cache;
+            Cover cover; /* what is under it: the map, a town */
             Image back, face[2];
             Sprite *army, *split, *okay, *skills, *ables;
             Doll doll[2];
@@ -158,6 +159,7 @@ namespace h3
             return false;
         }
         t.mark = spritesMark();
+        t.cover = sceneCover( nullptr );
         t.open = true;
         t.who[0] = left;
         t.who[1] = right;
@@ -200,7 +202,7 @@ namespace h3
         if ( !t.open )
             return;
         dollStop();
-        sceneCover( nullptr );
+        sceneCover( t.cover );
         for ( Image * i : { &t.back, &t.face[0], &t.face[1] } )
             i->drop();
         spritesRelease( t.mark );

@@ -22,7 +22,10 @@ namespace h3
     void townSmith();
     void townHarbour();
     void townGuild();
-    int townNext();   /* -1: stay, -2: out to the map, -3: into the guild of magic, -4: the castle gate, -5: to the thieves, else another town is chosen; once */
+    int townNext();   /* -1: stay, -2: out to the map, -3: into the guild of magic, -4: the castle gate, -5: to the thieves,
+                         TOWN_HERO and less: hero TOWN_HERO - it is wanted, else another town is chosen; once */
+    constexpr int TOWN_HERO = -6;
+    void townAnew();  /* a window over it was closed where the heroes here could change or go */
     bool townSays( Ask & to ); /* something to tell, once */
     const Image & townBar();
     bool townTip( int x, int y, Tip & to ); /* the right button's; false: nothing */

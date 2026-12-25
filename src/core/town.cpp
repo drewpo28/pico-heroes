@@ -897,10 +897,17 @@ namespace h3
         {
             touchArmies();
             t.from = -1;
+            if ( t.half ) {
+                t.half = false;
+                touch( 744, 382, 48, 28 );
+            }
+            const int his = heroIn( row );
             if ( t.row >= 0 && t.row != row )
                 swapHeroes();
             else {
-                t.row = t.row < 0 && heroIn( row ) >= 0 ? row : -1;
+                if ( t.row == row && his >= 0 )
+                    t.next = TOWN_HERO - his;
+                t.row = t.row < 0 && his >= 0 ? row : -1;
                 status( "" );
             }
         }
@@ -1055,7 +1062,7 @@ namespace h3
                 const int c = cellAt( t.x, t.y ), g = growthAt( t.x, t.y ), other = listAt( t.x, t.y ), face = faceAt( t.x, t.y );
                 const auto tells = [&s]( const int line, const std::initializer_list<Word> with ) { said( s, sizeof s, "tcommand.txt", line, 0, with ); };
                 if ( const int his = face >= 0 ? heroIn( face ) : -1, its = face >= 0 && t.row == !face ? heroIn( t.row ) : -1; his >= 0 )
-                    tells( its >= 0 ? 7 : face ? 32 : 12, { world().list[his].name, its >= 0 ? world().list[its].name : "" } );
+                    tells( its >= 0 ? 7 : t.row == face ? 4 : face ? 32 : 12, { world().list[his].name, its >= 0 ? world().list[its].name : "" } );
                 else if ( face >= 0 && t.row >= 0 && t.row != face && heroIn( t.row ) >= 0 )
                     tells( 6, { world().list[heroIn( t.row )].name } );
                 else if ( c >= 0 && t.from >= 0 && t.from != c && cell( t.from ).who != NOBODY ) {
@@ -1914,6 +1921,13 @@ namespace h3
         const int n = t.next;
         t.next = -1;
         return n;
+    }
+
+    void townAnew()
+    {
+        t.row = t.from = -1;
+        loadFaces();
+        touchAll();
     }
 
     bool townSays( Ask & to )

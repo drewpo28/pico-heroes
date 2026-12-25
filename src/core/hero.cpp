@@ -354,7 +354,7 @@ namespace h3
 
         void drawHero( const Band & b )
         {
-            sceneUnder( b );
+            sceneUnder( b, t.before.draw );
             textCover( X, Y, W, H );
             const Hero & h = hero();
             char s[96];

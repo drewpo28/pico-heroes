@@ -263,7 +263,7 @@ namespace h3
     bool worldAbility( int what, int level, char * name, uint32_t size, char * about = nullptr, uint32_t aboutSize = 0 );
     bool worldMayDismiss();
     int worldArtsOf( const Hero & h ); /* how many artifacts he has */
-    bool worldDismiss( int hero ); /* for good; false: he is the last thing the player has */
+    bool worldDismiss( int hero ); /* for good, one in a garrison too; false: he is the last thing the player has */
     /* a place on the map has something to say, or to choose from */
     enum AskSet : uint8_t /* where its pictures are */
     {

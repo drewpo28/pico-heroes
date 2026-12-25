@@ -12,6 +12,7 @@
 #include "../src/core/doll.h"
 #include "../src/core/gate.h"
 #include "../src/core/hero.h"
+#include "../src/core/meet.h"
 #include "../src/core/panel.h"
 #include "../src/core/stall.h"
 #include "../src/core/town.h"
@@ -492,6 +493,146 @@ namespace
         return bad;
     }
 
+    /* the second click on a hero's portrait: his screen over the town, or the two meet; one is dismissed there, and the chosen
+     * one of the map stays so. All is as before afterwards */
+    int guests( const h3::Archives & a, const int town, const std::string & n )
+    {
+        using namespace h3;
+        World & w = const_cast<World &>( world() );
+        Town & t = const_cast<Town &>( worldTown( town ) );
+        if ( !w.heroes )
+            return 0;
+        static World kept;
+        kept = w;
+        const Town was = t;
+        int bad = 0;
+        const auto check = [&]( const bool ok, const char * what, const int x = 0, const int y = 0 ) {
+            if ( !ok )
+                printf( "  WRONG %s: %s (%d, %d)\n", n.c_str(), what, x, y ), ++bad;
+            return ok;
+        };
+        static uint32_t seed = 7;
+        const auto roll = [&]( const int m ) { return int( ( seed = seed * 1664525 + 1013904223 ) >> 8 ) % m; };
+        for ( int round = 0; round < 3; ++round ) { /* at the gate, in the garrison, both */
+            w = kept;
+            t.owner = w.player;
+            for ( int i = 0; i < w.heroes; ++i ) /* nobody here but those */
+                if ( w.list[i].town == town || ( w.list[i].x == t.x && w.list[i].y == t.y && w.list[i].z == t.z ) )
+                    w.list[i].town = NOWHERE, w.list[i].x = 0, w.list[i].y = 0, w.list[i].z = 0;
+            while ( w.heroes < 3 ) {
+                w.list[w.heroes] = w.list[0];
+                snprintf( w.list[w.heroes].name, sizeof w.list[0].name, "Number %d", w.heroes );
+                w.list[w.heroes].x = w.heroes, w.list[w.heroes].y = 0, w.list[w.heroes].z = 0;
+                ++w.heroes;
+            }
+            const int guest = round == 1 ? -1 : 0, keeper = round ? 1 : -1, chosen = 2;
+            for ( const int i : { 0, 1 } ) {
+                Hero & h = w.list[i];
+                h.steps = h.at = 0;
+                h.boat = 0;
+                h.army[6] = { static_cast<uint16_t>( 14 * roll( 8 ) ), static_cast<uint16_t>( 1 + roll( 40 ) ) };
+                for ( int k = 0; k < 4; ++k )
+                    artGive( h, static_cast<uint16_t>( 10 + roll( 100 ) ) );
+            }
+            if ( guest >= 0 )
+                w.list[guest].x = t.x, w.list[guest].y = t.y, w.list[guest].z = t.z, w.list[guest].town = NOWHERE;
+            if ( keeper >= 0 )
+                w.list[keeper].town = static_cast<decltype( w.list[0].town )>( town ), w.list[keeper].z = NOWHERE;
+            w.list[2].town = NOWHERE;
+            if ( w.list[2].z == NOWHERE )
+                w.list[2].z = 0, w.list[2].x = w.list[2].y = 0;
+            w.list[2].steps = w.list[2].at = 0;
+            w.now = chosen;
+            check( worldVisitor( t ) == guest && worldKeeper( t ) == keeper, "who is here", worldVisitor( t ), worldKeeper( t ) );
+            townClose();
+            if ( !check( townOpen( a, town ), "the town" ) )
+                break;
+            townStep( 100 );
+            for ( Ask said; townSays( said ); )
+                ;
+            townNext();
+            const std::string name = n + "-guest" + std::to_string( round );
+            for ( const int row : { 0, 1 } ) {
+                const int who = row ? guest : keeper, other = row ? keeper : guest;
+                if ( who < 0 )
+                    continue;
+                const auto press = [&] {
+                    click( 241 + 29, ( row ? 483 : 387 ) + 32 );
+                    check( townNext() == -1, "the first click chooses him", row );
+                    bad += !same( "he is chosen", row );
+                    save( name + "-chosen" + std::to_string( row ) );
+                    click( 241 + 29, ( row ? 483 : 387 ) + 32 );
+                    const int next = townNext();
+                    check( next == TOWN_HERO - who, "the second click", next, who );
+                    townMouse( 5, 590, false, false, 0 );
+                    bad += !same( "he is let go", row );
+                };
+                press();
+                const bool two = other >= 0;
+                const auto open = [&] { return check( two ? meetOpen( a, who, other ) : heroOpen( a, who ), lastError ? lastError : "the window", row ); };
+                const auto close = [&] { two ? meetClose() : heroClose(); };
+                static uint8_t street[sizeof out], colours[sizeof palette];
+                show();
+                memcpy( street, out, sizeof out );
+                memcpy( colours, palette, sizeof colours );
+                const size_t memory = wordless();
+                const uint32_t cache = cacheSize();
+                memoryPeak = 0;
+                if ( !open() )
+                    continue;
+                bad += !same( "over the town", row );
+                save( name + ( two ? "-meet" : "-hero" ) + std::to_string( row ) );
+                if ( two )
+                    bad += hold( a, out, name, 12, [&]( const int x, const int y, h3::Tip & t ) { return meetTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
+                else
+                    bad += hold( a, out, name, 12, [&]( const int x, const int y, h3::Tip & t ) { return heroTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
+                const uint32_t with = cacheSize();
+                close();
+                check( wordless() == memory && cacheSize() == cache, "the memory after it", int( memoryNow - memory ), int( cacheSize() - cache ) );
+                check( !memcmp( colours, palette, sizeof colours ), "the colours after it", row );
+                show();
+                check( !memcmp( street, out, sizeof out ), "the town after it", row );
+                if ( !open() )
+                    continue;
+                for ( int k = 0; k < 150; ++k ) { /* stacks and artifacts move about */
+                    const int x = roll( 800 ), y = roll( 600 );
+                    for ( const bool down : { false, true, false } )
+                        two ? meetMouse( x, y, down, down ) : heroMouse( x, y, down, down );
+                    static Ask said;
+                    if ( !two )
+                        heroSays( said ), heroDismissed();
+                    if ( k % 15 == 0 )
+                        bad += !same( "clicked about over the town", k );
+                }
+                close();
+                townAnew();
+                bad += !same( "the town after changes", row );
+                check( w.now == chosen, "the chosen hero", w.now );
+                printf( "  %s %s: the most %zu KB, cache %u KB\n", row ? "guest" : "keeper", two ? "meets" : "alone", memoryPeak / 1024, with / 1024 );
+            }
+            { /* he goes from the town, the other stays */
+                const int who = guest >= 0 ? guest : keeper, heroes = w.heroes;
+                const std::string left = w.list[chosen].name, two = round == 2 ? w.list[keeper].name : "";
+                check( worldMayDismiss() && worldDismiss( who ), "he is dismissed", who );
+                check( w.heroes == heroes - 1 && w.now == chosen - 1 && left == w.list[w.now].name, "the chosen hero after it", w.now, w.heroes );
+                check( worldVisitor( t ) < 0 && ( round == 2 ? worldKeeper( t ) >= 0 && two == w.list[worldKeeper( t )].name : worldKeeper( t ) < 0 ), "who is left" );
+                townAnew();
+                bad += !same( "the town without him", round );
+                save( name + "-gone" );
+            }
+        }
+        townClose();
+        w = kept;
+        t = was;
+        worldSelect( MOST_HEROES ); /* the ground is made for him anew */
+        worldSelect( kept.now );
+        w.now = kept.now;
+        touchAll();
+        if ( !townOpen( a, town ) )
+            check( false, lastError );
+        return bad;
+    }
+
     /* the market's other side: resources for another player */
     int presents( const h3::Archives & a, const int town, const std::string & n )
     {
@@ -676,6 +817,7 @@ int main( int argc, char ** argv )
         }
         bad += market( a, i, n );
         bad += yards( a, i, n );
+        bad += guests( a, i, n );
         uint32_t r = 1;
         const auto random = [&]( const int m ) { return int( ( r = r * 1664525 + 1013904223 ) >> 8 ) % m; };
         int said = 0;

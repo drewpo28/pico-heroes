@@ -6090,10 +6090,16 @@ namespace h3
     }
     bool worldDismiss( const int i )
     {
-        if ( i != w->now || !someone() || me().walking || rising || !worldMayDismiss() )
+        if ( i < 0 || i >= w->heroes || me().walking || rising || !worldMayDismiss() )
             return false;
-        tell( "%s is dismissed", me().name );
+        tell( "%s is dismissed", w->list[i].name );
+        const int now = w->now;
         dismiss( i );
+        if ( i != now ) { /* the chosen one stays chosen */
+            w->now = now < MOST_HEROES ? now - ( now > i ) : now;
+            makeGround();
+            sameWay();
+        }
         return true;
     }
 

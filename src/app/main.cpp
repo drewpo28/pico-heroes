@@ -1150,6 +1150,12 @@ namespace
         inHero = false;
         h3::heroClose();
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
+        if ( inTown >= 0 ) { /* it was over the town: the map, its chosen hero and the way back stay */
+            if ( dismiss )
+                h3::worldDismiss( who );
+            h3::townAnew();
+            return STAY;
+        }
         const bool from = returns;
         returns = false;
         if ( who != h3::world().now && !from )
@@ -1251,13 +1257,13 @@ namespace
         cursor = h3::spriteLoad( archives.sprites, "cradvntr.def" );
     }
 
-    /* the chosen hero came to another one of the player's */
-    void meet( const int other )
+    /* a hero came to another one of the player's, or both are in a town */
+    void meet( const int who, const int other )
     {
         cursor = nullptr;
         show();
         const uint64_t from = time_us_64();
-        meeting = h3::meetOpen( archives, h3::world().now, other );
+        meeting = h3::meetOpen( archives, who, other );
         printf( "h3: two heroes meet: %lu ms%s%s\n", static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), meeting ? "" : ", ", meeting ? "" : h3::lastError );
         h3::touchAll();
         showNew();
@@ -1710,6 +1716,8 @@ namespace
         cursor = nullptr;
         meeting = false;
         h3::meetClose();
+        if ( inTown >= 0 )
+            h3::townAnew();
         showNew();
     }
 
@@ -1922,6 +1930,14 @@ namespace
             returns = false, openGate( inTown );
         else if ( next == -5 )
             openRealm( REALM_THIEVES, h3::worldTaverns() );
+        else if ( next <= h3::TOWN_HERO ) { /* the original's: with two here they meet */
+            const h3::Town & t = h3::worldTown( inTown );
+            const int who = h3::TOWN_HERO - next, guest = h3::worldVisitor( t ), other = guest == who ? h3::worldKeeper( t ) : guest;
+            if ( other >= 0 )
+                meet( who, other );
+            else
+                heroWindow( who );
+        }
         else if ( next >= 0 )
             enterTown( next );
     }
@@ -2292,7 +2308,7 @@ namespace
                 static h3::Stall yard;
                 if ( inTown >= 0 && h3::worldStall( yard ) )
                     placeOpens( yard );
-                else if ( inTown >= 0 && !inGuild && !gating && !ruling ) {
+                else if ( inTown >= 0 && !inGuild && !gating && !ruling && !inHero && !meeting ) {
                     if ( const h3::Rise * const n = h3::worldRise() ) /* what a building taught him: it told so before */
                         newLevel( *n );
                     else
@@ -2361,7 +2377,7 @@ namespace
                     if ( gate >= 0 )
                         enterTown( gate );
                     else if ( other >= 0 )
-                        meet( other );
+                        meet( h3::world().now, other );
                     else if ( dayBegan && h3::worldCalm() ) {
                         dayBegan = false;
                         saveGame( AUTOSAVE );

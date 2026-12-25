@@ -1,5 +1,5 @@
 /*
- * pico-heroes3 - the hero's own screen, and the window of a new level. Both are shown over the adventure map, in its palette.
+ * pico-heroes3 - the hero's own screen, and the window of a new level. Both are shown over the adventure map or a town, in its palette.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once

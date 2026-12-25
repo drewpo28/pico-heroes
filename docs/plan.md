@@ -529,7 +529,9 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       Still our own, for the original has nothing for it: the board's settings, what is wrong with the card, the memory or a file, "Preparing the card", "Reading the maps", "Entering" a town, the
       question between a campaign's scenarios, campaigns by other authors, the castle gate without a second town, a word at the war machines' factory, the catapult's hints, some lines of the battle's log
       and some hints of the overview and of the map's bottom line.
-      Not there: a second click on a chosen hero in a town opens his screen in the original; here it only lets him go.
+      A second click on a chosen hero in a town opens his screen over the town, for the one in the garrison too; with two
+      heroes there the two meet instead, both as in VCMI (its Shift, which gives the screen then too, is not there). A hero may be
+      dismissed there, and the map's chosen hero stays chosen. `h3town` tests it in every kind of town. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
       On the PC: every window of a question is opened, drawn, answered and compared (`asks` in `host/hold.h`); samples of 7 to 18 maps for each program, 30 battles, `h3rivals` a week on all 159 maps:
       nothing wrong; the programs with the new windows under the sanitizers. The loading picture takes 3.5 MB at most while it is made.
