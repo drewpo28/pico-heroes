@@ -275,4 +275,115 @@ namespace h3
         const int i = at( x, y );
         return i >= 0 && i < OPTION_BOARD && tipHelp( to, a, lines[i] );
     }
+
+    /* ---- the other menu ---- */
+    namespace
+    {
+        constexpr int MW = 289, MH = 387;
+        constexpr int16_t MORE_AT[MORES][2] = { { 24, 23 }, { 24, 81 }, { 24, 139 }, { 24, 198 }, { 24, 257 }, { 203, 313 } };
+        const char * const MORE_DEFS[MORES] = { "advview.def", "advpuz.def", "advdig.def", "advinfo.def", "advturn.def", "iok6432.def" };
+        constexpr uint16_t MORE_HELP[MORES] = { 370, 371, 373, 372, 374, 376 };
+        struct
+        {
+            Box box;
+            Image back;
+            Sprite * button[MORES];
+            int armed, done, under;
+            bool inside, digs;
+        } o H3_COLD;
+
+        bool moreWorks( const int i )
+        {
+            return i != MORE_REPLAY && ( i != MORE_DIG || o.digs );
+        }
+        void moreTouch( const int i )
+        {
+            touch( o.box.x + MORE_AT[i][0], o.box.y + MORE_AT[i][1], o.button[i]->fullW, o.button[i]->fullH );
+        }
+        int moreAt( const int x, const int y )
+        {
+            for ( int i = 0; i < MORES; ++i ) {
+                const int u = x - o.box.x - MORE_AT[i][0], v = y - o.box.y - MORE_AT[i][1];
+                if ( u >= 0 && v >= 0 && u < o.button[i]->fullW && v < o.button[i]->fullH )
+                    return i;
+            }
+            return -1;
+        }
+        void drawMore( const Band & b )
+        {
+            sceneUnder( b );
+            textCover( o.box.x, o.box.y, MW, MH );
+            o.back.draw( b, o.box.x, o.box.y );
+            for ( int i = 0; i < MORES; ++i )
+                draw( b, *o.button[i], !moreWorks( i ) ? 2 : o.armed == i && o.inside, o.box.x + MORE_AT[i][0], o.box.y + MORE_AT[i][1] );
+            if ( o.under >= 0 && b.y < o.box.y + MH && b.y + b.h > o.box.y + 355 ) {
+                char s[64];
+                said( s, sizeof s, "help.txt", MORE_HELP[o.under], 0 );
+                textMiddle( b, o.box.x + MW / 2, o.box.y + 364, s, PAL_WHITE );
+            }
+        }
+    }
+
+    bool moreOpen( const Archives & a, const bool digs )
+    {
+        o = {};
+        o.armed = o.done = o.under = -1;
+        o.digs = digs;
+        bool ok = o.box.begin( a ) && o.back.load( a.pictures, "advopts.pcx" );
+        for ( int i = 0; i < MORES; ++i )
+            ok = ok && ( o.button[i] = spriteLoad( a.sprites, MORE_DEFS[i] ) ) && o.button[i]->frames > 2;
+        ok = o.box.show( ok, MW, MH, drawMore );
+        ok ? o.back.remap() : o.back.drop();
+        return ok;
+    }
+
+    void moreClose()
+    {
+        o.back.drop();
+        o.box.close();
+    }
+
+    void moreMouse( const int x, const int y, const bool click, const bool held )
+    {
+        const int under = moreAt( x, y );
+        if ( under != o.under ) {
+            o.under = under;
+            touch( o.box.x, o.box.y + 355, MW, MH - 355 );
+        }
+        if ( click && under >= 0 && moreWorks( under ) ) {
+            o.armed = under;
+            o.inside = true;
+            buttonSound();
+            moreTouch( under );
+        }
+        else if ( o.armed >= 0 ) {
+            const bool on = under == o.armed;
+            if ( on != o.inside || !held )
+                moreTouch( o.armed );
+            o.inside = on;
+            if ( !held ) {
+                if ( on )
+                    o.done = o.armed;
+                o.armed = -1;
+            }
+        }
+    }
+
+    void moreEnd()
+    {
+        o.done = MORE_BACK;
+    }
+
+    int moreDone()
+    {
+        const int d = o.done;
+        o.done = -1;
+        return d;
+    }
+
+    bool moreTip( const int x, const int y, Tip & to, const Archives & a )
+    {
+        const int i = moreAt( x, y );
+        return i >= 0 && tipHelp( to, a, MORE_HELP[i] );
+    }
 }

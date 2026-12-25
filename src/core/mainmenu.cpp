@@ -263,6 +263,20 @@ namespace h3
         whole = true;
     }
 
+    bool menuUnder( uint8_t * const to, const int x, const int w )
+    {
+        if ( !page.px )
+            return false;
+        canvas = page;
+        for ( int v = 0; v < H; ++v )
+            for ( int u = 0; u < w; ++u ) {
+                const uint8_t * const p = at( x + u, v );
+                int c[3] = { p[0], p[1], p[2] };
+                to[v * w + u] = shown( x + u, v, c );
+            }
+        return true;
+    }
+
     int menuAt( const int x, const int y )
     {
         for ( int i = 0; i < MENU_ITEMS; ++i ) {

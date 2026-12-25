@@ -28,7 +28,7 @@ namespace h3
         x = ( GAME_W - w ) / 2;
         y = std::max( 0, ( GAME_H - h ) / 2 );
         cacheGive( cache );
-        sceneWindow( draw, x, y, w, h );
+        before = sceneOver( draw, x, y, w, h );
         return true;
     }
 
@@ -37,7 +37,9 @@ namespace h3
         if ( !open )
             return;
         open = false;
-        sceneCover( nullptr );
+        if ( before.there )
+            sceneBack( before );
+        before = {};
         back.drop();
         frame = nullptr;
         spritesRelease( mark );
@@ -46,7 +48,7 @@ namespace h3
 
     void Box::draw( const Band & b ) const
     {
-        sceneUnder( b );
+        sceneUnder( b, before.draw );
         textCover( x, y, w, h );
         const Band in = b.cut( x, y, w, h );
         if ( !in.w )

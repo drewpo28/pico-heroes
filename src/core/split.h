@@ -22,7 +22,7 @@ namespace h3
     };
     void troopAsk( const Force & f, int hero, int town );
     bool troopWanted( Troop & to, Tip & tip ); /* once */
-    void troopQuestion( const Troop & of, bool better, char * to, uint32_t size ); /* before it is done */
+    void troopQuestion( const Troop & of, bool better, Ask & to ); /* before it is done; without a refusal: it cannot be paid */
     void troopDo( const Troop & of, bool better );
 
     bool splitOpen( const Archives & a ); /* false: lastError, and nothing changed */

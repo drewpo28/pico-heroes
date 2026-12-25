@@ -18,6 +18,6 @@ namespace h3
     void bookSchool( int by );  /* the next bookmark, or the one before */
     void bookBattle( bool yes ); /* the spells for battles, or for the map */
     bool bookDone();
-    bool bookSays( const char *& title, const char *& text ); /* something to tell, once */
+    bool bookSays( Ask & to ); /* something to tell, once */
     bool bookTip( int x, int y, Tip & to ); /* the right button's; false: nothing */
 }

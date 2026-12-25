@@ -138,7 +138,12 @@ namespace h3
                 touchHalf();
             if ( half ? !splitCells( hero( 0 ).army, true, hero( 1 ).army, true, from, c )
                       : !worldTrade( t.who[0], t.who[1], from, c ) && !splitCells( hero( 0 ).army, true, hero( 1 ).army, true, from, c ) )
-                status( half ? "Part of it goes to an empty cell, or to creatures of its kind" : "A hero must keep at least one stack" );
+            {
+                char s[96] = "";
+                if ( !half )
+                    said( s, sizeof s, "tcommand.txt", 1, 0 );
+                status( s );
+            }
         }
     }
 
@@ -225,7 +230,8 @@ namespace h3
                 clickCell( c );
             for ( int k = 0; k < 2 && c < 0; ++k )
                 if ( const int at = dollAt( t.doll[k], x, y ); at >= 0 ) {
-                    status( dollClick( t.doll, 2, k, at ) ? "" : "It is not worn there, or the pack is full" );
+                    dollClick( t.doll, 2, k, at );
+                    status( "" );
                     touch( 324, 0, 152, 160 ); /* the skills */
                 }
         }
@@ -240,7 +246,10 @@ namespace h3
                 else if ( in ) {
                     t.half = !t.half;
                     touchHalf();
-                    status( t.half ? "Choose a stack, then the cell for a part of it" : "" );
+                    char s[96] = "";
+                    if ( t.half )
+                        said( s, sizeof s, "tcommand.txt", 3, 0 );
+                    status( s );
                 }
                 t.armed = NO_ACT;
             }

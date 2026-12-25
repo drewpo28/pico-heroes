@@ -2,6 +2,7 @@
 #include "ask.h"
 
 #include <algorithm>
+#include <cstdio>
 
 #include "box.h"
 #include "cues.h"
@@ -11,7 +12,14 @@ namespace h3
     namespace
     {
         constexpr int A_ROW = 4, ROW_GAP = 28, BAR = 16, SIDE = 32, BUTTON_W = 64, BUTTON_H = 30, GAP = 40;
-        const char * const PICTURES[ASK_SETS] = { "resour82.def", "pskill.def", "twcrport.def", "artifact.def", "imrl82.def", "ilck82.def", "secsk82.def", "spellscr.def" };
+        const char * const PICTURES[ASK_HALL] = { "resour82.def", "pskill.def", "twcrport.def", "artifact.def", "imrl82.def", "ilck82.def", "secsk82.def", "spellscr.def" };
+        const char * nameOf( const int set, char * to )
+        {
+            if ( set < ASK_HALL )
+                return PICTURES[set];
+            snprintf( to, 16, "%s.def", TOWNS[set - ASK_HALL].icons );
+            return to;
+        }
         enum Button
         {
             TICK,
@@ -175,6 +183,21 @@ namespace h3
         }
     }
 
+    void askShow( Ask & to, const AskSet set, const int frame, const char * const under )
+    {
+        if ( to.options >= 8 )
+            return;
+        to.all = true;
+        to.picture[to.options] = { static_cast<uint8_t>( set ), static_cast<uint8_t>( frame ) };
+        snprintf( to.option[to.options++], sizeof to.option[0], "%.27s", under );
+    }
+    void askOr( Ask & to )
+    {
+        to.plain = !to.options;
+        to.options = to.plain ? 2 : to.options + 1;
+        to.refusal = true;
+    }
+
     bool askOpen( const Archives & a, const Ask & q )
     {
         t = {};
@@ -184,10 +207,11 @@ namespace h3
         bool ok = t.box.begin( a ) && ( t.button[TICK] = spriteLoad( a.sprites, "iokay.def" ) ) && ( t.button[REFUSE] = spriteLoad( a.sprites, "icancel.def" ) )
                   && ( t.slide[0] = spriteLoad( a.sprites, "scnrbup.def" ) ) && ( t.slide[1] = spriteLoad( a.sprites, "scnrbdn.def" ) )
                   && ( t.slide[2] = spriteLoad( a.sprites, "scnrbsl.def" ) );
+        char name[16];
         for ( int i = 0; ok && i < picks(); ++i ) {
             Sprite *& s = t.set[q.picture[i].set];
             if ( !s )
-                s = spriteLoad( a.sprites, PICTURES[q.picture[i].set] );
+                s = spriteLoad( a.sprites, nameOf( q.picture[i].set, name ) );
             ok = s && q.picture[i].frame < s->frames;
         }
         int w = 0, h = 0;

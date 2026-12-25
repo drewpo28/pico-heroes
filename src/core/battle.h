@@ -24,12 +24,15 @@ namespace h3
     int battleMana( bool theirs = false ); /* what is left of it */
     int battleSide(); /* whose the result is: for worldSide() */
     int battleMachines();      /* those of the hero that still stand: machineBit() */
-    bool battleAsks( const char *& title, const char *& text ); /* once: shall he retreat, or surrender? */
+    bool battleAsks( const char *& text ); /* once: shall he retreat, or surrender? */
     void battleAnswer( bool yes );
-    bool battleSays( const char *& title, const char *& text ); /* something to tell, once */
+    bool battleSays( const char *& text ); /* something to tell, once */
+    bool battleAfter( Ask & to ); /* after battleClose(): what the winner gets besides, one after another */
+    bool battleAbout( Tip & to ); /* a stack was clicked at, once: the window about it, with its button */
     /* it is over and was looked at: what came out of it */
     bool battleDone( Outcome & how, Outcome & theirHow, Force * mine, Force * theirs, int & experience );
     const Fight & battleFight();
+    const Hero * battleHeroOf( int side ); /* nullptr: none */
     const Hero * battleHero(); /* the person's; nullptr: a town fights without one, or there is no battle */
     int battleSeen( int who ); /* the hex a stack is shown on now; the rules have it at the end of what is told already */
     bool battleWaits(); /* for the player's order */

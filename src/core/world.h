@@ -8,6 +8,7 @@
 #include "arts.h"
 #include "map.h"
 #include "towns.h"
+#include "words.h"
 
 namespace h3
 {
@@ -259,6 +260,8 @@ namespace h3
     void worldRose( int choice );
     /* about: without the name. false: this version has nothing yet for it to work on */
     bool worldAbility( int what, int level, char * name, uint32_t size, char * about = nullptr, uint32_t aboutSize = 0 );
+    bool worldMayDismiss();
+    int worldArtsOf( const Hero & h ); /* how many artifacts he has */
     bool worldDismiss( int hero ); /* for good; false: he is the last thing the player has */
     /* a place on the map has something to say, or to choose from */
     enum AskSet : uint8_t /* where its pictures are */
@@ -271,7 +274,8 @@ namespace h3
         ASK_LUCK,
         ASK_ABLE,     /* a secondary skill * 3 + 2 + its level */
         ASK_SPELL,
-        ASK_SETS
+        ASK_HALL, /* the buildings of a kind of town, and of the others after it */
+        ASK_SETS = ASK_HALL + TOWN_TYPES
     };
     struct Ask
     {
@@ -287,6 +291,8 @@ namespace h3
         bool plain;   /* yes or no, without pictures: two options */
     };
     bool worldAsks( const Lod & texts, Ask & to ); /* once */
+    void askShow( Ask & to, AskSet set, int frame, const char * under ); /* one more picture of what it is about: nothing to choose */
+    void askOr( Ask & to ); /* yes or no: the refusal too */
     void worldAnswer( int option );
     enum HireState
     {
@@ -681,7 +687,6 @@ namespace h3
     void worldSleep( bool yes );
     void worldDig(); /* the chosen hero, for the grail: a whole day */
     int worldHoles( const uint8_t ( *&at )[3] ); /* x, y, z of those dug */
-    const char * worldAbout(); /* the map's description */
     const char * worldMapName();
 
     /* the scene's part: a thing looks different now, or is not there (its z is NOWHERE) */

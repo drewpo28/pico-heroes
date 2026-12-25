@@ -6,6 +6,7 @@
 #include <string>
 
 #include "../src/core/dialog.h"
+#include "../src/core/loading.h"
 #include "../src/core/mainmenu.h"
 #include "../src/core/paint.h"
 #include "../src/core/start.h"
@@ -112,5 +113,42 @@ int main( int argc, char ** argv )
     c.open( maps, out );
     save( dir + "/menumaps" );
     c.close( out );
+    /* the credits: they come and go, and leave the menu as it was */
+    h3::menuShow( h3::PAGE_MAIN );
+    h3::menuDraw( out, 0, false );
+    memcpy( begun, out, sizeof out );
+    const size_t menus = memoryNow;
+    if ( !h3::creditsOpen( lod, "{pico-heroes3}\non murr-sdk\n\n" ) )
+        return printf( "WRONG: no credits\n" ), 1;
+    uint32_t ms = 0;
+    for ( ; h3::creditsDraw( out, ms ) && ms < 1000000; ms += 1000 ) {
+        if ( ms == 5000 || ms == 60000 )
+            save( dir + "/credits" + std::to_string( ms / 1000 ) );
+        for ( int y = 0; y < 480; ++y )
+            if ( memcmp( out + y * 640, begun + y * 640, 360 ) )
+                return printf( "WRONG: the credits are too wide\n" ), 1;
+    }
+    printf( "the credits: %u s\n", ms / 1000 );
+    h3::creditsClose();
+    h3::menuDraw( out, 0, false );
+    if ( memcmp( begun, out, sizeof out ) || memoryNow != menus || ms < 60000 || ms >= 1000000 )
+        return printf( "WRONG: after the credits\n" ), 1;
     h3::menuDrop();
+    /* the loading: the bar grows */
+    const size_t before = memoryNow;
+    memoryPeak = memoryNow;
+    if ( !h3::loadingShow( sprites, lod, out ) || !h3::loadingOn() )
+        return printf( "WRONG: %s\n", h3::lastError ? h3::lastError : "no loading" ), 1;
+    for ( int i = 0; i <= 10; ++i ) {
+        memcpy( kept, out, sizeof out );
+        h3::loadingStep( i, 10 );
+        if ( ( memcmp( kept, out, sizeof out ) != 0 ) != ( i > 0 ) )
+            return printf( "WRONG: the bar at %d\n", i ), 1;
+        if ( i % 5 == 0 )
+            save( dir + "/loading" + std::to_string( i ) );
+    }
+    printf( "the loading: %zu KB, %zu at most, palette %.1f dB\n", ( memoryNow - before ) / 1024, ( memoryPeak - before ) / 1024, h3::palettePsnr() );
+    h3::loadingDrop();
+    if ( memoryNow != before || h3::loadingOn() )
+        return printf( "WRONG: the loading keeps memory\n" ), 1;
 }

@@ -112,11 +112,11 @@ namespace
         Hero & h = w.list[0];
         const Hero kept = h;
         int bad = 0;
-        const char *title, *text;
+        static Ask said;
         h.z = NOWHERE;
         touchAll();
         townSmith();
-        if ( worldVisitor( t ) < 0 && ( !townSays( title, text ) || strncmp( text, "Only", 4 ) ) )
+        if ( worldVisitor( t ) < 0 && ( !townSays( said ) || !said.text[0] ) )
             printf( "  WRONG: the smith works for nobody\n" ), ++bad;
         h.x = t.x;
         h.y = t.y;
@@ -155,7 +155,7 @@ namespace
     {
         using namespace h3;
         const Town & t = worldTown( town );
-        const int64_t before = memoryNow;
+        const int64_t before = wordless();
         for ( int day = 0; day < 60 && !( t.has >> MARKETPLACE & 1 ); ++day ) {
             worldEndTurn();
             worldBuild( town, MARKETPLACE );
@@ -229,7 +229,7 @@ namespace
                 printf( "  WRONG %s: %s (%d, %d)\n", n.c_str(), what, x, y ), ++bad;
             return ok;
         };
-        const char *title, *text;
+        static Ask said;
         t.owner = w.player;
         for ( int id = 0; id < BUILDINGS; ++id ) /* all but the boat, the lower dwellings stay beside the upper ones */
             if ( char name[64], about[8]; worldBuilding( t, id, name, sizeof name, about, sizeof about ), name[0] && id != SHIP && id != GRAIL )
@@ -255,9 +255,9 @@ namespace
         std::string gave;
         for ( int time = 0; time < 2; ++time ) {
             townStep( 130 );
-            const bool says = townSays( title, text );
+            const bool says = townSays( said );
             if ( !time && says )
-                gave = text;
+                gave = said.text;
             check( !time || !says, "they give once" );
         }
         const auto sum = [&] { return h.skill[0] + h.skill[1] + h.skill[2] + h.skill[3]; };
@@ -277,7 +277,7 @@ namespace
             show();
             static uint8_t street[sizeof out];
             memcpy( street, out, sizeof out );
-            const size_t memory = memoryNow;
+            const size_t memory = wordless();
             const uint32_t cache = cacheSize();
             if ( !check( rise && levelOpen( a, *rise ), "a new level", h.level, time ) ) {
                 worldRose( 0 );
@@ -293,7 +293,7 @@ namespace
             int choice;
             check( levelDone( choice ), "it is done", choice );
             levelClose();
-            check( memoryNow == memory && cacheSize() == cache, "the memory after a level", int( memoryNow - memory ), int( cacheSize() - cache ) );
+            check( wordless() == memory && cacheSize() == cache, "the memory after a level", int( memoryNow - memory ), int( cacheSize() - cache ) );
             show();
             check( !memcmp( street, out, sizeof out ), "the town after a level", time );
             worldRose( choice );
@@ -333,8 +333,8 @@ namespace
                 if ( go == -4 && told.find( "[gate]" ) == std::string::npos )
                     told += " [gate]";
                 if ( !worldStall( s ) ) {
-                    if ( townSays( title, text ) && told.find( title ) == std::string::npos )
-                        told += std::string( " " ) + title + ";", check( !strstr( text, "%s" ) && !strstr( text, "%d" ) && text[0], text );
+                    if ( townSays( said ) && told.find( said.text ) == std::string::npos )
+                        told += std::string( " " ) + said.text + ";", bad += asks( a, out, n, said, true, [] { show(); }, []( const std::string & s ) { save( s ); } );
                     townBack();
                     townNext();
                     continue;
@@ -350,7 +350,7 @@ namespace
                 show();
                 static uint8_t street[sizeof out];
                 memcpy( street, out, sizeof out );
-                const size_t memory = memoryNow;
+                const size_t memory = wordless();
                 const uint32_t cache = cacheSize();
                 const std::string file = n + "-yard" + std::to_string( s.building );
                 int had = 0, art = 0;
@@ -368,8 +368,22 @@ namespace
                 bad += !same( "a window over the town", s.building );
                 save( file );
                 bad += hold( a, out, file, 40, [&]( const int x, const int y, h3::Tip & t ) { return stallTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
-                bool asks;
                 int again = 0;
+                if ( s.kind == STALL_UNIVERSITY ) { /* a lesson by the keys: Esc thinks better of it, Enter pays */
+                    const Able keeps[ABLE] = { h.able[0], h.able[1], h.able[2], h.able[3], h.able[4], h.able[5], h.able[6], h.able[7] };
+                    for ( Able & k : h.able )
+                        k = {};
+                    for ( const char k : { char( 27 ), '\r' } ) {
+                        const int gold = w.have[GOLD];
+                        stallMouse( 242, 362, false, false, 0 ), stallMouse( 242, 362, true, true, 0 ), stallMouse( 242, 362, false, false, 0 );
+                        stallKey( k );
+                        check( !stallDone() && w.have[GOLD] == gold - ( k == 27 ? 0 : 2000 ) && ( h.able[0].level == 1 ) == ( k != 27 ), "a lesson by the keys", k, w.have[GOLD] - gold );
+                    }
+                    stallKey( 27 );
+                    check( stallDone(), "the question closes with the deal" );
+                    for ( int i = 0; i < ABLE; ++i )
+                        h.able[i] = keeps[i];
+                }
                 if ( s.kind == STALL_BONES ) { /* all of them, then the deal */
                     const auto push = [&]( const int x, const int y ) { stallMouse( x, y, false, false, 0 ), stallMouse( x, y, true, true, 0 ), stallMouse( x, y, false, false, 0 ); };
                     push( 100 + 170, 57 + 430 );
@@ -390,9 +404,9 @@ namespace
                         bad += !same( "clicked in a window over the town", s.building );
                     if ( i == 20 || i == 120 )
                         save( file + ( i == 20 ? "b" : "c" ) );
-                    if ( stallSays( title, text ) )
-                        check( title[0] && text[0], "what it tells", s.building );
-                    if ( dollSays( title, text, asks ) && asks )
+                    if ( stallSays( said ) )
+                        bad += asks( a, out, n + "-stall", said, true, [] { show(); }, []( const std::string & s ) { save( s ); } );
+                    if ( dollSays( said ) && said.refusal )
                         dollAnswer( roll( 2 ) ), touchAll();
                     for ( const int r : w.have )
                         check( r >= 0, "nothing below zero", r );
@@ -408,7 +422,7 @@ namespace
                 }
                 stallClose();
                 check( w.now == chosen, "the chosen hero stays", w.now, chosen );
-                check( memoryNow - cacheSize() == memory - cache, "the window's memory", int( memoryNow - memory ) / 1024 );
+                check( wordless() - cacheSize() == memory - cache, "the window's memory", int( memoryNow - memory ) / 1024 );
                 if ( s.kind == STALL_BONES ) {
                     check( soldiers() == had, "as many skeletons", soldiers(), had );
                     int bones = 0;
@@ -445,7 +459,7 @@ namespace
                         for ( int x = 4; x < 800 && !asked; x += 9 ) {
                             click( x, y );
                             asked = townNext() == -4;
-                            townSays( title, text );
+                            townSays( said );
                             townBack();
                             townNext();
                         }
@@ -589,7 +603,7 @@ int main( int argc, char ** argv )
         show();
         static uint8_t map[sizeof out];
         memcpy( map, out, sizeof out );
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         h3::stats = {};
         memoryPeak = 0;
         if ( !h3::townOpen( a, i ) ) {
@@ -630,8 +644,8 @@ int main( int argc, char ** argv )
         for ( int j = 0; j < 20; ++j ) { /* a box with something to build: the smith first, he is new */
             const int k = ( j + 3 ) % 20;
             click( 80 + 194 * ( k % 4 ), 60 + 104 * ( k / 4 ) );
-            const char *title, *text;
-            if ( !h3::townSays( title, text ) )
+            static h3::Ask said;
+            if ( !h3::townSays( said ) )
                 break;
         }
         show();
@@ -674,8 +688,8 @@ int main( int argc, char ** argv )
             else if ( what == 9 )
                 random( 4 ) ? h3::townEnter() : h3::townBack();
             h3::townStep( random( 60 ) );
-            const char *title, *text;
-            said += h3::townSays( title, text );
+            static h3::Ask tells;
+            said += h3::townSays( tells );
             h3::townNext();
             if ( k % 60 == 0 )
                 bad += hold( a, out, n, 12, [&]( const int x, const int y, h3::Tip & t ) { return h3::townTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
@@ -689,7 +703,7 @@ int main( int argc, char ** argv )
         printf( "  clicked about: %d messages, has %llx\n", said, static_cast<unsigned long long>( t.has ) );
         save( n + "-after" );
         h3::townClose();
-        if ( memoryNow != memory )
+        if ( wordless() != memory )
             printf( "  WRONG: %zu bytes of memory became %zu\n", memory, memoryNow ), ++bad;
         show();
     }

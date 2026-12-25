@@ -38,7 +38,7 @@ namespace h3
             uint8_t list[SPELLS], price[SPELLS];
             int count;
             char caption[32], level[GUILD][20];
-            char title[32], says[560];
+            uint8_t about; /* the spell that is told of */
         };
         State t H3_COLD;
 
@@ -118,8 +118,6 @@ namespace h3
             t.line.draw( b, X + 7, Y + 569 );
             if ( t.under < SPELLS )
                 textMiddle( b, X + 310, Y + 572, worldSpell( t.under ).name, PAL_WHITE );
-            else if ( !t.count )
-                textMiddle( b, X + 310, Y + 572, t.battle ? "There are no such spells for battles in the book" : "There are no such spells for the map in the book", PAL_WHITE );
         }
 
         int spellAt( const int x, const int y )
@@ -248,15 +246,12 @@ namespace h3
             else if ( in( 487, 72, 29, 32 ) )
                 bookTurn( 1 );
             else if ( const int id = spellAt( x, y ); id < SPELLS ) {
-                const char * const why = t.fight ? t.fight->cannot( id ) : nullptr;
-                snprintf( t.title, sizeof t.title, "%s", worldSpell( id ).name );
-                if ( t.fight ? !why : !t.battle ) { /* on the map worldCast() has the say */
+                if ( t.fight ? !t.fight->cannot( id ) : !t.battle ) { /* on the map worldCast() has the say */
                     t.chosen = id;
                     t.done = true;
                     return;
                 }
-                worldSpellAbout( t.a->pictures, id, t.says, 480 );
-                snprintf( t.says + strlen( t.says ), sizeof t.says - strlen( t.says ), why ? "\n\n%s." : "\n\nIt is cast in a battle.", why ? why : "" );
+                t.about = static_cast<uint8_t>( id );
                 t.told = true;
             }
             for ( int i = 0; i < TABS; ++i )
@@ -281,13 +276,47 @@ namespace h3
         return t.done;
     }
 
-    bool bookSays( const char *& title, const char *& text )
+    /* why it cannot be cast in this battle */
+    static void why( const Fight & f, const int id, const int line, char * const to, const uint32_t size )
     {
-        const bool told = t.told;
+        const Hero *const his[2] = { battleHeroOf( 0 ), battleHeroOf( 1 ) };
+        const int me = f.now >= 0 ? f.team( f.now ) : 0;
+        char art[48] = "";
+        if ( line == 537 || line == 701 ) /* whose artifact forbids it, or allows only the simple ones */
+            for ( const Hero * const h : his )
+                for ( int i = 0; h && i < WORN; ++i )
+                    if ( const int n = artNumber( h->worn[i] ); n && artGives( n, line == 701 ? NO_MAGIC : CEILING ) )
+                        worldArt( h->worn[i], art, sizeof art );
+        const char * const name = his[me] ? his[me]->name : "";
+        if ( line == 701 && !art[0] )
+            said( to, size, 685 );
+        else if ( line == 537 || line == 701 )
+            said( to, size, line, { art, name } );
+        else if ( line == 207 )
+            said( to, size, line, { t.price[id], t.mana } );
+        else if ( line == 539 ) {
+            char whose[8];
+            said( whose, sizeof whose, 540 );
+            static const uint8_t was[4] = { 114, 113, 115, 112 }; /* fire, earth, water, air */
+            said( to, size, line, { name, worldCreature( was[( f.summons - FIRE_ELEMENTAL ) & 3] ).plural, whose } );
+        }
+        else
+            said( to, size, line );
+    }
+
+    bool bookSays( Ask & to )
+    {
+        if ( !t.told )
+            return false;
         t.told = false;
-        title = t.title;
-        text = t.says;
-        return told;
+        memset( &to, 0, sizeof to );
+        if ( const int line = t.fight ? t.fight->cannot( t.about ) : 0 ) {
+            why( *t.fight, t.about, line, to.text, sizeof to.text );
+            return true;
+        }
+        askShow( to, ASK_SPELL, t.about, worldSpell( t.about ).name );
+        worldSpellAbout( t.a->pictures, t.about, to.text, sizeof to.text );
+        return true;
     }
 
     bool bookTip( const int x, const int y, Tip & to )

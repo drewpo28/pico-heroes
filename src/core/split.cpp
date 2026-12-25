@@ -157,34 +157,30 @@ namespace h3
         tip.stays = true;
         tip.dismiss = !h || others ? 1 : 2;
         if ( worldBetterHere( f, to.hero, to.town, sum ) != NOBODY ) {
-            tip.better = 1;
-            for ( int r = 0; r < RESOURCES; ++r )
-                if ( world().have[r] < sum[r] )
-                    tip.better = 2;
+            tip.better = 1; /* he may ask for it without the money too: the window says it then */
         }
         return true;
     }
-    void troopQuestion( const Troop & of, const bool better, char * const to, const uint32_t size )
+    void troopQuestion( const Troop & of, const bool better, Ask & to )
     {
-        const Force & f = *of.force;
-        const char * const name = f.many == 1 ? worldCreature( f.who ).name : worldCreature( f.who ).plural;
+        memset( &to, 0, sizeof to );
         if ( !better ) {
-            snprintf( to, size, "Are you sure you want to dismiss %u %s?", f.many, name );
-            return;
+            said( to.text, sizeof to.text, 13 );
+            return askOr( to );
         }
         int sum[RESOURCES];
-        const int next = worldBetterHere( f, of.hero, of.town, sum );
-        uint32_t n = static_cast<uint32_t>( snprintf( to, size, "%u %s become %s for", f.many, name, next == NOBODY ? "" : worldCreature( next ).plural ) );
-        char what[24];
-        bool any = false;
-        for ( int r = RESOURCES; r-- && n < size; )
+        bool poor = false;
+        worldBetterHere( *of.force, of.hero, of.town, sum );
+        for ( int r = RESOURCES; r--; )
             if ( sum[r] ) {
-                worldResource( r, what, sizeof what );
-                n += static_cast<uint32_t>( snprintf( to + n, size - n, "%s %d %s", any ? "," : "", sum[r], what ) );
-                any = true;
+                char much[12];
+                snprintf( much, sizeof much, "%d", sum[r] );
+                askShow( to, ASK_RESOURCE, r, much );
+                poor |= world().have[r] < sum[r];
             }
-        if ( n < size )
-            snprintf( to + n, size - n, "%s. Do you wish them to be upgraded?", any ? "" : " nothing" );
+        said( to.text, sizeof to.text, poor ? 315 : 208 );
+        if ( !poor )
+            askOr( to );
     }
     void troopDo( const Troop & of, const bool better )
     {
@@ -203,7 +199,7 @@ namespace h3
         t.open = true;
         t.armed = NO_PART;
         lastError = nullptr;
-        snprintf( t.title, sizeof t.title, "Split %s", worldCreature( who ).plural );
+        said( t.title, sizeof t.title, 257, { worldCreature( who ).plural } );
         char name[24];
         bool ok = t.back.load( a.pictures, "gpucrdiv.pcx" );
         snprintf( name, sizeof name, "%s.pcx", creatureGround( who ) );

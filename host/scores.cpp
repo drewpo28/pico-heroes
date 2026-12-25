@@ -117,7 +117,7 @@ int main( int argc, char ** argv )
     if ( !scoresOpen( a, table, others, -1 ) )
         return printf( "%s\n", lastError ), 1;
     scoresClose();
-    const size_t before = memoryNow;
+    const size_t before = wordless();
     memoryPeak = before;
     check( scoresOpen( a, table, others, 3 ), "the table opens" );
     printf( "the table: %zu KB at most, palette %.1f dB\n", memoryPeak / 1024, palettePsnr() );
@@ -189,10 +189,10 @@ int main( int argc, char ** argv )
             check( scoresNext() == SCORES_BACK, "no" );
         }
         scoresClose();
-        check( memoryNow == before, "memory", pass, int( memoryNow - before ) );
+        check( wordless() == before, "memory", pass, int( memoryNow - before ) );
     }
     check( !endingOpen( a, "/nowhere", false, res, "" ), "no film of a defeat" );
-    check( memoryNow == before, "memory", 9, int( memoryNow - before ) );
+    check( wordless() == before, "memory", 9, int( memoryNow - before ) );
     printf( "%d wrong\n", bad );
     return bad != 0;
 }

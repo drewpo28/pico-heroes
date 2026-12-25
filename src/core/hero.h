@@ -15,7 +15,7 @@ namespace h3
     int heroShown();
     bool heroDone();
     bool heroDismissed(); /* once: the button was pressed; the player is to be asked */
-    bool heroSays( const char *& title, const char *& text ); /* something to tell, once */
+    bool heroSays( Ask & to ); /* something to tell, once */
 
     int heroLuck( const Hero & h ); /* -3..3: of his army, before a battle */
     int heroMorale( const Hero & h );

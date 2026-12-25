@@ -134,7 +134,7 @@ MenuAct menuWait( h3::Dialog & d, h3::DialogLook & l, const bool list, const uin
 int menuAsk( const char * title, const char * text, const char * yes, const char * no, const bool careful )
 {
     h3::DialogLook l;
-    l.title = title;
+    l.title = title && *title ? title : nullptr;
     l.text = text;
     l.buttons[0] = yes;
     l.buttons[1] = no;

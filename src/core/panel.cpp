@@ -384,27 +384,20 @@ namespace h3
         p.pressed = item < PANEL_BUTTONS && panelWorks( item ) ? item : -1;
     }
 
+    static const uint16_t HELP[PANEL_BUTTONS] = { 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 306, 307 }; /* rows of help.txt */
+
     void panelHint( const int item, char * to, const uint32_t size )
     {
-        static const char * const names[PANEL_BUTTONS] = { "Kingdom overview", "", "Quest log", "", "Move the hero", "Spell book", "Scenario information",
-                                                           "Game menu", "Next hero", "End turn", "", "", "", "" };
-        const char * s = item >= 0 && item < PANEL_BUTTONS ? names[item] : "";
-        if ( item == PANEL_LEVEL && panelWorks( item ) )
-            s = viewZ() ? "To the surface" : "To the underground";
-        else if ( item == PANEL_SLEEP )
-            s = !worldPlays() ? "" : world().hero().sleeps ? "Wake the hero" : "Let the hero sleep";
-        else if ( item == PANEL_LEVEL )
-            s = "This map has no underground";
-        else if ( item == PANEL_MOVE && !panelWorks( item ) )
-            s = "Move the hero: choose where to go on the map first";
         if ( item >= PANEL_TOWN ) {
             const Town & t = worldTown( item - PANEL_TOWN );
             snprintf( to, size, "%s", t.name );
         }
         else if ( item >= PANEL_HERO )
             snprintf( to, size, "%s, %s", world().list[item - PANEL_HERO].name, world().list[item - PANEL_HERO].rank );
+        else if ( item >= 0 && item < PANEL_BUTTONS )
+            said( to, size, "help.txt", HELP[item], 0 );
         else
-            snprintf( to, size, "%s", s );
+            to[0] = 0;
     }
 
     void panelChoose( const int town )
@@ -440,14 +433,10 @@ namespace h3
 
     bool panelTip( const Archives & a, const int item, Tip & to )
     {
-        static const uint16_t lines[PANEL_BUTTONS] = { 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 306, 307 };
         if ( item < 0 )
             return false;
         if ( item < PANEL_BUTTONS ) {
-            if ( item == PANEL_SCENARIO ) /* the original has more behind this button */
-                tipHelp( to, a, 372 );
-            else
-                tipHelp( to, a, lines[item] );
+            tipHelp( to, a, HELP[item] );
             return true;
         }
         const int town = item == PANEL_BOX ? p.chosen : item >= PANEL_TOWN ? item - PANEL_TOWN : -1;

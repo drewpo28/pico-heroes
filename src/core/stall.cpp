@@ -117,7 +117,8 @@ namespace h3
             bool dealt, says, half, thieves;
             Doll doll;
             char line[LINES][240];
-            char status[96], title[40], text[400], rumor[400];
+            char status[96], rumor[400];
+            Ask asked;
         };
         State t H3_COLD;
 
@@ -173,11 +174,17 @@ namespace h3
             snprintf( t.status, sizeof t.status, "%s", s );
             touch( t.x + 8, t.y + t.back.h - 27, t.back.w - 16, 22 );
         }
-        void tell( const char * title, const char * text )
+        void tell( const char * text )
         {
-            snprintf( t.title, sizeof t.title, "%.39s", title );
-            snprintf( t.text, sizeof t.text, "%s", text );
+            memset( &t.asked, 0, sizeof t.asked );
+            snprintf( t.asked.text, sizeof t.asked.text, "%s", text );
             t.says = true;
+        }
+        void tell( const int line, const std::initializer_list<Word> with = {} )
+        {
+            char s[400];
+            said( s, sizeof s, line, with );
+            tell( s );
         }
 
         /* the game's text with %d and %s in it, by turns: no format for printf, it comes from a file */
@@ -471,7 +478,7 @@ namespace h3
             if ( st == NOTHING_THERE )
                 return;
             if ( st != CAN_RAISE ) {
-                tell( t.is.name, t.line[i == ARMY ? ( st == NO_GOLD ? NO_MONEY_ALL : ALL_BETTER ) : st == NO_GOLD ? NO_MONEY : BETTER_ALREADY] );
+                tell( t.line[i == ARMY ? ( st == NO_GOLD ? NO_MONEY_ALL : ALL_BETTER ) : st == NO_GOLD ? NO_MONEY : BETTER_ALREADY] );
                 return;
             }
             for ( int k = 0; k < ARMY; ++k )
@@ -607,7 +614,11 @@ namespace h3
                 return;
             const auto divides = [&] { return worldPostMay( t.is.thing, from, i ) && splitCells( worldPost( t.is.thing ), false, hero().army, true, from, i ); };
             if ( t.half ? !divides() : !worldPostMove( t.is.thing, from, i ) && !divides() )
-                tell( t.is.name, t.half ? "Part of it goes to an empty cell, or to creatures of its kind." : from < ARMY ? "They do not leave this place." : i < ARMY && stands( i ).who != NOBODY ? "They cannot stay there." : "A hero must keep at least one stack." );
+                if ( !t.half ) {
+                    char s[96];
+                    said( s, sizeof s, "tcommand.txt", from < ARMY ? 35 : 5, 0, { from < ARMY ? worldCreature( stands( from ).who ).plural : "" } );
+                    status( s );
+                }
             t.half = false;
         }
 
@@ -619,7 +630,7 @@ namespace h3
                     return;
                 const CourseState st = worldCourseState( t.course[i] );
                 if ( st == COURSE_KNOWN || st == COURSE_FULL )
-                    tell( t.is.name, t.line[st == COURSE_KNOWN ? KNOWN : FULL] );
+                    tell( t.line[st == COURSE_KNOWN ? KNOWN : FULL] );
                 else {
                     t.want = t.course[i];
                     Image other;
@@ -732,7 +743,7 @@ namespace h3
                 if ( worldWareBuy( t.is.thing, t.want, t.give ) )
                     nobodyChosen();
                 else
-                    tell( t.is.name, "The hero has no room for it." );
+                    tell( 327 );
                 break;
             case STALL_FREELANCE:
                 if ( worldHirelingSell( t.give, t.want, t.many ) )
@@ -761,7 +772,10 @@ namespace h3
                 break;
             case STALL_DWELLING: {
                 if ( !worldDwellingHire( t.is.thing, t.give, t.many ) ) {
-                    tell( t.is.name, "There is no room in the army for these creatures." );
+                    {
+                        int many;
+                        tell( 426, { worldCreature( dweller( t.give, many ) ).plural } );
+                    }
                     break;
                 }
                 int left = 0;
@@ -1235,8 +1249,8 @@ namespace h3
                 if ( i == t.give )
                     frameDraw( b, t.x + c.x - 1, t.y + c.y - 1, c.w + 2, c.h + 2, inkYellow );
             }
-            say( b, 113, 231, "Cost per troop" );
-            say( b, 371, 231, "Total cost" );
+            say( b, 113, 231, "Cost Per Troop" );
+            say( b, 371, 231, "Total Cost" );
             say( b, 205, 233, "Available" );
             say( b, 280, 233, "Recruit" );
             drawCost( b, worldCreature( who ).cost, 1, 113 );
@@ -1268,15 +1282,14 @@ namespace h3
                     continue;
                 ring( b, c.x, c.y, c.w, c.h );
                 const Hero & h = w.offer[i];
-                int many = 0;
-                for ( const Force & f : h.army )
-                    many += f.who == NOBODY ? 0 : f.many;
                 char s[128];
-                snprintf( s, sizeof s, "%s is a level %u %s with %d creature%s", h.name, h.level, h.rank, many, many == 1 ? "" : "s" );
+                said( s, sizeof s, 260, { h.name, h.level, h.rank, worldArtsOf( h ) } );
                 speech( b, 30, 374, 233, 32, s );
             }
-            static const char * const trouble[] = { "", "Not enough gold", "You already have eight heroes", "There is no free ground around you", "Nobody waits here" };
-            say( b, 197, 488, trouble[worldInnState( t.give )] );
+            char s[96] = "";
+            if ( const HireState is = worldInnState( t.give ); is == HIRE_POOR || is == HIRE_MANY )
+                said( s, sizeof s, "tvrninfo.txt", is - HIRE_POOR, 0, { 8 } );
+            say( b, 197, 488, s );
         }
 
         void drawDock( const Band & b )
@@ -1356,7 +1369,8 @@ namespace h3
             const int i = cellAt( side );
             if ( t.is.kind == STALL_ALTAR && t.arts ) {
                 if ( const int at = dollAt( t.doll, t.mx, t.my ); at >= 0 ) {
-                    status( dollClick( &t.doll, 1, 0, at ) ? "" : "It is not worn there, or the pack is full" );
+                    dollClick( &t.doll, 1, 0, at );
+                    status( "" );
                     touchWindow();
                     return;
                 }
@@ -1367,7 +1381,7 @@ namespace h3
                     const int from = dollFrom();
                     dollDrop();
                     if ( !lay( from, t.art[i] ? -1 : i ) )
-                        tell( t.line[ALTAR_NAME], "You cannot sacrifice that." );
+                        tell( 483 );
                 }
                 else if ( t.art[i] && artGive( hero(), t.art[i] ) )
                     t.art[i] = 0;
@@ -1383,14 +1397,14 @@ namespace h3
                     else if ( const uint16_t art = artAt( hero(), at ); art && !( art & ART_LOCK ) && worldRelic( art ) )
                         t.give = at;
                     else if ( art )
-                        tell( t.is.name, "This item cannot be traded." );
+                        tell( 22 );
                     touchWindow();
                     return;
                 }
             if ( i >= 0 && t.is.kind == STALL_BONES ) {
                 const Force & f = stacks()[i];
                 if ( f.who != NOBODY && !side && !t.put[i] && worldBones( f.who ) == f.who )
-                    tell( t.is.name, "These are undead already." );
+                    tell( f.many == 1 ? 491 : 492, { f.many == 1 ? worldCreature( f.who ).name : worldCreature( f.who ).plural } );
                 else if ( f.who != NOBODY && side == ( t.put[i] != 0 ) )
                     t.put[i] = side ? 0 : f.many;
                 touchWindow();
@@ -1732,8 +1746,8 @@ namespace h3
     void stallKey( const char k )
     {
         if ( k == 27 || k == '\r' ) {
-            if ( k == '\r' && t.many && t.is.kind == STALL_DWELLING )
-                deal();
+            if ( k == '\r' && ( t.is.kind == STALL_DWELLING ? t.many > 0 : t.is.kind == STALL_UNIVERSITY && t.want >= 0 ) )
+                act( DEAL );
             else
                 out();
         }
@@ -1753,12 +1767,12 @@ namespace h3
         return now;
     }
 
-    bool stallSays( const char *& title, const char *& text )
+    bool stallSays( Ask & to )
     {
         const bool now = t.says;
         t.says = false;
-        title = t.title;
-        text = t.text;
+        if ( now )
+            to = t.asked;
         return now;
     }
 

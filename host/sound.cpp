@@ -61,7 +61,7 @@ int main( int argc, char ** argv )
         return printf( "h3sound DATA-DIR MUSIC-DIR [OUT-DIR [MAP]]\n" ), 1;
     const std::string data = argv[1], out = argc > 3 ? argv[3] : "";
     check( !soundPlay( "BUTTON" ) && !mix( 4 ), "silence before it is open" );
-    const size_t before = memoryNow;
+    const size_t before = wordless();
     check( soundOpen( argv[1], argv[2] ), "the archive" );
     printf( "%zu KB for the sounds\n", ( memoryNow - before ) / 1024 );
     check( memoryNow - before <= SOUND_MEMORY + 64 * 1024, "the memory", int( ( memoryNow - before ) / 1024 ) );

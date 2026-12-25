@@ -208,7 +208,7 @@ int main( int argc, char ** argv )
         h3::worldEntered();
         const int other = h3::worldMet();
         if ( other >= 0 ) {
-            const size_t memory = memoryNow;
+            const size_t memory = wordless();
             const long was = creatures();
             if ( !h3::meetOpen( a, w.now, other ) ) {
                 printf( "WRONG: %s\n", h3::lastError );
@@ -229,7 +229,7 @@ int main( int argc, char ** argv )
             click( 750, 580, false );
             check( h3::meetDone(), "Okay" );
             h3::meetClose();
-            check( memoryNow == memory, "memory after a meeting" );
+            check( wordless() == memory, "memory after a meeting" );
             ++met;
         }
         sound( k );

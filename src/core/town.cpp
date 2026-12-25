@@ -123,7 +123,9 @@ namespace h3
             bool half;
             int first; /* in the list of towns */
             int next;
-            char status[96], title[64], says[640];
+            char status[128], says[640];
+            char hint[96];
+            Ask asked;
             bool told;
         };
         State t H3_COLD;
@@ -158,12 +160,22 @@ namespace h3
                 draw( b, *s, frame, x, y );
         }
 
-        void tell( const char * title, const char * text )
+        /* building: its picture is shown with it, and its name, -1 */
+        void tell( const char * text, const int building = -1 )
         {
-            snprintf( t.title, sizeof t.title, "%s", title );
-            if ( text != t.says )
-                snprintf( t.says, sizeof t.says, "%s", text );
+            memset( &t.asked, 0, sizeof t.asked );
+            if ( building >= 0 ) {
+                char name[64];
+                worldBuilding( here(), building, name, sizeof name );
+                askShow( t.asked, static_cast<AskSet>( ASK_HALL + here().type ), building, name );
+            }
+            snprintf( t.asked.text, sizeof t.asked.text, "%s", text );
             t.told = true;
+        }
+        void tell( const int line, const std::initializer_list<Word> with = {} )
+        {
+            said( t.says, sizeof t.says, line, with );
+            tell( t.says );
         }
 
         void status( const char * s )
@@ -327,10 +339,6 @@ namespace h3
         void openHire( const int level )
         {
             if ( !has( DWELLING + level ) ) {
-                char name[64], s[96];
-                nameOf( DWELLING + level, name, sizeof name );
-                snprintf( s, sizeof s, "%s is not built", name );
-                status( s );
                 return;
             }
             t.level = level;
@@ -378,12 +386,12 @@ namespace h3
 
         void swapHeroes()
         {
-            static const char * const say[] = { "", "", "There is no room in the garrison for this army", "There are eight heroes on the map already" };
             const SwapState is = worldSwap( t.number );
             t.row = t.from = -1;
             loadFaces();
             touchArmies();
-            status( say[is] );
+            if ( is >= 2 )
+                is == 2 ? tell( 276 ) : tell( 19, { 8 } );
         }
 
         /* a window's picture, loaded for the first look: most towns are left without it */
@@ -424,7 +432,7 @@ namespace h3
         void openShop()
         {
             if ( !loadWindow( t.shop, "tpmrkres.pcx" ) ) {
-                tell( here().name, "There is no memory for the market." );
+                tell( 223 );
                 return;
             }
             t.give = t.want = -1;
@@ -439,7 +447,7 @@ namespace h3
             if ( !t.inn.px )
                 worldRumor( t.a->pictures, t.rumor, sizeof t.rumor );
             if ( !loadWindow( t.inn, "tptavern.pcx" ) ) {
-                tell( here().name, "There is no memory for the tavern." );
+                tell( 223 );
                 return;
             }
             loadFaces();
@@ -454,12 +462,11 @@ namespace h3
             if ( worldVisitor( here() ) < 0 ) {
                 char name[64];
                 nameOf( id, name, sizeof name );
-                snprintf( t.says, sizeof t.says, "Only visiting heroes may use the %s.", name );
-                tell( name, t.says );
+                tell( 274, { name } );
                 return;
             }
             if ( !loadWindow( t.smith, "tpsmith.pcx" ) ) {
-                tell( here().name, "There is no memory for the smith." );
+                tell( 223 );
                 return;
             }
             t.forge.drop(); /* a harbour's */
@@ -475,16 +482,13 @@ namespace h3
         void openHarbour()
         {
             const DockState is = worldDockState( t.number, -1 );
-            static const int line = 52;
-            char name[64], about[160];
-            nameOf( SHIPYARD, name, sizeof name );
+            char name[20];
             if ( is == DOCK_TAKEN || is == DOCK_NONE ) {
-                worldLine( t.a->pictures, &line, 1, about, sizeof about );
-                tell( name, is == DOCK_TAKEN ? about : "Something lies in the water before the harbour: there is no place for a boat." );
+                tell( is == DOCK_TAKEN ? 52 : 335 );
                 return;
             }
             if ( !loadWindow( t.smith, "tpship.pcx" ) ) {
-                tell( here().name, "There is no memory for the shipyard." );
+                tell( 223 );
                 return;
             }
             t.forge.drop();
@@ -499,14 +503,18 @@ namespace h3
         const char * smithTrouble()
         {
             const int hero = worldVisitor( here() );
-            return hero < 0 ? "" : world().list[hero].machines & machineBit( t.machine ) ? "The hero has one already" : world().have[GOLD] < worldCreature( t.machine ).cost[GOLD] ? "Not enough gold" : "";
+            return hero < 0 ? "" : world().list[hero].machines & machineBit( t.machine ) || world().have[GOLD] < worldCreature( t.machine ).cost[GOLD] ? " " : "";
         }
 
         /* why nobody can be hired; "": one can */
         const char * innTrouble()
         {
-            static const char * const say[] = { "", "Not enough gold", "You already have eight heroes", "Another hero stands at the gate", "Nobody waits here" };
-            return say[worldHireState( here(), t.guest )];
+            static char why[96];
+            const int is = worldHireState( here(), t.guest );
+            why[0] = 0;
+            if ( is >= HIRE_POOR && is <= HIRE_GATE )
+                said( why, sizeof why, "tvrninfo.txt", is - HIRE_POOR, 0, { 8 } );
+            return why;
         }
 
         /* ---- buttons ---- */
@@ -701,21 +709,19 @@ namespace h3
                 if ( worldBuildState( here(), t.building ) != CAN || !worldBuild( t.number, t.building ) )
                     return;
                 nameOf( t.building, name, sizeof name );
-                snprintf( s, sizeof s, "%s is built", name );
+                said( s, sizeof s, 587, { here().name, name } );
                 findSeen();
                 go( STREET );
                 grow( t.building );
                 status( s );
             }
             else if ( t.window == INN ) {
-                snprintf( name, sizeof name, "%s", world().offer[t.guest].name );
                 if ( !worldHire( t.number, t.guest ) )
                     return;
                 openWindow( NONE );
                 loadFaces();
                 touch( 0, PANEL_Y, GAME_W, GAME_H - PANEL_Y );
-                snprintf( s, sizeof s, "%s joined you", name );
-                status( s );
+                status( "" );
             }
             else if ( t.window == SHOP ) {
                 if ( !t.many || !worldDeal( t.give, t.want, t.many ) )
@@ -731,7 +737,7 @@ namespace h3
                     return;
                 openWindow( NONE );
                 touch( 0, PANEL_Y, GAME_W, GAME_H - PANEL_Y );
-                snprintf( s, sizeof s, "%s has got a new %s", world().list[hero].name, worldCreature( t.machine ).name );
+                said( s, sizeof s, "tcommand.txt", 31, 0, { worldCreature( t.machine ).name } );
                 status( s );
             }
             else if ( t.window == HARBOUR ) {
@@ -740,20 +746,18 @@ namespace h3
                 openWindow( NONE );
                 findSeen();
                 touchAll();
-                status( "The boat is ready" );
+                status( "" );
             }
             else if ( t.window == HIRE && t.many ) {
                 if ( !worldRecruit( t.number, t.level, hired(), t.many ) ) {
-                    tell( here().name, "There is no room in the garrison for these creatures." );
+                    tell( 18 );
                     return;
                 }
-                const Creature & c = worldCreature( hired() );
-                snprintf( s, sizeof s, "%d %s joined", t.many, t.many == 1 ? c.name : c.plural );
                 openWindow( NONE );
                 touch( 0, PANEL_Y, GAME_W, GAME_H - PANEL_Y );
                 if ( t.view != STREET )
                     touchAll();
-                status( s );
+                status( "" );
             }
         }
 
@@ -765,7 +769,8 @@ namespace h3
                 break;
             case SPLIT:
                 t.half = !t.half;
-                status( t.half ? "Choose a stack, then the cell for a part of it" : "" );
+                said( t.hint, sizeof t.hint, "tcommand.txt", 3, 0 );
+                status( t.half ? t.hint : "" );
                 break;
             case LIST_UP:
             case LIST_DOWN:
@@ -882,7 +887,10 @@ namespace h3
                 return splitCells( worldGuard( here() ), worldKeeper( here() ) >= 0, guest < 0 ? nullptr : world().list[guest].army, true, from, c );
             };
             if ( half ? !divides() : !worldMove( t.number, from, c ) && !divides() )
-                status( half ? "Part of it goes to an empty cell, or to creatures of its kind" : "The hero must keep at least one stack" );
+            {
+                said( t.hint, sizeof t.hint, "tcommand.txt", 5, 0 );
+                status( half ? "" : t.hint );
+            }
         }
 
         void clickFace( const int row )
@@ -893,7 +901,7 @@ namespace h3
                 swapHeroes();
             else {
                 t.row = t.row < 0 && heroIn( row ) >= 0 ? row : -1;
-                status( t.row < 0 ? "" : t.row ? "Choose the place above: the hero goes into the garrison" : "Choose the place below: the hero goes to the gate" );
+                status( "" );
             }
         }
 
@@ -912,9 +920,14 @@ namespace h3
                 const size_t k = strlen( t.says );
                 snprintf( t.says + k, sizeof t.says - k, "%s%s", i ? "\n\n" : "", text[i] );
             }
-            tell( here().name, t.says );
+            tell( t.says );
         }
 
+        void portalEmpty()
+        {
+            said( t.says, sizeof t.says, "tcommand.txt", 30, 0 );
+            tell( t.says );
+        }
         /* the special ones with a window of their own; false: it has none */
         bool yard( const int id, const char * name )
         {
@@ -924,23 +937,18 @@ namespace h3
             if ( !gate && !worldYard( here(), id, is ) )
                 return false;
             const int guest = worldVisitor( here() );
-            char s[160];
             if ( guest < 0 && ( gate || is.guest ) ) {
-                const int line = gate ? 127 : 274;
-                char text[120];
-                worldLine( t.a->pictures, &line, 1, text, sizeof text );
-                fill( s, sizeof s, text, &name, 1 );
-                tell( name, s );
+                tell( gate ? 127 : 274, { name } );
             }
             else if ( gate ) {
                 int one;
                 if ( worldGates( t.number, &one, 1 ) )
                     t.next = -4;
                 else
-                    tell( name, "There is no other town with a Castle Gate where a hero can go." );
+                    tell( "There is no other town with a Castle Gate where a hero can go." );
             }
             else if ( is.kind == STALL_DWELLING && ( worldDwelling( here().thing, 0, many ) == NOBODY || !many ) )
-                tell( name, "No creatures wait here: they come each week from the dwellings outside that are yours." );
+                portalEmpty();
             else
                 worldYardOpen( t.number, id );
             return true;
@@ -998,7 +1006,7 @@ namespace h3
                 snprintf( t.says + k, sizeof t.says - k, "\n\n" );
                 fill( t.says + k + 2, static_cast<uint32_t>( sizeof t.says - k - 2 ), s, with, 2 );
             }
-            tell( name, t.says );
+            tell( t.says, id );
         }
 
         const Hero * leads( const int c ) /* whose the cell is */
@@ -1034,9 +1042,8 @@ namespace h3
                 if ( const int id = boxAt(); id >= 0 ) {
                     char name[64];
                     nameOf( id, name, sizeof name );
-                    static const char * const say[] = { "%s is built", "Build %s", "%s: another building is needed first", "%s: not enough resources",
-                                                        "%s: only one building a day", "%s cannot be built here" };
-                    snprintf( s, sizeof s, say[worldBuildState( here(), id )], name );
+                    static const uint8_t lines[] = { 4, 7, 5, 6, 5, 2 };
+                    said( s, sizeof s, "hallinfo.txt", lines[worldBuildState( here(), id )], 0, { name } );
                 }
             }
             else if ( t.view == STREET && t.y < PANEL_Y ) {
@@ -1046,12 +1053,22 @@ namespace h3
             }
             else if ( t.view == STREET ) {
                 const int c = cellAt( t.x, t.y ), g = growthAt( t.x, t.y ), other = listAt( t.x, t.y ), face = faceAt( t.x, t.y );
-                if ( face >= 0 && heroIn( face ) >= 0 )
-                    snprintf( s, sizeof s, "%s, %s%s", world().list[heroIn( face )].name, world().list[heroIn( face )].rank, face ? "" : ", in the garrison" );
+                const auto tells = [&s]( const int line, const std::initializer_list<Word> with ) { said( s, sizeof s, "tcommand.txt", line, 0, with ); };
+                if ( const int his = face >= 0 ? heroIn( face ) : -1, its = face >= 0 && t.row == !face ? heroIn( t.row ) : -1; his >= 0 )
+                    tells( its >= 0 ? 7 : face ? 32 : 12, { world().list[his].name, its >= 0 ? world().list[its].name : "" } );
+                else if ( face >= 0 && t.row >= 0 && t.row != face && heroIn( t.row ) >= 0 )
+                    tells( 6, { world().list[heroIn( t.row )].name } );
+                else if ( c >= 0 && t.from >= 0 && t.from != c && cell( t.from ).who != NOBODY ) {
+                    const Force &his = cell( t.from ), &its = cell( c );
+                    const char * const name = worldCreature( his.who ).plural;
+                    tells( t.half ? 0 : its.who == NOBODY ? 6 : its.who == his.who ? 2 : 7, { name, its.who == NOBODY ? "" : worldCreature( its.who ).plural } );
+                }
                 else if ( c >= 0 && cell( c ).who != NOBODY )
-                    snprintf( s, sizeof s, "%u %s", cell( c ).many, creatureName( cell( c ) ) );
+                    tells( t.from == c ? 4 : c < ARMY ? 12 : 32, { creatureName( cell( c ) ) } );
+                else if ( c >= 0 )
+                    tells( 11, {} );
                 else if ( g >= 0 && has( DWELLING + g ) )
-                    snprintf( s, sizeof s, "Recruit %s: %u available", worldCreature( t.facts->creature[g][upgraded( g )] ).plural, here().pool[g] );
+                    tells( 21, { worldCreature( t.facts->creature[g][upgraded( g )] ).plural } );
                 else if ( other >= 0 )
                     snprintf( s, sizeof s, "%s", worldTown( other ).name );
             }
@@ -1138,7 +1155,7 @@ namespace h3
                     openBuild( id );
                 else if ( id >= 0 ) {
                     worldBuilding( here(), id, name, sizeof name, t.says, sizeof t.says );
-                    tell( name, t.says );
+                    tell( t.says, id );
                 }
                 return;
             }
@@ -1328,7 +1345,7 @@ namespace h3
                 if ( has( DWELLING + i ) )
                     snprintf( s, sizeof s, "Available: %u", here().pool[i] );
                 else
-                    snprintf( s, sizeof s, "Not built" );
+                    s[0] = 0;
                 textMiddle( b, x + 78, y + 110, s, has( DWELLING + i ) ? PAL_WHITE : inkYellow );
                 static const char * const names[6] = { "Attack", "Defense", "Damage", "Health", "Speed", "Growth" };
                 static const uint8_t rows[6] = { 4, 24, 45, 65, 86, 106 };
@@ -1395,13 +1412,12 @@ namespace h3
                         first = 0;
                     }
             }
-            else
-                snprintf( s, sizeof s, "%s",
-                          st == CAN     ? "All requirements for this building have been met."
-                          : st == POOR  ? "There are not enough resources for this building."
-                          : st == TODAY ? "Only one building a day can be built in a town."
-                          : st == NEVER ? "This cannot be built in this town."
-                                        : "" );
+            else if ( st == CAN || st == TODAY )
+                said( s, sizeof s, st == CAN ? 220 : 224 );
+            else {
+                nameOf( t.building, name, sizeof name );
+                said( s, sizeof s, "hallinfo.txt", st == POOR ? 6 : st == NEVER ? 2 : 4, 0, { name } );
+            }
             textBox( b, X + 36, Y + 217, 323, 66, s, PAL_WHITE );
             drawCost( b, worldCost( here(), t.building ), 1, X + 197, Y + 305, 76, 35 );
         }
@@ -1432,8 +1448,8 @@ namespace h3
                     frameDraw( b, x - 1, Y + 63, 104, 134, inkYellow );
             }
             const int cost[2] = { X + 113, X + 371 };
-            textMiddle( b, cost[0], Y + 224, "Cost per troop", PAL_WHITE );
-            textMiddle( b, cost[1], Y + 224, "Total cost", PAL_WHITE );
+            textMiddle( b, cost[0], Y + 224, "Cost Per Troop", PAL_WHITE );
+            textMiddle( b, cost[1], Y + 224, "Total Cost", PAL_WHITE );
             drawCost( b, c.cost, 1, cost[0], Y + 244, 44, 35 );
             if ( t.many )
                 drawCost( b, c.cost, t.many, cost[1], Y + 244, 44, 35 );
@@ -1551,10 +1567,7 @@ namespace h3
                     continue;
                 frameDraw( b, x - 1, Y + 298, CELL_W + 2, CELL_H + 2, inkYellow );
                 const Hero & h = w.offer[i];
-                int many = 0;
-                for ( const Force & f : h.army )
-                    many += f.who == NOBODY ? 0 : f.many;
-                snprintf( s, sizeof s, "%s is a level 1 %s with %d creature%s", h.name, h.rank, many, many == 1 ? "" : "s" );
+                said( s, sizeof s, 260, { h.name, h.level, h.rank, worldArtsOf( h ) } );
                 textBox( b, X + 30, Y + 374, 233, 32, s, PAL_WHITE );
             }
             textMiddle( b, X + 197, Y + 482, innTrouble(), PAL_WHITE );
@@ -1856,9 +1869,7 @@ namespace h3
 
     void townTavern()
     {
-        if ( !has( TAVERN ) )
-            status( "There is no tavern in this town" );
-        else if ( t.window == NONE ) {
+        if ( has( TAVERN ) && t.window == NONE ) {
             if ( t.view != STREET )
                 go( STREET );
             openInn();
@@ -1867,9 +1878,7 @@ namespace h3
 
     void townMarket()
     {
-        if ( !has( MARKETPLACE ) )
-            status( "There is no market in this town" );
-        else if ( t.window == NONE ) {
+        if ( has( MARKETPLACE ) && t.window == NONE ) {
             if ( t.view != STREET )
                 go( STREET );
             openShop();
@@ -1878,9 +1887,7 @@ namespace h3
 
     void townHarbour()
     {
-        if ( !has( SHIPYARD ) )
-            status( "There is no shipyard in this town" );
-        else if ( t.window == NONE ) {
+        if ( has( SHIPYARD ) && t.window == NONE ) {
             if ( t.view != STREET )
                 go( STREET );
             openHarbour();
@@ -1889,9 +1896,7 @@ namespace h3
 
     void townSmith()
     {
-        if ( !has( BLACKSMITH ) )
-            status( "There is no blacksmith in this town" );
-        else if ( t.window == NONE ) {
+        if ( has( BLACKSMITH ) && t.window == NONE ) {
             if ( t.view != STREET )
                 go( STREET );
             openSmith( BLACKSMITH );
@@ -1900,9 +1905,7 @@ namespace h3
 
     void townGuild()
     {
-        if ( !worldGuild( here() ) )
-            status( "There is no guild of magic in this town" );
-        else if ( t.window == NONE )
+        if ( worldGuild( here() ) && t.window == NONE )
             t.next = -3;
     }
 
@@ -1913,12 +1916,12 @@ namespace h3
         return n;
     }
 
-    bool townSays( const char *& title, const char *& text )
+    bool townSays( Ask & to )
     {
         const bool told = t.told;
         t.told = false;
-        title = t.title;
-        text = t.says;
+        if ( told )
+            to = t.asked;
         return told;
     }
 

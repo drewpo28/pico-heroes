@@ -491,7 +491,11 @@ namespace h3
                 return splitCells( worldGuard( worldTown( town ) ), worldKeeper( worldTown( town ) ) >= 0, guest < 0 ? nullptr : world().list[guest].army, true, from, s.i );
             };
             if ( !( kept.towns ? worldMove( town, from, s.i ) : worldTrade( hero, hero, from, s.i ) ) && !divides() )
-                hint( "The hero must keep at least one stack" );
+            {
+                char s[96];
+                said( s, sizeof s, "tcommand.txt", 5, 0 );
+                hint( s );
+            }
             touchRows(); /* his morale; or he is in more than one row */
         }
 
@@ -536,8 +540,7 @@ namespace h3
                 if ( t.seen[who] == 1 && s.i >= 5 )
                     break;
                 Doll d = { who, -2000, 0, 0 };
-                if ( !dollClick( &d, 1, 0, placeOf( who, s.i ) ) )
-                    hint( "It is not worn there, or the pack is full" );
+                dollClick( &d, 1, 0, placeOf( who, s.i ) );
                 for ( int i = 0; i < t.heroCount; ++i ) {
                     const int k = t.hero[i];
                     t.pack[k] = static_cast<uint8_t>( std::max( 0, std::min<int>( t.pack[k], world().list[k].packed + 1 - PACKED ) ) );
@@ -549,7 +552,7 @@ namespace h3
             }
             /* the rest only tells of itself */
             t.tip = Tip();
-            if ( kingdomTip( -1, -1, t.tip ) && t.tip.kind == Tip::TEXT )
+            if ( ( t.under.what == WISE || t.under.what == MASTERY ) && kingdomTip( -1, -1, t.tip ) )
                 t.told = true;
         }
 
@@ -785,13 +788,22 @@ namespace h3
         return t.done;
     }
 
-    bool kingdomSays( const char *& title, const char *& text )
+    bool kingdomSays( Ask & to )
     {
         const bool told = t.told;
         t.told = false;
-        title = t.tip.title;
-        text = t.tip.text;
-        return told;
+        if ( !told )
+            return false;
+        memset( &to, 0, sizeof to );
+        const Pick & s = t.under;
+        if ( s.what == WISE && !kept.towns ) {
+            const Able & a = heroOf( s.row ).able[s.i];
+            askShow( to, ASK_ABLE, a.what * 3 + 2 + a.level, t.tip.title );
+            snprintf( to.text, sizeof to.text, "%s", t.tip.text );
+        }
+        else
+            snprintf( to.text, sizeof to.text, t.tip.title[0] ? "{%s}%s%s" : "%s%s%s", t.tip.title, t.tip.text[0] && t.tip.title[0] ? "\n\n" : "", t.tip.text );
+        return true;
     }
 
     void kingdomMouse( const int x, const int y, const bool click, const bool held, const int wheel )

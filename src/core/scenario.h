@@ -22,6 +22,8 @@ namespace h3
     bool savesOpen( const Archives & a, const char * dir, const SavedGame * games, int count, int chosen, bool over );
     /* the same to save the game now being played, over it; name: the first to be offered */
     bool saveOpen( const Archives & a, const char * dir, const SavedGame * games, int count, const SavedGame & now );
+    /* what is being played, over it, only to be read: map: its file, for the players; with: how it was begun */
+    bool scenarioInfo( const Archives & a, const char * dir, const char * map, const SavedGame & now, const Setup & with );
     void scenarioClose();
     void scenarioCount( int count );      /* the caller's list is another */
     void scenarioType( char c );          /* the name of a game to save: a letter, or 8: the last one goes */

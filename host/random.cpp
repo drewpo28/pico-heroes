@@ -191,7 +191,7 @@ int main( int argc, char ** argv )
         out = fopen( file.c_str(), "wb" );
         Made made;
         memoryPeak = memoryNow;
-        const size_t before = memoryNow;
+        const size_t before = wordless();
         const auto t0 = std::chrono::steady_clock::now();
         const bool ok = out && mapMake( pictures, w, put, made );
         const double ms = std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - t0 ).count();
@@ -202,7 +202,7 @@ int main( int argc, char ** argv )
             ++bad;
             printf( "\n  WRONG: %s (%ld, %ld, %ld)", what, x, y, z );
         };
-        if ( memoryNow != before )
+        if ( wordless() != before )
             wrong( "memory is not given back", static_cast<long>( memoryNow - before ) );
         if ( !ok ) {
             if ( strstr( lastError, "fits current" ) && !made.wrong )

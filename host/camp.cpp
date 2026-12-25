@@ -81,8 +81,8 @@ namespace
         const auto closed = [&]( const char * what ) {
             journeyClose();
             if ( !first )
-                first = memoryNow;
-            check( memoryNow == first, what, static_cast<long>( memoryNow - first ) );
+                first = wordless();
+            check( wordless() == first, what, static_cast<long>( memoryNow - first ) );
         };
         for ( int set = 0; set < CAMPAIGN_SETS; ++set )
             for ( const uint32_t won : { 0u, 0x55555u, ~0u } ) {
@@ -128,7 +128,7 @@ namespace
             now.difficulty = 1;
             for ( int step = 0; !c.over( now ); ++step ) {
                 memoryPeak = memoryNow;
-                first = memoryNow;
+                first = wordless();
                 if ( !journeyStage( a, c, now ) ) {
                     check( false, "no screen of a campaign", n, step );
                     break;
@@ -236,8 +236,8 @@ namespace
                 journeyClose();
                 soundSilent();
                 if ( !first )
-                    first = memoryNow;
-                check( memoryNow == first, "memory of a film", static_cast<long>( memoryNow - first ) );
+                    first = wordless();
+                check( wordless() == first, "memory of a film", static_cast<long>( memoryNow - first ) );
             }
     }
 

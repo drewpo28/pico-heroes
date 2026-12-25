@@ -52,5 +52,6 @@ namespace h3
     int menuHelp( int item ); /* the row of help.txt about a button seen; below 0: the line of genrltxt.txt, negative */
     void menuDraw( uint8_t * out, int chosen, bool pressed ); /* 640x480; draws what changed since; chosen -1: none */
     void menuTouch();                                         /* all of it is to be drawn */
+    bool menuUnder( uint8_t * to, int x, int w ); /* the picture without the buttons, in the palette's colours: from x, w wide, all the 480 rows */
     int menuAt( int x, int y );                               /* a button under a point of 640x480; -1: none */
 }

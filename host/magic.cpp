@@ -71,7 +71,7 @@ namespace
 
     void look( const Archives & a, const int number, const std::string & name )
     {
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         memoryPeak = 0;
         if ( !guildOpen( a, number ) ) {
             check( false, lastError, number );
@@ -88,13 +88,13 @@ namespace
         uint8_t told[SPELLS] = {};
         for ( int y = 60; y < 550; y += 15 )
             for ( int x = 20; x < 800; x += 20 ) {
-                const char *title, *text;
+                static Ask said;
                 guildMouse( x, y, true, true );
                 guildMouse( x, y, false, false );
-                if ( guildSays( title, text ) )
+                if ( guildSays( said ) )
                     for ( int i = 0; i < SPELLS; ++i )
-                        if ( !strcmp( title, worldSpell( i ).name ) && !told[i]++ )
-                            check( strlen( text ) > 20 && !strchr( text, '{' ), "a spell's text", i ), ++says;
+                        if ( !strcmp( said.option[0], worldSpell( i ).name ) && !told[i]++ )
+                            check( strlen( said.text ) > 20 && !strchr( said.text, '{' ), "a spell's text", i ), ++says;
             }
         same( "the guild's picture", number );
         bad += hold( a, out, "guild", 60, [&]( const int x, const int y, h3::Tip & t ) { return guildTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
@@ -104,12 +104,12 @@ namespace
         check( guildDone(), "the guild's button" );
         printf( "%s: guild %d, %d spells, palette %.1f dB, memory %zu KB at most\n", t.name, worldGuild( t ), says, palettePsnr(), peak / 1024 );
         guildClose();
-        check( memoryNow == memory, "the guild's memory", int( memoryNow - memory ) );
+        check( wordless() == memory, "the guild's memory", int( memoryNow - memory ) );
     }
 
     void pages( const Archives & a, const std::string & name )
     {
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         static uint8_t map[sizeof out];
         touchAll();
         show();
@@ -134,7 +134,7 @@ namespace
                         save( name + ( battle ? "-battle" : "-map" ) + ( s ? "-all" : "-air" ) );
                     for ( int y = 100; y < 380; y += 30 )
                         for ( int x = 210; x < 600; x += 20 ) {
-                            const char *title, *text;
+                            static Ask said;
                             if ( ( y < 118 && ( x < 222 || x > 576 ) ) )
                                 continue; /* the corners turn the page */
                             bookMouse( x, y, true, 0 );
@@ -151,9 +151,9 @@ namespace
                                 bookTurn( page );
                                 continue;
                             }
-                            if ( bookSays( title, text ) )
+                            if ( bookSays( said ) )
                                 for ( int i = 0; i < SPELLS; ++i )
-                                    if ( !strcmp( title, worldSpell( i ).name ) && !told[i]++ && s == 4 )
+                                    if ( !strcmp( said.option[0], worldSpell( i ).name ) && !told[i]++ && s == 4 )
                                         ++n;
                         }
                     bookTurn( 1 );
@@ -166,7 +166,7 @@ namespace
         bookClose();
         show();
         check( !memcmp( map, out, sizeof out ), "the map after the book" );
-        check( memoryNow == memory, "the book's memory", int( memoryNow - memory ) );
+        check( wordless() == memory, "the book's memory", int( memoryNow - memory ) );
         printf( "%s: a book with %d spells, memory %zu KB at most\n", world().hero().name, n, peak / 1024 );
     }
 }

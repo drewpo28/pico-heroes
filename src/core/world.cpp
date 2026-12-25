@@ -1021,6 +1021,21 @@ namespace h3
             scenePath();
         }
 
+        /* as many as one can tell from afar */
+        const char * howMany( const int n, const bool inside ) /* inside a sentence */
+        {
+            static const struct
+            {
+                uint16_t from;
+                const char *word, *small;
+            } words[9] = { { 1000, "A legion of", "a legion of" }, { 500, "Zounds of", "zounds of" }, { 250, "A swarm of", "a swarm of" }, { 100, "A throng of", "a throng of" },
+                           { 50, "A horde of", "a horde of" }, { 20, "Lots of", "lots of" }, { 10, "A pack of", "a pack of" }, { 5, "Several", "several" }, { 0, "A few", "a few" } };
+            int i = 0;
+            while ( n < words[i].from )
+                ++i;
+            return inside ? words[i].small : words[i].word;
+        }
+
         Hero & rivalHero( int i );
         const char * nameOf( const Thing & t )
         {
@@ -1047,17 +1062,7 @@ namespace h3
                 names.cell( k.id, 0, s + strlen( s ), 31 );
             }
             else if ( k.id == MONSTER && k.sub < CREATURES ) {
-                /* as many as one can tell from afar */
-                static const struct
-                {
-                    uint16_t from;
-                    const char * word;
-                } words[9] = { { 1000, "A legion of" }, { 500, "Zounds of" }, { 250, "A swarm of" }, { 100, "A throng of" }, { 50, "A horde of" }, { 20, "Lots of" },
-                               { 10, "A pack of" }, { 5, "Several" }, { 0, "A few" } };
-                int i = 0;
-                while ( herd( t ) < words[i].from )
-                    ++i;
-                snprintf( s, sizeof s, "%s %s", words[i].word, creature[k.sub].plural );
+                snprintf( s, sizeof s, "%s %s", howMany( static_cast<int>( herd( t ) ), false ), creature[k.sub].plural );
             }
             else if ( hero( k.id ) ) {
                 const Hero & h = rivalHero( static_cast<int>( &t - m->thing ) );
@@ -4787,10 +4792,24 @@ namespace h3
             case ARTIFACT:
             case SCROLL:
                 if ( watched( i ) ) { /* does he want to fight for it */
-                    says( i, -1, ARTIFACT );
-                    place.text = m->extra[t.extra].text;
-                    option( k.id == RESOURCE ? ASK_RESOURCE : ASK_ART, k.id == SCROLL ? 1 : k.sub, "Fight for it" );
-                    refusal();
+                    const uint32_t text = m->extra[t.extra].text;
+                    if ( !text && k.id != ARTIFACT ) { /* he is not asked */
+                        attack( i, me().x, me().y, false );
+                        break;
+                    }
+                    says( i, 421, ARTIFACT );
+                    place.file = "genrltxt.txt";
+                    place.text = text;
+                    Force army[ARMY];
+                    guardsOf( i, army );
+                    int who = 0, many = 0;
+                    for ( const Force & f : army )
+                        if ( f.who != NOBODY )
+                            who = f.who, many += f.many;
+                    snprintf( place.about[0], sizeof place.about[0], "%s", howMany( many, true ) );
+                    for ( int n = 1; n < 3; ++n )
+                        snprintf( place.about[n], sizeof place.about[0], "%s", creature[who].plural );
+                    yesNo();
                 }
                 else
                     collect( i, false );
@@ -6037,14 +6056,23 @@ namespace h3
         return true;
     }
 
-    bool worldDismiss( const int i )
+    int worldArtsOf( const Hero & h )
     {
-        if ( i != w->now || !someone() || me().walking || rising )
-            return false;
+        int n = h.packed;
+        for ( const uint16_t art : h.worn )
+            n += artNumber( art ) != 0;
+        return n;
+    }
+    bool worldMayDismiss() /* not the last thing he has */
+    {
         bool more = w->heroes > 1;
         for ( int k = 0; k < towns; ++k )
             more |= town[k].owner == w->player;
-        if ( !more )
+        return more;
+    }
+    bool worldDismiss( const int i )
+    {
+        if ( i != w->now || !someone() || me().walking || rising || !worldMayDismiss() )
             return false;
         tell( "%s is dismissed", me().name );
         dismiss( i );
@@ -6071,12 +6099,10 @@ namespace h3
             snprintf( s, sizeof s, "%s", m->text + place.text );
         else if ( place.file && !place.file[0] )
             s[0] = 0;
-        else if ( place.line < 0 )
-            snprintf( s, sizeof s, "Creatures guard it. Do you want to fight them?" );
         else {
             Text list = {};
             list.load( lod, place.art ? "artevent.txt" : place.file ? place.file : "advevent.txt" );
-            list.cell( place.art ? place.art : place.line, place.column, s, sizeof s );
+            list.cell( place.art ? place.art : place.line, place.column, s, sizeof s, true );
             if ( place.word )
                 list.cell( place.word, 0, word, sizeof word );
             list.drop();
@@ -6096,24 +6122,14 @@ namespace h3
         full[k] = 0;
         if ( !place.text )
             memcpy( s, full, k + 1 );
-        const char * from = s;
-        if ( char * const end = s[0] == '{' ? strchr( s, '}' ) : nullptr ) {
-            *end = 0;
-            snprintf( to.title, sizeof to.title, "%.39s", s + 1 );
-            from = end + 1;
-            while ( *from == ' ' )
-                ++from;
-        }
-        else
-            snprintf( to.title, sizeof to.title, "%.39s", place.bare || place.thing < 0 ? "" : nameOf( m->thing[place.thing] ) );
-        snprintf( to.text, sizeof to.text, "%s", from );
+        snprintf( to.text, sizeof to.text, "%s", s ); /* its {title}, if it has one, is in it */
         if ( place.after[0] )
             snprintf( to.text + strlen( to.text ), sizeof to.text - strlen( to.text ), "%s", place.after );
         if ( place.then ) {
             Text list = {};
             list.load( lod, "advevent.txt" );
             const size_t n = strlen( to.text );
-            list.cell( place.then, 0, to.text + n, sizeof to.text - static_cast<uint32_t>( n ) );
+            list.cell( place.then, 0, to.text + n, sizeof to.text - static_cast<uint32_t>( n ), true );
             list.drop();
         }
         if ( place.days ) {
@@ -7715,11 +7731,6 @@ namespace h3
     {
         if ( someone() )
             me().sleeps = yes;
-    }
-
-    const char * worldAbout()
-    {
-        return m && m->about ? m->about : "";
     }
 
     const char * worldMapName()

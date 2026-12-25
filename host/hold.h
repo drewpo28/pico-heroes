@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "../src/core/ask.h"
 #include "../src/core/split.h"
 #include "../src/core/tip.h"
 #include "platform.h"
@@ -37,7 +38,7 @@ int hold( const h3::Archives & a, uint8_t ( &out )[N], const std::string & name,
         ++shown;
         if ( t.kind == h3::Tip::TEXT && !t.title[0] && !t.text[0] )
             wrong( "an empty window", t, x, y );
-        if ( strchr( t.title, '{' ) || strchr( t.text, '{' ) || strstr( t.text, "%d" ) || strstr( t.text, "%s" ) )
+        if ( strchr( t.title, '{' ) || std::count( t.text, t.text + strlen( t.text ), '{' ) != std::count( t.text, t.text + strlen( t.text ), '}' ) || strstr( t.text, "%d" ) || strstr( t.text, "%s" ) )
             wrong( t.text, t, x, y );
         const size_t memory = memoryNow;
         const uint32_t cache = h3::cacheSize();
@@ -82,7 +83,7 @@ inline int divides( const h3::Archives & a, bool & ok )
     const auto roll = [&]( const int m ) { return int( ( r = r * 1664525 + 1013904223 ) >> 8 ) % m; };
     if ( !h3::splitWanted() )
         return 0;
-    const size_t memory = memoryNow - h3::cacheSize();
+    const size_t memory = wordless() - h3::cacheSize();
     if ( !h3::splitOpen( a ) ) {
         printf( "  the window for a stack: %s\n", h3::lastError ? h3::lastError : "no reason" );
         ok = false;
@@ -95,7 +96,58 @@ inline int divides( const h3::Archives & a, bool & ok )
     h3::splitKey( roll( 5 ) ? '\r' : 27 );
     ok = ok && h3::splitDone();
     h3::splitClose();
-    if ( memoryNow - h3::cacheSize() != memory )
-        printf( "  the window for a stack: %d bytes of memory, cache %u KB\n", static_cast<int>( memoryNow - h3::cacheSize() - memory ), h3::cacheSize() / 1024 ), ok = false;
+    if ( wordless() - h3::cacheSize() != memory )
+        printf( "  the window for a stack: %d bytes of memory, cache %u KB\n", static_cast<int>( wordless() - h3::cacheSize() - memory ), h3::cacheSize() / 1024 ), ok = false;
     return 1;
+}
+
+/* what a screen says or asks, in the game's window over it: it is drawn in pieces as at once, takes the answer and leaves everything
+ * as it was. A picture of each text that is new, seven of a name. Gives how many things are wrong */
+template <class Show, class Save, size_t N>
+int asks( const h3::Archives & a, uint8_t ( &out )[N], const std::string & name, const h3::Ask & q, const bool yes, Show show, Save save )
+{
+    static std::vector<std::string> seen;
+    static int number;
+    static std::string last;
+    if ( last != name )
+        number = 0, seen.clear();
+    last = name;
+    int bad = 0;
+    const auto wrong = [&]( const char * s ) { printf( "WRONG: %s asks (%.300s): %s\n", name.c_str(), q.text, s ), ++bad; };
+    if ( ( !q.text[0] && !q.options ) || strstr( q.text, "%s" ) || strstr( q.text, "%d" ) )
+        wrong( "the text" );
+    std::string key = q.text;
+    key.erase( std::remove_if( key.begin(), key.end(), []( const char c ) { return c >= '0' && c <= '9'; } ), key.end() );
+    if ( std::find( seen.begin(), seen.end(), key ) != seen.end() )
+        return bad;
+    seen.push_back( key );
+    std::vector<uint8_t> before( N ), once( N );
+    h3::touchAll();
+    show();
+    memcpy( before.data(), out, N );
+    const size_t memory = wordless() - h3::cacheSize();
+    if ( !h3::askOpen( a, q ) )
+        return wrong( h3::lastError ? h3::lastError : "no reason" ), bad;
+    show();
+    memcpy( once.data(), out, N );
+    if ( !memcmp( before.data(), out, N ) )
+        wrong( "nothing is seen" );
+    h3::touchAll();
+    show();
+    if ( memcmp( once.data(), out, N ) )
+        wrong( "drawn anew it is another" );
+    if ( number < 7 )
+        save( name + "-asks" + std::to_string( number++ ) );
+    printf( "%s asks: %s\n", name.c_str(), q.text );
+    int option = -1;
+    h3::askKey( yes || !q.refusal ? '\r' : 27 );
+    if ( !h3::askDone( option ) || ( q.refusal && option != ( yes ? 0 : q.options - 1 ) ) )
+        wrong( "the answer" );
+    h3::askClose();
+    show();
+    if ( memcmp( before.data(), out, N ) )
+        wrong( "it leaves something behind" );
+    if ( wordless() - h3::cacheSize() != memory )
+        wrong( "it keeps memory" );
+    return bad;
 }

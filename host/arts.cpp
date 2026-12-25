@@ -224,8 +224,8 @@ namespace
         check( begin( { 82 }, 18, 0 ).spellDamage( FIREBALL, 1, 0, 1 ) == none.spellDamage( FIREBALL, 1, 0, 1 ), "the orb of water does nothing to fire" );
         check( begin( { 81 }, 18, 0 ).spellDamage( FIREBALL, 1, 0, 1 ) == none.spellDamage( FIREBALL, 1, 0, 1 ) * 3 / 2, "the orb of fire" );
         check( !none.cannot( IMPLOSION ), "implosion can be cast" );
-        check( begin( { 83 }, 18, 0 ).cannot( IMPLOSION ) != nullptr, "the recanter's cloak" );
-        check( begin( { 126 }, 18, 0 ).cannot( FIREBALL ) != nullptr, "the orb of inhibition" );
+        check( begin( { 83 }, 18, 0 ).cannot( IMPLOSION ) != 0, "the recanter's cloak" );
+        check( begin( { 126 }, 18, 0 ).cannot( FIREBALL ) != 0, "the orb of inhibition" );
         check( !begin( { 125 }, 18, 0 ).canFlee() && none.canFlee(), "the shackles of war" );
         check( none.cannot( METEORS ) && !begin( { 89 }, 18, 0 ).cannot( METEORS ), "the tome of earth" );
         check( none.cannot( LIGHTNING ) && !begin( { ART_SCROLL + LIGHTNING }, 18, 0 ).cannot( LIGHTNING ), "a scroll" );
@@ -412,7 +412,7 @@ namespace
         artGive( h, ART_SCROLL + FIREBALL );
         touchAll(); /* the panel does not know of these */
         show();
-        const uint32_t free = memoryNow;
+        const uint32_t free = wordless();
         const auto click = [&]( const auto mouse, const int x, const int y ) {
             mouse( x, y, true, true );
             mouse( x, y, false, false );
@@ -424,17 +424,20 @@ namespace
         for ( int n = 0; n < 400; ++n ) {
             const int x = 64 + 314 + roll( 280 ), y = 20 + roll( 400 );
             click( heroMouse, x, y );
-            const char *title, *text;
-            bool asks;
-            if ( dollSays( title, text, asks ) )
-                dollAnswer( asks && roll( 2 ) );
+            static Ask said;
+            if ( dollSays( said ) ) {
+                const bool yes = said.refusal && roll( 2 );
+                bad += asks( a, out, "hero", said, yes, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
+                if ( said.refusal )
+                    dollAnswer( yes );
+            }
             check( has( h ) == has0, "some are lost on the screen", n );
             right( h );
             if ( !( n % 40 ) )
                 same( "the hero's screen drawn anew" ), bad += hold( a, out, "hero", 12, [&]( const int x, const int y, h3::Tip & t ) { return heroTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
         }
         heroClose();
-        check( memoryNow == free, "the memory after it", static_cast<int>( free ), static_cast<int>( memoryNow ) );
+        check( wordless() == free, "the memory after it", static_cast<int>( free ), static_cast<int>( memoryNow ) );
         const bool two = w.heroes > 1;
         if ( !two ) {
             w.list[1] = h;
@@ -449,10 +452,13 @@ namespace
         for ( int n = 0; n < 600; ++n ) {
             const int x = 40 + roll( 720 ), y = 170 + roll( 390 );
             click( meetMouse, x, y );
-            const char *title, *text;
-            bool asks;
-            if ( dollSays( title, text, asks ) )
-                dollAnswer( asks && roll( 2 ) );
+            static Ask said;
+            if ( dollSays( said ) ) {
+                const bool yes = said.refusal && roll( 2 );
+                bad += asks( a, out, "meet", said, yes, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
+                if ( said.refusal )
+                    dollAnswer( yes );
+            }
             right( w.list[0] );
             right( w.list[1] );
             if ( !( n % 60 ) )
@@ -469,7 +475,7 @@ namespace
         meetClose();
         if ( !two )
             --w.heroes;
-        check( memoryNow == free, "the memory after the meeting", static_cast<int>( free ), static_cast<int>( memoryNow ) );
+        check( wordless() == free, "the memory after the meeting", static_cast<int>( free ), static_cast<int>( memoryNow ) );
     }
 }
 

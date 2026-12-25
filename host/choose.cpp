@@ -77,7 +77,7 @@ int main( int argc, char ** argv )
         return printf( "%s\n", h3::lastError ), 1;
     h3::scenarioClose();
     h3::cacheSize( 0 );
-    const size_t before = memoryNow;
+    const size_t before = wordless();
     memoryPeak = memoryNow;
     if ( !open( 40 ) )
         return printf( "%s\n", h3::lastError ), 1;
@@ -255,7 +255,7 @@ int main( int argc, char ** argv )
     printf( "clicked about: %d choices, begun %d times\n", changes, begun );
     h3::scenarioClose();
     h3::cacheSize( 0 );
-    if ( memoryNow != before )
+    if ( wordless() != before )
         printf( "WRONG: %zu bytes of memory became %zu\n", before, memoryNow ), ++bad;
     printf( "%d wrong\n", bad );
     return bad;

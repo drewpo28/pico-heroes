@@ -38,14 +38,14 @@ namespace
         return const_cast<Town &>( worldTown( i ) );
     }
 
-    std::string said;
+    std::string words;
     void hear()
     {
         static Ask q;
-        said.clear();
+        words.clear();
         for ( int n = 0; n < 30 && worldAsks( a->pictures, q ); ++n ) {
             check( !strchr( q.text, '%' ) || strstr( q.text, "% " ), "holes in the text" );
-            said += std::string( q.text ) + "\n";
+            words += std::string( q.text ) + "\n";
             worldAnswer( std::max( q.options - 1, 0 ) );
         }
     }
@@ -78,7 +78,7 @@ namespace
         hear();
         const Ending e = worldEnding();
         if ( e && tells )
-            printf( "  %s: %s: %s", what, e == WON ? "won" : "lost", said.c_str() );
+            printf( "  %s: %s: %s", what, e == WON ? "won" : "lost", words.c_str() );
         check( !e || heard, "it is told" );
         return e;
     }
@@ -267,8 +267,8 @@ namespace
                 worldFought( BATTLE_WON, mine, left, 100 );
                 check( m.thing[i].z == NOWHERE, "he leaves the map", i );
                 quiet();
-                if ( !said.empty() )
-                    printf( "    %s", said.c_str() );
+                if ( !words.empty() )
+                    printf( "    %s", words.c_str() );
             }
             ++n;
         }
@@ -343,7 +343,7 @@ int main( int argc, char ** argv )
     takeTowns( player );
     if ( !world().heroes ) {
         check( judge( "nothing left" ) == LOST, "nothing left" );
-        check( said.find( "banished" ) != std::string::npos || m.loss != 255, "how it is told" );
+        check( words.find( "banished" ) != std::string::npos || m.loss != 255, "how it is told" );
     }
 
     /* a week without a town */
@@ -354,7 +354,7 @@ int main( int argc, char ** argv )
         const bool any = worldTowns() > 0;
         worldEndTurn();
         hear();
-        check( !any || days >= 6 || said.find( days < 5 ? std::to_string( 6 - days ) + " days left" : "last day" ) != std::string::npos, "the days are told", days );
+        check( !any || days >= 6 || words.find( days < 5 ? std::to_string( 6 - days ) + " days left" : "last day" ) != std::string::npos, "the days are told", days );
         if ( days == 2 )
             reload();
         quiet();

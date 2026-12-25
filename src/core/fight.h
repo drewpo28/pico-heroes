@@ -394,7 +394,8 @@ namespace h3
         int grade( int side, int id ) const; /* 0..3 */
         int price( int side, int id ) const;
         Wants wants( int id ) const; /* of the one whose turn it is */
-        const char * cannot( int id ) const; /* why it cannot be cast now; nullptr: it can */
+        int cannot( int id ) const; /* why it cannot be cast now: a line of the game's texts; 0: it can */
+        int stance( const int i ) const { const int more = guard( i ) / 5; return more > 1 ? more : 1; } /* what defending adds */
         bool aims( int id, int hex ) const;             /* a good first choice */
         bool aimsNext( int id, int hex, int to ) const; /* and a second one */
         bool castSpell( int id, int hex = NO_HEX, int to = NO_HEX ); /* false: nothing happened */
@@ -487,5 +488,6 @@ namespace h3
     /* the places of the stacks that wild creatures make, by how strong the hero is against them */
     void fightSplit( int who, int many, double ratio, Force * to );
     double armyStrength( const Force * army );
+    int armyKinds( const Force * army, bool company, bool & mixed ); /* of how many towns it is; mixed: the undead are among the living */
     int armyMorale( const Force * army, bool company = false ); /* company: those that are not evil are as of one town */ /* by how its creatures get on */
 }

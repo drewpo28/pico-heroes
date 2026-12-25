@@ -36,7 +36,7 @@ namespace h3
             const Archives * a;
             Image back, view, bar;
             Sprite *scrolls, *rolled, *okay;
-            char title[32], says[480];
+            uint8_t about;
         };
         State t H3_COLD;
 
@@ -152,9 +152,7 @@ namespace h3
             buttonSound();
         }
         else if ( click && under < SPELLS ) {
-            const Spell & s = worldSpell( under );
-            snprintf( t.title, sizeof t.title, "%s", s.name );
-            worldSpellAbout( t.a->pictures, under, t.says, sizeof t.says );
+            t.about = static_cast<uint8_t>( under );
             t.told = true;
         }
         if ( t.armed && ( click || in != t.inside || !held ) )
@@ -171,12 +169,15 @@ namespace h3
         return t.done;
     }
 
-    bool guildSays( const char *& title, const char *& text )
+    bool guildSays( Ask & to )
     {
         const bool told = t.told;
         t.told = false;
-        title = t.title;
-        text = t.says;
+        if ( told ) {
+            memset( &to, 0, sizeof to );
+            askShow( to, ASK_SPELL, t.about, worldSpell( t.about ).name );
+            worldSpellAbout( t.a->pictures, t.about, to.text, sizeof to.text );
+        }
         return told;
     }
 

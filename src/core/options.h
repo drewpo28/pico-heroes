@@ -24,5 +24,23 @@ namespace h3
     void optionsMouse( int x, int y, bool click, bool held );
     void optionsKey( int byX, int byY, bool enter ); /* the lit one goes, or is pressed */
     int optionsDone(); /* an Option, once; -1 */
+    /* the smaller menu of what else there is to do on the map */
+    enum More
+    {
+        MORE_WORLD,
+        MORE_PUZZLE,
+        MORE_DIG,
+        MORE_SCENARIO,
+        MORE_REPLAY, /* of the others' turn: not here, its button is grey */
+        MORE_BACK,
+        MORES
+    };
+    bool moreOpen( const Archives & a, bool digs ); /* digs: a hero is there to do it; false: lastError */
+    void moreClose();
+    void moreMouse( int x, int y, bool click, bool held );
+    void moreEnd(); /* back */
+    int moreDone();  /* a More, once; -1 */
+    bool moreTip( int x, int y, Tip & to, const Archives & a );
+
     bool optionsTip( int x, int y, Tip & to, const Archives & a ); /* the right button's; false: nothing */
 }

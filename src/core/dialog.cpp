@@ -22,6 +22,33 @@ namespace h3
         {
             skin.frame ? f.plain( x - f.width( s ) / 2, y, s, gold ) : f.middle( x, y, s, gold );
         }
+        /* the game's texts have what is yellow in braces: from one line to the next */
+        int wide( const char * s )
+        {
+            char part[128];
+            size_t n = 0;
+            for ( ; *s && n + 1 < sizeof part; ++s )
+                if ( *s != '{' && *s != '}' )
+                    part[n++] = *s;
+            part[n] = 0;
+            return letters().width( part );
+        }
+        void spoken( int x, const int y, const char * s, bool & lit )
+        {
+            x -= wide( s ) / 2;
+            while ( *s ) {
+                char part[128];
+                const size_t n = std::min( strcspn( s, "{}" ), sizeof part - 1 );
+                memcpy( part, s, n );
+                part[n] = 0;
+                if ( n )
+                    skin.frame ? letters().plain( x, y, part, lit ) : letters().draw( x, y, part, lit );
+                x += letters().width( part );
+                s += n;
+                if ( *s == '{' || *s == '}' )
+                    lit = *s++ == '{';
+            }
+        }
         void border( const Rect & r, const int alpha )
         {
             for ( int x = r.x; x < r.x + r.w; ++x )
@@ -55,7 +82,7 @@ namespace h3
                     if ( !c || c == '\n' || c == ' ' ) {
                         memcpy( part, s, len );
                         part[len] = 0;
-                        if ( good && letters().width( part ) > w )
+                        if ( good && wide( part ) > w )
                             break;
                         good = len;
                         if ( c != ' ' )
@@ -223,7 +250,8 @@ namespace h3
             return;
         const int line = lineHeight(), w = _w - 2 * _side;
         piece( MOST, hash( 1, l.text ), _textY, _textH, out, [&]( const int y ) {
-            wrap( l.text, w, [&]( const int n, const char * s ) { middle( letters(), _x + _w / 2, y + n * line, s, false ); } );
+            bool lit = false;
+            wrap( l.text, w, [&]( const int n, const char * s ) { spoken( _x + _w / 2, y + n * line, s, lit ); } );
         } );
         const bool barred = l.rows > l.visible;
         const int thumbH = barred ? std::max( 20, l.visible * _rowH * l.visible / l.rows ) : 0;

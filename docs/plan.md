@@ -398,7 +398,9 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     hw-confirmed 2026-12-25 (DV; a test build gave whole towns of all nine kinds): what the buildings say and give (stables, Order of Fire, Mana Vortex), the castle gate to another town, the transformer's deal
     (seven stacks, a dragon into bone dragons), six archangels sold to the freelancers, an artifact bought, the university's window; the words of a creature's week and month, the plague and the imps' week;
     in a battle Ice Bolt of the faerie dragons, Bloodlust of the ogre magi, the enchanters by themselves. A town opens in 1.6 to 2.8 s, 4.6 and 7.7 s when its pictures come to the swap for the first time.
-    NOT hw-tested: a spell of the genies' (offered, not cast), demons and the archangels' raising, a lesson at the university, creatures through the Portal of Summoning, the grails' buildings, other boards (they build).
+    hw-confirmed 2026-12-25 (DV; a test build): a genies' spell on a friend, 4 Pit Lords raised by the archangels, a demon raised by the pit lords, a lesson at the university (2000 gold), 9 pegasi through the
+    Portal of Summoning, the grail's building in towns of all nine kinds. NOT hw-tested: other boards (they build).
+    Found there and mended: the level's window came before the academy's own words; Enter did nothing in the university's window of the purchase.
     What was not there is done since: the creatures of a "month of" (13), and the level a hero gains in a town (the Dungeon's academy) is told over the town, at once after the building's words, not when one
     leaves it (`hero.cpp`: the window lies over whatever is there). On the PC `h3town` opens it in towns of all nine kinds, with a choice and without one: nothing wrong.
     hw-confirmed 2026-12-25 (DV; a test build gave the experience): the window over a Rampart's town in 114 ms, a skill chosen, the town whole after it.
@@ -519,6 +521,19 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       map, in 2 ms; the words, the hint and the sword over them, saved and loaded again; an older saved game loads.
     - hw-confirmed 2026-12-25 on DV: two such months in a game (imps, then wolf riders), a group of 37 imps asked about, fought (the battle in 1.4 s) and gone from the map after it.
     - NOT hw-tested: a picture that is not in the swap yet, the other boards (they build).
+    - The eighth part, done (drew, 2026-12-25: there should be next to no windows of our own): all windows and words gone through against the original's files and VCMI.
+      The stack's window in a battle is the original's (`CrStkPu.pcx`), not a text. The words come from the game's own text files (`words`: a line by its number, with names and numbers put in): questions,
+      refusals, the status lines and hints of the map, the hero's screen, the towns, the tavern and the market. `{...}` in them is yellow; the events' windows have no title of ours.
+      The scenario's information (the original's screen, read only), the menu "Adventure Options" (`advopts.pcx`; Replay is grey), the loading picture with its bar and the credits (`loading`) are new.
+      Now as in the original: a guarded artifact asks with the original's words, a guarded resource or scroll without a message of its own fights at once, the last hero cannot be dismissed.
+      Still our own, for the original has nothing for it: the board's settings, what is wrong with the card, the memory or a file, "Preparing the card", "Reading the maps", "Entering" a town, the
+      question between a campaign's scenarios, campaigns by other authors, the castle gate without a second town, a word at the war machines' factory, the catapult's hints, some lines of the battle's log
+      and some hints of the overview and of the map's bottom line.
+      Not there: a second click on a chosen hero in a town opens his screen in the original; here it only lets him go.
+      Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
+      On the PC: every window of a question is opened, drawn, answered and compared (`asks` in `host/hold.h`); samples of 7 to 18 maps for each program, 30 battles, `h3rivals` a week on all 159 maps:
+      nothing wrong; the programs with the new windows under the sanitizers. The loading picture takes 3.5 MB at most while it is shown.
+    - NOT hw-tested: all of the eighth part, on every board (they build; Z0 is the tightest, 96.8 % of the SRAM).
 ### Against VCMI, point by point
 
 Compared 2026-12-23 with VCMI 1.7.3 (`lib/constants/EntityIdentifiers.h`, `config/`, `lib/mapObjects`, `lib/spells`, `client/windows`), and counted by our own

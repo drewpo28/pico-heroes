@@ -793,15 +793,15 @@ namespace
         same( "the book over the battle", 0, number );
         if ( keep )
             save( "book" + std::to_string( number ) );
-        const char *title, *text;
         for ( int i = 0; i < 200 && !bookDone(); ++i ) {
             if ( !roll( 6 ) )
                 bookTurn( roll( 3 ) - 1 );
             if ( !roll( 12 ) )
                 bookSchool( 1 );
             bookMouse( 90 + 117 + roll( 390 ), 92 + roll( 290 ), true, 0 );
-            if ( bookSays( title, text ) )
-                check( battleFight().cannot( QUICKSAND + 5 ) == nullptr ? strstr( text, "\n\n" ) != nullptr : true, "why not", number );
+            static Ask said;
+            if ( bookSays( said ) )
+                bad += asks( a, out, "book-battle", said, true, [] { show(); }, []( const std::string & s ) { save( s ); } );
         }
         same( "the book, turned", 1, number );
         const int id = bookChosen();
@@ -827,7 +827,7 @@ namespace
             w.siege = { 3, static_cast<uint8_t>( grade ), 10 };
         snprintf( w.name, sizeof w.name, "somebody" );
         wizard( id == HYPNOTIZE ? 30 : 6, grade );
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         if ( !battleOpen( a, w ) )
             return check( false, lastError, id );
         touchAll();
@@ -872,7 +872,7 @@ namespace
             }
         }
         battleClose();
-        check( memoryNow == memory, "the spell's memory", id, int( memoryNow - memory ) );
+        check( wordless() == memory, "the spell's memory", id, int( memoryNow - memory ) );
         printf( "%s (%d), as %d: palette %.1f dB\n", worldSpell( id ).name, id, grade, palettePsnr() );
     }
 
@@ -897,7 +897,7 @@ namespace
         snprintf( w.name, sizeof w.name, "somebody" );
         wizard( 1, 0 );
         const_cast<World &>( world() ).list[world().now].book = false;
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         if ( !battleOpen( a, w ) )
             return check( false, lastError, it );
         touchAll();
@@ -939,7 +939,7 @@ namespace
         }
         check( f.winner >= 0, "it ends", it );
         battleClose();
-        check( memoryNow == memory, "its memory", it, int( memoryNow - memory ) );
+        check( wordless() == memory, "its memory", it, int( memoryNow - memory ) );
         printf( "%s: %d steps, %d with its own doings, palette %.1f dB\n", worldCreature( it ).plural, steps, seen, palettePsnr() );
     }
 
@@ -1008,7 +1008,7 @@ namespace
     {
         static uint8_t map[sizeof out];
         memcpy( map, out, sizeof out );
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         const uint64_t from = nowUs();
         prefs.quick = 1;
         const bool opens = battleOpen( a, w );
@@ -1050,7 +1050,7 @@ namespace
         touchAll();
         show();
         check( !memcmp( map, out, sizeof out ), "the map after a quick battle", told );
-        check( memoryNow == memory, "a quick battle's memory", int( memoryNow - memory ) );
+        check( wordless() == memory, "a quick battle's memory", int( memoryNow - memory ) );
     }
 
     void screen( const Archives & a, const int told )
@@ -1115,7 +1115,7 @@ namespace
         }
         sells &= w.hero && !( defends && siege );
         const_cast<World &>( world() ).have[GOLD] = 1000000;
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         static uint8_t map[sizeof out];
         touchAll();
         show();
@@ -1138,7 +1138,7 @@ namespace
         int steps = 0, clicks = 0, aims[20] = {}, orders = 0, spells = 0, shots = 0, still = 0;
         if ( !plays )
             battleKey( 'a' );
-        const char *title, *text;
+        const char * text;
         int placed = 0, his = 0, throws = 0;
         for ( ; battleFight().winner < 0 && steps < 60000; ++steps ) {
             if ( battleFight().arranging && battleWaits() ) {
@@ -1162,11 +1162,11 @@ namespace
             battleStep( number >= 200 && !siege ? 8 : 16 );
             if ( sells && steps == 900 && battleFight().winner < 0 ) {
                 battleKey( 's' );
-                const bool asks = battleAsks( title, text );
-                check( asks && !strcmp( title, "Surrender" ) && strstr( text, "gold" ), "his price", number );
+                const bool asked = battleAsks( text );
+                check( asked && strstr( text, "gold" ), "his price", number );
                 printf( "    %s\n", text );
-                battleAnswer( asks );
-                sold = asks;
+                battleAnswer( asked );
+                sold = asked;
             }
             if ( battleWaits() && magic && battleHero() && !battleFight().arranging && !battleFight().cast[defends] && !roll( 30 ) ) {
                 const int id = fromBook( a, number, !spells );
@@ -1200,8 +1200,42 @@ namespace
                     check( !battleWaits() || f == 5 || f >= SPELL_POINTER, "a click does what the pointer says", number, f );
                     still = 0;
                 }
-                if ( battleSays( title, text ) )
+                static int asked;
+                if ( f == 5 && battleWaits() && ( ++asked < 9 || !( asked % 50 ) ) )
+                    battleMouse( x, y, true, true ), battleMouse( x, y, false, false );
+                if ( battleSays( text ) )
                     check( strlen( text ) > 40, "a stack's text", number );
+                static Tip about;
+                about = {};
+                if ( battleAbout( about ) ) { /* its window, closed by its button, a key or a click there */
+                    static int views;
+                    static uint8_t field[sizeof out], window[sizeof out];
+                    touchAll();
+                    show();
+                    memcpy( field, out, sizeof out );
+                    const size_t memory = wordless();
+                    const uint32_t cache = cacheSize();
+                    check( about.stays && about.many > 0 && about.left > 0 && about.health >= about.left, "what is told of a stack", number, about.many );
+                    if ( !tipOpen( a, about, GAME_W / 2, GAME_H / 2 ) )
+                        check( false, lastError, number );
+                    else {
+                        show();
+                        memcpy( window, out, sizeof out );
+                        touchAll();
+                        show();
+                        check( !memcmp( window, out, sizeof out ) && memcmp( field, out, sizeof out ), "the window about a stack", number );
+                        if ( ++views < 4 )
+                            save( name + "_about" + std::to_string( views ) );
+                        check( tipMouse( 10, 10, true, true ) == TIP_NOTHING && tipMouse( 10, 10, false, false ) == TIP_NOTHING, "beside its button", number );
+                        const int bx = ( GAME_W - 298 ) / 2 + 240, by = ( GAME_H - 311 ) / 2 + 250;
+                        tipMouse( bx, by, true, true );
+                        check( tipMouse( bx, by, false, false ) == TIP_OKAY, "its button", number );
+                        tipClose();
+                        show();
+                        check( !memcmp( field, out, sizeof out ), "the field after the window", number );
+                        check( memoryNow - cacheSize() == memory - cache, "the window's memory", number, int( memoryNow - memory ) );
+                    }
+                }
             }
             show();
             if ( siege && ( steps == 60 || steps == 110 || steps == 150 || steps == 400 ) )
@@ -1253,7 +1287,10 @@ namespace
         touchAll();
         show();
         check( !memcmp( map, out, sizeof out ), "the map after the battle", number );
-        check( memoryNow == memory, "the battle's memory", int( memoryNow - memory ) );
+        static Ask gets;
+        while ( battleAfter( gets ) )
+            bad += asks( a, out, "after", gets, true, [] { show(); }, []( const std::string & s ) { save( s ); } );
+        check( wordless() == memory, "the battle's memory", int( memoryNow - memory ) );
     }
 
     /* ---- the map's part ---- */

@@ -98,7 +98,7 @@ namespace h3
         return sum;
     }
 
-    int armyMorale( const Force * army, const bool company )
+    int armyKinds( const Force * army, const bool company, bool & mixed )
     {
         uint32_t towns = 0;
         bool dead = false, alive = false;
@@ -108,8 +108,14 @@ namespace h3
                 towns |= 1u << ( company && ( t < 3 || t > 5 ) ? 0 : t ); /* the evil ones: Inferno, Necropolis, Dungeon */
                 ( NATURES[army[i].who].does & UNDEAD ? dead : alive ) = true;
             }
-        const int kinds = __builtin_popcount( towns );
-        return ( kinds == 1 ? 1 : kinds > 2 ? 2 - kinds : 0 ) - ( dead && alive );
+        mixed = dead && alive;
+        return __builtin_popcount( towns );
+    }
+    int armyMorale( const Force * army, const bool company )
+    {
+        bool mixed;
+        const int kinds = armyKinds( army, company, mixed );
+        return ( kinds == 1 ? 1 : kinds > 2 ? 2 - kinds : 0 ) - mixed;
     }
 
     void fightSplit( const int who, const int many, const double ratio, Force * to )

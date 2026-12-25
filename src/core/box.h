@@ -26,6 +26,7 @@ namespace h3
         static constexpr int CORNER = 64;
         int mark = 0;
         uint32_t cache = 0;
+        Under before = {};
         Image back;
         Sprite * frame = nullptr;
     };

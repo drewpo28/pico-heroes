@@ -212,9 +212,9 @@ int main( int argc, char ** argv )
     const auto back = [&]( const char * what, const size_t memory ) {
         touchAll();
         show();
-        check( !memcmp( picture, out, sizeof out ) && memoryNow == memory, what, static_cast<long>( memoryNow ) - static_cast<long>( memory ) );
+        check( !memcmp( picture, out, sizeof out ) && wordless() == memory, what, static_cast<long>( memoryNow ) - static_cast<long>( memory ) );
     };
-    size_t memory = memoryNow;
+    size_t memory = wordless();
     memoryPeak = 0;
     prefs.hdmiThere = true;
     if ( optionsOpen( a, "Month 1, Week 1, Day 1" ) ) {
@@ -241,6 +241,29 @@ int main( int argc, char ** argv )
     else
         check( false, std::string( "no menu: " ).append( lastError ? lastError : "" ).c_str() );
     back( "the map after the menu", memory );
+    for ( const bool digs : { true, false } ) { /* what else there is on the map */
+        if ( !moreOpen( a, digs ) ) {
+            check( false, "no other menu" );
+            break;
+        }
+        touchAll();
+        same( "the other menu" );
+        save( digs ? "more" : "more0" );
+        int seen = 0;
+        for ( int y = 90; y < 510; y += 5 )
+            for ( int x = 240; x < 560; x += 9 ) {
+                moreMouse( x, y, true, true );
+                same( "its button held" );
+                moreMouse( x, y, false, false );
+                const int d = moreDone();
+                seen |= d < 0 ? 0 : 1 << d;
+            }
+        check( seen == ( ( ( 1 << MORES ) - 1 ) & ~( 1 << MORE_REPLAY ) & ~( digs ? 0 : 1 << MORE_DIG ) ), "each button that works", seen );
+        moreEnd();
+        check( moreDone() == MORE_BACK, "back from it" );
+        moreClose();
+        back( "the map after the other menu", memory );
+    }
     static SavedGame games[40];
     SaveHead h;
     memcpy( &h, first.data(), sizeof h );
@@ -280,6 +303,35 @@ int main( int argc, char ** argv )
         }
         scenarioClose();
         back( "the map after the list", memory );
+    }
+    for ( const bool planned : { true, false } ) { /* what is being played: only to be read */
+        static Setup with;
+        with = {};
+        if ( planned )
+            with = worldSetup();
+        SavedGame now = games[3];
+        now.head.when = 0;
+        const std::string file = std::string( argv[2] ) + "/" + now.head.map.file;
+        if ( !scenarioInfo( a, argv[2], file.c_str(), now, with ) ) {
+            check( false, "no scenario to read of" );
+            break;
+        }
+        touchAll();
+        same( "the scenario being played" );
+        save( planned ? "info" : "info0" );
+        for ( int i = 0; i < 300; ++i ) {
+            scenarioMouse( roll( 800 ), roll( 600 ), roll( 2 ), roll( 2 ), roll( 3 ) - 1 );
+            if ( !roll( 4 ) )
+                scenarioMove( 1 ), scenarioType( 'a' ), scenarioLetter( 'a' ), scenarioHarder( 1 );
+            scenarioStep( 50 );
+            if ( !( i % 3 ) )
+                same( "the scenario being played, clicked about" );
+            const ScenarioDo to = scenarioNext();
+            check( to == SCENARIO_STAY || to == SCENARIO_BACK, "only back from it", to );
+        }
+        check( !scenarioReady(), "it cannot be begun" );
+        scenarioClose();
+        back( "the map after its scenario", memory );
     }
     if ( savesOpen( a, argv[2], games, 40, 0, true ) ) {
         touchAll();

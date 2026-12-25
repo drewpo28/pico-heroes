@@ -6,9 +6,11 @@
 #include <cstdio>
 #include <cstring>
 
+#include "loading.h"
 #include "panel.h"
 #include "save.h"
 #include "scene.h"
+#include "words.h"
 
 namespace h3
 {
@@ -344,7 +346,9 @@ namespace h3
         {
             if ( !theMap.load( mapFile ) )
                 return false;
+            loadingStep( 1, 10 );
             if ( worldStart( theMap, a.pictures, static_cast<uint32_t>( nowUs() ) ) ) {
+                loadingStep( 2, 10 );
                 worldLands( a.sprites );
                 if ( saved && !worldLoad( saved, savedBytes ) )
                     return false;
@@ -354,6 +358,7 @@ namespace h3
                 darkness = spriteLoad( a.sprites, "tshrc.def" );
                 edges = spriteLoad( a.sprites, "tshre.def" );
             }
+            loadingStep( 3, 10 );
             bool used[10] = {}, road[4] = {}, river[5] = {};
             for ( int i = 0; i < theMap.size * theMap.size * theMap.levels; ++i ) {
                 used[theMap.tile[i].terrain % 10] = true;
@@ -385,7 +390,9 @@ namespace h3
                 Kind & k = theMap.kind[theMap.thing[i].kind];
                 if ( !k.sprite && k.id != 34 && k.id != 70 ) /* heroes are drawn by themselves */
                     k.sprite = spriteLoad( a.sprites, k.def );
+                loadingStep( 4 * theMap.things + 5 * i, 10 * theMap.things );
             }
+            loadingStep( 9, 10 );
             liveryOf( a.pictures, worldPlays() ? world().player : -1 );
             if ( !back.load( a.pictures, "advmap.pcx" ) )
                 return false;
@@ -974,6 +981,7 @@ namespace h3
         if ( !sprites.open( name ) )
             return false;
         snprintf( name, sizeof name, "%s/H3bitmap.lod", dir );
+        wordsFrom( &pictures );
         return pictures.open( name );
     }
 
@@ -1063,6 +1071,7 @@ namespace h3
         if ( s == ADVENTURE ) {
             makeMini();
             flowBegin();
+            loadingStep( 1, 1 );
         }
         return true;
     }
@@ -1776,8 +1785,15 @@ namespace h3
         return font[l] ? font[l][5] : 0;
     }
 
+    static bool brace( const char c ) /* the game's texts have what is yellow between them */
+    {
+        return c == '{' || c == '}';
+    }
+
     static int widthOf( const uint8_t * f, const uint8_t c )
     {
+        if ( brace( static_cast<char>( c ) ) )
+            return 0;
         const uint8_t * m = f + 32 + c * 12;
         return le( m ) + le( m + 4 ) + le( m + 8 );
     }
@@ -1848,6 +1864,24 @@ namespace h3
         } );
     }
 
+    /* the same with the braces; lit: a brace is open, from one line to the next */
+    static void drawWords( const Band & b, int x, const int y, const char * s, const int n, const uint8_t colour, const Letters l, bool & lit )
+    {
+        const uint8_t * const own = instead( l ), * const f = own ? own : font[l];
+        for ( int from = 0, i = 0; f && i <= n; ++i )
+            if ( i == n || brace( s[i] ) ) {
+                if ( i > from )
+                    drawLetters( b, x, y, s + from, i - from, lit ? inkYellow : colour, l );
+                int w = 0;
+                for ( ; from < i; ++from )
+                    w += widthOf( f, static_cast<uint8_t>( s[from] ) );
+                x += own ? ( w * 5 + 3 ) / 4 : w;
+                from = i + 1;
+                if ( i < n )
+                    lit = s[i] == '{';
+            }
+    }
+
     void textCover( const int x, const int y, const int w, const int h )
     {
         if ( !later.on || !later.texts || later.covers == Later::COVERS || y >= later.end || y + h <= later.top )
@@ -1883,7 +1917,8 @@ namespace h3
 
     void textDraw( const Band & b, const int x, const int y, const char * s, const uint8_t colour, const Letters l )
     {
-        drawLetters( b, x, y, s, static_cast<int>( strlen( s ) ), colour, l );
+        bool lit = false;
+        drawWords( b, x, y, s, static_cast<int>( strlen( s ) ), colour, l, lit );
     }
 
     void textMiddle( const Band & b, const int x, const int y, const char * s, const uint8_t colour, const Letters l )
@@ -1932,9 +1967,10 @@ namespace h3
         const uint8_t * const own = instead( l ), * const f = own ? own : font[l];
         const int room = own ? w * 4 / 5 : w, step = font[l][5];
         const int lines = wrap( f, room, s, []( int, const char *, int, int ) {} ), top = y + std::max( 0, ( h - lines * step ) / 2 );
+        bool lit = false;
         wrap( f, room, s, [&]( const int i, const char * from, const int n, const int wide ) {
             if ( top + ( i + 1 ) * step <= y + h + 2 )
-                drawLetters( b, x + ( w - ( own ? wide * 5 / 4 : wide ) ) / 2, top + i * step, from, n, colour, l );
+                drawWords( b, x + ( w - ( own ? wide * 5 / 4 : wide ) ) / 2, top + i * step, from, n, colour, l, lit );
         } );
     }
 
@@ -1944,9 +1980,13 @@ namespace h3
             return 0;
         const uint8_t * const own = instead( l );
         const int step = font[l][5];
+        bool lit = false;
         return wrap( own ? own : font[l], own ? w * 4 / 5 : w, s, [&]( const int i, const char * from, const int n, int ) {
             if ( i >= first && ( i - first + 1 ) * step <= h )
-                drawLetters( b, x, y + ( i - first ) * step, from, n, colour, l );
+                drawWords( b, x, y + ( i - first ) * step, from, n, colour, l, lit );
+            else
+                for ( int k = 0; k < n; ++k )
+                    lit = brace( from[k] ) ? from[k] == '{' : lit;
         } );
     }
 

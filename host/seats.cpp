@@ -220,7 +220,7 @@ namespace
         if ( !b.both || shown > 2 || !battleOpen( a, b ) )
             return false;
         ++shown;
-        const char *title, *text;
+        const char * text;
         for ( int i = 0, orders = 0; battleFight().winner < 0 && i < 200000; ++i ) {
             battleStep( 40 );
             if ( !battleWaits() )
@@ -239,7 +239,7 @@ namespace
                 save( "duel" );
             }
             battleKey( ++orders < 12 ? 'd' : 'a' );
-            battleSays( title, text );
+            battleSays( text );
         }
         for ( int i = 0; i < 100; ++i )
             battleStep( 40 );

@@ -164,7 +164,7 @@ namespace
         touchAll();
         show();
         memcpy( map0, out, sizeof out );
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         const int picks = q.options - q.refusal;
         for ( int way = 0; way < std::max( picks, 0 ) + 1; ++way ) {
             if ( !askOpen( a, q ) )
@@ -187,7 +187,7 @@ namespace
             else if ( !way )
                 save( ( "ask" + std::to_string( number ) ).c_str() );
             askClose();
-            check( memoryNow == memory, "the window's memory", number, int( memoryNow - memory ) );
+            check( wordless() == memory, "the window's memory", number, int( memoryNow - memory ) );
         }
         if ( picks > 1 && askOpen( a, q ) ) { /* the mouse finds each picture and the tick */
             touchAll();
@@ -249,7 +249,7 @@ namespace
                     me() = kept;
                     break;
                 }
-                check( q.title[0] && strlen( q.text ) > 30 && !strchr( q.text, '%' ) && !strchr( q.text, '{' ) && strlen( q.text ) + 1 < sizeof q.text, "what it says", id, time );
+                check( !q.title[0] && strlen( q.text ) > 30 && wellSaid( q.text ) && strlen( q.text ) + 1 < sizeof q.text, "what it says", id, time );
                 if ( !seen[id] )
                     printf( "  %d: %s: %.90s... [%s|%s|%s]\n", id, q.title, q.text, q.options > 0 ? q.option[0] : "", q.options > 1 ? q.option[1] : "", q.options > 2 ? q.option[2] : "" );
                 if ( seen[id] < 2 )
@@ -399,10 +399,11 @@ namespace
             same( "a stack's window" );
             tipClose();
             if ( may && what != TIP_OKAY ) {
-                char s[240];
-                troopQuestion( troop, what == TIP_BETTER, s, sizeof s );
-                printf( "%s\n", s );
-                troopDo( troop, what == TIP_BETTER );
+                static Ask said;
+                troopQuestion( troop, what == TIP_BETTER, said );
+                bad += asks( a, out, "troop", said, true, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
+                if ( said.refusal )
+                    troopDo( troop, what == TIP_BETTER );
             }
             same( "the hero's screen after a stack's window" );
         };
@@ -490,14 +491,13 @@ namespace
         static uint8_t map0[sizeof out];
         memcpy( map0, out, sizeof out );
         const std::vector<Hero> all( world().list, world().list + world().heroes );
-        size_t memory = memoryNow;
+        size_t memory = wordless();
         memoryPeak = 0;
         if ( !heroOpen( a, world().now ) )
             return check( false, lastError );
         touchAll();
         same( "the hero's screen" );
         save( "hero" );
-        const char *title, *text;
         int said = 0;
         for ( int i = 0; i < 1500; ++i ) {
             const int x = roll( GAME_W ), y = roll( GAME_H );
@@ -507,8 +507,9 @@ namespace
             if ( i % 9 == 0 )
                 same( "the hero's screen, a button held" );
             heroMouse( roll( 2 ) ? x : 0, y, false, false );
-            if ( heroSays( title, text ) )
-                ++said, check( title[0] && strlen( text ) > 1 && strlen( text ) < 690, "what is said of it", i, static_cast<int>( strlen( text ) ) );
+            static Ask what;
+            if ( heroSays( what ) )
+                ++said, bad += asks( a, out, "hero", what, true, [] { show(); }, []( const std::string & s ) { save( s.c_str() ); } );
             if ( i % 9 == 1 )
                 same( "the hero's screen" );
             if ( i % 200 == 199 )
@@ -520,7 +521,7 @@ namespace
         std::copy( all.begin(), all.end(), const_cast<Hero *>( world().list ) );
         touchAll();
         show();
-        check( !memcmp( map0, out, sizeof out ) && memoryNow == memory, "the map after the hero's screen", int( memoryNow - memory ) );
+        check( !memcmp( map0, out, sizeof out ) && wordless() == memory, "the map after the hero's screen", int( memoryNow - memory ) );
         printf( "the hero's screen: %d things told, %zu KB at most\n", said, memoryPeak / 1024 );
 
         for ( int turn = 0; turn < 3; ++turn ) {
@@ -530,7 +531,7 @@ namespace
                 k = turn == 2 ? Able{ static_cast<uint8_t>( &k - h.able ), 3 } : turn ? Able{ static_cast<uint8_t>( &k - h.able ), static_cast<uint8_t>( &k == h.able ? 2 : 3 ) } : k;
             const Rise * const n = worldRise();
             check( n && n->choices == 2 - turn, "the choices of a full hero", n ? n->choices : -1, turn );
-            memory = memoryNow;
+            memory = wordless();
             if ( !n || !levelOpen( a, *n ) )
                 return check( false, lastError ? lastError : "no level" );
             touchAll();
@@ -557,7 +558,7 @@ namespace
                 save( turn == 1 ? "level1" : "level0" );
             levelClose();
             worldRose( choice );
-            check( memoryNow == memory && !worldRise(), "after the level", int( memoryNow - memory ) );
+            check( wordless() == memory && !worldRise(), "after the level", int( memoryNow - memory ) );
             touchAll();
             show();
         }

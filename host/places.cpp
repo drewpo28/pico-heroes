@@ -119,7 +119,7 @@ namespace
     {
         touchAll();
         show();
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         memcpy( map0, out, sizeof out );
         if ( !askOpen( a, q ) )
             return check( false, lastError ? lastError : "no window", id );
@@ -136,7 +136,7 @@ namespace
             check( askDone( option ) && option == q.options - 1, "the refusal", id, option );
             askClose();
         }
-        check( memoryNow == memory, "the question's memory", id, int( memoryNow - memory ) );
+        check( wordless() == memory, "the question's memory", id, int( memoryNow - memory ) );
         touchAll();
         show();
         check( !memcmp( map0, out, sizeof out ), "the map after the question", id );
@@ -157,7 +157,7 @@ namespace
             me().type = static_cast<uint8_t>( ( me().type + 6 ) % 18 );
         touchAll();
         show();
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         memcpy( map0, out, sizeof out );
         for ( int round = 0; round < 2; ++round ) {
             const Hero was = me();
@@ -170,8 +170,7 @@ namespace
             bad += hold( a, out, "stall" + std::to_string( s.kind ), 40, [&]( const int x, const int y, h3::Tip & t ) { return stallTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
             if ( !round )
                 save( "stall" + std::to_string( s.kind ) + "_" + std::to_string( number ) );
-            const char *title, *text;
-            bool asks;
+            static Ask said;
             for ( int i = 0; i < 400 && !stallDone(); ++i ) {
                 int sum[RESOURCES], last[RESOURCES];
                 memcpy( last, world().have, sizeof last );
@@ -184,9 +183,9 @@ namespace
                 stallMouse( x, y, false, false, roll( 9 ) ? 0 : 1 );
                 if ( !( i % 9 ) )
                     same( "a place's window after a click", s.kind );
-                if ( stallSays( title, text ) )
-                    check( title[0] && text[0], "what it tells", s.kind );
-                if ( dollSays( title, text, asks ) && asks )
+                if ( stallSays( said ) )
+                    bad += asks( a, out, "stall" + std::to_string( s.kind ), said, true, [] { show(); }, []( const std::string & s ) { save( s ); } );
+                if ( dollSays( said ) && said.refusal )
                     dollAnswer( roll( 2 ) ), touchAll();
                 for ( int k = 0; k < RESOURCES; ++k ) {
                     sum[k] = world().have[k];
@@ -225,7 +224,7 @@ namespace
             default:
                 break;
             }
-            check( memoryNow == memory || s.kind == STALL_TAVERN, "the window's memory", s.kind, int( memoryNow - memory ) );
+            check( wordless() == memory || s.kind == STALL_TAVERN, "the window's memory", s.kind, int( memoryNow - memory ) );
             while ( const Rise * const n = worldRise() )
                 worldRose( n->choices ? 0 : -1 );
             all().now = now;
@@ -313,7 +312,7 @@ namespace
                 }
                 const bool asks = worldAsks( a.pictures, q );
                 if ( asks ) {
-                    check( q.title[0] && strlen( q.text ) > 2 && ( id == 91 || ( !strchr( q.text, '%' ) && !strchr( q.text, '{' ) ) ) && strlen( q.text ) + 1 < sizeof q.text, "what it says", id, time );
+                    check( !q.title[0] && strlen( q.text ) > 2 && ( id == 91 || wellSaid( q.text ) ) && strlen( q.text ) + 1 < sizeof q.text, "what it says", id, time );
                     if ( asked[id] < 3 )
                         printf( "  %d: %s: %.300s [%s|%s|%s]\n", id, q.title, q.text, q.options > 0 ? q.option[0] : "", q.options > 1 ? q.option[1] : "", q.options > 2 ? q.option[2] : "" );
                     if ( asked[id] < 4 )

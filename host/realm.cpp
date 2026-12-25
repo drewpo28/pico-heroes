@@ -81,7 +81,7 @@ namespace
         show();
         memcpy( map0, out, sizeof out );
         memcpy( colours, palette, sizeof colours );
-        memory = memoryNow;
+        memory = wordless();
         sprites = spriteCount();
         memoryPeak = 0;
     }
@@ -92,7 +92,7 @@ namespace
         show();
         check( changed || !memcmp( map0, out, sizeof out ), what, 1 );
         check( !memcmp( colours, palette, sizeof colours ), what, 2 );
-        check( memoryNow == memory && spriteCount() == sprites, what, int( memoryNow - memory ), spriteCount() - sprites );
+        check( wordless() == memory && spriteCount() == sprites, what, int( memoryNow - memory ), spriteCount() - sprites );
     }
     template <class What>
     void holds( const std::string & name, What what )
@@ -147,11 +147,10 @@ namespace
                     same( "the overview, held", i );
                 kingdomMouse( x + roll( 9 ) - 4, y + roll( 9 ) - 4, false, true, 0 );
                 kingdomMouse( x, y, false, false, roll( 7 ) ? 0 : roll( 3 ) - 1 );
-                const char *title, *text;
-                bool asks;
-                if ( kingdomSays( title, text ) )
-                    check( title[0] || text[0], "what the overview tells" );
-                if ( dollSays( title, text, asks ) && asks )
+                static Ask said;
+                if ( kingdomSays( said ) )
+                    bad += asks( *a, out, "overview", said, true, [] { show(); }, []( const std::string & s ) { save( s ); } );
+                if ( dollSays( said ) && said.refusal )
                     dollAnswer( false ), touchAll();
                 bool ok = true;
                 divides( *a, ok );

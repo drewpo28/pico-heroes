@@ -218,7 +218,7 @@ namespace
                     me() = kept;
                     break;
                 }
-                check( q.title[0] && strlen( q.text ) > 20 && !strchr( q.text, '%' ), "what it says", id, time );
+                check( !q.title[0] && strlen( q.text ) > 20 && wellSaid( q.text ), "what it says", id, time );
                 if ( !met[id]++ )
                     printf( "  %d: %s: %.100s\n", id, q.title, q.text );
                 worldAnswer( 0 );

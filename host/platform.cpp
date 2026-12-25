@@ -11,6 +11,7 @@
 #include <strings.h>
 
 #include "platform.h"
+#include "../src/core/words.h"
 
 size_t memoryNow, memoryPeak, memoryLimit = SIZE_MAX;
 
@@ -95,4 +96,10 @@ namespace h3
         return std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now().time_since_epoch() ).count();
     }
     void alive() {}
+}
+
+size_t wordless()
+{
+    h3::wordsDrop();
+    return memoryNow;
 }

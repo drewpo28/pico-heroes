@@ -23,6 +23,6 @@ namespace h3
         KINGDOM_TOWN  /* or a town: their number in the world */
     };
     bool kingdomDone( KingdomTo & to, int & number );
-    bool kingdomSays( const char *& title, const char *& text ); /* once */
+    bool kingdomSays( Ask & to ); /* once */
     bool kingdomTip( int x, int y, Tip & to );
 }

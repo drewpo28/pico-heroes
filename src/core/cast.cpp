@@ -153,41 +153,41 @@ namespace h3
         return std::max( 1, worldSpell( id ).cost[grade( s, id )] - 2 * cheap + 2 * dear );
     }
 
-    const char * Fight::cannot( const int id ) const
+    int Fight::cannot( const int id ) const
     {
         if ( now < 0 || id < QUICKSAND || id >= SPELLS )
-            return "It cannot be cast now";
+            return 713;
         if ( arranging )
-            return "The battle has not begun yet";
+            return 713;
         const FightSide & s = side[mine()];
         if ( !s.hero || !s.book || !has( s.spells, id ) )
-            return "The hero does not know this spell";
+            return 713;
         if ( side[0].noMagic || side[1].noMagic )
-            return "An artifact lets nobody cast spells here";
+            return 701;
         for ( const FightSide & k : side )
             if ( k.ceiling && worldSpell( id ).level > k.ceiling )
-                return field == FIELD_CURSED ? "On cursed ground nobody can cast such strong spells" : "An artifact lets nobody cast such strong spells here";
+                return field == FIELD_CURSED ? 538 : 537;
         if ( cast[mine()] )
-            return "The hero has cast a spell in this round already";
+            return 129;
         if ( s.mana < price( mine(), id ) )
-            return "There are not enough spell points";
+            return 207;
         if ( id == EARTHQUAKE ) {
             for ( const uint8_t w : wall )
                 if ( w )
-                    return mine() ? "These are the hero's own walls" : nullptr;
-            return "There are no walls here to be broken";
+                    return mine() ? 713 : 0;
+            return 183;
         }
         if ( magic( id ).way == SUMMON && summons && summons != id )
-            return "Elementals of another kind are here already";
+            return 539;
         if ( ( magic( id ).way == SUMMON || id == CLONE ) && count == FIGHTERS )
-            return "There is no place for more of them";
+            return 713;
         if ( wants( id ) != WANTS_NOTHING || id == EARTHQUAKE || magic( id ).way == SCATTER || magic( id ).way == SUMMON )
-            return nullptr;
+            return 0;
         for ( int i = 0; i < count; ++i )
             if ( f[i].many && takes( id, grade( mine(), id ), i )
                  && ( magic( id ).way == EVERY || ( id == DISPEL ) || ( team( i ) == mine() ) == ( ( magic( id ).traits & GOOD ) != 0 ) ) )
-                return nullptr;
-        return "There is nobody here whom it would touch";
+                return 0;
+        return 186;
     }
 
     Wants Fight::wants( const int id ) const

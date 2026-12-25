@@ -401,7 +401,7 @@ namespace
                 bool said = false, dock = false;
                 if ( worldAsks( files->pictures, q ) ) {
                     said = true;
-                    check( ( q.title[0] || id == 87 ) && strlen( q.text ) > 2 && !strchr( q.text, '%' ) && !strchr( q.text, '{' ), "what a thing says", id, time );
+                    check( !q.title[0] && strlen( q.text ) > 2 && wellSaid( q.text ), "what a thing says", id, time );
                     if ( been[id] < 2 ) {
                         printf( "  %d: %s: %.200s [%d]\n", id, q.title, q.text, q.options );
                         if ( askOpen( *files, q ) ) {
@@ -440,7 +440,7 @@ namespace
                         const int n = worldBoats( b ), wood = world().have[WOOD];
                         touchAll();
                         show();
-                        const size_t memory = memoryNow;
+                        const size_t memory = wordless();
                         check( stallOpen( *files, s ), "the shipyard's window" );
                         if ( !been[id] )
                             save( "dock" );
@@ -452,7 +452,7 @@ namespace
                             stallMouse( cx, cy, false, false, 0 );
                         }
                         stallClose();
-                        check( memoryNow == memory, "the shipyard's memory", int( memoryNow - memory ) );
+                        check( wordless() == memory, "the shipyard's memory", int( memoryNow - memory ) );
                         const int now = worldBoats( b );
                         check( now - n == ( wood - world().have[WOOD] ) / 10 && now - n == ( gold - world().have[GOLD] ) / 1000 && now - n <= 1, "a boat for its price", now - n );
                         if ( now > n )
@@ -671,7 +671,7 @@ namespace
             show();
             const std::vector<uint8_t> was( out, out + sizeof out );
             const int spell = time == 4 ? -1 : time & 1 ? VIEW_EARTH : VIEW_AIR;
-            const size_t memory = memoryNow;
+            const size_t memory = wordless();
             const auto from = Clock::now();
             if ( !atlasOpen( *files, spell ) )
                 return check( false, lastError ? lastError : "the world from above" );
@@ -712,13 +712,13 @@ namespace
                 check( !memcmp( before, out, sizeof out ), "what was moved and what is made anew", i );
             }
             atlasClose();
-            check( memoryNow == memory, "its memory", int( memoryNow - memory ) );
+            check( wordless() == memory, "its memory", int( memoryNow - memory ) );
             touchAll();
             show();
             check( !memcmp( was.data(), out, sizeof out ), "the map after it", time );
         }
         ready();
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         if ( !gateOpen( *files ) )
             return check( false, lastError ? lastError : "the towns" );
         int town = -1;
@@ -734,7 +734,7 @@ namespace
         }
         check( gateDone( town ) && ( town < 0 || worldTown( town ).owner < 8 ), "a town", town );
         gateClose();
-        check( memoryNow == memory, "the towns' memory", int( memoryNow - memory ) );
+        check( wordless() == memory, "the towns' memory", int( memoryNow - memory ) );
         if ( !bookOpen( *files ) )
             return check( false, "the book" );
         bookBattle( false );
@@ -766,7 +766,7 @@ namespace
             t.has |= 1ull << SHIPYARD;
             touchAll();
             show();
-            const size_t memory = memoryNow;
+            const size_t memory = wordless();
             if ( !townOpen( *files, i ) )
                 return check( false, lastError ? lastError : "the town" );
             const std::string name = "harbour" + std::to_string( t.type );
@@ -781,8 +781,8 @@ namespace
                 townHarbour(); /* the other button closed it */
                 townMouse( x, y, true, true, 0 );
                 townMouse( x, y, false, false, 0 );
-                const char *title, *text;
-                townSays( title, text );
+                static Ask said;
+                townSays( said );
                 same( "the shipyard under clicks", c );
             }
             check( worldBoats( b ) == boats + 1 && world().have[GOLD] == 4000 && world().have[WOOD] == 15, "a boat of the town", worldBoats( b ) - boats, world().have[GOLD] );
@@ -790,10 +790,10 @@ namespace
             touchAll();
             save( name + "c" );
             townHarbour();
-            const char *title, *text;
-            check( townSays( title, text ) && text[0], "one is there already" );
+            static Ask said;
+            check( townSays( said ) && said.text[0], "one is there already" );
             townClose();
-            check( memoryNow == memory, "the town's memory", int( memoryNow - memory ) );
+            check( wordless() == memory, "the town's memory", int( memoryNow - memory ) );
             t.owner = owner;
         }
         printf( "%d harbours, %d towns without\n", n, no );

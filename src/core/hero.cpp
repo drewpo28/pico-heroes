@@ -72,7 +72,7 @@ namespace h3
             int from; /* the chosen stack, -1 */
             bool half;
             Sprite * order[4]; /* LOOSE and what follows */
-            char title[64], says[700];
+            Ask says;
             /* the level's */
             Rise rise;
             int choice; /* -1: not yet */
@@ -217,91 +217,136 @@ namespace h3
             if ( item >= ART_0 )
                 dollName( t.doll, item - ART_0, to, size );
             else if ( item >= HERO_0 && item < HERO_0 + t.count )
-                snprintf( to, size, "%s, %s", world().list[t.list[item - HERO_0]].name, world().list[t.list[item - HERO_0]].rank );
+                said( to, size, 16, { world().list[t.list[item - HERO_0]].name, world().list[t.list[item - HERO_0]].rank } );
             else if ( item >= STACK_0 && item < STACK_0 + ARMY ) {
                 const Force & f = h.army[item - STACK_0];
                 const char * const name = f.who == NOBODY ? "" : f.many == 1 ? worldCreature( f.who ).name : worldCreature( f.who ).plural;
                 if ( t.from < 0 )
-                    snprintf( to, size, "%u %s", f.many, name );
+                    said( to, size, "heroscrn.txt", f.who == NOBODY ? 11 : 10, 0, { name } );
                 else {
                     const Force & o = h.army[t.from];
                     const char * const his = worldCreature( o.who ).plural;
                     if ( item - STACK_0 == t.from )
-                        snprintf( to, size, "%u %s: about them", f.many, name );
+                        said( to, size, "heroscrn.txt", 1, 0, { name } );
                     else if ( f.who != NOBODY && f.who != o.who )
-                        snprintf( to, size, "Exchange %s with %s", his, worldCreature( f.who ).plural );
+                        said( to, size, "heroscrn.txt", 13, 0, { his, worldCreature( f.who ).plural } );
                     else
-                        snprintf( to, size, "%s %s", t.half ? "Split" : f.who == NOBODY ? "Move" : "Combine", his );
+                        said( to, size, "heroscrn.txt", t.half ? 20 : f.who == NOBODY ? 12 : 19, 0, { his } );
                 }
             }
-            else if ( item >= MACHINE_0 && item <= BOOK_HERE )
-                snprintf( to, size, "%s", item == BOOK_HERE ? "Spell Book" : worldCreature( CATAPULT + item - MACHINE_0 ).name );
-            else if ( item >= ABLE_0 && item < ABLE_0 + ABLE )
-                worldAbility( h.able[item - ABLE_0].what, h.able[item - ABLE_0].level, to, size );
-            else if ( item >= PRIMARY_0 && item < 4 )
-                snprintf( to, size, "%s: %d", PRIMARY[item], h.value( item ) );
-            else {
-                static const char * const names[] = { "Specialty", "Morale", "Luck", "Experience", "Spell points" };
-                const char * const s = item >= SPECIALTY && item <= POINTS ? names[item - SPECIALTY] : item == LEAVES ? "Back to the map" : item == GOES ? "Dismiss the hero" : item == LOOSE ? "Set army combat formation to 'Loose'"
-                                       : item == TIGHT ? "Set army combat formation to 'Tight'" : item == ARRANGES ? h.plain ? "Enable Tactics formation" : "Disable Tactics formation" : item == SPLITS ? "Split a stack" : "";
-                snprintf( to, size, "%s", s );
+            else if ( item == BOOK_HERE )
+                said( to, size, "heroscrn.txt", 14, 0 );
+            else if ( item >= MACHINE_0 && item < BOOK_HERE )
+                said( to, size, "heroscrn.txt", 1, 0, { worldCreature( CATAPULT + item - MACHINE_0 ).name } );
+            else if ( item >= ABLE_0 && item < ABLE_0 + ABLE ) {
+                char able[40];
+                worldAbility( h.able[item - ABLE_0].what, h.able[item - ABLE_0].level, able, sizeof able );
+                said( to, size, "heroscrn.txt", 1, 0, { able } );
             }
+            else if ( item >= PRIMARY_0 && item < 4 )
+                said( to, size, "heroscrn.txt", 1, 0, { PRIMARY[item] } );
+            else {
+                const auto sign = []( const int n ) { return n > 0 ? 0 : n ? 2 : 1; };
+                const int line = item == SPECIALTY ? 27 : item == MORALE ? 3 + sign( heroMorale( h ) ) : item == LUCK_HERE ? 6 + sign( heroLuck( h ) ) : item == EXPERIENCE ? 9 : item == POINTS ? 22
+                                 : item == LEAVES ? 17 : item == GOES ? 16 : item == LOOSE ? 23 : item == TIGHT ? 24 : item == ARRANGES ? h.plain ? 26 : 25 : -1;
+                if ( line >= 0 )
+                    said( to, size, "heroscrn.txt", line, 0, { h.name, h.rank } );
+                else if ( item == SPLITS )
+                    said( to, size, "tcommand.txt", 3, 0 );
+            }
+        }
+
+        /* what makes his morale or his luck what it is, a line for each */
+        void causes( const Hero & h, const bool luck, char * const to, const uint32_t size )
+        {
+            const auto add = [&]( const int line, const std::initializer_list<Word> with = {} ) {
+                const size_t n = strlen( to );
+                if ( n < size )
+                    said( to + n, static_cast<uint32_t>( size - n ), "arraytxt.txt", line, 0, with );
+            };
+            const Gift what = luck ? GOOD_LUCK : h3::MORALE, never = luck ? NO_LUCK : NO_MORALE;
+            to[0] = 0;
+            if ( !luck ) {
+                bool mixed;
+                const int kinds = armyKinds( h.army, h.gives( GOOD_COMPANY ), mixed );
+                if ( kinds == 1 )
+                    add( 115 );
+                else if ( kinds > 2 )
+                    add( 114, { kinds, 2 - kinds } );
+                if ( mixed )
+                    add( 116 );
+            }
+            if ( const int able = h.can( luck ? LUCK : LEADERSHIP ) )
+                add( ( luck ? 73 : 104 ) + able );
+            char name[48];
+            for ( const uint16_t a : h.worn ) {
+                const int number = artNumber( a );
+                if ( !number || a & ART_LOCK )
+                    continue;
+                worldArt( a, name, sizeof name );
+                const size_t n = strlen( to );
+                if ( const int more = artGives( number, what ); more && n < size )
+                    snprintf( to + n, size - n, "\n%s %+d", name, more );
+                if ( artGives( number, never ) )
+                    add( luck ? 82 : 119, { name } );
+            }
+            if ( const int more = worldPerk( h, what ) ) {
+                const size_t n = strlen( to );
+                if ( n < size )
+                    snprintf( to + n, size - n, "\n%s %+d", luck ? "Spirit Guardian" : "Colossus", more );
+            }
+            if ( const int more = luck ? h.fortune : h.cheer )
+                add( ( luck ? 78 : 109 ) + ( more > 0 ), { std::abs( more ) } );
+            if ( !to[0] )
+                add( luck ? 77 : 108 );
         }
 
         void tellOf( const int item )
         {
             const Hero & h = hero();
-            char * const s = t.says;
-            constexpr size_t N = sizeof t.says;
-            hint( item, t.title, sizeof t.title );
+            Ask & q = t.says;
+            char name[48];
+            constexpr uint32_t N = sizeof q.text;
+            memset( &q, 0, sizeof q );
             if ( item >= ABLE_0 && item < ABLE_0 + ABLE ) {
-                char name[40];
-                if ( !worldAbility( h.able[item - ABLE_0].what, h.able[item - ABLE_0].level, name, sizeof name, s, N - 100 ) )
-                    snprintf( s + strlen( s ), N - strlen( s ), "\n\nThis version has nothing yet for this skill to work on." );
+                const auto & a = h.able[item - ABLE_0];
+                worldAbility( a.what, a.level, name, sizeof name, q.text, N );
+                askShow( q, ASK_ABLE, a.what * 3 + 2 + a.level, name );
             }
-            else if ( item >= STACK_0 && item < STACK_0 + ARMY ) {
-                const Creature & c = worldCreature( h.army[item - STACK_0].who );
-                snprintf( s, N, "Attack %u (+%d), defense %u (+%d)\nDamage %u-%u, health %u, speed %u", c.attack, h.value( 0 ), c.defense, h.value( 1 ), c.low, c.high, c.hp, c.speed );
-            }
-            else if ( item >= MACHINE_0 && item <= BOOK_HERE ) {
-                static const char * const what[5] = { "It breaks the walls of a town that is stormed. Every hero has one.", "It shoots at the enemy after the creatures of a round.",
-                                                      "It heals one of the hero's stacks each round.", "As long as it stands the shooters' shots do not come to an end.",
-                                                      "The hero's spells: C opens it on the map and in a battle." };
-                int n = snprintf( s, N, "%s", what[item - MACHINE_0] );
-                if ( const Creature & c = worldCreature( CATAPULT + std::min( item - MACHINE_0, 3 ) ); item != BOOK_HERE )
-                    n += snprintf( s + n, N - n, "\n\nHealth %u, defense %u (+%d)", c.hp, c.defense, h.value( 1 ) );
-                if ( const Creature & c = worldCreature( BALLISTA ); item == MACHINE_0 + 1 )
-                    snprintf( s + n, N - n, "\nAttack %u (+%d), damage %u-%u, shots %u", c.attack, h.value( 0 ), c.low * ( h.value( 0 ) + 1 ), c.high * ( h.value( 0 ) + 1 ), c.shots );
+            else if ( item >= MACHINE_0 && item <= BOOK_HERE ) { /* as artifacts */
+                static const uint8_t art[5] = { 3, 4, 6, 5, 0 };
+                worldArt( art[item - MACHINE_0], name, sizeof name, q.text, N );
+                askShow( q, ASK_ART, art[item - MACHINE_0], name );
             }
             else if ( item >= PRIMARY_0 && item < 4 ) {
-                static const char * const what[4] = { "It is added to the attack of all of the hero's creatures.", "It is added to the defense of all of the hero's creatures.",
-                                                      "The hero's spells are the stronger for it, and last longer.", "Each point of it gives ten spell points." };
-                const int more = h.value( item ) - h.skill[item];
-                snprintf( s, N, more ? "%s\n\n%u of the hero's own, %+d by artifacts." : "%s", what[item], h.skill[item], more );
+                said( q.text, N, "arraytxt.txt", 2 + item, 0 );
+                snprintf( name, sizeof name, "%d %s", h.value( item ), PRIMARY[item] );
+                askShow( q, ASK_SKILL, item, name );
             }
             else if ( item == SPECIALTY )
-                snprintf( t.title, sizeof t.title, "%s", t.mastery ), snprintf( s, N, "%s", t.does );
+                snprintf( q.text, N, "%s", t.does );
             else if ( item >= LOOSE && item <= SPLITS ) {
-                static const char * const what[4] = { "'Loose' spreads the troops across the hero's side of the battlefield at the beginning of a battle.",
-                                                      "'Tight' groups the troops together on the hero's side of the battlefield at the beginning of a battle.",
-                                                      "With it the troops can be arranged before a battle. The hero must have the skill of Tactics.",
-                                                      "Choose a stack, then this, then the cell for a part of it: an empty one, or one with creatures of its kind." };
-                snprintf( s, N, "%s", what[item - LOOSE] );
+                char stacks[16];
+                said( stacks, sizeof stacks, 44 );
+                said( q.text, N, "heroscrn.txt", item == LOOSE ? 29 : item == TIGHT ? 30 : item == ARRANGES ? 31 : 32, 0, { stacks } );
             }
-            else if ( item == MORALE )
-                snprintf( s, N, "%+d: %+d for the creatures and how they get on, %+d for leadership, %+d by artifacts, %+d by places", heroMorale( h ), armyMorale( h.army, h.gives( GOOD_COMPANY ) ), h.can( LEADERSHIP ),
-                          h.gives( MORALE ), h.cheer );
-            else if ( item == LUCK_HERE )
-                snprintf( s, N, "%+d: %+d for the skill, %+d by artifacts, %+d by places", heroLuck( h ), h.can( LUCK ), h.gives( GOOD_LUCK ), h.fortune );
-            else if ( item == EXPERIENCE ) {
-                if ( h.level < MOST_LEVELS )
-                    snprintf( s, N, "Level %u. The next level comes at %d experience: %d more.", h.level, worldExperience( h.level + 1 ), std::max( 0, worldExperience( h.level + 1 ) - h.experience ) );
-                else
-                    snprintf( s, N, "Level %u, the highest there is.", h.level );
+            else if ( item == GOES )
+                said( q.text, N, "heroscrn.txt", 28, 0 );
+            else if ( item == MORALE || item == LUCK_HERE ) {
+                static char why[500] H3_COLD, first[240] H3_COLD;
+                const bool luck = item == LUCK_HERE;
+                const int is = luck ? heroLuck( h ) : heroMorale( h );
+                said( first, sizeof first, "arraytxt.txt", ( luck ? 59 : 85 ) + ( is > 0 ? 0 : is ? 2 : 1 ), 0 );
+                causes( h, luck, why, sizeof why );
+                said( q.text, N, "arraytxt.txt", luck ? 62 : 88, 0, { first } );
+                const size_t n = strlen( q.text );
+                snprintf( q.text + n, N - n, "%s", why );
+                askShow( q, luck ? ASK_LUCK : ASK_MORALE, 3 + is, "" );
             }
+            else if ( item == EXPERIENCE )
+                said( q.text, N, 3, { h.level, worldExperience( h.level + 1 ), h.experience } );
             else if ( item == POINTS )
-                snprintf( s, N, "%d of %d. A day gives back %d, a night in a town with a guild of magic all of them.\nMovement: %d of %d today.", h.mana, worldManaMost( h ),
-                          h.gives( ALL_MANA ) ? worldManaMost( h ) : 1 + h.more( MYSTICISM, h.can( MYSTICISM ) ) + h.gives( MANA ), h.points, h.most );
+                said( q.text, N, 206, { h.name, h.mana, worldManaMost( h ) } );
             else
                 return;
             t.told = true;
@@ -373,7 +418,7 @@ namespace h3
                 put( b, p, off ? std::min( 2, p->frames - 1 ) : t.armed == item && t.inside, o.x, o.y );
             };
             button( t.exit, EXIT, LEAVES, false );
-            button( t.dismiss, DISMISS, GOES, false );
+            button( t.dismiss, DISMISS, GOES, !worldMayDismiss() );
             for ( int i = 0; i < 4; ++i ) {
                 const int item = LOOSE + i;
                 const bool chosen = item == LOOSE ? !h.tight : item == TIGHT ? h.tight : item == ARRANGES ? !h.plain : t.half, off = item == ARRANGES ? !h.can( TACTICS ) : item == SPLITS && t.from < 0;
@@ -381,7 +426,7 @@ namespace h3
             }
             textBox( b, X + 508, Y + 429, 80, 36, "Dismiss", PAL_WHITE );
             if ( t.wrong )
-                snprintf( s, sizeof s, "It is not worn there" );
+                s[0] = 0;
             else
                 hint( t.under, s, sizeof s );
             textMiddle( b, X + 337, Y + 562, s, PAL_WHITE );
@@ -581,12 +626,12 @@ namespace h3
         return was;
     }
 
-    bool heroSays( const char *& title, const char *& text )
+    bool heroSays( Ask & to )
     {
         const bool told = t.told;
         t.told = false;
-        title = t.title;
-        text = t.says;
+        if ( told )
+            to = t.says;
         return told;
     }
 
@@ -676,10 +721,11 @@ namespace h3
         else if ( item >= ABLE_0 && item < ABLE_0 + ABLE )
             tipAble( to, h.able[item - ABLE_0].what, h.able[item - ABLE_0].level );
         else {
-            t.says[0] = 0;
+            memset( &t.says, 0, sizeof t.says );
             tellOf( item );
             t.told = false;
-            tipText( to, t.title, t.says );
+            tipRead( to, t.says.text );
+            return t.says.text[0] != 0;
         }
         return true;
     }

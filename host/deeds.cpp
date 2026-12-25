@@ -112,7 +112,7 @@ namespace
     {
         touchAll();
         show();
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         memcpy( map0, out, sizeof out );
         if ( !askOpen( *a, q ) )
             return check( false, lastError ? lastError : "no window", id );
@@ -136,7 +136,7 @@ namespace
             check( askDone( option ) && option == q.options - 1, "the refusal", id, option );
             askClose();
         }
-        check( memoryNow == memory, "the question's memory", id, int( memoryNow - memory ) );
+        check( wordless() == memory, "the question's memory", id, int( memoryNow - memory ) );
         touchAll();
         show();
         check( !memcmp( map0, out, sizeof out ), "the map after the question", id );
@@ -180,7 +180,7 @@ namespace
             return stallOpen( *a, s ), stallClose();
         touchAll();
         show();
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         memcpy( map0, out, sizeof out );
         const Force * const post = worldPost( s.thing );
         const int sum = soldiers( post ) + soldiers( me().army );
@@ -189,7 +189,6 @@ namespace
         touchAll();
         same( "a garrison", 0 );
         save( "garrison" + std::to_string( number ) );
-        const char *title, *text;
         for ( int i = 0; i < 300; ++i ) {
             const int x = 100 + roll( 600 ), y = 100 + roll( 330 );
             stallMouse( x, y, true, true, 0 );
@@ -202,7 +201,8 @@ namespace
             check( fine, "the window for a divided stack" );
             if ( i % 5 == 0 )
                 same( "a garrison after a click", i );
-            stallSays( title, text );
+            static Ask said;
+            stallSays( said );
             check( soldiers( post ) + soldiers( me().army ) == sum, "nobody is lost", soldiers( post ), sum );
             check( soldiers( me().army ) > 0, "one stays with the hero" );
             if ( i == 80 )
@@ -216,7 +216,7 @@ namespace
             }
         }
         stallClose();
-        check( memoryNow == memory, "the garrison's memory", 0, int( memoryNow - memory ) );
+        check( wordless() == memory, "the garrison's memory", 0, int( memoryNow - memory ) );
         Hero & h = me();
         if ( !soldiers( h.army ) )
             h.army[0] = { 0, 10 };

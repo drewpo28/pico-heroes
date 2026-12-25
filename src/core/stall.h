@@ -14,7 +14,7 @@ namespace h3
     void stallMouse( int x, int y, bool click, bool held, int wheel );
     void stallKey( char k ); /* \r and 27; l r: the slider */
     bool stallDone();
-    bool stallSays( const char *& title, const char *& text ); /* once */
+    bool stallSays( Ask & to ); /* once */
     bool stallThieves(); /* a tavern's button: the thieves' guild is wanted; once */
     bool stallTip( int x, int y, Tip & to ); /* the right button's; false: nothing */
 }

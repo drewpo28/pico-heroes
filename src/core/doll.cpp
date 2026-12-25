@@ -24,7 +24,7 @@ namespace h3
             int hero, from; /* what hangs at the pointer; from -1: nothing */
             bool told, asks;
             int about, whole; /* the place the question is about; whole 0: to be taken apart */
-            char title[40], text[760];
+            Ask says;
         };
         State t H3_COLD;
 
@@ -49,21 +49,23 @@ namespace h3
         {
             const Hero & h = heroOf( d );
             const uint16_t art = artAt( h, place );
-            const int number = artNumber( art );
-            worldArt( art, t.title, sizeof t.title, t.text, sizeof t.text - 100 );
             t.told = true;
             t.hero = d.hero;
             t.about = place;
             t.whole = artWhole( h, place );
-            t.asks = t.whole || artSet( number );
-            char name[40];
-            const size_t n = strlen( t.text );
-            if ( t.whole ) {
-                worldArt( static_cast<uint16_t>( t.whole ), name, sizeof name );
-                snprintf( t.text + n, sizeof t.text - n, "\n\nDo you want to assemble the %s?", name );
+            t.asks = t.whole || artSet( artNumber( art ) );
+            Ask & q = t.says;
+            memset( &q, 0, sizeof q );
+            const uint16_t shown = t.whole ? static_cast<uint16_t>( t.whole ) : art;
+            char name[48];
+            worldArt( shown, name, sizeof name, q.text, sizeof q.text - 200 );
+            if ( t.asks ) {
+                strcat( q.text, "\n\n" );
+                saidMore( q.text, sizeof q.text, t.whole ? 733 : 734, { name } );
             }
-            else if ( t.asks )
-                snprintf( t.text + n, sizeof t.text - n, "\n\nDo you want to take it apart?" );
+            askShow( q, ASK_ART, artNumber( shown ), name );
+            if ( t.asks )
+                askOr( q );
         }
     }
 
@@ -199,13 +201,12 @@ namespace h3
         t.from = -1;
     }
 
-    bool dollSays( const char *& title, const char *& text, bool & asks )
+    bool dollSays( Ask & to )
     {
         const bool told = t.told;
         t.told = false;
-        title = t.title;
-        text = t.text;
-        asks = t.asks;
+        if ( told )
+            to = t.says;
         return told;
     }
 
