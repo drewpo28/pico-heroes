@@ -504,6 +504,13 @@ namespace h1
         int16_t gold, rare, growth; /* rare: a Stuff + 1, one of it; 0: none */
     };
     extern const Trade TRADE[4 * TIERS]; /* by the creature's kind */
+    struct Keep /* what helps those who defend a town */
+    {
+        bool town = false, walls = false, tavern = false; /* walls: it is a castle, with a wall and a tower that shoots */
+        uint8_t side = 0;                                 /* whose buildings they are */
+        uint8_t power = 5, floors = 0;                    /* of the tower: more with each building, and those of the guild */
+    };
+
     struct Burg /* what a town has */
     {
         uint16_t built; /* a bit for each Building */
@@ -597,6 +604,11 @@ namespace h1
         {
             return _burg[town];
         }
+        int besieged() const /* the town whose garrison, or the hero in its gate, was met last; -1 */
+        {
+            return _siege;
+        }
+        Keep keep( int town ) const;
         Hero & guard( const int town )
         {
             return _burg[town].guard;
@@ -716,6 +728,7 @@ namespace h1
         void grow( int town, int more, bool month ); /* a week; more: the creature it is named after */
         void defend( Burg & b, int side );
         void capture( int town, int player );
+        void man( int hero ); /* he stands in the gate: _siege, and the garrison goes to him */
         int vacant( int side ) const; /* a hero who is free, of this side if there is one */
         void offerNew( int player, int i, int side );
         void retire( const Hero & h ); /* he is free again */

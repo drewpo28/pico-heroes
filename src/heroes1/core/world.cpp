@@ -522,7 +522,11 @@ namespace h1
                     if ( h.left < straight( h, x, y ) )
                         h.left = 0;
                 }
-                return stop( other >= 0 ? MET_HERO : visit( h, x, y ) );
+                if ( other < 0 )
+                    return stop( visit( h, x, y ) );
+                if ( _hero[other].owner != h.owner )
+                    man( other );
+                return stop( MET_HERO );
             }
             _progress = 0;
         }
@@ -554,6 +558,34 @@ namespace h1
             return stop( arrive( h ) );
         }
         return _at >= _steps ? stop( STOPPED ) : STEPPED;
+    }
+
+    /* a hero in the gate of his town defends it, and its garrison goes to him, the most valuable first, as many as have room */
+    void World::man( const int who_ )
+    {
+        Hero & h = _hero[who_];
+        _siege = -1;
+        for ( int i = 0; i < _map->towns; ++i )
+            if ( _map->town[i].x == h.x && _map->town[i].y == h.y && _townOwner[i] == static_cast<int8_t>( h.owner ) )
+                _siege = i;
+        if ( _siege < 0 )
+            return;
+        for ( uint32_t left = ( 1u << STACKS ) - 1; left; ) {
+            int best = -1;
+            int64_t most = -1;
+            for ( int i = 0; i < STACKS; ++i )
+                if ( const Stack & s = _burg[_siege].guard.army[i]; left >> i & 1 && static_cast<int64_t>( s.many ) * worthOf( s.kind ) > most ) {
+                    best = i;
+                    most = static_cast<int64_t>( s.many ) * worthOf( s.kind );
+                }
+            if ( best < 0 )
+                break;
+            left &= ~( 1u << best );
+            if ( Stack & s = _burg[_siege].guard.army[best]; s.many > 0 && h.room( s.kind ) ) {
+                h.joins( s.kind, s.many );
+                s = {};
+            }
+        }
     }
 
     World::Event World::arrive( Hero & h )
@@ -661,6 +693,8 @@ namespace h1
             rob( _hero[who], _hero[chosen] );
             remove( who );
             who = -1;
+            if ( town >= 0 ) /* it falls with him; who has won stands before it still */
+                capture( town, _hero[chosen].owner );
         }
         else if ( town >= 0 ) {
             capture( town, _hero[chosen].owner );

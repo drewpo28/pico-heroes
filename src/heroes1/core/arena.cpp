@@ -109,6 +109,12 @@ namespace h1
             }
         }
         constexpr int RAIN = 64, RAIN_COLS = 10, RAIN_ROWS = 7;
+        /* a siege. Of castle0?.icn: */
+        enum { OUTER_EDGE = 1, INNER_EDGE = 3, PAVING, RUBBLE_ODD, RUBBLE_EVEN, BACK_WALL, TOWER, BETWEEN, BROKEN };
+        constexpr int CATAPULT_X = 30, CATAPULT_Y = 380, ARM_MS = 80, THROWN = 7, SWUNG = 8, ARMS = 14, ARM_SHADE = 15; /* THROWN has a shadow of its own, the next one */
+        constexpr int STONE_X = CATAPULT_X + 58, STONE_Y = CATAPULT_Y - 104, STONE_MS = 1500, SPIN_MS = 90, SPINS = 3, ARC = 150, STRUCK = 62;
+        constexpr int CLOUD_X0 = 300, CLOUD_X1 = 490, CLOUD_FALLS = 5;
+        constexpr int SLIT_X = 33, SLIT_Y = 24, BOLT = 1400, CHEST = 35;
         const char * const HITS[5] = { "physical.icn", "redfire.icn", "bluefire.icn", "electric.icn", "cloud.icn" };
     }
 
@@ -140,6 +146,7 @@ namespace h1
         _screen = screen;
         _band = band;
         _bandSize = bandSize;
+        const bool siege = b.siege();
         _mine = b.computer( 0 ) && !b.computer( 1 );
         const int ground = std::min<int>( f.ground, 6 );
         char name[16];
@@ -200,7 +207,7 @@ namespace h1
                 seed = seed * 1103515245u + 12345u;
                 return static_cast<int>( ( seed >> 8 ) % n );
             };
-            for ( int i = roll( 4 ); i > 0; --i ) {
+            for ( int i = siege ? 0 : roll( 4 ); i > 0; --i ) {
                 const int cell = 2 + roll( 3 ) + COLS * roll( ROWS );
                 int frame = roll( 3 ), k = 0;
                 if ( frame == 2 && ( ground == WATERY || ground == LAVA ) )
@@ -213,6 +220,7 @@ namespace h1
             }
         }
         bigFree( sky );
+        ok = ok && ( !siege || siegeOpen() );
         if ( !ok ) {
             close();
             return false;
@@ -235,8 +243,9 @@ namespace h1
             for ( Icn & i : b.icn )
                 i.drop();
         }
-        for ( Icn * const i : { &_bar, &_tent, &_things, &_spells, &_birds[0], &_birds[1], &_lucks[0], &_lucks[1] } )
+        for ( Icn * const i : { &_bar, &_tent, &_things, &_spells, &_birds[0], &_birds[1], &_lucks[0], &_lucks[1], &_castle, &_keep, &_catapult, &_boulder } )
             i->drop();
+        _works = {};
         for ( Icn & i : _hits )
             i.drop();
         for ( Icn & i : _magic )
@@ -259,6 +268,125 @@ namespace h1
         _aim = {};
         _hold = 0;
         _text[0] = 0;
+    }
+
+    /* ---- a siege ---- */
+    bool Arena::siegeOpen()
+    {
+        char castle[16], keep[16];
+        const int look = _battle->army( 1 ).keep.side % 4; /* castle00 to 03 go as Side */
+        snprintf( castle, sizeof castle, "castle%02d.icn", look );
+        snprintf( keep, sizeof keep, "keep%02d.icn", look );
+        if ( !_castle.load( *_agg, castle ) || !_keep.load( *_agg, keep ) || !_catapult.load( *_agg, "catapult.icn" ) || !_boulder.load( *_agg, "boulder.icn" ) )
+            return false;
+        if ( _castle.count() <= BROKEN || _keep.count() < 4 || _catapult.count() <= ARM_SHADE + 1 || _boulder.count() < SPINS ) {
+            lastError = "no pictures of a siege";
+            return false;
+        }
+        for ( int i = 0; i < ROWS; ++i )
+            _works.wall[i] = static_cast<int8_t>( _battle->wall( i ) );
+        _works.at = _works.cloud = -1;
+        _worksWas = _works;
+        yard();
+        return true;
+    }
+    /* all of it is painted each time, in the same order, so it does not matter when a part of the wall falls */
+    void Arena::yard()
+    {
+        const Canvas all = { _back, W, { 0, 0, W, BAR } }, ground = { _back + W * SKY, W, { 0, SKY, W, BAR } };
+        const auto put = [&]( const int frame, const int col, const int row ) { h1::draw( ground, _castle.frame( frame ), feetX( row * COLS ) + col * STEP_X, feetY( row * COLS ) ); };
+        for ( int row = 0; row < ROWS; ++row ) {
+            const bool odd = row & 1;
+            for ( int col = WALL + 1; col <= COLS; ++col )
+                put( PAVING, col, row );
+            put( odd ? INNER_EDGE : OUTER_EDGE, odd ? WALL + 1 : COLS, row );
+            if ( !_works.wall[row] )
+                put( odd ? RUBBLE_ODD : RUBBLE_EVEN, WALL, row );
+        }
+        for ( const int x : { 639, 529 } )
+            h1::draw( all, _castle.frame( BACK_WALL ), x, FEET_Y );
+        const Frame f = _keep.frame( 0 );
+        at( all, f, W - f.w, 0 );
+    }
+    /* a part of the wall, and what joins it to the next one */
+    void Arena::wall( const Canvas & c, const int row ) const
+    {
+        const int cell = row * COLS + WALL;
+        if ( !_works.wall[row] )
+            return;
+        h1::draw( c, _castle.frame( _works.wall[row] == WHOLE_WALL ? TOWER : BROKEN ), feetX( cell ), feetY( cell ) );
+        const Frame f = _castle.frame( BETWEEN );
+        const int x = feetX( WALL ) + f.x, y = feetY( cell );
+        if ( row < ROWS - 1 )
+            row & 1 ? drawMirror( c, f, x + f.w - 1 + f.x, y ) : h1::draw( c, f, x - f.x, y );
+    }
+    /* one puff where a stone has struck, up to three where the wall falls, cut off at the edges of a window */
+    void Arena::cloud( const Canvas & c ) const
+    {
+        const int row = _works.at, k = _works.cloud, x = feetX( row * COLS + WALL ), y = feetY( row * COLS );
+        const Box window = Box{ CLOUD_X0, row * STEP_Y - 30, CLOUD_X1, row * STEP_Y + 190 }.cut( c.box );
+        if ( window.empty() )
+            return;
+        const Canvas in = { c.px + ( window.y0 - c.box.y0 ) * c.stride + window.x0 - c.box.x0, c.stride, window };
+        const Icn & icn = _hits[CLOUD];
+        const bool odd = row & 1, last = row == ROWS - 1;
+        h1::draw( in, icn.frame( k ), x + 15, y - ( row ? 36 : 20 ) );
+        if ( !_works.broken )
+            return;
+        h1::draw( in, icn.frame( k ), x + ( last ? 15 : odd ? 8 : -8 ), y + ( last ? 8 : 40 ) );
+        if ( k && !last )
+            h1::draw( in, icn.frame( k - 1 ), x + ( odd ? -32 : 40 ), y + 60 );
+    }
+    void Arena::centred( const Icn & icn, const int frame, const int x, const int y )
+    {
+        const Frame f = icn.frame( frame );
+        _thing[MISSILE_SLOT] = { static_cast<int16_t>( x - f.w / 2 ), static_cast<int16_t>( y - f.h / 2 ), &icn, static_cast<int16_t>( frame ), 0 };
+    }
+    /* the arm goes up, the stone flies, the cloud, and it is loaded again */
+    bool Arena::stone( const Beat & b, int t )
+    {
+        constexpr int UP = ( SWUNG + 1 ) * ARM_MS;
+        const int clouds = _hits[CLOUD].count();
+        _thing[MISSILE_SLOT] = {};
+        if ( t < UP ) {
+            _works.arm = static_cast<int8_t>( t / ARM_MS );
+            return false;
+        }
+        t -= UP;
+        _works.arm = SWUNG;
+        if ( t < STONE_MS ) {
+            const int cell = b.at * COLS + WALL, x1 = feetX( cell ), y1 = feetY( cell ) - STRUCK;
+            const float part = static_cast<float>( t ) / STONE_MS;
+            centred( _boulder, t / SPIN_MS % SPINS, STONE_X + ( x1 - STONE_X ) * t / STONE_MS, STONE_Y + ( y1 - STONE_Y ) * t / STONE_MS - static_cast<int>( ARC * sinf( 3.14159265f * part ) ) );
+            return false;
+        }
+        t -= STONE_MS;
+        const int k = t / HIT_MS;
+        if ( k >= CLOUD_FALLS && _works.wall[b.at] != b.many ) {
+            _works.wall[b.at] = static_cast<int8_t>( b.many );
+            if ( !b.many )
+                yard();
+        }
+        _works.broken = !b.many;
+        _works.at = k < clouds ? b.at : -1;
+        _works.cloud = static_cast<int8_t>( k < clouds ? k : -1 );
+        if ( k < clouds )
+            return false;
+        t = ( t - clouds * HIT_MS ) / ARM_MS + SWUNG + 1;
+        _works.arm = static_cast<int8_t>( t < ARMS ? t : 0 );
+        _works.broken = 0;
+        return t >= ARMS;
+    }
+    bool Arena::bolt( const Beat & b, const int t )
+    {
+        const int x0 = W - _keep.frame( 0 ).w + SLIT_X, y0 = SLIT_Y, dx = feetX( _cell[b.at] ) - x0, dy = feetY( _cell[b.at] ) - CHEST - y0;
+        const float far = sqrtf( static_cast<float>( dx * dx + dy * dy ) ), steep = atan2f( static_cast<float>( dy ), fabsf( static_cast<float>( dx ) ) ) * 57.29578f;
+        const int ms = std::max( static_cast<int>( far * 1000 / BOLT ), 80 );
+        _thing[MISSILE_SLOT] = {};
+        if ( t >= ms )
+            return true;
+        centred( _keep, steep >= 60 ? 3 : steep >= 25 ? 2 : 1, x0 + dx * t / ms, y0 + dy * t / ms );
+        return false;
     }
 
     /* ---- how one looks ---- */
@@ -398,10 +526,17 @@ namespace h1
             if ( l.there && l.shade >= 0 )
                 drawShade( c, pictures( i, l.bank ).frame( l.shade ), l.x, l.y, l.mirror, _dark );
         };
+        const bool siege = _castle.count();
+        if ( siege ) {
+            drawShade( c, _catapult.frame( ARM_SHADE + ( _works.arm == THROWN ) ), CATAPULT_X, CATAPULT_Y, false, _dark );
+            h1::draw( c, _catapult.frame( _works.arm ), CATAPULT_X, CATAPULT_Y );
+        }
         for ( int row = 0; row < ROWS; ++row ) {
             for ( int i = 0; i < _battle->units(); ++i )
                 if ( _look[i].row == row && !_look[i].high )
                     shade( i );
+            if ( siege )
+                wall( c, row );
             for ( int i = 0; i < _obstacles; ++i )
                 if ( _obstacle[i].cell / COLS == row )
                     h1::draw( c, _things.frame( _obstacle[i].frame ), feetX( _obstacle[i].cell ), feetY( _obstacle[i].cell ) );
@@ -421,6 +556,8 @@ namespace h1
                 const Frame f = t.icn->frame( t.frame );
                 t.mirror ? drawMirror( c, f, t.x + f.w - 1 + f.x, t.y - f.y ) : at( c, f, t.x, t.y );
             }
+        if ( siege && _works.at >= 0 )
+            cloud( c );
         if ( _rain >= 0 && _rain < _magic[looksOf( STORM ).which].count() ) {
             const Frame f = _magic[looksOf( STORM ).which].frame( _rain );
             for ( int i = 0; i < RAIN_COLS * RAIN_ROWS; ++i )
@@ -480,6 +617,17 @@ namespace h1
             touch( boxOf( a ) );
             w = a;
         }
+        if ( memcmp( &_works, &_worksWas, sizeof _works ) ) {
+            if ( _works.arm != _worksWas.arm )
+                touch( { 0, CATAPULT_Y - 110, 150, CATAPULT_Y + 5 } );
+            for ( const Works * const w : { &_works, &_worksWas } )
+                if ( w->at >= 0 )
+                    touch( { CLOUD_X0, w->at * STEP_Y - 30, CLOUD_X1, w->at * STEP_Y + 190 } );
+            for ( int i = 0; i < ROWS; ++i )
+                if ( _works.wall[i] != _worksWas.wall[i] )
+                    touch( { 330, feetY( i * COLS ) - 135, 480, feetY( i * COLS ) + 65 } );
+            _worksWas = _works;
+        }
         if ( _rain != _rainWas )
             touch( { 0, 0, W, RAIN * RAIN_ROWS } );
         _rainWas = _rain;
@@ -494,6 +642,7 @@ namespace h1
             _was[i] = _look[i];
         memcpy( _thingWas, _thing, sizeof _thing );
         _rainWas = _rain;
+        _worksWas = _works;
         part( { 0, 0, W, BAR } );
         bar();
     }
@@ -655,6 +804,10 @@ namespace h1
             for ( int i = 0; i < _battle->units() && _bare; ++i )
                 rest( i );
             break;
+        case Beat::STONE:
+            if ( !_hits[CLOUD].count() )
+                _hits[CLOUD].load( *_agg, HITS[CLOUD] );
+            break;
         case Beat::HURT:
             if ( !_hits[b.many].count() )
                 _hits[b.many].load( *_agg, HITS[b.many] );
@@ -799,6 +952,10 @@ namespace h1
             rest( b.who );
             return true;
         }
+        case Beat::STONE:
+            return stone( b, t );
+        case Beat::BOLT:
+            return bolt( b, t );
         case Beat::REST:
             rest( b.who );
             return true;
@@ -898,7 +1055,7 @@ namespace h1
             paneOpen( RESULT );
             return;
         }
-        if ( who == Battle::FROZEN ) {
+        if ( who < 0 ) { /* something happens first */
             _acting = _glow = -1;
             _playing = true;
             _begun = false;

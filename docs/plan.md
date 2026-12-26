@@ -874,7 +874,7 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   the thieves' and the mages' guild; the windows to build, to hire creatures and heroes, for the spell book and the tavern. A new building appears point by point, a hired hero too. The hero's screen opens from there.
 - One building that moves is drawn a step: 0.1 ms on the average, the frames stay at 124 a second. The colours 247 to 250 go round as well: the foam, and the water in the streets.
 - The panel's lists scroll, there can be more than four heroes and towns now. A hero who retreats keeps his artifacts and is for hire at his player's.
-- Simplified so far: no ships in the dock (it says so); a garrison fights in the open field, without walls, without the hero at its gate and without the tavern's morale; a month of a creature brings none to
+- Simplified so far: no ships in the dock (it says so); a garrison fights in the open field (until stage 9); a month of a creature brings none to
   the map; the crest opens no survey of the kingdom.
 - Checks: `h1map MAP -town [TURNS] [SEED] [SHOTS]`, the mouse and the keys at random in towns of all sides: each building, creature, hero and book has cost what it should, nobody is lost but what was dismissed
   after a question, the screen is as drawn anew. 4500 visits on 30 maps with two seeds each; `-army` now builds, hires (829 heroes) and storms (34 garrisons); the checks of the earlier stages again:
@@ -899,4 +899,21 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   other boards.
 - SRAM of HoMM1's image: 88.0 % on OL and M2, 91.5 on M1 and DV, 93.7 on Z0.
 
-Next: sieges, ships, the computer's players, campaigns, sound, saved games.
+### Stage 9: sieges
+
+- A hostile hero in the gate of his town takes its garrison into his army, the most valuable first, as many as find room, and leads it (`World::man()`); who beats him has the town as well. A town with a castle
+  has walls and a tower, and its tavern gives the defenders a point of morale; a tent has none of it. 500 experience more for a town.
+- The wall is the fifth column of the field, one piece a row, two hits each. Before the attacker's first turn in a round the catapult throws once (`Battle::hurl()`), twice with the Ballista; who walks and finds no way
+  goes to the wall and waits there, who flies goes over it. Over a standing wall a shot meets 4 points of defence more.
+- The tower shoots once a round (`shootDown()`): its strength is 5, 4 more for each dwelling and 1 for each other building; its attack rises with the hero and the floors of the guild. Shooters first, then flyers.
+- `arena.cpp`: the walls of the four sides, the paved yard, the rubble, the catapult, the stone and its cloud, the tower's bolt. The wall is drawn anew only when it has changed.
+- There is no moat: it came with Heroes II.
+- Simplified so far: nobody retreats or surrenders on the computer's side; no sounds yet.
+- Checks: `-rules 20000`, where a third of the battles are sieges now: 7423, with 33642 stones, 15354 holes and 31803 bolts, 13758 battles won by the attackers and 6211 by the defenders, at most 27 rounds; every second seed of `-arena` is a siege;
+  `-army` on the 30 maps fought 38 garrisons, 4 behind walls, 6 with a hero; the checks of the earlier stages again: 0 wrong. Also with the address and undefined sanitizers.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26 (the hero's place and army were written into the memory by the probe): a barbarian's castle with a hero in it opened in 235 to 280 ms and drawn in 13,
+  5.7 MB of PSRAM free; the catapult, a broken wall, the tower's shot, the victory, the castle taken. A step takes 0.1 ms on the average, the worst 73. NOT hw-tested: the other three sides' walls, the Ballista,
+  a defence of one's own town, the other boards.
+- SRAM of HoMM1's image: 88.0 % on OL, 88.1 on M2, 91.5 on M1 and DV, 93.7 on Z0.
+
+Next: ships, the computer's players, campaigns, sound, saved games.

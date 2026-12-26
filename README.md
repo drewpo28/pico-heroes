@@ -8,8 +8,8 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, the
   towns' screens. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
-- **Heroes I**, our own engine as well, has only begun: heroes walk its maps, visit its places, capture mines, build in their towns, hire creatures and heroes, fight and cast spells, day by day; no
-  sieges and no opponents that move yet. It needs 16 MB of flash too.
+- **Heroes I**, our own engine as well, has only begun: heroes walk its maps, visit its places, capture mines, build in their towns, hire creatures and heroes, fight, cast spells and storm
+  castles, day by day; no opponents that move yet. It needs 16 MB of flash too.
 
 Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
 [Heroes I, III and IV](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
@@ -183,7 +183,10 @@ A monster, another player's hero beside the way or a foreign town's garrison mea
 - `AUTO`, or `A`, lets the computer play on; `SKIP` passes the turn. A click on the hero's tent opens the options with the retreat and the spells.
 - `C` opens the book at once: a click on a spell, then on whom it is for; the right button or Esc takes it back. A hero casts once a round, and each spell only as many times as the book says; the mages' guild of a town of yours fills it up again.
 
-There is no surrender, no ships and no sieges yet: a garrison fights in the open field. A hero who loses is gone; one who retreats waits in the towns to be hired again.
+- A castle is stormed: its garrison stands behind a wall, a hero in the gate leads it. The attacker's catapult throws at the wall each round; who does not fly goes through the holes. The tower shoots once a
+  round, harder the more is built in the town, and the wall covers those behind it from arrows. A town that is still a tent has no walls and fights in the open field.
+
+There is no surrender and there are no ships yet. A hero who loses is gone; one who retreats waits in the towns to be hired again.
 
 ## Build
 

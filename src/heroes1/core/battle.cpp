@@ -119,6 +119,12 @@ namespace h1
         _first = true;
         _more = false;
         _blocked = 0;
+        _chosen = false;
+        for ( int i = 0; i < ROWS; ++i ) {
+            _wall[i] = siege() ? WHOLE_WALL : 0;
+            if ( siege() )
+                block( i * COLS + WALL );
+        }
         const auto put = [this]( const int side, const int slot, const int row, const int kind, const int many ) {
             if ( many <= 0 )
                 return;
@@ -162,6 +168,8 @@ namespace h1
         ++_round;
         _speed = FASTEST;
         _cast[0] = _cast[1] = false;
+        _tower = siege();
+        _stones = static_cast<int8_t>( !siege() ? 0 : _army[0].hero && _army[0].hero->gives( FIRES ) ? 2 : 1 );
         for ( int i = 0; i < _units; ++i ) {
             Unit & u = _unit[i];
             u.answered = u.spent = u.acted = u.again = false;
@@ -205,7 +213,7 @@ namespace h1
                 const int32_t health = ( u.first - u.many ) * u.breed().health;
                 sum += u.kind == TROLL ? health * 5 / 4 : u.kind == CYCLOPS ? health * 3 / 4 : health;
             }
-        return sum + ( _army[1 - side].hero && _fled < 0 ? HERO_COUNTS : 0 );
+        return sum + ( _army[1 - side].hero && _fled < 0 ? HERO_COUNTS : 0 ) + ( side == 0 && _army[1].keep.town ? HERO_COUNTS : 0 );
     }
 
     void Battle::survivors( const int side, Stack to[STACKS] ) const
@@ -228,10 +236,11 @@ namespace h1
             _more = false;
             return _now;
         }
-        if ( _now >= 0 ) /* what he had more is lost */
+        if ( _now >= 0 && !_chosen ) /* what he had more is lost */
             _unit[_now].acted = _unit[_now].spent = true;
         _more = false;
-        _now = -1;
+        if ( !_chosen )
+            _now = -1;
         for ( int tries = 0; _now < 0 && tries < 16; ++tries ) { /* so long all of them may be blind */
             for ( int k = 0; k < FASTEST && _now < 0; ++k ) {
                 const int speed = ( _speed - 1 - k + FASTEST ) % FASTEST + 1;
@@ -246,6 +255,15 @@ namespace h1
             return OVER;
         Unit & u = _unit[_now];
         _speed = u.speed();
+        if ( !_chosen && ( u.side ? _tower : _stones > 0 ) ) { /* before the first of its side in this round */
+            _chosen = true;
+            if ( u.side )
+                shootDown( s );
+            else
+                hurl( s );
+            return FIRED;
+        }
+        _chosen = false;
         const bool first = _first;
         _first = false;
         const int morale = moraleOf( _now );
@@ -262,7 +280,7 @@ namespace h1
     {
         const Unit & u = _unit[who];
         const Hero * const h = _army[u.side].hero;
-        return u.breed().can & DEAD ? 0 : std::clamp( _mixed[u.side] + ( h ? h->morale() : 0 ), -3, 3 );
+        return u.breed().can & DEAD ? 0 : std::clamp( _mixed[u.side] + ( h ? h->morale() : 0 ) + ( u.side && _army[1].keep.tavern ), -3, 3 );
     }
     int Battle::luckOf( const int who ) const
     {
@@ -431,7 +449,7 @@ namespace h1
             for ( int i = 0; i < u.many; ++i )
                 sum += b.least + chance( b.most - b.least + 1 );
         /* hundredths times four, so a half of a half is still whole */
-        sum *= FORCE[std::clamp( attackOf( who ) - defenseOf( at ), -16, 17 ) + 16] * 4;
+        sum *= FORCE[std::clamp( attackOf( who ) - defenseOf( at ) - ( hand ? 0 : cover( who, at ) ), -16, 17 ) + 16] * 4;
         sum = luck > 0 ? sum * 2 : luck < 0 ? sum / 2 : sum;
         if ( hand && b.shots )
             sum /= 2;
@@ -650,6 +668,89 @@ namespace h1
         s.say( "High morale enables the %s to attack again.", called( u, u.many ) );
         if ( Beat * const b = s.add( Beat::MORALE, who ) )
             b->good = true;
+    }
+
+    /* ---- sieges ---- */
+    /* first at the second and the fourth part, until both are hit, and then at any that still stands */
+    void Battle::hurl( Script & s )
+    {
+        constexpr uint32_t OF = 151, AT_ONCE = 30, AT_ONCE_COMPUTER = 45;
+        for ( ; _stones > 0; --_stones ) {
+            int8_t row[ROWS];
+            uint32_t n = 0;
+            for ( const int i : { 1, 3 } )
+                if ( _wall[i] == WHOLE_WALL )
+                    row[n++] = static_cast<int8_t>( i );
+            for ( int i = 0, any = !n; i < ROWS && any; ++i )
+                if ( _wall[i] )
+                    row[n++] = static_cast<int8_t>( i );
+            if ( !n )
+                continue;
+            const int at = row[chance( n )];
+            _wall[at] = static_cast<int8_t>( chance( OF ) < ( computer( 0 ) ? AT_ONCE_COMPUTER : AT_ONCE ) ? 0 : _wall[at] - 1 );
+            if ( !_wall[at] )
+                _blocked &= ~bit( at * COLS + WALL );
+            if ( Beat * const b = s.add( Beat::STONE, -1, at ) )
+                b->many = _wall[at];
+        }
+    }
+    /* at those who can shoot, with or without arrows, then at the flyers, then at the others */
+    void Battle::shootDown( Script & s )
+    {
+        constexpr int ATTACK = 2, LEAST = 2;
+        const Keep & k = _army[1].keep;
+        _tower = false;
+        int at = -1, group = -1;
+        for ( int i = 0; i < _units; ++i ) {
+            const Unit & u = _unit[i];
+            if ( u.side || u.many <= 0 )
+                continue;
+            const int g = u.breed().shots ? 2 : u.flies();
+            if ( g > group || ( g == group && worth( i ) > worth( at ) ) ) {
+                at = i;
+                group = g;
+            }
+        }
+        if ( at < 0 )
+            return;
+        int damage = 0;
+        for ( int i = 0; i < k.power; ++i )
+            damage += LEAST + static_cast<int>( chance( 2 ) );
+        const Hero * const h = _army[1].hero;
+        const int attack = ATTACK + ( h ? h->skillOf( 0 ) : 0 ) + k.floors;
+        damage = std::max( damage * FORCE[std::clamp( attack - defenseOf( at ), -16, 17 ) + 16] / 100, 1 );
+        Unit & u = _unit[at];
+        const int killed = hurt( u, damage );
+        if ( killed )
+            s.say( "Garrison does %d Damage. %d %s %s.", damage, killed, called( u, killed ), killed == 1 ? "perishes" : "perish" );
+        else
+            s.say( "Garrison does %d Damage.", damage );
+        s.add( Beat::BOLT, -1, at );
+        if ( Beat * const b = s.add( Beat::HURT, -1, at ) ) {
+            b->many = PHYSICAL;
+            b->hit[b->n++] = { static_cast<int8_t>( at ), killed > 0, u.many };
+        }
+    }
+    /* a shot crosses the wall in the row of who shoots, or half way to the other's if that is two rows off or more */
+    int Battle::cover( const int who, const int at ) const
+    {
+        constexpr int COVERS = 4;
+        const int from = _unit[who].cell, to = _unit[at].cell;
+        if ( !siege() || from % COLS >= WALL || to % COLS <= WALL )
+            return 0;
+        return _wall[from / COLS + ( to / COLS - from / COLS ) / 2] ? COVERS : 0;
+    }
+    /* on foot, and no way to anybody: before the wall in his own row */
+    Action Battle::toWall( const int who, const Search & s ) const
+    {
+        const Unit & u = _unit[who];
+        const int cell = u.cell / COLS * COLS + WALL - 1;
+        if ( !siege() || u.side || u.cell >= cell || unitAt( cell ) >= 0 )
+            return {};
+        for ( const int to : { cell, cell - 1 } )
+            if ( s.dist[to] > 0 && ( to == cell || u.wide() ) )
+                return { Action::MOVE, static_cast<int8_t>( along( who, to, s ) ), -1 };
+        return {};
     }
 
     /* ---- magic ---- */
@@ -1158,7 +1259,7 @@ namespace h1
         for ( int i = 0; i < 3; ++i )
             if ( walkTo( who, nearest( who, *order[i] ), s, a ) )
                 return a;
-        return {};
+        return toWall( who, s );
     }
     /* those on foot stay before their shooters, if these are worth more than a fifth of all and no less than the enemy's */
     bool Battle::guards( const int who ) const
@@ -1173,6 +1274,8 @@ namespace h1
             if ( shooter )
                 ( mine ? ours : theirs ) += worth( i );
         }
+        if ( siege() ) /* the tower counts as one who shoots */
+            ( _unit[who].side ? ours : theirs ) += 100 * _army[1].keep.power;
         return ours > ( all + 4 ) / 5 && theirs <= ours;
     }
 

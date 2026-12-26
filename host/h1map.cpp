@@ -16,6 +16,7 @@
 #include "../src/heroes1/core/battle.h"
 #include "platform.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -256,7 +257,7 @@ namespace
             for ( int i = 0; i < w.heroes(); ++i ) /* so they come further */
                 for ( Stack & k : const_cast<Hero &>( w.hero( i ) ).army )
                     k.many = static_cast<int16_t>( k.many * times );
-            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, bothDead = 0, sieges = 0, built = 0, recruits = 0, proclaimed = 0, grown = 0, hired = 0, friends = 0, places[128] = {};
+            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, bothDead = 0, walled = 0, gates = 0, sieges = 0, built = 0, recruits = 0, proclaimed = 0, grown = 0, hired = 0, friends = 0, places[128] = {};
             size_t longest = 0;
             Message window;
             Hire hire;
@@ -464,8 +465,10 @@ namespace
                                     continue;
                                 }
                                 const bool guards = e == World::MET_GUARD || e == World::MET_TOWN;
-                                const int siege = e == World::MET_TOWN ? w.what : -1;
-                                if ( siege >= 0 && ( w.who >= 0 || w.ownerOf( m.town[siege] ) == p || !w.guard( siege ).stacks() ) )
+                                const int siege = w.besieged();
+                                if ( ( e == World::MET_TOWN ) != ( siege >= 0 && w.who < 0 ) || ( siege >= 0 && w.who >= 0 && ( w.hero( w.who ).x != m.town[siege].x || w.hero( w.who ).y != m.town[siege].y || w.hero( w.who ).owner != w.ownerOf( m.town[siege] ) ) ) )
+                                    bad( "a siege of another town", siege, w.who );
+                                if ( siege >= 0 && w.who < 0 && ( w.ownerOf( m.town[siege] ) == p || !w.guard( siege ).stacks() ) )
                                     bad( "a town that has no garrison, or is his own", siege, w.who );
                                 Script none_;
                                 Battle b;
@@ -476,8 +479,12 @@ namespace
                                 two.hero = w.who >= 0 ? &w.papers( w.who ) : nullptr;
                                 two.kind = static_cast<uint8_t>( w.what );
                                 two.many = w.much;
-                                if ( siege >= 0 )
+                                if ( siege >= 0 ) {
                                     two.guards = w.guard( siege ).army;
+                                    two.keep = w.keep( siege );
+                                    walled += two.keep.walls;
+                                    gates += w.who >= 0;
+                                }
                                 b.open( one, two, 1 + static_cast<uint32_t>( any( 30000 ) ) );
                                 for ( int who; ( who = b.next( none_ ) ) != Battle::OVER && b.rounds() < 300; )
                                     if ( who >= 0 )
@@ -493,7 +500,7 @@ namespace
                                 const int relics = h.relics;
                                 w.fought( won, left, theirs, gain, !won && !both && any( 2 ) );
                                 sieges += siege >= 0;
-                                if ( siege >= 0 && ( ( w.ownerOf( m.town[siege] ) == p ) != won || w.guard( siege ).stacks() == 0 ) != ( won || both ) )
+                                if ( siege >= 0 && ( ( w.ownerOf( m.town[siege] ) == p ) != won || ( won && w.guard( siege ).stacks() ) || ( !won && !both && met < 0 && !w.guard( siege ).stacks() ) ) )
                                     bad( "a town after a battle", siege, won );
                                 if ( w.heroes() != heroes - ( !won || met >= 0 ) - ( both && met >= 0 ) )
                                     bad( "so many heroes cannot be", w.heroes(), heroes );
@@ -639,7 +646,7 @@ namespace
             printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d (%d friends), told %d, guards %d, hired %d, moved %d, lost %d, artifacts %d; %d joined, %d won, %d lost, %d with nobody left, %d levels; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, starts, days, count[World::STEPPED], count[World::TOOK], count[World::OWNED], owned, m.mines, count[World::CAME], count[World::MET_MONSTER],
                     count[World::MET_HERO], friends, count[World::TOLD], count[World::MET_GUARD], hired, count[World::MOVED], count[World::LOST], carried, joined, victories, defeats, bothDead, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
-            printf( "towns: %d built, %d stand; %d heroes hired, %d garrisons fought, %d weeks told\n", built, builds, recruits, sieges, proclaimed );
+            printf( "towns: %d built, %d stand; %d heroes hired, %d garrisons fought (%d behind walls, %d with a hero), %d weeks told\n", built, builds, recruits, sieges, walled, gates, proclaimed );
             printf( "places, text %zu:", longest );
             for ( int i = 0; i < 128; ++i )
                 if ( places[i] )
@@ -662,7 +669,7 @@ namespace
             seed = seed * 1103515245u + 12345u;
             return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
         };
-        int wins[2] = {}, longest = 0, rounds = 0, strikes = 0, shots = 0, morale = 0, frozen = 0, spells = 0, grown = 0, seconds = 0, fled = 0, stuck = 0, nobody = 0, rages = 0, cast[SPELLS] = {}, kinds[CREATURES] = {};
+        int wins[2] = {}, longest = 0, rounds = 0, strikes = 0, shots = 0, morale = 0, frozen = 0, spells = 0, grown = 0, seconds = 0, fled = 0, stuck = 0, nobody = 0, rages = 0, sieges = 0, stones = 0, holes = 0, bolts = 0, cast[SPELLS] = {}, kinds[CREATURES] = {};
         for ( int n = 0; n < battles; ++n ) {
             Hero h[2] = {};
             for ( Hero & a : h ) {
@@ -692,8 +699,22 @@ namespace
                 two.kind = static_cast<uint8_t>( kind );
                 two.many = 1 + roll( 40 );
             }
+            if ( roll( 2 ) ) {
+                two.keep.town = true;
+                two.keep.walls = roll( 4 );
+                two.keep.tavern = two.keep.walls && roll( 2 );
+                two.keep.side = static_cast<uint8_t>( roll( 4 ) );
+                two.keep.power = static_cast<uint8_t>( 5 + roll( 30 ) );
+                two.keep.floors = static_cast<uint8_t>( roll( 5 ) );
+            }
+            if ( !roll( 8 ) )
+                h[0].takes( static_cast<int>( std::find_if( RELIC, RELIC + RELICS, []( const Relic & r ) { return r.effect == FIRES; } ) - RELIC ) );
             b.open( one, two, 1 + static_cast<uint32_t>( n ) );
-            for ( int i = roll( 4 ); i > 0; --i )
+            sieges += b.siege();
+            int wall[ROWS], thrown = 0, shot = 0, round = 0;
+            for ( int i = 0; i < ROWS; ++i )
+                wall[i] = b.wall( i );
+            for ( int i = b.siege() ? 0 : roll( 4 ); i > 0; --i )
                 b.block( roll( ROWS ) * COLS + 2 + roll( 3 ) );
             int many[MOST_UNITS], cell[MOST_UNITS], spell[MOST_UNITS], start[2] = {};
             for ( int i = 0; i < b.units(); ++i ) {
@@ -720,6 +741,36 @@ namespace
                 if ( b.rounds() > 400 ) {
                     ++stuck;
                     break;
+                }
+                if ( b.rounds() != round ) {
+                    round = b.rounds();
+                    thrown = shot = 0;
+                }
+                if ( who == Battle::FIRED ) {
+                    for ( int i = 0; i < s.n; ++i ) {
+                        const Beat & t = beats[i];
+                        if ( t.what == Beat::STONE ) {
+                            ++stones;
+                            holes += !t.many;
+                            if ( !b.siege() || ++thrown > 1 + ( h[0].gives( FIRES ) > 0 ) || wall[t.at] <= 0 || t.many >= wall[t.at] || ( t.at != 1 && t.at != 3 && ( wall[1] == 2 || wall[3] == 2 ) ) )
+                                bad( "a stone that cannot be", t.at );
+                            wall[t.at] = t.many;
+                        }
+                        else if ( t.what == Beat::BOLT ) {
+                            ++bolts;
+                            if ( !b.siege() || ++shot > 1 || b.unit( t.at ).side )
+                                bad( "a bolt that cannot be", t.at );
+                        }
+                        else if ( t.what == Beat::HURT ) {
+                            if ( t.n != 1 || t.hit[0].fell != ( t.hit[0].many < many[t.hit[0].who] ) )
+                                bad( "the tower's dead do not agree", t.at );
+                            many[t.hit[0].who] = t.hit[0].many;
+                        }
+                    }
+                    for ( int i = 0; i < ROWS; ++i )
+                        if ( wall[i] != b.wall( i ) )
+                            bad( "another wall", -1 );
+                    continue;
                 }
                 if ( who == Battle::FROZEN ) {
                     ++frozen;
@@ -826,6 +877,9 @@ namespace
                     if ( held & mine || u.front() / COLS != u.cell / COLS || u.top <= 0 || u.top > u.breed().health )
                         bad( "stands on another, or beyond the field", i );
                     held |= mine;
+                    for ( int k = 0; k < ROWS; ++k )
+                        if ( b.wall( k ) && mine >> ( k * COLS + WALL ) & 1 )
+                            bad( "stands in the wall", i );
                 }
             }
             if ( b.winner() == Battle::NOBODY_WINS )
@@ -848,6 +902,9 @@ namespace
             if ( SPELL[i].fight != ( cast[i] > 0 ) )
                 printf( " (WRONG)" ), ++wrong;
         }
+        if ( !stones || !holes || !bolts )
+            printf( " (WRONG)" ), ++wrong;
+        printf( "\n%d sieges, %d stones, %d holes in walls, %d bolts", sieges, stones, holes, bolts );
         printf( "\n%d times berserk, %d times all are dead\n", rages, nobody );
         printf( "%d battles, %d won by who attacks and %d by the other, %d without an end; at most %d rounds and %d beats\n"
                 "%d strikes, %d of more than one, %d shots, %d spells, %d times ghosts grew, courage %d, panic %d, %d fled; %d creatures never came; %d wrong\n",
@@ -1456,6 +1513,9 @@ namespace
             two.hero = roll( 2 ) ? &hero[1] : nullptr;
             two.kind = static_cast<uint8_t>( roll( CREATURES ) );
             two.many = 1 + roll( 30 );
+            two.keep.walls = two.keep.town = from % 2;
+            two.keep.side = static_cast<uint8_t>( from / 2 % 4 );
+            two.keep.power = static_cast<uint8_t>( 5 + roll( 30 ) );
             battle.open( one, two, from );
             Arena::Field f;
             f.ground = static_cast<uint8_t>( roll( 7 ) );

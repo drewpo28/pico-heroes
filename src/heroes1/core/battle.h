@@ -24,6 +24,7 @@ namespace h1
     {
         return FEET_Y + cell / COLS * STEP_Y;
     }
+    constexpr int WALL = 4, WHOLE_WALL = 2; /* in a siege the wall stands in this column, each part of it holds two hits; who defends is on the right */
     int beside( int cell, int dir ); /* 0 up right, 1 right, 2 down right, 3 down left, 4 left, 5 up left; -1: beyond the field */
 
     constexpr int MOST_UNITS = 2 * STACKS;
@@ -37,8 +38,9 @@ namespace h1
     struct Beat
     {
         /* MAGIC: a spell comes over all of hit[], and after it each has the effect that .many says; AREA: it goes down on cell `at`, or
-           everywhere; JUMP: who is in cell `at` now; CALM: an effect of his is over */
-        enum What : uint8_t { SAY, MORALE, LUCK, WALK, FLY, SWING, SHOT, HURT, GROW, MAGIC, AREA, JUMP, CALM, REST, PAUSE };
+           everywhere; JUMP: who is in cell `at` now; CALM: an effect of his is over; STONE: the catapult hits the wall in row `at`, of
+           which .many is left; BOLT: the tower shoots at him */
+        enum What : uint8_t { SAY, MORALE, LUCK, WALK, FLY, SWING, SHOT, HURT, GROW, MAGIC, AREA, JUMP, CALM, STONE, BOLT, REST, PAUSE };
         struct Hit
         {
             int8_t who;
@@ -134,14 +136,23 @@ namespace h1
             uint8_t kind = 0;
             int many = 0; /* of the monsters */
             const Stack * guards = nullptr; /* instead of them: those of a town, STACKS of them */
+            Keep keep; /* of who is attacked */
         };
         void open( const Army & attacker, const Army & defender, uint32_t seed );
         void block( int cell )
         {
             _blocked |= uint64_t( 1 ) << cell;
         }
-        static constexpr int OVER = -1, FROZEN = -2;
-        int next( Script & s ); /* who acts now; OVER; FROZEN: one had no courage, ask again */
+        static constexpr int OVER = -1, FROZEN = -2, FIRED = -3;
+        int next( Script & s ); /* who acts now; OVER; FROZEN: one had no courage, FIRED: the catapult or the tower was first: ask again */
+        bool siege() const
+        {
+            return _army[1].keep.walls;
+        }
+        int wall( const int row ) const /* how many hits it holds still */
+        {
+            return _wall[row];
+        }
         Action choose( int who ) const; /* what the computer does with him */
         bool can( int who, const Action & a ) const;
         void act( int who, const Action & a, Script & s );
@@ -257,6 +268,10 @@ namespace h1
         void shoot( int who, int at, Script & s );
         void exchange( int who, int at, Script & s );
         void round();
+        void hurl( Script & s ); /* the catapult */
+        void shootDown( Script & s ); /* the tower */
+        int cover( int who, int at ) const; /* what the wall adds to his defence against a shot */
+        Action toWall( int who, const Search & s ) const;
 
         Army _army[2];
         Unit _unit[MOST_UNITS];
@@ -264,6 +279,8 @@ namespace h1
         int _mixed[2] = {}; /* the morale of who is in an army */
         bool _first = true, _more = false; /* more: high morale, and he goes on */
         bool _cast[2] = {};
+        bool _chosen = false, _tower = false; /* whose turn it is is known already; the tower has not shot in this round */
+        int8_t _wall[ROWS] = {}, _stones = 0; /* stones: the catapult's in this round */
         uint64_t _blocked = 0;
         uint32_t _seed = 1;
     };
@@ -324,6 +341,13 @@ namespace h1
             const Icn * icn; /* nullptr: none */
             int16_t frame, mirror;
         };
+        struct Works /* a siege as it is seen now */
+        {
+            int8_t wall[ROWS]; /* as Battle::wall */
+            int8_t arm;        /* the picture of the catapult */
+            int8_t at, cloud;  /* where a stone has come down, and which picture; -1: none */
+            int8_t broken;     /* the wall falls there */
+        };
         enum { STAND, WALK, SHOOT, BANKS };
         enum { NO_PANE, INFO, OPTIONS, ASK, RESULT, NOTE, BOOK };
         static constexpr int SPIRITS = 11, MISSILE_SLOT = MOST_UNITS;
@@ -356,6 +380,13 @@ namespace h1
         static Box boxOf( const Thing & t );
         void unit( const Canvas & c, int who ) const;
         void tent( const Canvas & c, int side ) const;
+        bool siegeOpen();
+        void yard(); /* the ground behind the wall */
+        void wall( const Canvas & c, int row ) const;
+        void cloud( const Canvas & c ) const;
+        bool stone( const Beat & b, int t );
+        bool bolt( const Beat & b, int t );
+        void centred( const Icn & icn, int frame, int x, int y );
         void draw( const Canvas & c ) const;
         void part( Box b );
         void touch( const Box & b );
@@ -382,7 +413,8 @@ namespace h1
         int _bandSize = 0, _mine = 0;
         Bank _bank[MOST_UNITS];
         int8_t _of[MOST_UNITS];
-        Icn _bar, _tent, _things, _spells, _hits[5], _magic[SPIRITS], _birds[2], _lucks[2], _pane1, _pane2, _pane3;
+        Icn _bar, _tent, _things, _spells, _hits[5], _magic[SPIRITS], _birds[2], _lucks[2], _pane1, _pane2, _pane3, _castle, _keep, _catapult, _boulder;
+        Works _works = {}, _worksWas = {};
         Font _font, _little;
         Message _message;
         Script _script;

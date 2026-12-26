@@ -287,7 +287,7 @@ namespace
     /* ---- a window with a text, over the map ---- */
     const h1::Canvas WHOLE_SCREEN = { h3screen, SCREEN_W, { 0, 0, SCREEN_W, SCREEN_H } };
     void came( h1::World::Event e );
-    void fight( bool townToo = false );
+    void fight();
     void act( int button );
 
     /* what is under a window is kept, and is back at once when it goes */
@@ -451,7 +451,7 @@ namespace
         came( world.next() );
     }
 
-    void fight( const bool townToo )
+    void fight()
     {
         h1::Hero & h = world.papers( world.chosen ); /* the spells he casts are gone from his book */
         h1::Battle::Army one, two;
@@ -460,12 +460,21 @@ namespace
         two.hero = world.who >= 0 ? &world.papers( world.who ) : nullptr;
         two.kind = static_cast<uint8_t>( world.what );
         two.many = world.much;
-        if ( townToo )
-            two.guards = world.guard( world.what ).army;
+        int x = h.x, y = h.y; /* the field is that of who is attacked */
+        if ( const int town = world.besieged(); town >= 0 ) {
+            two.keep = world.keep( town );
+            two.guards = world.guard( town ).army;
+            x = map.town[town].x;
+            y = map.town[town].y;
+        }
+        else if ( two.hero ) {
+            x = two.hero->x;
+            y = two.hero->y;
+        }
         const uint64_t t = time_us_64();
         battle.open( one, two, time_us_32() );
         fighting = true;
-        if ( arena.open( agg, battle, h1::Arena::fieldAt( map, h.x, h.y ), time_us_32(), h3screen, band, sizeof band ) ) {
+        if ( arena.open( agg, battle, h1::Arena::fieldAt( map, x, y ), time_us_32(), h3screen, band, sizeof band ) ) {
             const uint32_t loaded = since( t );
             static const uint8_t black[256][3] = {};
             screenPointer( false );
@@ -473,7 +482,7 @@ namespace
             const uint64_t t2 = time_us_64();
             arena.all();
             drain( 0 );
-            printf( "h1: a battle, %d units: loaded in %lu ms, drawn in %lu, PSRAM free %u KB, SRAM free %u KB\n", battle.units(), loaded, since( t2 ), static_cast<unsigned>( frank_psram_free() / 1024 ),
+            printf( "h1: a %s, %d units: loaded in %lu ms, drawn in %lu, PSRAM free %u KB, SRAM free %u KB\n", battle.siege() ? "siege" : "battle", battle.units(), loaded, since( t2 ), static_cast<unsigned>( frank_psram_free() / 1024 ),
                     static_cast<unsigned>( frank_sram_free() / 1024 ) );
             return;
         }
@@ -532,7 +541,7 @@ namespace
                 meet();
                 return;
             case World::MET_TOWN:
-                fight( true );
+                fight();
                 return;
             case World::MET_GUARD:
                 fight();

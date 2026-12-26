@@ -416,6 +416,20 @@ namespace h1
         return true;
     }
 
+    Keep World::keep( const int town ) const
+    {
+        const Burg & b = _burg[town];
+        Keep k;
+        k.town = true;
+        k.walls = b.has( WALLS );
+        k.tavern = k.walls && b.has( TAVERN );
+        k.side = _map->town[town].side;
+        k.floors = b.floors;
+        for ( int i = 0; i < WALLS; ++i )
+            k.power = static_cast<uint8_t>( k.power + ( !b.has( i ) ? 0 : i < DWELLING ? 1 : 4 ) );
+        return k;
+    }
+
     /* it is somebody else's from now on, and empty */
     void World::capture( const int town, const int player )
     {
