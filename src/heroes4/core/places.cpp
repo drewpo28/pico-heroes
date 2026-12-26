@@ -1,0 +1,1394 @@
+/*
+ * pico-heroes - see h4.h: what is taken, claimed and visited on the map.
+ *
+ * Not yet: what is guarded (there are no battles), what teaches skills and spells, trade and hiring. For one player so far.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "table.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <new>
+
+namespace h4
+{
+    const Kinds KIND[] = { { "", IS_NOTHING },
+                           { "material_pile", IS_PILE },
+                           { "random_material_pile", IS_ANY_PILE },
+                           { "campfire", IS_CAMPFIRE },
+                           { "treasure", IS_TREASURE },
+                           { "corpse", IS_CORPSE },
+                           { "shipwreck_survivor", IS_SURVIVOR },
+                           { "flotsam", IS_FLOTSAM },
+                           { "artifact", IS_ARTIFACT },
+                           { "random_artifact", IS_ANY_ARTIFACT },
+                           { "random_potion", IS_ANY_POTION },
+                           { "medicine_wagon", IS_WAGON },
+                           { "magic_gem", IS_GEM },
+                           { "ocean_bottle", IS_BOTTLE },
+                           { "sign", IS_SIGN },
+                           { "mine", IS_MINE },
+                           { "creature_dwelling", IS_DWELLING },
+                           { "random_creature_dwelling", IS_ANY_DWELLING },
+                           { "windmill", IS_WINDMILL },
+                           { "weekly_material_generator", IS_WEEKLY },
+                           { "random_weekly_material_generator", IS_ANY_WEEKLY },
+                           { "movement_booster", IS_BOOSTER },
+                           { "pathfinder", IS_LODGE },
+                           { "fountain", IS_FOUNTAIN },
+                           { "buoy", IS_LUCKY },
+                           { "blattner_stone", IS_LUCKY },
+                           { "dolphin_school", IS_LUCKY },
+                           { "oyster", IS_LUCKY },
+                           { "faerie_ring", IS_LUCKY },
+                           { "clover_field", IS_LUCKY },
+                           { "rainbow", IS_LUCKY },
+                           { "idol_of_fortune", IS_LUCKY },
+                           { "mana_recharger", IS_MANA },
+                           { "arena", IS_ARENA },
+                           { "training_grounds", IS_TRAINING },
+                           { "academy", IS_STONE },
+                           { "tree_of_knowledge", IS_TREE },
+                           { "temple", IS_TEMPLE },
+                           { "random_temple", IS_ANY_TEMPLE },
+                           { "gateway", IS_PORTAL },
+                           { "teleporter_entrance", IS_ONE_WAY },
+                           { "teleporter_exit", IS_EXIT },
+                           { "whirlpool", IS_WHIRLPOOL },
+                           { "subterranean_gate", IS_TUNNEL },
+                           { "keymaster_tent", IS_TENT },
+                           { "border_gate", IS_GATE },
+                           { "border_guard", IS_GUARD },
+                           { "chain", IS_CHAIN },
+                           /* they have a name, and that is all so far */
+                           { "abandoned_mine", IS_OTHER },
+                           { "vein", IS_OTHER },
+                           { "creature_bank", IS_OTHER },
+                           { "coliseum", IS_OTHER },
+                           { "school", IS_OTHER },
+                           { "shrine", IS_OTHER },
+                           { "teacher", IS_OTHER },
+                           { "tower", IS_OTHER },
+                           { "sphinx", IS_OTHER },
+                           { "sanctuary", IS_OTHER },
+                           { "mercenary_camp", IS_OTHER },
+                           { "obelisk", IS_OTHER },
+                           { "sacred_grove", IS_SPRING },
+                           { "eye_of_the_magi", IS_OTHER },
+                           { "hut_of_the_magi", IS_OTHER },
+                           { "garrison", IS_OTHER },
+                           { "conservatory", IS_OTHER },
+                           { "shipyard", IS_OTHER },
+                           { "blacksmith", IS_OTHER },
+                           { "trading_post", IS_OTHER },
+                           { "seers_hut", IS_OTHER },
+                           { "quest_gate", IS_OTHER },
+                           { "quest_guard", IS_OTHER },
+                           { "ferry", IS_OTHER },
+                           { "cartographer", IS_OTHER },
+                           { "lighthouse", IS_OTHER },
+                           { "pandoras_box", IS_OTHER },
+                           { "prison", IS_OTHER },
+                           { "tavern", IS_OTHER },
+                           { "port", IS_OTHER },
+                           { "town", IS_OTHER },
+                           { nullptr, IS_NOTHING } };
+
+    const uint16_t FASTER[4] = { 500, 1000, 750, 100 };
+    const uint8_t EASIER[5] = { LAVA, SNOW, SAND, ROUGH, SWAMP };
+
+    uint8_t kindOf( const Word & w )
+    {
+        for ( int i = 1; KIND[i].word; ++i )
+            if ( w.is( KIND[i].word ) )
+                return static_cast<uint8_t>( i );
+        return 0;
+    }
+
+    namespace
+    {
+        const char * upTo( const char * s, const char c ) /* where it is, or the end */
+        {
+            while ( *s && *s != c )
+                ++s;
+            return s;
+        }
+        const char *const TEXTS = "table.adventure object", *const STRINGS = "strings.text", *const RELICS = "table.artifacts";
+        constexpr int POTION = 8, WEEK = 7;
+        /* what a level of an artifact is called there */
+        const char * const RELIC_LEVEL[4] = { "item", "treasure", "minor", "major" };
+
+        const char *const PILES = "gold_pile|wood_pile|ore_pile|crystal_pile|sulfur_pile|pot_of_mecury|gem_pile", *const MINES = "gold_mine|sawmill|ore_pit|crystal_mine|sulfur_mine|alchemists_lab|gem_mine",
+                          *const WEEKLY = "water_wheel|woodcutters_cottage|miners_guild|crystal_garden|imp_pit|apprentices_lab|leprechaun";
+        const char * const PILE_FILE[MATERIALS] = { "Gold", "Wood", "Ore", "Crystal", "Sulfur", "Mercury", "Gem" };
+        const char * const WEEKLY_FILE[MATERIALS] = { "Water Wheel", "woodcutters_cottage", "Miner's Guilds", "Crystal Pool", "Imp Pit", "Apprentice's Lab", "Leprechaun" };
+        const char * const TEMPLES = "life|order|death|chaos|nature";
+        const char * const TEMPLE_FILE[5] = { "Light", "Order", "Darkness", "Chaos", "Nature" };
+        const uint16_t A_DAY[MATERIALS] = { 1000, 2, 2, 1, 1, 1, 1 }, A_WEEK[MATERIALS] = { 1000, 10, 10, 5, 5, 5, 5 };
+        /* at the start of a game of the usual difficulty */
+        const uint16_t PURSE[MATERIALS] = { 15000, 15, 15, 7, 7, 7, 7 };
+
+        /* where creatures live: the word of the place when it is not theirs, and its picture */
+        const struct
+        {
+            const char *creature, *word, *file;
+        } HOME[] = { { "air elemental", nullptr, "Altar of Air" },
+                     { "archangel", "angel", "Altar of Light" },
+                     { "ballista", nullptr, "Ballista Works" },
+                     { "bandit", nullptr, "Den Of thieves" },
+                     { "behemoth", nullptr, "Behemoth Crag" },
+                     { "beholder", nullptr, "PillarOfEyes" },
+                     { "berserker", nullptr, "Berserker Dwelling" },
+                     { "black dragon", nullptr, "Dragon Cave" },
+                     { "bone dragon", nullptr, "Dragon Graveyard" },
+                     { "centaur", nullptr, "Centaur Stables" },
+                     { "cerberus", nullptr, "Kennels" },
+                     { "champion", nullptr, "Knight's Chapter" },
+                     { "crossbowman", nullptr, "Archery Range" },
+                     { "crusader", nullptr, "Barracks" },
+                     { "cyclops", nullptr, "Cyclops Cave" },
+                     { "archdevil", "devil", "Temple of the Damned" },
+                     { "dragon golem", nullptr, "Dragon Factory" },
+                     { "dwarf", nullptr, "Dwarven Mines" },
+                     { "earth elemental", nullptr, "Altar of Earth" },
+                     { "efreet", nullptr, "Lava Tube" },
+                     { "elf", nullptr, "Homestead" },
+                     { "faerie dragon", nullptr, "Magic Forest" },
+                     { "fire elemental", nullptr, "Altar of Fire" },
+                     { "gargoyle", nullptr, "Parapet" },
+                     { "genie", nullptr, "Altar of Wishes" },
+                     { "ghost", nullptr, "Barrow Mound" },
+                     { "gold golem", nullptr, "Golem Factory" },
+                     { "griffin", nullptr, "Griffin Cliffs" },
+                     { "halfling", nullptr, "Halfling Burrow" },
+                     { "harpy", nullptr, "Harpy Nest" },
+                     { "hydra", nullptr, "Hydra Pond" },
+                     { "ice demon", nullptr, "Ice Gate" },
+                     { "imp", nullptr, "Torture Chamber" },
+                     { "leprechaun", nullptr, "Magic Rainbow" },
+                     { "mage", nullptr, "Mage Tower" },
+                     { "mantis", nullptr, "Mantis Nest" },
+                     { "medusa", nullptr, "Statuary Garden" },
+                     { "minotaur", nullptr, "Minotaur's Maze" },
+                     { "monk", nullptr, "Monestary" },
+                     { "mummy", nullptr, "Embalmers Lab" },
+                     { "naga", nullptr, "Golden Pavilion" },
+                     { "nightmare", nullptr, "Black Wood" },
+                     { "nomad", nullptr, "Nomad Tents" },
+                     { "ogre mage", nullptr, "Ogre Fort" },
+                     { "orc", nullptr, "Orc Camp" },
+                     { "peasant", nullptr, "Hovel" },
+                     { "phoenix", nullptr, "Funeral Pyre" },
+                     { "pikeman", nullptr, "Guardhouse" },
+                     { "pirate", nullptr, nullptr },
+                     { "satyr", "saytr", "Wine_Keg" },
+                     { "skeleton", nullptr, "Cemetery" },
+                     { "sprite", nullptr, "Fae Trees" },
+                     { "squire", nullptr, "Squire's Guild" },
+                     { "thunderbird", nullptr, "Cliff Nest" },
+                     { "titan", nullptr, "Cloud Castle" },
+                     { "troglodyte", nullptr, "Troglodyte Warren" },
+                     { "troll", nullptr, "Troll Cave" },
+                     { "unicorn", nullptr, "Unicorn Glade" },
+                     { "vampire", nullptr, "Mansion" },
+                     { "venom spawn", nullptr, "Spawning Pit" },
+                     { "waspwort", nullptr, "hot_house" },
+                     { "water elemental", nullptr, "Altar of Water" },
+                     { "white tiger", nullptr, "Tiger Den" },
+                     { "wolf", nullptr, "Wolf Den" },
+                     { "zombie", nullptr, "Crypt" } };
+        uint32_t homeOf( const int i ) /* the hash of its word */
+        {
+            char word[40];
+            snprintf( word, sizeof word, "%s_dwelling", HOME[i].word ? HOME[i].word : HOME[i].creature );
+            std::replace( word, word + strlen( word ), ' ', '_' );
+            return Store::hash( word, static_cast<uint32_t>( strlen( word ) ) );
+        }
+
+        /* what helps on the way: movement at once and every day, for so many days; the lodges make a ground easy instead */
+        const char * const BOOSTERS = "stables|oasis|watering_hole|rally_flag";
+        const uint8_t DAYS[4] = { WEEK, 1, 1, 28 };
+        const char * const LODGES = "brimstone_lodge|winter_lodge|desert_hut|barbarians_camp|wet_log_inn";
+
+        const char * const FOUNTAINS = "fountain_of_strength|spring_of_speed|fountain_of_vigor|pool_of_power|fountain_of_fortune|fountain_of_youth";
+        enum Spells : uint8_t { STRENGTH = 1, SPEED = 2, VIGOR = 4 };
+        const struct
+        {
+            const char * word;
+            int8_t luck, morale;
+        } LUCKY[] = { { "buoy", 0, 1 }, { "blattner_stone", 1, 1 }, { "dolphin_school", 2, 0 }, { "oyster", 1, 0 }, { "faerie_ring", 1, 0 }, { "clover_field", 1, 0 }, { "rainbow", 2, 0 }, { "idol_of_fortune", 0, 0 } };
+        constexpr int FORTUNE = 8, YOUTH = 9, PRAYED = 10; /* their places in March::blessed, behind these; then five temples */
+
+        const char * const WELLS = "magic_well|fountain_of_magic|magicians_pool|scarlet_swan_lake|magic_spring|mana_vortex";
+        const uint8_t FILLS[5] = { 35, 50, 65, 80, 100 };
+        const char * const GEM = "opal_of_magic|sapphire_of_health|ruby_of_offense|emerald_of_speed";
+        const char * const CHESTS = "travelers_backpack|mages_chest|treasure_chest|sea_chest";
+        const char * const KEYS = "teal|red|blue|green|yellow|purple";
+        constexpr int TREE_GOLD = 2500, TREE_GEMS = 5, LESS = 500; /* so much less experience than gold a chest gives */
+
+        /* the words World keeps: the materials, then these */
+        const char * const KEPT[] = { "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems", "and.dialog", "experience.dialog", "luck.dialog", "morale.dialog", "movement.dialog", "speed.dialog", "damage.dialog", "spell_points.dialog",
+                                      "hit_points.dialog", "defense.misc", "day.text" };
+        enum Kept { AND = MATERIALS, EXPERIENCE, LUCK, MORALE, MOVEMENT, QUICK, DAMAGE, POINTS, HEALTH, DEFENCE, DAY, KEPTS };
+        static_assert( sizeof KEPT / sizeof *KEPT == KEPTS );
+
+        uint32_t hashed( const char * const s )
+        {
+            return Store::hash( s, static_cast<uint32_t>( strlen( s ) ) );
+        }
+        /* which of the words between | has this hash, -1 */
+        int among( const uint32_t hash, const char * p )
+        {
+            for ( int i = 0;; ++i ) {
+                const char * const e = upTo( p, '|' );
+                if ( Store::hash( p, static_cast<uint32_t>( e - p ) ) == hash )
+                    return i;
+                if ( !*e )
+                    return -1;
+                p = e + 1;
+            }
+        }
+        uint32_t nth( const char * p, int n )
+        {
+            for ( ; n; --n )
+                p = strchr( p, '|' ) + 1;
+            return Store::hash( p, static_cast<uint32_t>( upTo( p, '|' ) - p ) );
+        }
+        /* experience a hero has at a level: from the third on each needs an eighth or so more than the one before */
+        uint32_t needs( const int level )
+        {
+            uint32_t all = 0;
+            for ( uint32_t i = 2, step = 1000; i <= static_cast<uint32_t>( level ); ++i ) {
+                all += step;
+                if ( i > 2 )
+                    step = ( step * 112 / 100 + 50 ) / 100 * 100;
+            }
+            return all;
+        }
+        /* every such %word of a text becomes the other */
+        void change( char * const s, const uint32_t room, const char * const what, const char * const by )
+        {
+            const size_t n = strlen( what ), m = strlen( by );
+            for ( char * p = s; ( p = strstr( p, what ) ); ) {
+                const char next = p[n];
+                if ( next == '_' || ( next >= 'a' && next <= 'z' ) ) {
+                    p += n; /* that is a longer one */
+                    continue;
+                }
+                const size_t rest = strlen( p + n ) + 1, all = static_cast<size_t>( p - s ) + m + rest;
+                if ( all > room )
+                    return;
+                memmove( p + m, p + n, rest );
+                memcpy( p, by, m );
+                p += m;
+            }
+        }
+        /* there are no spells yet: "Scroll of ..." is a scroll, "Level ... Shrine" a shrine */
+        void spellless( char * const s, const uint32_t room )
+        {
+            change( s, room, " of %spell_name", "" );
+            change( s, room, "Level %spell_level %magic_type ", "" );
+        }
+    }
+
+    /* ---- at the start ---- */
+    void World::picture( Thing & t, const char * const file )
+    {
+        char name[96];
+        snprintf( name, sizeof name, "adv_object.%s.h4d", file );
+        if ( const uint32_t h = hashed( name ); _store->find( h ) )
+            if ( const int k = _map->modelOf( h ); k >= 0 )
+                t.model = static_cast<uint16_t>( k );
+    }
+
+    /* The artifacts, and which of them have a picture on the map: the files are called by the name or the word, in one of some folders */
+    bool World::relics( const Store & s )
+    {
+        static const char * const FOLDERS[] = { "item",  "amulets", "armor", "boots",   "bows",   "cloaks",      "helms",  "miscellaneous", "miscellaneous.potions", "potions",
+                                                "rings", "shields", "staves", "tomes-books-manuals", "wands", "weapons" };
+        Table t( s, RELICS );
+        if ( t.rows < 3 || !( _relic = static_cast<Relic *>( bigAlloc( t.rows * sizeof( Relic ) ) ) ) )
+            return false;
+        t.row();
+        t.row();
+        while ( t.row() ) {
+            Relic & r = _relic[_relics++];
+            const Word word = t.cell( 0 ), name = t.cell( 2 );
+            r = { Store::hash( word.s, word.n ), 0, 255, 0, static_cast<uint8_t>( t.cell( 1 ).is( "armor" ) ? Say::ARMOR : t.cell( 1 ).is( "weapon" ) ? Say::WEAPON : Say::ITEM ) };
+            for ( int i = 0; i < 4; ++i )
+                if ( t.cell( 6 ).is( RELIC_LEVEL[i] ) )
+                    r.level = static_cast<uint8_t>( i );
+            if ( r.level < 4 && t.cell( 4 ).is( "potion" ) )
+                r.level |= POTION;
+            if ( r.level == 255 || !t.cell( 10 ).is( "x" ) )
+                continue;
+            for ( const char * const folder : FOLDERS ) {
+                for ( int k = 0; k < 4 && !r.picture; ++k ) {
+                    const Word & from = k ? name : word;
+                    char to[128];
+                    int n = snprintf( to, sizeof to, "adv_object.artifacts.%s.", folder );
+                    for ( uint32_t i = 0; i < from.n && n < 120; ++i ) {
+                        const char c = from.s[i] == '_' ? ' ' : from.s[i];
+                        if ( !( ( c == ' ' && k == 2 ) || ( c == '\'' && k == 3 ) ) )
+                            to[n++] = c;
+                    }
+                    snprintf( to + n, sizeof to - n, ".h4d" );
+                    if ( const uint32_t h = hashed( to ); s.find( h ) )
+                        r.picture = h;
+                }
+                if ( r.picture )
+                    break;
+            }
+        }
+        return true;
+    }
+
+    /* one of a level, or a potion: each comes once before any comes twice */
+    int World::relic( const int level )
+    {
+        int is = -1;
+        uint32_t n = 0;
+        uint8_t used = 255;
+        const auto fits = [level]( const Relic & r ) { return r.picture && ( level == POTION ? r.level & POTION : ( r.level & 7 ) == level ); };
+        for ( int i = 0; i < _relics; ++i )
+            if ( fits( _relic[i] ) )
+                used = std::min( used, _relic[i].used );
+        for ( int i = 0; i < _relics; ++i )
+            if ( fits( _relic[i] ) && _relic[i].used == used && !chance( ++n ) )
+                is = i;
+        if ( is >= 0 && _relic[is].used < 255 )
+            ++_relic[is].used;
+        return is;
+    }
+
+    void World::weekly( State & s, const bool any )
+    {
+        if ( any ) {
+            s.kind = static_cast<uint8_t>( CRYSTAL + chance( 4 ) );
+            s.many = static_cast<uint16_t>( 4 + chance( 3 ) );
+        }
+        else /* in half of the weeks it is gold: then kind is what it would have been */
+            s.many = s.kind != GOLD && chance( 2 ) ? 0 : A_WEEK[s.kind];
+    }
+
+    bool World::settle( const Store & s )
+    {
+        Map & m = *_map;
+        _store = &s;
+        say = static_cast<Say *>( bigAlloc( sizeof( Say ) ) );
+        _state = static_cast<State *>( bigAlloc( m.places * sizeof( State ) + 1 ) );
+        _deeds = static_cast<Deeds *>( bigAlloc( m.heroes * sizeof( Deeds ) + 1 ) );
+        _word = static_cast<char( * )[24]>( bigAlloc( KEPTS * 24 ) );
+        if ( !say || !_state || !_deeds || !_word )
+            return false;
+        memset( static_cast<void *>( say ), 0, sizeof( Say ) );
+        memset( static_cast<void *>( _state ), 0, m.places * sizeof( State ) );
+        memset( static_cast<void *>( _deeds ), 0, m.heroes * sizeof( Deeds ) );
+        for ( int i = 0; i < KEPTS; ++i )
+            snprintf( _word[i], sizeof *_word, "%.*s", static_cast<int>( upTo( KEPT[i], '.' ) - KEPT[i] ), KEPT[i] );
+        {
+            Table t( s, STRINGS );
+            while ( t.row() )
+                for ( int i = 0; i < KEPTS; ++i )
+                    if ( t.cell( 0 ).is( KEPT[i] ) )
+                        copy( _word[i], sizeof *_word, t.cell( 1 ) );
+        }
+        if ( !relics( s ) )
+            return false;
+        for ( auto & purse : funds )
+            for ( int i = 0; i < MATERIALS; ++i )
+                purse[i] = PURSE[i];
+        for ( uint32_t i = 0; i < m.heroes; ++i ) {
+            Deeds & d = _deeds[i];
+            d.level = std::max<uint8_t>( m.hero[i].level, 1 );
+            d.experience = needs( d.level );
+            d.points = 10;
+        }
+        char file[80];
+        for ( uint32_t i = 0; i < m.places; ++i ) {
+            Place & p = m.place[i];
+            State & is = _state[i];
+            Thing & t = m.thing[p.thing];
+            for ( uint16_t & w : is.what )
+                w = NONE;
+            const auto becomes = [&p]( const char * const kind, const uint32_t sort ) {
+                p.kind = kindOf( { kind, static_cast<uint32_t>( strlen( kind ) ) } );
+                p.sort = sort;
+            };
+            switch ( KIND[p.kind].is ) {
+            case IS_ANY_PILE: {
+                const int k = static_cast<int>( chance( MATERIALS ) );
+                becomes( "material_pile", nth( PILES, k ) );
+                snprintf( file, sizeof file, "Resources.%s", PILE_FILE[k] );
+                picture( t, file );
+                [[fallthrough]];
+            }
+            case IS_PILE:
+                is.kind = static_cast<uint8_t>( std::max( among( p.sort, PILES ), 0 ) );
+                is.many = static_cast<uint16_t>( is.kind == GOLD ? ( 4 + chance( 5 ) ) * 100 : is.kind <= ORE ? 4 + chance( 5 ) : 2 + chance( 3 ) );
+                break;
+            case IS_CAMPFIRE:
+                is.what[0] = static_cast<uint16_t>( ( 3 + chance( 3 ) ) * 100 );
+                is.kind = static_cast<uint8_t>( WOOD + chance( MATERIALS - 1 ) );
+                is.many = static_cast<uint16_t>( is.what[0] / 100 * ( is.kind <= ORE ? 2 : 1 ) );
+                break;
+            case IS_FLOTSAM:
+                is.kind = WOOD;
+                is.many = static_cast<uint16_t>( 5 + chance( 6 ) );
+                is.what[0] = static_cast<uint16_t>( 1000 - is.many * 100 );
+                break;
+            case IS_TREASURE:
+                if ( const int k = among( p.sort, CHESTS ); k < 2 )
+                    is.what[0] = static_cast<uint16_t>( relic( k == 1 ? 2 : 0 ) );
+                else if ( const uint32_t luck = chance( 10 ); luck < 9 )
+                    is.many = static_cast<uint16_t>( 1000 + luck / 3 * 500 );
+                else
+                    is.what[0] = static_cast<uint16_t>( relic( 1 ) );
+                break;
+            case IS_CORPSE:
+            case IS_SURVIVOR:
+                is.what[0] = static_cast<uint16_t>( relic( 1 ) );
+                break;
+            case IS_WAGON:
+                for ( uint32_t k = 0, n = 2 + chance( 2 ); k < n; ++k )
+                    is.what[k] = static_cast<uint16_t>( relic( POTION ) );
+                break;
+            case IS_ANY_ARTIFACT:
+            case IS_ANY_POTION:
+                is.what[0] = static_cast<uint16_t>( relic( KIND[p.kind].is == IS_ANY_POTION ? POTION : std::max( among( p.sort, "item|treasure|minor|major" ), 0 ) ) );
+                if ( is.what[0] != NONE ) {
+                    becomes( "artifact", _relic[is.what[0]].word );
+                    if ( const int k = m.modelOf( _relic[is.what[0]].picture ); k >= 0 )
+                        t.model = static_cast<uint16_t>( k );
+                }
+                break;
+            case IS_ARTIFACT:
+                for ( int k = 0; k < _relics; ++k )
+                    if ( _relic[k].word == p.sort )
+                        is.what[0] = static_cast<uint16_t>( k );
+                break;
+            case IS_MINE:
+                is.kind = static_cast<uint8_t>( std::max( among( p.sort, MINES ), 0 ) );
+                is.many = A_DAY[is.kind];
+                break;
+            case IS_WINDMILL:
+                weekly( is, true );
+                break;
+            case IS_ANY_WEEKLY: {
+                const int k = static_cast<int>( WOOD + chance( MATERIALS - 1 ) );
+                becomes( "weekly_material_generator", nth( WEEKLY, k ) );
+                snprintf( file, sizeof file, "mine.Weekly.%s", WEEKLY_FILE[k] );
+                picture( t, file );
+                [[fallthrough]];
+            }
+            case IS_WEEKLY:
+                is.kind = static_cast<uint8_t>( std::max( among( p.sort, WEEKLY ), 0 ) );
+                weekly( is, false );
+                break;
+            case IS_ANY_DWELLING: {
+                int home = -1;
+                uint32_t n = 0;
+                for ( int h = 0; h < static_cast<int>( sizeof HOME / sizeof *HOME ); ++h )
+                    for ( int c = 0; c < _creatures && HOME[h].file; ++c )
+                        if ( !strcasecmp( _creature[c].word, HOME[h].creature ) && _creature[c].level == std::max<int>( p.number, 1 ) && ( p.linked >= TOWNS || p.linked == _creature[c].alignment ) && !chance( ++n ) )
+                            home = h;
+                if ( home < 0 )
+                    break;
+                becomes( "creature_dwelling", homeOf( home ) );
+                snprintf( file, sizeof file, "creature generators.%s", HOME[home].file );
+                picture( t, file );
+                [[fallthrough]];
+            }
+            case IS_DWELLING:
+                for ( int h = 0; h < static_cast<int>( sizeof HOME / sizeof *HOME ); ++h )
+                    if ( homeOf( h ) == p.sort )
+                        for ( int c = 0; c < _creatures; ++c )
+                            if ( !strcasecmp( _creature[c].word, HOME[h].creature ) ) {
+                                is.what[0] = static_cast<uint16_t>( c );
+                                is.many = _creature[c].growth;
+                                p.guarded = _creature[c].level > 1; /* some of them stay with it till they are beaten */
+                            }
+                break;
+            case IS_ANY_TEMPLE: {
+                const int k = p.linked < 5 ? p.linked : static_cast<int>( chance( 5 ) );
+                becomes( "temple", nth( TEMPLES, k ) );
+                snprintf( file, sizeof file, "moral-luck boosters.Temple of %s", TEMPLE_FILE[k] );
+                picture( t, file );
+                break;
+            }
+            case IS_TREE:
+                is.kind = chance( 2 ) ? GEMS : GOLD;
+                break;
+            case IS_LUCKY:
+                is.kind = static_cast<uint8_t>( chance( 2 ) ); /* an idol: luck or morale */
+                break;
+            default:
+                break;
+            }
+            h3::alive();
+        }
+        tunnels();
+        return true;
+    }
+
+    /* the two of the two levels that are the nearest to each other belong together, then the next two */
+    void World::tunnels()
+    {
+        const Map & m = *_map;
+        for ( ;; ) {
+            uint32_t least = 0xFFFFFFFF;
+            int a = -1, b = -1;
+            for ( uint32_t i = 0; i < m.places; ++i )
+                for ( uint32_t k = 0; KIND[m.place[i].kind].is == IS_TUNNEL && _state[i].what[0] == NONE && k < m.places; ++k ) {
+                    const Thing &t = m.thing[m.place[i].thing], &u = m.thing[m.place[k].thing];
+                    if ( t.level || !u.level || KIND[m.place[k].kind].is != IS_TUNNEL || _state[k].what[0] != NONE )
+                        continue;
+                    const int r = t.row - u.row, c = t.column - u.column;
+                    if ( const uint32_t far = static_cast<uint32_t>( r * r + c * c ); far < least )
+                        least = far, a = static_cast<int>( i ), b = static_cast<int>( k );
+                }
+            if ( a < 0 )
+                return;
+            _state[a].what[0] = static_cast<uint16_t>( b );
+            _state[b].what[0] = static_cast<uint16_t>( a );
+        }
+    }
+
+    /* ---- flags, what is gone, a new day ---- */
+    void World::flags()
+    {
+        int n = 1 + ARROWS + _armies * 2;
+        for ( uint32_t i = 0; i < _map->things; ++i ) {
+            const Thing & t = _map->thing[i];
+            const Head * const h = _view->headOf( t );
+            if ( !h || !h->flagged )
+                continue;
+            Actor a = {};
+            if ( t.owner < PLAYERS && _flag[t.owner] ) {
+                const int column = h->deep ? std::clamp( ( h->flagX >> 5 ) - h->first, 0, h->deep - 1 ) : 0;
+                a = { _flag[t.owner], static_cast<int16_t>( _map->x( t.row, t.column ) + h->flagX ), static_cast<int16_t>( _map->y( t.row, t.column ) - _view->highOf( t ) + h->flagY ),
+                      static_cast<int16_t>( std::min( h->deep ? h->depths()[column] - t.row - t.column : -t.row - t.column, 32766 ) ), 0, t.level, _flag[t.owner]->fps, NONE };
+            }
+            _view->put( n++, a );
+        }
+    }
+
+    void World::take( Thing & t )
+    {
+        const Head * const h = _view->headOf( t );
+        const Thing was = t;
+        _view->drop( t );
+        if ( h )
+            _ways.renew( was, *h, *_view );
+    }
+
+    void World::gain( const int player, const int material, const int32_t n )
+    {
+        if ( player < PLAYERS )
+            funds[player][material] = std::clamp<int32_t>( funds[player][material] + n, 0, 99999999 );
+    }
+
+    void World::newDay()
+    {
+        for ( uint32_t i = 0; i < _map->things; ++i )
+            if ( const Thing & t = _map->thing[i]; ( t.kind == A_TOWN || t.kind == ANY_TOWN ) && t.owner < PLAYERS )
+                gain( t.owner, GOLD, 500 ); /* the village hall every town has */
+        for ( uint32_t i = 0; i < _map->places; ++i ) {
+            const Place & p = _map->place[i];
+            const Thing & t = _map->thing[p.thing];
+            State & s = _state[i];
+            const Is is = KIND[p.kind].is;
+            if ( is == IS_MINE && t.owner < PLAYERS )
+                gain( t.owner, s.kind, s.many );
+            else if ( is == IS_WINDMILL || is == IS_WEEKLY ) {
+                s.left -= s.left > 0;
+                if ( !s.left && t.owner < PLAYERS ) {
+                    gain( t.owner, s.many ? s.kind : int( GOLD ), s.many ? s.many : 500 );
+                    weekly( s, is == IS_WINDMILL );
+                    s.left = WEEK;
+                }
+            }
+            else if ( is == IS_MANA )
+                s.left -= s.left > 0;
+            else if ( is == IS_DWELLING && s.what[0] != NONE ) { /* a week's growth, day by day */
+                const int week = _creature[s.what[0]].growth, d = day % WEEK;
+                s.many = static_cast<uint16_t>( std::min( s.many + week * ( d + 1 ) / WEEK - week * d / WEEK, 9999 ) );
+            }
+        }
+        for ( int i = 0; i < _armies; ++i )
+            for ( uint8_t & d : _march[i].left )
+                d -= d > 0;
+    }
+
+    const State * World::stateOf( const Thing & t ) const
+    {
+        const Place * const p = _map->placeOf( t );
+        return p ? _state + ( p - _map->place ) : nullptr;
+    }
+
+    /* ---- the texts ---- */
+    /* the one of its own sort goes before that of all of its kind */
+    bool World::words( const Place & p, const char * const key, char * const to, const uint32_t room )
+    {
+        to[0] = 0;
+        if ( !_table )
+            return false;
+        bool some = false;
+        for ( _table->again(); _table->row(); ) {
+            const Word sort = _table->cell( 1 );
+            if ( !_table->cell( 0 ).is( KIND[p.kind].word ) || !_table->cell( 3 ).is( key ) || ( sort.n ? Store::hash( sort.s, sort.n ) != p.sort : some ) )
+                continue;
+            copy( to, room, _table->cell( 4 ) );
+            some = true;
+            if ( sort.n )
+                break;
+        }
+        spellless( to, room );
+        return some;
+    }
+
+    void World::nameOf( const Thing & t, char * const to, const uint32_t room )
+    {
+        const Place * const p = _map->placeOf( t );
+        to[0] = 0;
+        if ( !p )
+            return;
+        void * const room_ = _table ? nullptr : bigAlloc( sizeof( Table ) );
+        Table * const mine = room_ ? new ( room_ ) Table( *_store, TEXTS ) : nullptr;
+        if ( mine )
+            _table = mine;
+        if ( KIND[p->kind].is == IS_ARTIFACT && _state[p - _map->place].what[0] != NONE )
+            nameOf( _state[p - _map->place].what[0], false, to, room );
+        else
+            words( *p, "name", to, room );
+        if ( mine ) {
+            mine->~Table();
+            bigFree( mine );
+            _table = nullptr;
+        }
+    }
+
+    void World::nameOf( const int relic, const bool article, char * const to, const uint32_t room )
+    {
+        Table t( *_store, RELICS );
+        to[0] = 0;
+        for ( int i = -2; t.row(); ++i )
+            if ( i == relic ) {
+                copy( to, room, t.cell( article ? 3 : 2 ) );
+                return spellless( to, room );
+            }
+    }
+
+    void World::put( const char * const what, const char * const by )
+    {
+        change( say->text, sizeof say->text, what, by );
+        change( say->left, sizeof say->left, what, by );
+        change( say->right, sizeof say->right, what, by );
+    }
+    void World::put( const int32_t n, const int material )
+    {
+        char s[40];
+        snprintf( s, sizeof s, "%ld %s", static_cast<long>( n ), _word[material] );
+        put( "%material", s );
+        put( "%material_name", _word[material] );
+    }
+
+    void World::tells( const char * const key )
+    {
+        const Place & p = _map->place[_at];
+        say->kind = Say::TELLS;
+        words( p, key, say->text, sizeof say->text );
+        put( "%object_name", say->title );
+    }
+
+    void World::icon( const Say::Set set, const uint32_t layer, const char * const caption )
+    {
+        if ( say->icons == sizeof say->icon / sizeof *say->icon )
+            return;
+        Say::Icon & i = say->icon[say->icons++];
+        i.set = set;
+        i.name = layer;
+        snprintf( i.words, sizeof i.words, "%s", caption );
+    }
+    void World::iconOf( const int material, const int32_t n, const bool daily )
+    {
+        static const char * const LAYER[MATERIALS] = { "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems" };
+        char s[56];
+        snprintf( s, sizeof s, daily ? "+%ld %s/%s" : "%ld %s", static_cast<long>( n ), _word[material], _word[DAY] );
+        icon( Say::MATERIAL, hashed( LAYER[material] ), s );
+    }
+    void World::iconOf( const char * const stat, const int32_t n, const int word, const char * const whose )
+    {
+        char s[56];
+        snprintf( s, sizeof s, "%s%s%+ld %s", whose ? whose : "", whose ? ": " : "", static_cast<long>( n ), _word[word] );
+        icon( word == LUCK || word == MORALE ? Say::LUCK : Say::STAT, hashed( stat ), s );
+    }
+
+    /* an artifact is the army's: nobody wears it yet */
+    void World::give( const int relic )
+    {
+        const Pair p{ static_cast<uint16_t>( chosen ), static_cast<uint16_t>( relic ) };
+        if ( !more( _gift, _gifts, p ) )
+            return;
+        char name[56];
+        nameOf( relic, false, name, sizeof name );
+        icon( static_cast<Say::Set>( _relic[relic].set ), _relic[relic].word, name );
+        put( "%artifact_name", name );
+        nameOf( relic, true, name, sizeof name );
+        put( "%an_artifact", name );
+    }
+
+    /* ---- the heroes ---- */
+    int World::heroesOf( const Army & a, uint16_t ( &who )[STACKS] ) const
+    {
+        int n = 0;
+        for ( const Stack & s : a.stack )
+            if ( s.what != NONE && s.what & HERO )
+                who[n++] = s.what & static_cast<uint16_t>( ~HERO );
+        return n;
+    }
+    void World::namesOf( const uint16_t * const who, const int n, char * const to, const uint32_t room ) const
+    {
+        uint32_t at = 0;
+        to[0] = 0;
+        for ( int i = 0; i < n && at < room; ++i ) {
+            const char * const name = _map->hero[who[i]].name;
+            const int k = snprintf( to + at, room - at, "%s%s%s%s", !i ? "" : i + 1 < n ? ", " : " ", i && i + 1 == n ? _word[AND] : "", i && i + 1 == n ? " " : "", name[0] ? name : "a hero" );
+            at += static_cast<uint32_t>( std::max( k, 0 ) );
+        }
+    }
+    bool World::visited( const int hero, const bool now )
+    {
+        for ( uint32_t i = 0; i < _visits; ++i )
+            if ( _visit[i].a == _at && _visit[i].b == hero )
+                return true;
+        if ( now )
+            more( _visit, _visits, Pair{ static_cast<uint16_t>( _at ), static_cast<uint16_t>( hero ) } );
+        return false;
+    }
+    void World::learn( const int hero, const uint32_t experience )
+    {
+        Deeds & d = _deeds[hero];
+        d.experience += experience;
+        const int before = d.level;
+        while ( d.level < 60 && d.experience >= needs( d.level + 1 ) )
+            ++d.level;
+        char whose[40];
+        const char * const name = _map->hero[hero].name;
+        if ( d.level > before )
+            snprintf( whose, sizeof whose, "%s (%d)", name[0] ? name : "a hero", d.level );
+        else
+            snprintf( whose, sizeof whose, "%s", name[0] ? name : "a hero" );
+        iconOf( "experience", static_cast<int32_t>( experience ), EXPERIENCE, whose );
+    }
+
+    /* what holds till the next battle; the text is of whether it does anything now */
+    void World::bless( const int slot, const int luck, const int morale )
+    {
+        March & m = _march[chosen];
+        if ( m.blessed >> slot & 1 )
+            return tells( "empty" );
+        m.blessed = static_cast<uint16_t>( m.blessed | 1 << slot );
+        m.luck = static_cast<int8_t>( std::min( m.luck + luck, 10 ) );
+        m.morale = static_cast<int8_t>( std::min( m.morale + morale, 10 ) );
+        tells( "initial" );
+        char layer[16];
+        snprintf( layer, sizeof layer, "%d luck", luck );
+        if ( luck )
+            iconOf( layer, luck, LUCK );
+        snprintf( layer, sizeof layer, "%d morale", morale );
+        if ( morale )
+            iconOf( layer, morale, MORALE );
+    }
+
+    void World::gem( const int hero )
+    {
+        const int is = among( _map->place[_at].sort, GEM );
+        Deeds & d = _deeds[hero];
+        tells( "initial" );
+        switch ( is ) {
+        case 0:
+            d.more = static_cast<int16_t>( d.more + 6 );
+            d.points = static_cast<int16_t>( d.points + 6 );
+            iconOf( "spell_points", 6, POINTS );
+            break;
+        case 1:
+            d.defence = static_cast<int8_t>( std::min( d.defence + 6, 120 ) );
+            iconOf( "melee_defense", 6, DEFENCE );
+            break;
+        case 2:
+            d.attack = static_cast<int8_t>( std::min( d.attack + 6, 120 ) );
+            iconOf( "damage", 6, DAMAGE );
+            break;
+        default:
+            d.speed = static_cast<int8_t>( std::min( d.speed + 2, 120 ) );
+            iconOf( "speed", 2, QUICK );
+        }
+        take( _map->thing[_map->place[_at].thing] );
+    }
+
+    void World::learnOfTree( const int hero )
+    {
+        const int material = _state[_at].kind, cost = material == GOLD ? TREE_GOLD : TREE_GEMS;
+        if ( funds[me][material] < cost )
+            return;
+        gain( me, material, -cost );
+        visited( hero, true );
+        tells( "paid" );
+        put( cost, material );
+        const Deeds & d = _deeds[hero];
+        learn( hero, needs( d.level + 1 ) - d.experience );
+    }
+
+    /* ---- from one place to another ---- */
+    /* where one stands who comes out of it: beside an entry, as near to the object's corner that is seen as there is room */
+    bool World::exitOf( const Thing & t, const bool sea, Spot & to ) const
+    {
+        const Head * const h = _view->headOf( t );
+        int best = -1;
+        for ( int r = t.row - 1; h && r <= t.row + h->rows; ++r )
+            for ( int c = t.column - 1; c <= t.column + h->columns; ++c ) {
+                const Spot s{ static_cast<int16_t>( r ), static_cast<int16_t>( c ), t.level, false };
+                if ( !_ways.there( s ) || _ways.sea( s ) != sea || _ways.held( s ) != Ways::FREE || _ways.enters( s ) || r + c <= best )
+                    continue;
+                for ( int d = 0; d < DIRECTIONS; ++d ) {
+                    const Spot in{ static_cast<int16_t>( r + ROW_BY[d] ), static_cast<int16_t>( c + COLUMN_BY[d] ), t.level, false };
+                    if ( Ways::enters( t, *h, in ) && _ways.entry( s, d ) ) {
+                        best = r + c;
+                        to = s;
+                    }
+                }
+            }
+        return best >= 0;
+    }
+
+    void World::jump( const uint32_t place )
+    {
+        Army & a = _army[chosen];
+        Spot to{};
+        if ( !exitOf( _map->thing[_map->place[place].thing], a.boat != 255, to ) )
+            return tells( "denied_no_room" );
+        _ways.hold( a.at, Ways::FREE );
+        const uint8_t level = a.at.level;
+        a.at = to;
+        _ways.hold( to, heldBy( a ) );
+        _ways.guard( level );
+        _ways.guard( to.level );
+        stand( chosen );
+        jumped = true;
+        if ( KIND[_map->place[_at].kind].is == IS_WHIRLPOOL )
+            whirl( a );
+        say->kind = Say::NOTHING;
+    }
+
+    /* a tenth of all creatures are lost, but not the last one */
+    void World::whirl( Army & a )
+    {
+        uint16_t who[STACKS];
+        bool some = heroesOf( a, who ) > 0;
+        for ( const Stack & s : a.stack )
+            some = some || ( s.what != NONE && s.many > 1 );
+        for ( Stack & s : a.stack )
+            if ( s.what != NONE && !( s.what & HERO ) ) {
+                const int lost = ( s.many + 9 ) / 10;
+                if ( lost < s.many )
+                    s.many = static_cast<uint16_t>( s.many - lost );
+                else if ( some )
+                    s = { NONE, 0 };
+                else
+                    some = true;
+            }
+    }
+
+    /* ---- the visit ---- */
+    void World::visit()
+    {
+        say->kind = Say::NOTHING;
+        say->icons = say->rows = 0;
+        say->poor = false;
+        say->title[0] = say->text[0] = say->left[0] = say->right[0] = 0;
+        jumped = false;
+        const Thing * const on = thingAt( entered );
+        const Place * const at = on ? _map->placeOf( *on ) : nullptr;
+        if ( !at || chosen < 0 )
+            return;
+        _at = static_cast<int>( at - _map->place );
+        const Place & p = *at;
+        Thing & t = _map->thing[p.thing];
+        State & s = _state[_at];
+        Army & a = _army[chosen];
+        const Head * const h = _view->headOf( t );
+        say->x = static_cast<int16_t>( _map->x( t.row, t.column ) + ( h ? ( h->ix0 + h->ix1 ) / 2 : 0 ) );
+        say->y = static_cast<int16_t>( _map->y( t.row, t.column ) - _view->highOf( t ) + ( h ? h->y0 : 0 ) );
+        say->level = t.level;
+        const Is is = KIND[p.kind].is;
+        if ( is == IS_PILE ) { /* no window for them */
+            gain( me, s.kind, s.many );
+            say->kind = Say::RISES;
+            snprintf( say->text, sizeof say->text, "+%d %s", s.many, _word[s.kind] );
+            return take( t );
+        }
+        Table texts( *_store, TEXTS );
+        _table = &texts;
+        nameOf( t, say->title, sizeof say->title );
+        uint16_t who[STACKS];
+        const int heroes = heroesOf( a, who );
+        char names[160];
+        const auto note = [this]( const char * const s ) {
+            say->kind = Say::NOTE;
+            snprintf( say->text, sizeof say->text, "%s: %s", say->title, s );
+        };
+        /* of those who have not been here, each once */
+        const auto once = [&]( const auto & does ) {
+            uint16_t anew[STACKS];
+            int n = 0;
+            for ( int i = 0; i < heroes; ++i )
+                if ( !visited( who[i], true ) )
+                    anew[n++] = who[i];
+            tells( !heroes ? "no_heroes" : !n ? "visited" : n == 1 ? "one_hero" : "several_heroes" );
+            namesOf( anew, n, names, sizeof names );
+            put( n > 1 ? "%hero_names" : "%hero_name", names );
+            put( n > 1 ? "%Hero_names" : "%Hero_name", names );
+            for ( const char * const word : { "%he", "%his", "%him", "%He", "%His" } ) {
+                const bool man = n && _map->hero[anew[0]].man == 1;
+                put( word, !strcmp( word, "%he" ) ? man ? "he" : "she" : !strcmp( word, "%his" ) ? man ? "his" : "her" : !strcmp( word, "%him" ) ? man ? "him" : "her" : !strcmp( word, "%He" ) ? man ? "He" : "She" : man ? "His" : "Her" );
+            }
+            for ( int i = 0; i < n; ++i )
+                does( anew[i] );
+        };
+        /* it is the player's now, or was before; false: that is all */
+        const auto claims = [&]() {
+            if ( t.owner == me )
+                return true;
+            if ( p.guarded ) {
+                note( "guarded; there are no battles yet" );
+                return false;
+            }
+            if ( !heroes ) {
+                tells( "no_heroes" );
+                return false;
+            }
+            t.owner = static_cast<uint8_t>( me );
+            flags();
+            return true;
+        };
+        /* the other ends, of its own colour: chosen when there are several */
+        const auto goes = [&]( const Is to ) {
+            const bool sea = a.boat != 255;
+            Spot out;
+            int n = 0, open = 0;
+            for ( int turn = 0; turn < 2 && !open; ++turn )
+                for ( uint32_t i = 0; i < _map->places; ++i ) {
+                    const Place & o = _map->place[i];
+                    if ( static_cast<int>( i ) == _at || KIND[o.kind].is != to || ( to != IS_WHIRLPOOL && o.sort != p.sort ) )
+                        continue;
+                    n += !turn;
+                    if ( !turn && !exitOf( _map->thing[o.thing], sea, out ) )
+                        continue;
+                    if ( say->rows == sizeof say->row / sizeof *say->row )
+                        break;
+                    if ( turn && open )
+                        break;
+                    ++open;
+                    say->of[say->rows] = static_cast<int16_t>( i );
+                    snprintf( say->row[say->rows], sizeof *say->row, "%.40s %d", say->title, say->rows + 1 );
+                    if ( o.text )
+                        snprintf( say->row[say->rows], sizeof *say->row, "%s", _map->text + o.text );
+                    ++say->rows;
+                }
+            if ( !n )
+                return tells( "denied" );
+            if ( to == IS_WHIRLPOOL || say->rows < 2 )
+                return jump( static_cast<uint32_t>( say->of[to == IS_WHIRLPOOL ? chance( say->rows ) : 0] ) );
+            tells( "initial" );
+            say->kind = Say::CHOOSES;
+        };
+        March & m = _march[chosen];
+
+        switch ( is ) {
+        case IS_CAMPFIRE:
+        case IS_FLOTSAM: {
+            tells( "initial" );
+            char list[96];
+            snprintf( list, sizeof list, "%d %s %s %d %s", s.what[0], _word[GOLD], _word[AND], s.many, _word[s.kind] );
+            if ( !s.what[0] )
+                snprintf( list, sizeof list, "%d %s", s.many, _word[s.kind] );
+            put( "%material_list", list );
+            if ( s.what[0] )
+                iconOf( GOLD, s.what[0] );
+            iconOf( s.kind, s.many );
+            gain( me, GOLD, s.what[0] );
+            gain( me, s.kind, s.many );
+            take( t );
+            break;
+        }
+        case IS_TREASURE:
+            if ( const int k = among( p.sort, CHESTS ); s.many ) {
+                if ( k == 2 && heroes ) {
+                    tells( "initial" );
+                    say->kind = Say::CHEST;
+                    words( p, "gold", say->left, sizeof say->left );
+                    words( p, "experience", say->right, sizeof say->right );
+                    put( s.many, GOLD );
+                    snprintf( names, sizeof names, "%d", s.many - LESS );
+                    put( "%experience", names );
+                    break;
+                }
+                tells( k == 2 ? "creature_gold" : "gold" );
+                put( s.many, GOLD );
+                iconOf( GOLD, s.many );
+                gain( me, GOLD, s.many );
+            }
+            else {
+                tells( k < 2 ? "initial" : "artifact" );
+                if ( s.what[0] != NONE )
+                    give( s.what[0] );
+            }
+            take( t );
+            break;
+        case IS_CORPSE:
+        case IS_SURVIVOR:
+            tells( "initial" );
+            if ( s.what[0] != NONE )
+                give( s.what[0] );
+            take( t );
+            break;
+        case IS_WAGON: {
+            tells( "initial" );
+            names[0] = 0;
+            size_t n = 0;
+            for ( int i = 0; i < 3; ++i )
+                if ( s.what[i] != NONE ) {
+                    give( s.what[i] );
+                    const bool last = i == 2 || s.what[i + 1] == NONE;
+                    n += static_cast<size_t>( snprintf( names + n, sizeof names - n, "%s%s%s%s", !i ? "" : last ? " " : ", ", i && last ? _word[AND] : "", i && last ? " " : "", say->icons ? say->icon[say->icons - 1].words : "" ) );
+                    n = std::min( n, sizeof names - 1 );
+                }
+            put( "%artifact_list", names );
+            take( t );
+            break;
+        }
+        case IS_ARTIFACT:
+        case IS_ANY_ARTIFACT:
+        case IS_ANY_POTION:
+            say->kind = Say::TELLS;
+            if ( s.what[0] != NONE ) {
+                Table relic( *_store, RELICS );
+                for ( int i = -2; relic.row(); ++i )
+                    if ( i == s.what[0] )
+                        copy( say->text, sizeof say->text, relic.cell( 8 ) );
+            }
+            if ( s.what[0] != NONE )
+                give( s.what[0] );
+            take( t );
+            break;
+        case IS_GEM:
+            if ( heroes == 1 ) {
+                gem( who[0] );
+                break;
+            }
+            tells( heroes ? "help" : "no heroes" );
+            say->kind = heroes ? Say::CHOOSES : Say::ASKS;
+            for ( int i = 0; i < heroes; ++i ) {
+                say->of[i] = static_cast<int16_t>( who[i] );
+                namesOf( who + i, 1, say->row[i], sizeof say->row[i] );
+                ++say->rows;
+            }
+            break;
+        case IS_SIGN:
+        case IS_BOTTLE:
+            say->kind = Say::TELLS;
+            snprintf( say->text, sizeof say->text, "%s", p.text ? _map->text + p.text : "" );
+            if ( is == IS_BOTTLE )
+                take( t );
+            break;
+        case IS_MINE:
+            if ( const bool mine = t.owner == me; claims() ) {
+                tells( mine ? "help" : "initial" );
+                put( s.many, s.kind );
+                iconOf( s.kind, s.many, true );
+            }
+            break;
+        case IS_DWELLING:
+        case IS_ANY_DWELLING:
+            if ( claims() ) {
+                snprintf( names, sizeof names, "%d %s; nobody can be hired yet", s.many, s.what[0] != NONE ? _creature[s.what[0]].name : "" );
+                note( names );
+            }
+            break;
+        case IS_WINDMILL:
+        case IS_WEEKLY:
+            if ( claims() ) {
+                const int material = s.many ? s.kind : int( GOLD ), n = s.many ? s.many : 500;
+                tells( s.left ? "empty" : "initial" );
+                put( n, material );
+                put( "%material_name", _word[s.kind] );
+                if ( !s.left ) {
+                    iconOf( material, n );
+                    gain( me, material, n );
+                    weekly( s, is == IS_WINDMILL );
+                    s.left = WEEK;
+                }
+            }
+            break;
+        case IS_BOOSTER:
+        case IS_LODGE: {
+            const int k = std::max( among( p.sort, is == IS_BOOSTER ? BOOSTERS : LODGES ), 0 ), slot = is == IS_BOOSTER ? k : 4 + k;
+            if ( m.left[slot] ) {
+                tells( "empty" );
+                break;
+            }
+            m.left[slot] = is == IS_BOOSTER ? DAYS[k] : static_cast<uint8_t>( WEEK );
+            tells( "initial" );
+            if ( is == IS_BOOSTER ) {
+                a.left += FASTER[k];
+                iconOf( "movement", FASTER[k] / 100, MOVEMENT );
+            }
+            break;
+        }
+        case IS_FOUNTAIN: {
+            const int k = among( p.sort, FOUNTAINS );
+            if ( k > 3 ) {
+                bless( k == 4 ? FORTUNE : YOUTH, k == 4, k == 5 );
+                break;
+            }
+            static const uint8_t GIVES[4] = { STRENGTH, SPEED, VIGOR, STRENGTH | VIGOR };
+            const uint8_t gives = GIVES[std::max( k, 0 )];
+            bool anew = false;
+            for ( int i = 0; i < heroes; ++i ) {
+                anew = anew || ( _deeds[who[i]].spells & gives ) != gives;
+                _deeds[who[i]].spells |= gives;
+            }
+            tells( !heroes ? "no_heroes" : anew ? "initial" : "empty" );
+            if ( anew && gives & STRENGTH )
+                iconOf( "damage", 20, DAMAGE );
+            if ( anew && gives & SPEED )
+                iconOf( "speed", 2, QUICK );
+            if ( anew && gives & VIGOR )
+                iconOf( "hit_points", 20, HEALTH );
+            for ( int i = 0; i < say->icons; ++i ) /* per cent */
+                if ( char * const c = strstr( say->icon[i].words, "20 " ) ) {
+                    memmove( c + 3, c + 2, strlen( c + 2 ) + 1 );
+                    c[2] = '%';
+                }
+            break;
+        }
+        case IS_LUCKY:
+            for ( int i = 0; i < 8; ++i )
+                if ( !strcmp( LUCKY[i].word, KIND[p.kind].word ) )
+                    bless( i, i == 7 ? s.kind : LUCKY[i].luck, i == 7 ? !s.kind : LUCKY[i].morale );
+            break;
+        case IS_TEMPLE:
+        case IS_ANY_TEMPLE: {
+            const int of = std::max( among( p.sort, TEMPLES ), 0 );
+            int most = 0;
+            for ( const Stack & k : a.stack ) {
+                if ( k.what == NONE )
+                    continue;
+                const int is_ = k.what & HERO ? alignmentOf( k.what & ~HERO ) : _creature[k.what].alignment;
+                const int far = ( is_ - of + 5 ) % 5;
+                most = std::max( most, is_ >= 5 ? 0 : !far ? 2 : far == 1 || far == 4 ? 1 : 0 );
+            }
+            if ( most )
+                bless( PRAYED + of, 0, most );
+            const bool did = say->icons;
+            const int keep = say->icons;
+            tells( !most ? "pray.negative" : did ? "pray.positive" : "pray.empty" );
+            say->icons = static_cast<uint8_t>( keep );
+            break;
+        }
+        case IS_MANA: {
+            const int k = among( p.sort, WELLS );
+            const bool vortex = k == 5;
+            bool some = false;
+            for ( int i = 0; i < heroes && !( vortex && s.left ); ++i ) {
+                Deeds & d = _deeds[who[i]];
+                const int most = 10 + d.more, to = vortex ? most * 2 : most * FILLS[std::clamp( k, 0, 4 )] / 100;
+                if ( d.points >= to )
+                    continue;
+                namesOf( who + i, 1, names, sizeof names );
+                names[30] = 0;
+                iconOf( "spell_points", to - d.points, POINTS, names );
+                d.points = static_cast<int16_t>( to );
+                some = true;
+            }
+            const int keep = say->icons;
+            tells( vortex && s.left ? "help_empty" : !heroes ? "no_heroes" : some ? "initial" : vortex ? "empty" : "full" );
+            say->icons = static_cast<uint8_t>( keep );
+            if ( vortex && some )
+                s.left = WEEK;
+            break;
+        }
+        case IS_ARENA:
+            once( [this]( const int hero ) {
+                _deeds[hero].defence = static_cast<int8_t>( std::min( _deeds[hero].defence + 3, 120 ) );
+                iconOf( "melee_defense", 3, DEFENCE, _map->hero[hero].name );
+            } );
+            break;
+        case IS_TRAINING:
+            once( [this]( const int hero ) {
+                _deeds[hero].attack = static_cast<int8_t>( std::min( _deeds[hero].attack + 3, 120 ) );
+                iconOf( "damage", 3, DAMAGE, _map->hero[hero].name );
+            } );
+            break;
+        case IS_STONE:
+            once( [this]( const int hero ) { learn( hero, 1000 ); } );
+            break;
+        case IS_SPRING:
+            once( [this]( const int hero ) {
+                _deeds[hero].more = static_cast<int16_t>( _deeds[hero].more + 3 );
+                _deeds[hero].points = static_cast<int16_t>( _deeds[hero].points + 3 );
+                iconOf( "spell_points", 3, POINTS, _map->hero[hero].name );
+            } );
+            break;
+        case IS_TREE: {
+            const int cost = s.kind == GOLD ? TREE_GOLD : TREE_GEMS;
+            for ( int i = 0; i < heroes; ++i )
+                if ( !visited( who[i], false ) ) {
+                    say->of[say->rows] = static_cast<int16_t>( who[i] );
+                    namesOf( who + i, 1, say->row[say->rows], sizeof say->row[0] );
+                    ++say->rows;
+                }
+            if ( !say->rows ) {
+                tells( heroes ? "empty" : "no_heroes" );
+                break;
+            }
+            tells( "initial" );
+            put( cost, s.kind );
+            iconOf( s.kind, cost );
+            say->kind = say->rows > 1 && funds[me][s.kind] >= cost ? Say::CHOOSES : Say::ASKS;
+            say->poor = funds[me][s.kind] < cost;
+            break;
+        }
+        case IS_PORTAL:
+            goes( IS_PORTAL );
+            break;
+        case IS_ONE_WAY:
+            goes( IS_EXIT );
+            break;
+        case IS_WHIRLPOOL:
+            goes( IS_WHIRLPOOL );
+            break;
+        case IS_EXIT:
+            tells( "initial" );
+            break;
+        case IS_TUNNEL:
+            if ( s.what[0] == NONE )
+                tells( "denied" );
+            else
+                jump( s.what[0] );
+            break;
+        case IS_TENT:
+            if ( const int k = among( p.sort, KEYS ); k >= 0 ) {
+                const bool had = _keys[me] >> k & 1;
+                _keys[me] = static_cast<uint8_t>( _keys[me] | 1 << k );
+                tells( had ? "empty" : "initial" );
+                for ( uint32_t i = 0; i < _map->places && !had; ++i ) { /* the gates of its colour stand open */
+                    Thing & g = _map->thing[_map->place[i].thing];
+                    if ( KIND[_map->place[i].kind].is != IS_GATE || _map->place[i].sort != p.sort || g.kind >= A_WAY )
+                        continue;
+                    g.kind = A_WAY;
+                    if ( const Head * const head = _view->headOf( g ) )
+                        _ways.renew( g, *head, *_view );
+                }
+            }
+            break;
+        case IS_GATE:
+        case IS_GUARD: {
+            const int k = among( p.sort, KEYS );
+            const bool has = k >= 0 && _keys[me] >> k & 1;
+            tells( has ? "accepted" : "denied" );
+            say->kind = has && is == IS_GUARD ? Say::ASKS : Say::TELLS;
+            Place tent = p;
+            tent.kind = kindOf( { "keymaster_tent", 14 } );
+            words( tent, "name", names, sizeof names );
+            put( "%keymaster_tent_name", names );
+            break;
+        }
+        case IS_CHAIN:
+        case IS_NOTHING:
+            break;
+        default:
+            note( "nothing happens here yet" );
+        }
+        _table = nullptr;
+    }
+
+    void World::answer( const int choice )
+    {
+        const Say::Kind was = say->kind;
+        const int of = choice > 0 && choice <= say->rows ? say->of[choice - 1] : -1;
+        say->kind = Say::NOTHING;
+        say->icons = say->rows = 0;
+        say->poor = false;
+        jumped = false;
+        if ( was < Say::ASKS || _at < 0 || chosen < 0 )
+            return;
+        Table texts( *_store, TEXTS );
+        _table = &texts;
+        const Place & p = _map->place[_at];
+        Thing & t = _map->thing[p.thing];
+        const State & s = _state[_at];
+        switch ( KIND[p.kind].is ) {
+        case IS_TREASURE:
+            if ( choice > 0 ) { /* shared among the heroes */
+                uint16_t who[STACKS];
+                const int n = heroesOf( _army[chosen], who );
+                tells( "experience" );
+                char more_[16];
+                snprintf( more_, sizeof more_, "%d", s.many - LESS );
+                put( "%experience", more_ );
+                for ( int i = 0; i < n; ++i )
+                    learn( who[i], static_cast<uint32_t>( s.many - LESS ) / n );
+            }
+            else {
+                gain( me, GOLD, s.many );
+                say->kind = Say::RISES;
+                snprintf( say->text, sizeof say->text, "+%d %s", s.many, _word[GOLD] );
+            }
+            take( t );
+            break;
+        case IS_GEM:
+            if ( of >= 0 )
+                gem( of );
+            else if ( choice > 0 )
+                take( t );
+            break;
+        case IS_TREE:
+            if ( of >= 0 )
+                learnOfTree( of );
+            break;
+        case IS_PORTAL:
+        case IS_ONE_WAY:
+            if ( of >= 0 )
+                jump( static_cast<uint32_t>( of ) );
+            break;
+        case IS_GUARD:
+            if ( choice > 0 ) { /* and every chain that touches it, or one that does */
+                const auto near = [this]( const Thing & a, const Thing & b ) {
+                    const Head *const g = _view->headOf( a ), *const h = _view->headOf( b );
+                    if ( !g || !h || a.level != b.level )
+                        return false;
+                    const int r = std::max( b.row - a.row - g->rows, a.row - b.row - h->rows ), c = std::max( b.column - a.column - g->columns, a.column - b.column - h->columns );
+                    return r <= 0 && c <= 0 && ( r < 0 || c < 0 );
+                };
+                uint16_t * const list = static_cast<uint16_t *>( bigAlloc( _map->places * sizeof( uint16_t ) ) );
+                uint32_t n = 0;
+                if ( list )
+                    list[n++] = static_cast<uint16_t>( _at );
+                for ( uint32_t k = 0; k < n; ++k )
+                    for ( uint32_t i = 0; i < _map->places; ++i )
+                        if ( KIND[_map->place[i].kind].is == IS_CHAIN && std::find( list, list + n, i ) == list + n && near( _map->thing[_map->place[list[k]].thing], _map->thing[_map->place[i].thing] ) )
+                            list[n++] = static_cast<uint16_t>( i );
+                for ( uint32_t k = 0; k < n; ++k )
+                    take( _map->thing[_map->place[list[k]].thing] );
+                bigFree( list );
+            }
+            break;
+        default:
+            break;
+        }
+        _table = nullptr;
+    }
+}

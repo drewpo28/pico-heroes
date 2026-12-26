@@ -82,21 +82,6 @@ namespace h4
                     return static_cast<uint8_t>( a );
             return TOWNS;
         }
-        /* one more at the end; the room grows by itself */
-        template <class T> bool more( T *& list, uint32_t & n, const T & what )
-        {
-            if ( !( n & ( n - 1 ) ) ) {
-                T * const to = static_cast<T *>( bigAlloc( ( n ? n * 2 : 1 ) * sizeof( T ) ) );
-                if ( !to )
-                    return false;
-                if ( n )
-                    memcpy( to, list, n * sizeof( T ) );
-                bigFree( list );
-                list = to;
-            }
-            list[n++] = what;
-            return true;
-        }
 
         const Grammar ACTIONS[] = { { "seq", "L" }, { "if", "BXX" }, { "text", "sl" }, { "give_creature", "122" }, { "take_creature", "122" }, { "inc_exp", "14" }, { "inc_level", "11" }, { "win", "1" }, { "lose", "1" },
                                     { "set_num", "sN" }, { "set_bool", "sB" }, { "gosub", "s" }, { "detonate", "s" }, { "give_material", "1m" }, { "take_material", "1m" }, { "give_artifact", "1A" }, { "rem_artifact", "1A" },
@@ -348,8 +333,11 @@ namespace h4
             }
             void garrison()
             {
-                if ( flag() )
+                guarded = flag();
+                if ( guarded ) {
                     stacks();
+                    guarded = std::any_of( band.stack, band.stack + STACKS, []( const Stack & s ) { return s.what != NONE; } );
+                }
             }
             void army( Thing & t )
             {
@@ -387,6 +375,8 @@ namespace h4
             }
 
             uint8_t linked = TOWNS; /* the alignment, TOWNS: any */
+            bool guarded = false;
+            Word text = { nullptr, 0 };
             void link()
             {
                 version( 0, "a link" );
@@ -480,7 +470,7 @@ namespace h4
                         link();
                     return;
                 case NAMED:
-                    word( b );
+                    text = word( b );
                     return;
                 case GARRISON:
                     t.owner = static_cast<uint8_t>( b.u8() );
@@ -821,8 +811,25 @@ namespace h4
                     t.kind = RAMP;
                 if ( t.kind == MONSTER )
                     r.band.level = static_cast<uint8_t>( more.n && more.s[more.n - 1] >= '1' && more.s[more.n - 1] <= '4' ? more.s[more.n - 1] - '0' : 0 );
+                r.linked = TOWNS;
+                r.guarded = false;
+                r.text = { nullptr, 0 };
                 if ( b.ok )
                     r.object( static_cast<Kind>( t.kind ), v, more.is( "scroll" ) || more.is( "parchment" ), t );
+                if ( const uint8_t kind = kindOf( is ); kind && b.ok ) {
+                    const char * const digit = std::find_if( more.s, more.s + more.n, []( const char c ) { return c >= '1' && c <= '9'; } );
+                    Place p{ i, Store::hash( more.s, more.n ), 0, kind, static_cast<uint8_t>( digit < more.s + more.n ? *digit - '0' : 0 ), r.linked, r.guarded };
+                    if ( r.text.n ) {
+                        if ( !texts && !h4::more( text, texts, '\0' ) )
+                            r.no( "no memory for texts" );
+                        p.text = texts;
+                        for ( uint32_t k = 0; k <= r.text.n && b.ok; ++k )
+                            if ( !h4::more( text, texts, k < r.text.n ? r.text.s[k] : '\0' ) )
+                                r.no( "no memory for texts" );
+                    }
+                    if ( b.ok && !h4::more( place, places, p ) )
+                        r.no( "no memory for places" );
+                }
                 if ( t.kind == ANY_TOWN && picture.n > 2 && !strncmp( picture.s + picture.n - 2, " r", 2 ) )
                     t.boat |= 4; /* it looks to the right */
                 const uint32_t h = Store::hash( ".h4d", 4, Store::hash( picture.s, picture.n, Store::hash( "adv_object.", 11 ) ) );
@@ -909,9 +916,16 @@ namespace h4
         return true;
     }
 
+    const Place * Map::placeOf( const Thing & t ) const
+    {
+        const uint32_t i = static_cast<uint32_t>( &t - thing );
+        const Place * const p = std::lower_bound( static_cast<const Place *>( place ), static_cast<const Place *>( place + places ), i, []( const Place & a, const uint32_t n ) { return a.thing < n; } );
+        return p < place + places && p->thing == i ? p : nullptr;
+    }
+
     void Map::close()
     {
-        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
+        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
                            static_cast<void *>( _height ) } )
             bigFree( p );
         *this = {};

@@ -2,10 +2,10 @@
  * pico-heroes - see h4.h: the armies on the map, their ways and the days.
  *
  * What there is so far: armies stand, walk with the costs of the ground and stop where an object, a ship or another army is. Nobody
- * fights and nothing is taken yet, and only one player moves.
+ * fights yet, and only one player moves. What stands on the map is in places.cpp.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-#include "h4.h"
+#include "table.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -22,59 +22,6 @@ namespace h4
         const char * const COLOUR[PLAYERS] = { "red", "blue", "green", "orange", "purple", "teal" };
         /* whose town each class of heroes is of: a small letter for those who live by magic. Classes of no town look like the first of theirs */
         constexpr char TRADES[] = "LlOoDdCcNnMLLlllooooooDDDDdddcCcccccNNNNnLLLLLLo";
-
-        /* a table of the game: rows of words */
-        class Table
-        {
-        public:
-            Table( const Store & s, const char * const name )
-                : _p( s.load( name, _size ) )
-                , _b( _p, _size )
-            {
-                rows = _p ? _b.u32() : 0;
-            }
-            ~Table()
-            {
-                bigFree( _p );
-            }
-            bool row() /* the next one */
-            {
-                if ( _done == rows || !_b.ok )
-                    return false;
-                ++_done;
-                _cells = _b.u16();
-                for ( uint32_t i = 0; i < _cells; ++i ) {
-                    const Word w = word( _b );
-                    if ( i < MOST )
-                        _cell[i] = w;
-                }
-                return _b.ok;
-            }
-            Word cell( const uint32_t i ) const
-            {
-                return i < _cells && i < MOST ? _cell[i] : Word{ "", 0 };
-            }
-            uint32_t number( const uint32_t i ) const
-            {
-                uint32_t n = 0;
-                const Word w = cell( i );
-                for ( uint32_t k = 0; k < w.n && w.s[k] >= '0' && w.s[k] <= '9'; ++k )
-                    n = n * 10 + w.s[k] - '0';
-                return n;
-            }
-            uint32_t rows;
-
-        private:
-            static constexpr uint32_t MOST = 26;
-            uint32_t _size = 0, _done = 0, _cells = 0;
-            uint8_t * _p;
-            Bytes _b;
-            Word _cell[MOST] = {};
-        };
-        void copy( char * const to, const size_t room, const Word & w )
-        {
-            snprintf( to, room, "%.*s", static_cast<int>( w.n ), w.s );
-        }
     }
 
     bool Army::empty() const
@@ -198,6 +145,11 @@ namespace h4
                     kind[p] = static_cast<int>( k );
         }
         towns( kind );
+        if ( !settle( s ) ) {
+            close();
+            lastError = "no memory for what there is on the map, or a table is missing";
+            return false;
+        }
         for ( uint32_t i = 0; i < m.things; ++i ) {
             Thing & t = m.thing[i];
             if ( t.kind != ARMY && t.kind != A_MONSTER )
@@ -252,10 +204,47 @@ namespace h4
             a.left = mostOf( a, a.boat != 255 );
             _army[_armies++] = a;
         }
+        christen( s ); /* whose class and sex are known by now */
+        _march = static_cast<March *>( bigAlloc( _armies * sizeof( March ) + 1 ) );
+        if ( !_march ) {
+            close();
+            lastError = "no memory for the armies";
+            return false;
+        }
+        memset( static_cast<void *>( _march ), 0, _armies * sizeof( March ) );
         me = 0;
         while ( me < PLAYERS - 1 && !( m.human >> me & 1 ) )
             ++me;
         return true;
+    }
+
+    /* heroes the map gives no name get one of the game's own, by their class and sex; nobody's twice while there are others */
+    void World::christen( const Store & s )
+    {
+        static const char * const CLASS[] = { "knight", "priest", "lord", "mage", "death_knight", "necromancer", "thief", "sorcerer", "archer", "druid", "barbarian" };
+        Table t( s, "table.heroes" );
+        uint8_t used[128] = {};
+        for ( uint32_t i = 0; i < _map->heroes; ++i ) {
+            Hero & h = _map->hero[i];
+            if ( h.name[0] || h.trade >= sizeof TRADES - 1 )
+                continue;
+            const char * const word = CLASS[strchr( TRADES, TRADES[h.trade] ) - TRADES]; /* the higher classes are called as the first of theirs */
+            uint32_t n = 0, is = 0, row = 0;
+            bool taken = true;
+            for ( t.again(); t.row() && row < sizeof used * 8; ++row ) {
+                const bool has = used[row / 8] >> row % 8 & 1;
+                if ( !t.cell( 3 ).is( word ) || !t.cell( 5 ).is( "x" ) || !t.cell( 2 ).is( h.man == 1 ? "male" : "female" ) || ( has && !taken ) )
+                    continue;
+                if ( taken && !has )
+                    taken = false, n = 0;
+                if ( chance( ++n ) )
+                    continue;
+                is = row;
+                snprintf( h.name, sizeof h.name, "%.*s", static_cast<int>( t.cell( 1 ).n ), t.cell( 1 ).s );
+            }
+            if ( n )
+                used[is / 8] = static_cast<uint8_t>( used[is / 8] | 1 << is % 8 );
+        }
     }
 
     /* the towns the map leaves open: of their owner's kind, or of any; the picture is that of their walls */
@@ -291,13 +280,26 @@ namespace h4
         for ( auto & colour : _arrow )
             for ( Head * h : colour )
                 bigFree( h );
-        for ( void * p : { static_cast<void *>( _army ), static_cast<void *>( _creature ), static_cast<void *>( _figure ), static_cast<void *>( _way ), static_cast<void *>( _ring ) } )
+        for ( void * p : { static_cast<void *>( _army ), static_cast<void *>( _creature ), static_cast<void *>( _figure ), static_cast<void *>( _way ), static_cast<void *>( _ring ), static_cast<void *>( say ),
+                           static_cast<void *>( _state ), static_cast<void *>( _deeds ), static_cast<void *>( _march ), static_cast<void *>( _relic ), static_cast<void *>( _visit ), static_cast<void *>( _gift ), static_cast<void *>( _word ) } )
             bigFree( p );
         _army = nullptr;
         _creature = nullptr;
         _figure = nullptr;
         _way = nullptr;
         _ring = nullptr;
+        say = nullptr;
+        _state = nullptr;
+        _deeds = nullptr;
+        _march = nullptr;
+        _relic = nullptr;
+        _visit = _gift = nullptr;
+        _word = nullptr;
+        _visits = _gifts = 0;
+        _relics = 0;
+        _at = -1;
+        jumped = false;
+        memset( _keys, 0, sizeof _keys );
         memset( _flag, 0, sizeof _flag );
         memset( _arrow, 0, sizeof _arrow );
         _armies = _creatures = _figures = _steps = _shown = 0;
@@ -377,6 +379,13 @@ namespace h4
         return ok ? _figures++ : -1;
     }
 
+    int World::alignmentOf( const int hero ) const
+    {
+        const Hero & h = _map->hero[hero];
+        const char k = TRADES[h.trade < sizeof TRADES - 1 ? h.trade : 0];
+        return static_cast<int>( strchr( "LODCNM", k >= 'a' ? k - 32 : k ) - "LODCNM" );
+    }
+
     int World::figure( const Army & a )
     {
         char name[48];
@@ -386,9 +395,7 @@ namespace h4
         else if ( s.what & HERO ) {
             const Hero & h = _map->hero[s.what & ~HERO];
             const char k = TRADES[h.trade < sizeof TRADES - 1 ? h.trade : 0];
-            const bool magic = k >= 'a';
-            const int town = static_cast<int>( strchr( "LODCNM", magic ? k - 32 : k ) - "LODCNM" );
-            snprintf( name, sizeof name, "hero.%s_%s_%s", TOWN_WORD[town], magic ? "magic" : "might", h.man ? "male" : "female" );
+            snprintf( name, sizeof name, "hero.%s_%s_%s", TOWN_WORD[alignmentOf( s.what & ~HERO )], k >= 'a' ? "magic" : "might", h.man ? "male" : "female" );
         }
         else
             snprintf( name, sizeof name, "%s", _creature[s.what].word );
@@ -419,7 +426,7 @@ namespace h4
     }
 
     /* an army is as fast as the slowest creatures; the heroes keep up with the fastest */
-    int World::mostOf( const Army & a, const bool ) const
+    int World::mostOf( const Army & a, const bool, const bool tomorrow ) const
     {
         const auto points = []( const int move ) { return std::min( 3000, move * 100 * 11 / 25 + 1200 ); };
         int slowest = 0;
@@ -430,7 +437,11 @@ namespace h4
                 slowest = some ? std::min( slowest, is ) : is;
                 some = true;
             }
-        return some ? slowest : a.empty() ? 0 : points( 24 );
+        int is = some ? slowest : a.empty() ? 0 : points( 24 );
+        for ( int i = 0; is && _march && i < 4; ++i ) /* and what the boosters give */
+            if ( _march[&a - _army].left[i] > ( tomorrow ? 1 : 0 ) )
+                is += FASTER[i];
+        return is;
     }
 
     /* ---- where they stand ---- */
@@ -486,7 +497,11 @@ namespace h4
     {
         _pack = &p;
         _view = &v;
-        if ( !_ways.open( *_map, v ) || !v.actors( 1 + ARROWS + _armies * 2 + FLAGS ) )
+        int flagged = 0; /* each has a place for its flag */
+        for ( uint32_t i = 0; i < _map->things; ++i )
+            if ( const Head * const h = v.headOf( _map->thing[i] ) )
+                flagged += h->flagged;
+        if ( !_ways.open( *_map, v ) || !v.actors( 1 + ARROWS + _armies * 2 + flagged ) )
             return false;
         char name[64];
         for ( int i = 0; i < PLAYERS; ++i )
@@ -522,18 +537,7 @@ namespace h4
         }
         for ( int l = 0; l < _map->levels; ++l )
             _ways.guard( l );
-        /* flags on what belongs to somebody */
-        int n = 1 + ARROWS + _armies * 2;
-        const int last = n + FLAGS;
-        for ( uint32_t i = 0; i < _map->things && n < last; ++i ) {
-            const Thing & t = _map->thing[i];
-            const Head * const h = v.headOf( t );
-            if ( !h || !h->flagged || t.owner >= PLAYERS || !_flag[t.owner] )
-                continue;
-            const int column = h->deep ? std::clamp( ( h->flagX >> 5 ) - h->first, 0, h->deep - 1 ) : 0;
-            v.put( n++, { _flag[t.owner], static_cast<int16_t>( _map->x( t.row, t.column ) + h->flagX ), static_cast<int16_t>( _map->y( t.row, t.column ) - v.highOf( t ) + h->flagY ),
-                          static_cast<int16_t>( std::min( h->deep ? h->depths()[column] - t.row - t.column : -t.row - t.column, 32766 ) ), 0, t.level, _flag[t.owner]->fps, NONE } );
-        }
+        flags();
         return p.sync();
     }
 
@@ -594,7 +598,10 @@ namespace h4
         if ( _walks || chosen < 0 )
             return false;
         const Army & a = _army[chosen];
-        const int most[2] = { mostOf( a, false ), mostOf( a, true ) }, left[2] = { a.left, a.left };
+        const int most[2] = { mostOf( a, false, true ), mostOf( a, true, true ) }, left[2] = { a.left, a.left };
+        _ways.easy = 0;
+        for ( int i = 0; i < 5; ++i )
+            _ways.easy |= _march[chosen].left[4 + i] ? 1u << EASIER[i] : 0;
         _steps = _ways.find( a.at, a.boat != 255, left, most, to, _way, WAY );
         arrows();
         return _steps > 0;
@@ -770,6 +777,7 @@ namespace h4
     {
         if ( _walks )
             return;
+        newDay();
         ++day;
         for ( int i = 0; i < _armies; ++i )
             _army[i].left = mostOf( _army[i], _army[i].boat != 255 );
@@ -810,7 +818,7 @@ namespace h4
         for ( uint32_t i = 0; _ways.enters( s ) && i < _map->things; ++i ) {
             const Thing & t = _map->thing[i];
             const Head * const h = t.level == s.level ? _view->headOf( t ) : nullptr;
-            if ( h && h->foot & TRIGGERS && s.row >= t.row && s.row < t.row + h->rows && s.column >= t.column && s.column < t.column + h->columns )
+            if ( h && Ways::enters( t, *h, s ) )
                 return &t;
         }
         return nullptr;

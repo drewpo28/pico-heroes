@@ -5,6 +5,7 @@
  * /pico-heroes/heroes4.bin.
  *   the mouse at the sides, the arrows or a pad: scroll
  *   a click on one's own army chooses it; then a click shows the way, a second one there sends it
+ *   what it comes to is taken or visited: a window of the game's tells about it (Enter, Esc or its buttons)
  *   H, space: the next army that can go; E: the end of the day; Esc: no army; a click on a town then: into it, Esc: back
  *   N, P the next map and the one before, U the level under, 1-6 the towns, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -46,8 +47,9 @@ namespace
     int mapNumber, row;
     char mapFile[300];
     char figure[2][54];
-    char note[54]; /* a line for some seconds: who is chosen, what day it is */
-    uint32_t noteTill;
+    char note[100], purse[100]; /* lines for some seconds: who is chosen, what day it is; what the player has */
+    uint32_t noteTill, purseTill;
+    h4::Notice notice;
     h4::Font font;
 
     /* ---- plain text: while something is loaded, and what was measured ---- */
@@ -125,6 +127,14 @@ namespace
         tell( "Day %d. %s: movement %ld of %d", world.day, name, static_cast<long>( a.left ), world.mostOf( a, a.boat != 255 ) );
     }
 
+    void tellPurse()
+    {
+        size_t n = 0;
+        for ( int i = 0; i < h4::MATERIALS; ++i )
+            n = std::min( sizeof purse - 1, n + snprintf( purse + n, sizeof purse - n, "%s%s %ld", i ? ", " : "", world.nameOf( static_cast<h4::Material>( i ) ), static_cast<long>( world.funds[world.me][i] ) ) );
+        purseTill = static_cast<uint32_t>( time_us_64() / 1000 ) + 6000;
+    }
+
     /* the army's picture is kept away from the sides */
     void follow( const int far )
     {
@@ -133,6 +143,52 @@ namespace
         const int x = b.empty() ? map.x( a.at.row, a.at.column ) : ( b.x0 + b.x1 ) / 2, y = b.empty() ? map.y( a.at.row, a.at.column ) : ( b.y0 + b.y1 ) / 2;
         const int px = SCREEN_W / 2 - far * 160, py = SCREEN_H / 2 - far * 120; /* 0: in the middle */
         show.go( std::clamp( show.x(), x - SCREEN_W + px, x - px ), std::clamp( show.y(), y - SCREEN_H + py, y - py ), a.at.level );
+    }
+
+    void paintOver( const h4::Box & b ) /* of the screen */
+    {
+        show.paint( b.moved( show.x(), show.y() ) );
+    }
+
+    /* what the game answers to a visit: a line, words over the place or a window */
+    void hear()
+    {
+        const h4::Say & s = *world.say;
+        if ( world.jumped )
+            follow( 0 );
+        if ( s.kind != h4::Say::NOTHING )
+            tellPurse();
+        if ( s.kind == h4::Say::NOTE )
+            tell( "%s", s.text );
+        else if ( s.kind == h4::Say::RISES )
+            show.rise( s.x, s.y, s.text );
+        else if ( s.kind != h4::Say::NOTHING ) {
+            const uint64_t t = time_us_64();
+            show.step( static_cast<uint32_t>( t / 1000 ), 0 ); /* what was taken is gone */
+            if ( !notice.open( pack, font, s, show.x(), show.y() ) ) {
+                tell( "%s", h4::lastError );
+                return world.answer( 0 );
+            }
+            const uint32_t opened = since( t );
+            show.over( &notice );
+            paintOver( notice.box() );
+            printf( "h4: a window: %lu ms, drawn after %lu ms, PSRAM free %u KB: %s\n", opened, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ), s.title );
+        }
+    }
+
+    void answer( const int choice )
+    {
+        if ( choice < 0 )
+            return;
+        const bool asked = world.say->kind >= h4::Say::ASKS;
+        const h4::Box b = notice.box();
+        notice.close();
+        show.over( nullptr );
+        paintOver( b );
+        if ( !asked )
+            return;
+        world.answer( choice );
+        hear();
     }
 
     void choose( const int army )
@@ -153,6 +209,7 @@ namespace
             return false;
         }
         view.count();
+        h4::Notice::count( pack, canvas );
         h3::paletteEnd( true );
         screenPointer( false );
         static const uint8_t black[256][3] = {};
@@ -165,6 +222,7 @@ namespace
     bool mapLoad()
     {
         town.close();
+        notice.close();
         view.close();
         world.close();
         map.close();
@@ -191,6 +249,7 @@ namespace
         ready = true;
         t = time_us_64();
         view.count();
+        h4::Notice::count( pack, canvas );
         h3::paletteEnd( true );
         const uint32_t colours = since( t );
         static const uint8_t black[256][3] = {};
@@ -314,6 +373,11 @@ namespace
 
     void key( const uint8_t k )
     {
+        if ( notice.is() ) {
+            if ( k == KEY_ENTER || k == KEY_ESC || k == KEY_SPACE )
+                answer( notice.key( k != KEY_ESC ) );
+            return;
+        }
         if ( ( k == KEY_N || k == KEY_P ) && !world.walking() )
             nextMap( k == KEY_N ? 1 : -1 );
         else if ( !ready )
@@ -328,6 +392,7 @@ namespace
             choose( world.nextArmy( world.chosen ) );
         else if ( k == KEY_E ) {
             world.endDay();
+            tellPurse();
             if ( world.chosen >= 0 )
                 tellArmy();
             else
@@ -368,6 +433,8 @@ int main()
         if ( data && !pack.open( file, store ) )
             say( "%s: %s", file, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
+            say( "%s", h4::lastError );
+        else if ( data && !h4::Notice::prepare( pack ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -420,6 +487,17 @@ int main()
                 last = time_us_64();
             }
         }
+        else if ( notice.is() ) { /* the map stands meanwhile */
+            h4::Box changed;
+            if ( notice.point( px, py, changed ) )
+                paintOver( changed );
+            if ( input.click ) {
+                const int choice = notice.click( px, py, changed );
+                if ( !changed.empty() )
+                    paintOver( changed );
+                answer( choice );
+            }
+        }
         else {
             const bool walks = world.walking();
             const h4::World::Event e = world.walk( clock );
@@ -438,7 +516,7 @@ int main()
                     tell( "%s: there are no battles yet", name );
                 }
                 else if ( e == h4::World::ENTERED )
-                    tell( "Nothing is taken or visited yet" );
+                    world.visit(), hear();
                 else
                     tellArmy();
             }
@@ -447,7 +525,7 @@ int main()
             const int dy = ( input.arrows & 8 || py >= SCREEN_H - 3 ? far : 0 ) - ( input.arrows & 4 || py < 3 ? far : 0 );
             show.go( show.x() + dx, show.y() + dy, show.level() );
             show.step( clock, dx || dy ? 2000 : 8000 );
-            if ( input.click && !world.walking() ) {
+            if ( input.click && !world.walking() && !notice.is() ) {
                 const int x = show.x() + px, y = show.y() + py;
                 int actor = -1;
                 const h4::Thing * const on = view.under( x, y, &actor );
@@ -475,8 +553,9 @@ int main()
                 }
             }
             show.say( 0, static_cast<int32_t>( noteTill - clock ) > 0 ? note : "" );
+            show.say( 1, static_cast<int32_t>( purseTill - clock ) > 0 ? purse : "" );
             for ( int i = 0; i < 2; ++i )
-                show.say( 1 + i, figures ? figure[i] : "" );
+                show.say( 2 + i, figures ? figure[i] : "" );
         }
         const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
         busy += us;

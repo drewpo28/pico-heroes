@@ -272,7 +272,7 @@ namespace h4
             }
         return w;
     }
-    void Font::draw( const Canvas & c, int x, const int y, const char * s, const uint16_t colour ) const
+    void Font::draw( const Canvas & c, int x, const int y, const char * s, const uint16_t colour, const uint16_t shade ) const
     {
         Shape l;
         for ( bool first = true; *s; ++s ) {
@@ -287,7 +287,7 @@ namespace h4
                         p = p == 1 ? 0x0F : p == 2 ? 0xF0 : p;
                     uint16_t & out = *c.at( i, j );
                     if ( p & 15 )
-                        out = mix( out, 0, p & 15 );
+                        out = mix( out, shade, p & 15 );
                     if ( p >> 4 )
                         out = mix( out, colour, p >> 4 );
                 }

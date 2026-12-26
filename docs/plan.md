@@ -715,5 +715,24 @@ and to the town's gate, the walk, the end of the day, into the town and back. A 
 15 ms, down 20, aslant 23, as before the armies; with the lines of figures (F) shown 28 to 35. 1.4 MB of PSRAM are free. A town takes 0.7 s, 6.9 s the first time,
 when its pictures are unpacked. NOT hw-tested: ships, the level under the ground with armies, the heaviest maps, the other boards.
 
-Simplified: nobody fights and nothing is taken yet, an army only stops there; one player moves, the others stand; heroes have no skills that make them faster; a hero
-looks as the class does; random artifacts, resources and dwellings still have the map maker's signs; a line of text in the corner stands for the game's panel.
+Simplified: nobody fights, an army only stops there; one player moves, the others stand; heroes have no skills that make them faster; a hero
+looks as the class does; a line of text in the corner stands for the game's panel.
+
+### Stage 3.2: what is taken and visited
+
+- `places.cpp`: the places of a map by the game's own words for them. Taken: piles, campfires, chests (gold or experience), sea chests, flotsam, corpses, survivors, wagons, artifacts, potions,
+  bottles, gems. Visited: mines, dwellings and mills (they get the player's flag and give every day or week), stables and lodges, fountains, luck and morale, temples, wells, arenas, training grounds,
+  learning stones, trees, portals, whirlpools, tunnels, keymasters' tents, their gates and guards. What the map leaves open is chosen at the start and has its real picture.
+- The words come from the player's own archives: `table.adventure object`, `table.artifacts`, `strings.text`; `table.heroes` names the heroes that the map gives no name (410 of 445 have none).
+- `notice.cpp`: the game's window, put together from its own parts at 4/5: title, sheet of paper, pictures with captions, buttons; the chest has its own. Enter, Esc or a click answer it.
+- The map keeps 512 KB free for it: on Diaspora, the largest map, there was no memory for a window.
+- Check: `h4map DATA MAP -visit SEED [FOLDER]` visits every place, compares each window with one drawn anew and saves one picture of each kind.
+
+On the PC with a limit of 7.75 MB: 105 maps, 0 wrong, about 28000 windows; 355 of 42504 places have no side to enter them from; seven maps under the sanitizers.
+SRAM: OL 93.5 %, M2 93.6, M1 97.0, DV 97.0, Z0 99.2.
+
+On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26 with A Land Without a King: a chest (the gold taken), the Sacred Fountain, into the town and back, the
+day's income. A window is on the screen after 0.23 s, 0.9 MB of PSRAM are free with it. NOT hw-tested: the other places, the heaviest maps, the other boards.
+
+Simplified: a guarded mine or dwelling only says so; banks, schools, shrines, teachers, shops, quests, prisons and the like say that nothing happens yet; scrolls and parchments have no
+spell; nobody can be hired; artifacts are kept and do nothing; the purse is that of the middle difficulty. Next: the fog and the game's own panel.

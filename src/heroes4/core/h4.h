@@ -10,6 +10,8 @@
 
 #include "../../heroes3/core/h3.h"
 
+#include <cstring>
+
 namespace h4
 {
     using h3::bigAlloc;
@@ -133,7 +135,7 @@ namespace h4
         uint16_t model;       /* of Map::model; for an army of Map::band */
         uint16_t many;        /* of monsters their Band; of a town its type, TOWNS: any */
     };
-    constexpr uint8_t ARMY = 255, GONE = 254, A_TOWN = 1, ANY_TOWN = 2, A_MONSTER = 18, A_SPAN = 24, A_RAMP = 25;
+    constexpr uint8_t ARMY = 255, GONE = 254, A_WAY = 253 /* a gate one may pass */, A_TOWN = 1, ANY_TOWN = 2, A_MONSTER = 18, A_SPAN = 24, A_RAMP = 25;
     constexpr uint16_t HERO = 0x8000, NONE = 0xFFFF;
     constexpr int TOWNS = 6; /* Life, Order, Death, Chaos, Nature, Might */
     constexpr int STACKS = 7;
@@ -153,6 +155,47 @@ namespace h4
         uint16_t who; /* the portrait, NONE: any */
         uint8_t trade, man, level; /* class, 255: any; 0 a woman, 1 a man, 255: as the portrait is */
         char name[21];
+    };
+
+    /* what is taken, claimed or visited; the order is that of nothing */
+    enum Is : uint8_t
+    {
+        IS_NOTHING, IS_PILE, IS_ANY_PILE, IS_CAMPFIRE, IS_TREASURE, IS_CORPSE, IS_SURVIVOR, IS_FLOTSAM, IS_ARTIFACT, IS_ANY_ARTIFACT, IS_ANY_POTION, IS_WAGON, IS_GEM, IS_BOTTLE, IS_SIGN,
+        IS_MINE, IS_DWELLING, IS_ANY_DWELLING, IS_WINDMILL, IS_WEEKLY, IS_ANY_WEEKLY,
+        IS_BOOSTER, IS_LODGE, IS_FOUNTAIN, IS_LUCKY, IS_MANA, IS_ARENA, IS_TRAINING, IS_STONE, IS_SPRING, IS_TREE, IS_TEMPLE, IS_ANY_TEMPLE,
+        IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_OTHER
+    };
+    struct Kinds /* places.cpp */
+    {
+        const char * word; /* the first of the game's three for a kind of objects */
+        Is is;
+    };
+    extern const Kinds KIND[];
+    /* one more at the end; the room grows by itself */
+    template <class T> bool more( T *& list, uint32_t & n, const T & what )
+    {
+        if ( !( n & ( n - 1 ) ) ) {
+            T * const to = static_cast<T *>( bigAlloc( ( n ? n * 2 : 1 ) * sizeof( T ) ) );
+            if ( !to )
+                return false;
+            if ( n )
+                memcpy( to, list, n * sizeof( T ) );
+            bigFree( list );
+            list = to;
+        }
+        list[n++] = what;
+        return true;
+    }
+    uint8_t kindOf( const Word & w ); /* its place in KIND; 0: it only stands there */
+    struct Place /* such an object as the map has it */
+    {
+        uint32_t thing; /* of Map::thing: they are in this order */
+        uint32_t sort;  /* the hash of the second word */
+        uint32_t text;  /* of Map::text, 0: none */
+        uint8_t kind;   /* of KIND */
+        uint8_t number; /* the last digit of the second word */
+        uint8_t linked; /* an alignment, TOWNS: any */
+        bool guarded;
     };
 
     struct Row
@@ -199,6 +242,10 @@ namespace h4
         Thing * thing = nullptr;
         Reach * reach = nullptr;
         uint32_t * model = nullptr; /* hashes of their files' names */
+        uint32_t places = 0, texts = 0;
+        Place * place = nullptr;
+        char * text = nullptr;
+        const Place * placeOf( const Thing & t ) const; /* nullptr: it only stands there */
         int modelOf( uint32_t hash ); /* a new one if need be; -1: there are too many */
 
     private:
@@ -426,7 +473,7 @@ namespace h4
         {
             return _height;
         }
-        void draw( const Canvas & c, int x, int y, const char * s, uint16_t colour ) const;
+        void draw( const Canvas & c, int x, int y, const char * s, uint16_t colour, uint16_t shade = 0 ) const;
 
     private:
         uint8_t * _data = nullptr;
@@ -483,6 +530,7 @@ namespace h4
             return _actor[place];
         }
         bool dirty( Box & b );
+        void drop( Thing & t ); /* it is no longer there */
         const Head * headOf( const Thing & t ) const
         {
             return t.kind >= GONE ? nullptr : _head[t.model];
@@ -554,6 +602,7 @@ namespace h4
     /* its colours after h3::paletteEnd( true ), from where it is in the picture, so that a scrolled one is the same */
     void toPalette( const Canvas & c, uint8_t * out, int stride );
 
+    class Notice;
     class Show
     {
     public:
@@ -565,7 +614,12 @@ namespace h4
         /* words over the picture, in its corner; they are put together with it, so nothing flickers */
         void letters( const Font * f );
         void say( int line, const char * s );
-        static constexpr int LINES = 3;
+        void over( const Notice * n ) /* what stands before it; then paint( its box ) */
+        {
+            _over = n;
+        }
+        void rise( int x, int y, const char * s ); /* words go up from there for a moment */
+        static constexpr int LINES = 4;
         int x() const
         {
             return _x;
@@ -589,7 +643,15 @@ namespace h4
         Box _look = {};
         Box wordsAt() const;
         const Font * _font = nullptr;
-        char _line[LINES][64] = {};
+        char _line[LINES][100] = {};
+        const Notice * _over = nullptr;
+        struct
+        {
+            int x, y, up;
+            uint32_t since;
+            char s[48];
+        } _rise = {};
+        Box riseAt() const;
     };
 
     /* ---- where one can go (way.cpp) ---- */
@@ -633,6 +695,9 @@ namespace h4
         bool wall( const Spot & from, int direction ) const;            /* between the two */
         bool entry( const Spot & from, int direction ) const;           /* an object is entered so */
         bool enters( const Spot & s ) const; /* an object is entered there, from one side or another */
+        static bool enters( const Thing & t, const Head & h, const Spot & s ); /* this one is */
+        void renew( const Thing & was, const Head & h, const View & v );       /* it is gone, or bars nothing more */
+        uint32_t easy = 0; /* the grounds that cost no more than grass: a bit for each */
 
         enum Held : uint8_t { FREE, OWN, SHIP, ENEMY };
         void hold( const Spot & s, Held who );
@@ -656,6 +721,8 @@ namespace h4
         uint16_t bits( const Spot & s ) const;
         uint16_t * at( const Spot & s );
         void stamp( const Thing & t, const Head & h, uint8_t * heights );
+        void rock( int row, int column, int level );
+        void fast( int row, int column, int level );
         const Bridge * bridgeAt( const Spot & s ) const;
         int node( const Spot & s ) const;
         bool climbs( const Spot & from, int direction ) const;
@@ -698,9 +765,82 @@ namespace h4
         int32_t left; /* movement today */
         bool empty() const;
     };
+    /* ---- what is taken and visited (places.cpp) ---- */
+    enum Material : uint8_t { GOLD, WOOD, ORE, CRYSTAL, SULFUR, MERCURY, GEMS, MATERIALS };
+    struct Say /* what the game answers to a visit, and what it asks */
+    {
+        enum Kind : uint8_t { NOTHING, NOTE, RISES, TELLS, ASKS, CHEST, CHOOSES }; /* a line in the corner; words that rise from the map; windows */
+        enum Set : uint8_t { MATERIAL, STAT, LUCK, ITEM, ARMOR, WEAPON };
+        struct Icon
+        {
+            Set set;
+            uint32_t name; /* of its layer */
+            char words[56];
+        };
+        Kind kind;
+        bool poor;        /* there is no OK */
+        uint8_t icons, rows;
+        int16_t x, y, level; /* in the map's picture: over the place */
+        int16_t of[16];   /* what each row stands for */
+        char title[56], text[1000], left[96], right[96]; /* the chest's two sides */
+        char row[16][48];
+        Icon icon[8];
+    };
+    struct State /* of a Place in the game */
+    {
+        uint16_t many;
+        uint16_t what[3]; /* artifacts; a creature; the Place at the other end */
+        uint8_t kind;     /* a Material */
+        uint8_t left;     /* days */
+    };
+    struct Deeds /* of a hero */
+    {
+        uint32_t experience;
+        int16_t points, more; /* spell points; so many more than its level gives */
+        int8_t attack, defence, speed;
+        uint8_t level, spells; /* STRENGTH, SPEED, VIGOR till the next battle */
+    };
+    struct March /* what an army has from what it visited */
+    {
+        uint16_t blessed; /* by which kinds of places, till the next battle */
+        int8_t luck, morale;
+        uint8_t left[9]; /* days: the boosters, then the lodges */
+    };
+    extern const uint16_t FASTER[4]; /* what the boosters give a day */
+    extern const uint8_t EASIER[5];  /* the ground of each lodge */
+    struct Relic /* an artifact */
+    {
+        uint32_t word, picture; /* hashes; 0: it has none, so chance does not choose it */
+        uint8_t level, used, set; /* 0 an item, a treasure, minor, major; 8: a potion; Say::Set */
+    };
+    struct Pair
+    {
+        uint16_t a, b;
+    };
+    class Table;
     class World
     {
     public:
+        int32_t funds[PLAYERS][MATERIALS] = {};
+        Say * say = nullptr;
+        void visit(); /* what was ENTERED: the answer is in say */
+        void answer( int choice ); /* 0: no, or the gold; 1: yes, or the experience; the row + 1. Then there may be more to say */
+        bool jumped = false; /* the army is somewhere else now */
+        void nameOf( const Thing & t, char * to, uint32_t room );
+        const char * nameOf( const Material m ) const
+        {
+            return _word[m];
+        }
+        const Deeds & deeds( const int hero ) const
+        {
+            return _deeds[hero];
+        }
+        const State * stateOf( const Thing & t ) const;
+        uint32_t relics() const
+        {
+            return _gifts;
+        }
+
         /* the armies, and monsters chosen where the map leaves it open; then the pictures' heads, then dress() */
         bool open( Map & m, const Store & s, uint32_t seed );
         bool dress( Pack & p, View & v );
@@ -719,7 +859,7 @@ namespace h4
         {
             return _army[i];
         }
-        int mostOf( const Army & a, bool sea ) const; /* movement in a day */
+        int mostOf( const Army & a, bool sea, bool tomorrow = false ) const; /* movement in a day */
         void nameOf( const Army & a, char * to, uint32_t room ) const;
         void choose( int army ); /* -1: none */
         int nextArmy( int after ) const; /* of mine, one that can still go first; -1 */
@@ -759,6 +899,38 @@ namespace h4
         bool tables( const Store & s );
         void monsters( const Thing & t, Army & a );
         void towns( const int * kind );
+        void christen( const Store & s );
+        /* places.cpp */
+        bool settle( const Store & s );
+        bool relics( const Store & s );
+        int relic( int level );
+        void picture( Thing & t, const char * file );
+        void tunnels();
+        void weekly( State & s, bool any );
+        void newDay();
+        void flags();
+        void gain( int player, int material, int32_t n );
+        void take( Thing & t );
+        bool words( const Place & p, const char * key, char * to, uint32_t room );
+        void put( const char * what, const char * by );
+        void put( int32_t n, int material );
+        void icon( Say::Set set, uint32_t layer, const char * caption );
+        void iconOf( int material, int32_t n, bool daily = false );
+        void iconOf( const char * stat, int32_t n, int word, const char * whose = nullptr );
+        void give( int relic );
+        void nameOf( int relic, bool article, char * to, uint32_t room );
+        void tells( const char * key );
+        int heroesOf( const Army & a, uint16_t ( &who )[STACKS] ) const;
+        void namesOf( const uint16_t * who, int n, char * to, uint32_t room ) const;
+        bool visited( int hero, bool now );
+        void learn( int hero, uint32_t experience );
+        void bless( int slot, int luck, int morale );
+        void gem( int hero );
+        void learnOfTree( int hero );
+        void whirl( Army & a );
+        int alignmentOf( int hero ) const;
+        bool exitOf( const Thing & t, bool sea, Spot & to ) const;
+        void jump( uint32_t place );
         int leader( const Army & a ) const;
         int figure( const Army & a );
         int figure( const char * name );
@@ -770,7 +942,7 @@ namespace h4
         Ways::Held heldBy( const Army & a ) const;
         void enter( const Step & s );
         uint32_t chance( uint32_t below );
-        static constexpr int ARROWS = 240, WAY = 700, FLAGS = 260, FIGURES = 110;
+        static constexpr int ARROWS = 240, WAY = 700, FIGURES = 110;
         Map * _map = nullptr;
         View * _view = nullptr;
         Pack * _pack = nullptr;
@@ -787,6 +959,76 @@ namespace h4
         int _today = 0, _done = 0, _length = 0, _spent = 0, _frames[3] = {}, _rounds = 0;
         uint32_t _since = 0;
         Spot _from = {};
+
+        const Store * _store = nullptr;
+        Table * _table = nullptr; /* the texts, while something is visited */
+        char ( *_word )[24] = nullptr;
+        State * _state = nullptr;
+        Deeds * _deeds = nullptr;
+        March * _march = nullptr;
+        Relic * _relic = nullptr;
+        Pair *_visit = nullptr, *_gift = nullptr; /* a place, a hero; an army, a relic */
+        uint32_t _visits = 0, _gifts = 0;
+        int _relics = 0, _at = -1; /* the Place that is visited */
+        uint8_t _keys[PLAYERS] = {};
+    };
+
+    /* ---- a window of the game's (notice.cpp): it stands over the map's picture ---- */
+    class Notice
+    {
+    public:
+        bool open( Pack & p, const Font & f, const Say & s, int x, int y ); /* the picture's corner that is on the screen; false: lastError */
+        void close();
+        bool is() const
+        {
+            return _say != nullptr;
+        }
+        Box box() const /* on the screen */
+        {
+            return _box;
+        }
+        void draw( const Canvas & c ) const; /* in the screen's pixels */
+        bool covers( const Box & b ) const;  /* nothing under it is seen there */
+        bool point( int x, int y, Box & changed );
+        int click( int x, int y, Box & changed ); /* as World::answer(), -1: nothing yet */
+        int key( bool yes ) const;
+        static bool prepare( Pack & p );                   /* all its pictures into the file, while there is memory */
+        static void count( Pack & p, uint16_t * canvas ); /* their colours, for the palette */
+
+    private:
+        struct Part
+        {
+            Ref ref;
+            uint8_t * data;
+        };
+        struct Frame /* nine parts around what is inside */
+        {
+            Part part[9];
+            Box all, fill, inside; /* as in the file */
+        };
+        bool load( Part & to, const Head * h, const char * name );
+        bool frame( Frame & f, const char * group );
+        void put( const Canvas & c, const Part & p, int x, int y ) const;
+        void put( const Canvas & c, const Box & clip, const Part & p, int x, int y ) const;
+        void draw( const Canvas & c, const Frame & f, const Box & b ) const;
+        int wrap( const char * s, int wide, char * to, int room ) const; /* rows one after another; how many */
+        int widest( const char * rows, int n ) const;
+        void rows( const Canvas & c, const char * rows, int n, const Box & in ) const;
+        int at( int x, int y ) const;
+        void place();
+        static constexpr int ICONS = 8;
+        const Say * _say = nullptr;
+        const Font * _font = nullptr;
+        Pack * _pack = nullptr;
+        struct Pictures
+        {
+            Frame box, paper;
+            Part banner, title, ok[3], cancel[3], icon[ICONS], chest[8];
+            char text[1100], words[ICONS + 2][72];
+        };
+        Pictures * _p = nullptr;
+        int _rows = 0, _lines[ICONS + 2] = {}, _over = 0, _picked = 0;
+        Box _box = {}, _text = {}, _paper = {}, _yes = {}, _no = {}, _icon[ICONS] = {}, _word[ICONS + 2] = {}, _list = {};
     };
 
     /* ---- a town ---- */

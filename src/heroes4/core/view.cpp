@@ -37,7 +37,7 @@ namespace h4
     namespace
     {
         constexpr int NEARS = 1400, PIECES = 3500, SETS = 20, SIDE = 10, SLOTS = 40;
-        constexpr uint32_t LEFT = 300 * 1024;
+        constexpr uint32_t LEFT = 512 * 1024; /* two tables of texts at once, too, and a window */
         uint16_t flat_[2][64 * 32]; /* fast memory: the rhombus, column by column */
         uint8_t ends[64 * 31];
 
@@ -606,6 +606,13 @@ namespace h4
             _mark[_marks++] = in;
         else
             _mark[MARKS - 1] = _mark[MARKS - 1].with( in );
+    }
+    void View::drop( Thing & t )
+    {
+        if ( const Head * const h = headOf( t ); h && t.level == _level )
+            mark( Box{ h->x0, h->y0, h->x1, h->y1 }.moved( _map->x( t.row, t.column ), _map->y( t.row, t.column ) - highOf( t ) ) );
+        t.kind = GONE;
+        look( _looked, _level );
     }
     bool View::dirty( Box & b )
     {

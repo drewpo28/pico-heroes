@@ -39,6 +39,8 @@ namespace h4
         _canvas = canvas;
         _drawn = false;
         _look = {};
+        _over = nullptr;
+        _rise = {};
     }
 
     void Show::paint( const Box & b )
@@ -52,10 +54,16 @@ namespace h4
         for ( int y = all.y0; y < all.y1; y += high )
             for ( int x = all.x0; x < all.x1; x += wide ) {
                 const Canvas c{ _canvas, x, y, std::min( wide, all.x1 - x ), std::min( high, all.y1 - y ) };
-                _view->draw( c );
+                const Canvas on{ _canvas, x - _x, y - _y, c.w, c.h };
+                if ( !_over || !_over->covers( on.box() ) )
+                    _view->draw( c );
+                if ( _rise.s[0] )
+                    _font->draw( c, _rise.x, _rise.y - _rise.up, _rise.s, 0xFFFF );
                 for ( int i = 0; _font && i < LINES; ++i )
                     if ( _line[i][0] )
                         _font->draw( c, _x + 8, _y + 6 + i * _font->height(), _line[i], 0xFFFF );
+                if ( _over )
+                    _over->draw( on );
                 toPalette( c, _screen + ( y - _y ) * SHOW_W + x - _x, SHOW_W );
                 h3::alive();
             }
@@ -84,6 +92,25 @@ namespace h4
         snprintf( _line[line], sizeof _line[line], "%s", s );
         if ( _drawn )
             paint( was.with( wordsAt() ) );
+    }
+
+    Box Show::riseAt() const
+    {
+        return _rise.s[0] ? Box{ _rise.x - 2, _rise.y - _rise.up - 2, _rise.x + _font->width( _rise.s ) + 4, _rise.y - _rise.up + _font->height() + 4 } : Box{};
+    }
+    void Show::rise( const int x, const int y, const char * const s )
+    {
+        if ( !_font )
+            return;
+        const Box was = riseAt();
+        _rise.x = x - _font->width( s ) / 2;
+        _rise.y = y - _font->height();
+        _rise.up = 0;
+        _rise.since = static_cast<uint32_t>( h3::nowUs() / 1000 );
+        snprintf( _rise.s, sizeof _rise.s, "%s", s );
+        if ( !was.empty() )
+            paint( was );
+        paint( riseAt() );
     }
 
     void Show::all()
@@ -134,6 +161,17 @@ namespace h4
         const uint64_t from = h3::nowUs();
         bool some = false;
         Box b;
+        if ( _rise.s[0] ) {
+            const uint32_t age = static_cast<uint32_t>( from / 1000 ) - _rise.since;
+            if ( const int up = static_cast<int>( age / 50 ) * 2; up != _rise.up || age > 1500 ) {
+                const Box was = riseAt();
+                _rise.up = up;
+                if ( age > 1500 )
+                    _rise.s[0] = 0;
+                paint( was.with( riseAt() ) );
+                some = true;
+            }
+        }
         while ( _view->dirty( b ) ) {
             paint( b );
             some = true;

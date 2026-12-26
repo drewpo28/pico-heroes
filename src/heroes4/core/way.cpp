@@ -153,6 +153,40 @@ namespace h4
         enum : uint16_t { SLOW = 256, WET = 512, COST = 10, ROAD = 14 }; /* a ramp is near; bits from which the cost (in 25) and the road are */
     }
 
+    /* nobody goes into rock and lava: that is as a cell that an object bars */
+    void Ways::rock( const int r, const int c, const int l )
+    {
+        const Map & m = *_map;
+        const Cell * const k = m.cell( r, c, l );
+        if ( !k || !( ( k->ground & 31 ) == LAVA_RIVER || ( k->over >> 2 & 3 && !( k->over >> 4 ) ) ) )
+            return;
+        const Spot s{ static_cast<int16_t>( r ), static_cast<int16_t>( c ), static_cast<uint8_t>( l ), false };
+        uint16_t * p = at( s );
+        *p = static_cast<uint16_t>( *p | SOLID | LEFT | RIGHT );
+        if ( ( p = at( { static_cast<int16_t>( r + 1 ), s.column, s.level, false } ) ) )
+            *p = static_cast<uint16_t>( *p | RIGHT );
+        if ( ( p = at( { s.row, static_cast<int16_t>( c + 1 ), s.level, false } ) ) )
+            *p = static_cast<uint16_t>( *p | LEFT );
+    }
+
+    void Ways::fast( const int r, const int c, const int l )
+    {
+        const Map & m = *_map;
+        const int i = m.index( r, c );
+        if ( i < 0 )
+            return;
+        const Spot s{ static_cast<int16_t>( r ), static_cast<int16_t>( c ), static_cast<uint8_t>( l ), false };
+        const Cell & k = *m.cell( r, c, l );
+        uint32_t is = ( bits( s ) & RAMP ? SLOW : 0 ) | ( sea( s ) ? WET : 0 ) | static_cast<uint32_t>( costOf( k.ground & 31 ) / 25 ) << COST | static_cast<uint32_t>( k.over & 3 ) << ROAD;
+        for ( int d = 0; d < DIRECTIONS; ++d ) {
+            const Spot to{ static_cast<int16_t>( r + ROW_BY[d] ), static_cast<int16_t>( c + COLUMN_BY[d] ), s.level, false };
+            if ( m.index( to.row, to.column ) < 0 )
+                continue;
+            is |= ( bits( to ) & RAMP ? SLOW : 0 ) | ( wall( s, d ) ? 0 : 1u << d );
+        }
+        _fast[m.cells() * l + i] = static_cast<uint16_t>( is );
+    }
+
     bool Ways::open( const Map & m, const View & v )
     {
         close();
@@ -174,23 +208,12 @@ namespace h4
         memset( _guard, 0, cells );
         memset( heights, 0, corners );
         for ( uint32_t i = 0; i < m.things; ++i )
-            if ( const Head * const h = v.headOf( m.thing[i] ) )
+            if ( const Head * const h = v.headOf( m.thing[i] ); h && m.thing[i].kind != A_WAY )
                 stamp( m.thing[i], *h, heights );
-        /* nobody goes into rock and lava: that is as a cell that an object bars */
         for ( int l = 0; l < m.levels; ++l )
             for ( int r = 0; r < m.size; ++r )
-                for ( int c = 0; c < m.size; ++c ) {
-                    const Cell * const k = m.cell( r, c, l );
-                    if ( !k || !( ( k->ground & 31 ) == LAVA_RIVER || ( k->over >> 2 & 3 && !( k->over >> 4 ) ) ) )
-                        continue;
-                    const Spot s{ static_cast<int16_t>( r ), static_cast<int16_t>( c ), static_cast<uint8_t>( l ), false };
-                    uint16_t * p = at( s );
-                    *p = static_cast<uint16_t>( *p | SOLID | LEFT | RIGHT );
-                    if ( ( p = at( { static_cast<int16_t>( r + 1 ), s.column, s.level, false } ) ) )
-                        *p = static_cast<uint16_t>( *p | RIGHT );
-                    if ( ( p = at( { s.row, static_cast<int16_t>( c + 1 ), s.level, false } ) ) )
-                        *p = static_cast<uint16_t>( *p | LEFT );
-                }
+                for ( int c = 0; c < m.size; ++c )
+                    rock( r, c, l );
         uint32_t most = 0;
         for ( int turn = 0; turn < 2; ++turn ) {
             _bridges = 0;
@@ -225,21 +248,8 @@ namespace h4
         }
         for ( int l = 0; l < m.levels; ++l )
             for ( int r = 0; r < m.size; ++r )
-                for ( int c = 0; c < m.size; ++c ) {
-                    const int i = m.index( r, c );
-                    if ( i < 0 )
-                        continue;
-                    const Spot s{ static_cast<int16_t>( r ), static_cast<int16_t>( c ), static_cast<uint8_t>( l ), false };
-                    const Cell & k = *m.cell( r, c, l );
-                    uint32_t is = ( bits( s ) & RAMP ? SLOW : 0 ) | ( sea( s ) ? WET : 0 ) | static_cast<uint32_t>( costOf( k.ground & 31 ) / 25 ) << COST | static_cast<uint32_t>( k.over & 3 ) << ROAD;
-                    for ( int d = 0; d < DIRECTIONS; ++d ) {
-                        const Spot to{ static_cast<int16_t>( r + ROW_BY[d] ), static_cast<int16_t>( c + COLUMN_BY[d] ), s.level, false };
-                        if ( m.index( to.row, to.column ) < 0 )
-                            continue;
-                        is |= ( bits( to ) & RAMP ? SLOW : 0 ) | ( wall( s, d ) ? 0 : 1u << d );
-                    }
-                    _fast[m.cells() * l + i] = static_cast<uint16_t>( is );
-                }
+                for ( int c = 0; c < m.size; ++c )
+                    fast( r, c, l );
         return true;
     }
 
@@ -378,6 +388,43 @@ namespace h4
         return !s.up && _map->index( s.row, s.column ) >= 0 && bits( s ) & ENTRY;
     }
 
+    bool Ways::enters( const Thing & t, const Head & h, const Spot & s )
+    {
+        const int rows = h.rows, columns = h.columns, i = s.row - t.row, j = s.column - t.column;
+        if ( !( h.foot & TRIGGERS ) || s.level != t.level || i < 0 || j < 0 || i >= rows || j >= columns )
+            return false;
+        const auto bytes = []( const int n ) { return ( n + 7 ) / 8; };
+        const uint8_t * const inLeft = h.steps() + bytes( rows * columns );
+        const uint8_t * const inRight = inLeft + bytes( rows * ( columns + 1 ) );
+        const bool solid = bit( h.steps(), j * rows + i );
+        return ( bit( inLeft, j * rows + i ) && ( !j || solid ) ) || ( bit( inRight, i * columns + j ) && ( !i || solid ) ) || ( bit( inLeft, ( j + 1 ) * rows + i ) && ( j + 1 == columns || solid ) )
+               || ( bit( inRight, ( i + 1 ) * columns + j ) && ( i + 1 == rows || solid ) );
+    }
+
+    /* the cells it covered are made anew from all that is still there; bridges are never taken away */
+    void Ways::renew( const Thing & was, const Head & h, const View & v )
+    {
+        const Map & m = *_map;
+        const int r1 = was.row + h.rows, c1 = was.column + h.columns, l = was.level;
+        for ( int r = was.row; r <= r1; ++r )
+            for ( int c = was.column; c <= c1; ++c )
+                if ( uint16_t * const p = at( { static_cast<int16_t>( r ), static_cast<int16_t>( c ), was.level, false } ) )
+                    *p = static_cast<uint16_t>( *p & ( 15u * HELD ) );
+        for ( uint32_t i = 0; i < m.things; ++i ) {
+            const Thing & t = m.thing[i];
+            const Head * const o = t.level == l && t.kind != A_WAY ? v.headOf( t ) : nullptr;
+            if ( o && t.row <= r1 && t.column <= c1 && t.row + o->rows >= was.row && t.column + o->columns >= was.column )
+                stamp( t, *o, nullptr );
+        }
+        for ( int r = std::max<int>( was.row - 1, 0 ); r <= std::min( r1, m.size - 1 ); ++r )
+            for ( int c = std::max<int>( was.column - 1, 0 ); c <= std::min( c1, m.size - 1 ); ++c )
+                rock( r, c, l );
+        for ( int r = std::max<int>( was.row - 1, 0 ); r <= std::min( r1 + 1, m.size - 1 ); ++r )
+            for ( int c = std::max<int>( was.column - 1, 0 ); c <= std::min( c1 + 1, m.size - 1 ); ++c )
+                fast( r, c, l );
+        guard( l );
+    }
+
     /* From its cell an enemy reaches those around it, two away at most; who comes there can only go to the enemy */
     void Ways::guard( const int level )
     {
@@ -514,6 +561,8 @@ namespace h4
                 else if ( !water ) {
                     const uint32_t road = there >> ROAD;
                     cost = ground >> ROAD && road ? ( road == 2 ? 100 : 75 ) : ( there >> COST & 15 ) * 25;
+                    if ( easy && cost > 100 && easy >> ( m.cell( t.row, t.column, t.level )->ground & 31 ) & 1 )
+                        cost = 100;
                 }
                 if ( d & 1 )
                     cost += cost / 2;
