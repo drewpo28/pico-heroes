@@ -7,8 +7,9 @@ Read `docs/plan.md` first: the state, the numbers, the memory design, the stages
   `src/heroes3/core/h3.h`, done in `src/heroes3/board/platform.cpp` and `host/platform.cpp`.
 - After a change in the core: `host/build.sh`, `h3maps` over all the maps, `h3host`, `h3town`, `h3start`, `h3choose`, `h3heroes`, `h3magic`, `h3battle`, `h3levels`, `h3save`, `h3arts`, `h3fog`, `h3places`, `h3deeds`, `h3sea`, `h3rivals`, `h3moods`, `h3rules`, `h3realm`, `h3seats`, `h3camp` (the screens, and each of the 20 campaigns), `h3ends`, `h3scores`, `h3sound`, `h3random`, `h3cheats` and a look at
   their pictures; then `./build.sh all`. SRAM is nearly full: look at the RAM line.
+- `src/heroes4` is Heroes IV, on the PC only so far: after a change `h4map` over all its maps (`docs/plan.md`, "Heroes IV").
 - `src/heroes3/app` is the firmware (start page, HoMM3), `src/heroes3/two` the jump to HoMM2 (`src/heroes2/`), `src/heroes3/test` the speed test.
 - Licence GPL-2.0-or-later. Do not copy code from GPL-3.0 projects (frank-diablo). Game data
-  (LOD, maps, music, sounds, video) never enters the repository.
+  (LOD, H4R, maps, music, sounds, video) never enters the repository.
 - No DMA to or from PSRAM while the picture runs. What core 1 calls from the scanout is in SRAM.
 - Every finding is marked `hw-confirmed <date>` (and on what board) or `NOT hw-tested`.

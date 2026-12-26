@@ -625,3 +625,33 @@ Known to be wrong: the Stronghold's hall has four boxes in its second row where 
 three, black shows between them; in 5 maps a kept picture differs in h3host's 1000 steps
 (Middletown, The Mandate of Heaven, Noahs Ark, Rebellion, one more), and in some more at the hero himself after
 thousands of steps (Fort Noxis, Island of Fire, The Newcomers).
+
+## Heroes IV
+
+Our own engine in `src/heroes4`, over the same platform as HoMM3's (`h3.h`); on the board it is to be a firmware of its own, as HoMM2 is.
+The layouts of the files come from the descriptions in homm4-decomp (reconstructed source of the original): it is read, no code is
+taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence stays GPL-2.0-or-later.
+
+| Stage | |
+|---|---|
+| 1 (done on the PC, 2026-12-26) | the archives, all of a map, the picture of the map with its heights, light, roads and objects |
+| 2 | the same on DV, scrolled with the mouse, and one town screen: whether 8 MB of PSRAM, the card's speed and the colours will do |
+| 3, if they do | armies and heroes, turns, towns, battle, magic, the computer's players |
+
+What there is: `store.cpp` (nine archives as one, names kept as hashes), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
+draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
+
+Measured on the PC with the 105 maps of the Complete edition, all NOT hw-tested:
+
+- 105 of 105 are read to the last byte, all 2798 map objects too; both levels of each are drawn with nothing missing.
+- 19928 files in the archives, no two hashes alike; the list takes 333 KB.
+- A map takes at most 1031 KB, 3232 KB while it is read (its file, unpacked and in our form at once).
+- Pictures of the objects in a window of 640 x 480, each once: 0.9 MB on the average, 3.4 MB at the worst; 0.5 and 1.6 MB if only the
+  first frame of each is kept. A ground is 106 KB more for each of its two pictures.
+- With a cache of 3 MB everything together takes at most 5.1 MB.
+
+To be solved for the board: what an object covers is known only when it is read, so all within 460 pixels of the window are loaded at first
+(up to 9 MB for the first picture); a list of their sizes has to be made once and kept on the card. The colours are RGB565 here.
+
+Simplified: which picture of a ground lies where is our own chance, not the original's; armies are not drawn; there is no fog, so in caves
+strips of ground are seen behind the walls that the game never shows.

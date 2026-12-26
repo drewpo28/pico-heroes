@@ -25,3 +25,8 @@ for p in maps:h3maps h3host:h3host town:h3town start:h3start choose:h3choose her
     [ -f host/${p%:*}.cpp ] || continue
     echo "$CXX host/${p%:*}.cpp $all build-host/z/*.o -o build-host/${p#*:}"
 done | xargs -P "$(nproc)" -I{} sh -c "{}"
+# Heroes IV: reads and draws maps
+if [ -d src/heroes4/core ]; then
+    ls src/heroes4/core/*.cpp | xargs -P "$(nproc)" -I{} sh -c "o=$O/h4-\$(basename {} .cpp).o; [ \$o -nt {} ] && [ \$o -nt src/heroes4/core/h4.h ] && [ \$o -nt $newest ] || $CXX -c {} -o \$o"
+    $CXX host/h4map.cpp $O/h4-*.o $all build-host/z/*.o -o build-host/h4map
+fi
