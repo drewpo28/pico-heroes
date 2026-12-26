@@ -37,6 +37,7 @@ namespace h4
     namespace
     {
         constexpr int NEARS = 1400, PIECES = 3500, SETS = 20, SIDE = 10, SLOTS = 40;
+        constexpr uint32_t LEFT = 300 * 1024;
         uint16_t flat_[2][64 * 32]; /* fast memory: the rhombus, column by column */
         uint8_t ends[64 * 31];
 
@@ -102,7 +103,23 @@ namespace h4
         return true;
     }
 
-    bool View::open( Pack & p, const Map & m, const uint32_t groundBytes, const uint32_t ringBytes, const Told told )
+    namespace
+    {
+        void nameOf( char ( &name )[64], const int what, const bool road, const int texture )
+        {
+            const int g = what & 31;
+            if ( road )
+                snprintf( name, sizeof name, "terrain.road.%s.%d", ROADS[g & 3], texture );
+            else if ( g < 9 )
+                snprintf( name, sizeof name, "terrain.%s.%d.%d", PLAIN[g], ( what >> 5 ) + 1, texture );
+            else if ( g >= MAGIC && g <= MAGIC_ORDER )
+                snprintf( name, sizeof name, "terrain.%s", SPECIAL[g - 9] );
+            else
+                snprintf( name, sizeof name, "terrain.%s.%d", SPECIAL[g - 9], texture );
+        }
+    }
+
+    bool View::open( Pack & p, const Map & m, const Told told )
     {
         close();
         _pack = &p;
@@ -150,10 +167,33 @@ namespace h4
                     _top = std::max( _top, m.height( r, k, l ) );
         for ( uint32_t i = 0; i < m.things; ++i ) {
             const Thing & t = m.thing[i];
-            const Head * const h = t.kind == ARMY ? nullptr : _head[t.model];
+            const Head * const h = headOf( t );
             _high[i] = static_cast<int16_t>( h ? standsAt( t, *h ) : 0 );
         }
-        if ( !masksRead() || !p.sync() || !wake( groundBytes, ringBytes ) ) {
+        /* every ground there is, into the file while there is memory for it */
+        uint32_t used[4] = {};
+        const auto use = [&used]( const int what, const bool road ) { used[( road ? 2 : 0 ) + ( what >> 5 & 1 )] |= 1u << ( what & 31 ); };
+        for ( int l = 0; l < m.levels; ++l )
+            for ( int r = 0; r < m.size; ++r )
+                for ( int c = 0; c < m.size; ++c )
+                    if ( const Cell * const k = m.cell( r, c, l ) ) {
+                        use( k->ground, false );
+                        if ( k->over & 3 )
+                            use( k->over & 3, true );
+                        for ( int i = 0; i < k->grounds + k->roads; ++i )
+                            use( m.reach[k->first + i].what, i >= k->grounds );
+                    }
+        for ( int i = 0; i < 128; ++i )
+            for ( int texture = 1; texture < 3 && used[i / 32] >> ( i % 32 ) & 1; ++texture ) {
+                char name[64];
+                uint32_t at, bytes;
+                if ( i > 63 && !( i & 3 ) )
+                    continue;
+                nameOf( name, ( i & 31 ) | ( i >> 5 & 1 ) << 5, i > 63, texture );
+                p.ground( name, at, bytes ); /* that there is none is told when it is wanted */
+                h3::alive();
+            }
+        if ( !masksRead() || !p.sync() ) {
             const char * const why = lastError;
             close();
             lastError = why;
@@ -169,10 +209,13 @@ namespace h4
         const int most = std::min<int>( SLOTS, static_cast<int>( groundBytes / Pack::GROUND ) );
         while ( _slots < most && ( _slot[_slots].data = static_cast<uint8_t *>( bigAlloc( Pack::GROUND ) ) ) )
             ++_slots;
-        if ( _slots < most && _slots ) { /* something is left for the others */
+        /* something is left for the others: a figure that is unpacked while one plays */
+        void * rest_ = nullptr;
+        while ( _slots > 4 && !( rest_ = bigAlloc( LEFT ) ) ) {
             bigFree( _slot[--_slots].data );
             _slot[_slots].data = nullptr;
         }
+        bigFree( rest_ );
         if ( _slots < 4 || !ring ) {
             lastError = "no memory for the pictures of the map";
             rest();
@@ -196,25 +239,9 @@ namespace h4
         for ( uint32_t i = 0; _head && i < _map->models; ++i )
             bigFree( _head[i] );
         for ( void * p : { static_cast<void *>( _head ), static_cast<void *>( _high ), static_cast<void *>( _near ), static_cast<void *>( _piece ), static_cast<void *>( _slot ), static_cast<void *>( _masks ),
-                           static_cast<void *>( _maskAt ) } )
+                           static_cast<void *>( _maskAt ), static_cast<void *>( _actor ), static_cast<void *>( _seen ) } )
             bigFree( p );
         *this = {};
-    }
-
-    namespace
-    {
-        void nameOf( char ( &name )[64], const int what, const bool road, const int texture )
-        {
-            const int g = what & 31;
-            if ( road )
-                snprintf( name, sizeof name, "terrain.road.%s.%d", ROADS[g & 3], texture );
-            else if ( g < 9 )
-                snprintf( name, sizeof name, "terrain.%s.%d.%d", PLAIN[g], ( what >> 5 ) + 1, texture );
-            else if ( g >= MAGIC && g <= MAGIC_ORDER )
-                snprintf( name, sizeof name, "terrain.%s", SPECIAL[g - 9] );
-            else
-                snprintf( name, sizeof name, "terrain.%s.%d", SPECIAL[g - 9], texture );
-        }
     }
 
     /* the ground's or the road's picture: 10 x 10 tiles that fit together */
@@ -232,8 +259,9 @@ namespace h4
         }
         char name[64];
         nameOf( name, what, road, texture );
-        uint32_t at;
-        const uint32_t n = _pack->ground( name, at ) ? _pack->groundBytes( at ) : 0;
+        uint32_t at, n = 0;
+        if ( !_pack->ground( name, at, n ) )
+            n = 0;
         oldest->hash = 0;
         if ( !n || n > Pack::GROUND || !_pack->read( at, oldest->data, n ) ) {
             ++missing;
@@ -267,9 +295,9 @@ namespace h4
             if ( used[i] ) {
                 char name[64];
                 nameOf( name, i & 63, i > 63, 1 );
-                uint32_t at;
+                uint32_t at, bytes;
                 Tint t;
-                if ( !_pack->ground( name, at ) || !_pack->read( at, &t, sizeof t ) )
+                if ( !_pack->ground( name, at, bytes ) || !_pack->read( at, &t, sizeof t ) )
                     continue;
                 /* a texture's count is of 100 cells, by sixteens */
                 tint( t, used[i] / 100 + 1, 16 );
@@ -280,13 +308,16 @@ namespace h4
         if ( times ) {
             memset( times, 0, m.models * 2 );
             for ( uint32_t i = 0; i < m.things; ++i )
-                if ( m.thing[i].kind != ARMY )
+                if ( m.thing[i].kind < GONE )
                     ++times[m.thing[i].model];
             for ( uint32_t i = 0; i < m.models; ++i )
                 if ( _head[i] )
                     tint( _head[i]->tint, times[i], 16 );
         }
         bigFree( times );
+        for ( int i = 0; i < _actors; ++i )
+            if ( _actor[i].head )
+                tint( _actor[i].head->tint, 4, 16 );
     }
 
     const uint8_t * View::mask( const Reach & e ) const
@@ -493,7 +524,7 @@ namespace h4
         int k = 0;
         for ( uint32_t i = 0; i < m.things && _nears < NEARS; ++i ) {
             const Thing & t = m.thing[i];
-            Head * const h = t.kind == ARMY || t.level != level ? nullptr : _head[t.model];
+            Head * const h = t.kind >= GONE || t.level != level ? nullptr : _head[t.model];
             if ( !h )
                 continue;
             Near & n = _near[_nears];
@@ -523,29 +554,99 @@ namespace h4
         std::sort( _piece, _piece + _pieces, []( const Piece & a, const Piece & c ) { return a.depth != c.depth ? a.depth > c.depth : a.near_ != c.near_ ? a.near_ < c.near_ : a.from < c.from; } );
         while ( _lying < _pieces && _piece[_lying].depth == 32767 )
             ++_lying;
+        gather();
     }
 
-    void H3_FAST( View::show )( const Canvas & c, const Box & clip, const Near & n, const What what, const int frame )
+    void H3_FAST( View::show )( const Canvas & c, const Box & clip, Head & h, const int x, const int y, const What what, const int frame )
     {
-        if ( n.box().cut( clip ).empty() )
+        if ( Box{ h.x0, h.y0, h.x1, h.y1 }.moved( x, y ).cut( clip ).empty() )
             return;
-        Ref * const ref = n.head->ref();
-        for ( int i = 0; i < n.head->refs; ++i ) {
+        Ref * const ref = h.ref();
+        for ( int i = 0; i < h.refs; ++i ) {
             Ref & r = ref[i];
-            if ( r.what != what || ( r.frame && r.frame != frame + 1 ) || r.box().moved( n.x, n.y ).cut( clip ).empty() )
+            if ( r.what != what || ( r.frame && r.frame != frame + 1 ) || r.box().moved( x, y ).cut( clip ).empty() )
                 continue;
             const uint8_t * const data = _ring.get( *_pack, r );
             if ( data )
-                skinDraw( c, clip, r, data, false, n.x, n.y );
+                skinDraw( c, clip, r, data, false, x, y );
             else
                 ++missing;
         }
+    }
+
+    /* ---- what moves about ---- */
+    bool View::actors( const int most )
+    {
+        bigFree( _actor );
+        bigFree( _seen );
+        _seens = _marks = _actors = 0;
+        _actor = static_cast<Actor *>( bigAlloc( most * sizeof( Actor ) ) );
+        _seen = static_cast<uint16_t *>( bigAlloc( SEEN * sizeof( uint16_t ) ) );
+        if ( !_actor || !_seen ) {
+            lastError = "no memory for the armies' pictures";
+            return false;
+        }
+        memset( _actor, 0, most * sizeof( Actor ) );
+        _actors = most;
+        return true;
+    }
+
+    /* what was changed is told in a few boxes: near ones become one */
+    void View::mark( const Box & b )
+    {
+        const Box in = b.cut( _looked );
+        if ( in.empty() )
+            return;
+        for ( int i = 0; i < _marks; ++i )
+            if ( !_mark[i].cut( { in.x0 - 8, in.y0 - 8, in.x1 + 8, in.y1 + 8 } ).empty() ) {
+                _mark[i] = _mark[i].with( in );
+                return;
+            }
+        if ( _marks < MARKS )
+            _mark[_marks++] = in;
+        else
+            _mark[MARKS - 1] = _mark[MARKS - 1].with( in );
+    }
+    bool View::dirty( Box & b )
+    {
+        if ( !_marks )
+            return false;
+        b = _mark[--_marks];
+        return true;
+    }
+
+    void View::put( const int place, const Actor & a )
+    {
+        Actor & is = _actor[place];
+        if ( is.head == a.head && is.x == a.x && is.y == a.y && is.depth == a.depth && is.level == a.level && ( is.frame == a.frame || a.runs ) )
+            return;
+        if ( is.head && is.level == _level )
+            mark( is.box() );
+        const uint16_t frame = is.frame;
+        is = a;
+        if ( a.runs && a.head )
+            is.frame = frame < a.head->frames ? frame : 0;
+        if ( a.head && a.level == _level )
+            mark( is.box() );
+        _stale = true;
+    }
+
+    void View::gather()
+    {
+        _stale = false;
+        _seens = 0;
+        for ( int i = 0; i < _actors && _seens < SEEN; ++i )
+            if ( _actor[i].head && _actor[i].level == _level && !_actor[i].box().cut( _looked ).empty() )
+                _seen[_seens++] = static_cast<uint16_t>( i );
+        std::sort( _seen, _seen + _seens, [this]( const uint16_t a, const uint16_t c ) { return _actor[a].depth != _actor[c].depth ? _actor[a].depth > _actor[c].depth : a < c; } );
     }
 
     void H3_FAST( View::draw )( const Canvas & c )
     {
         const Map & m = *_map;
         const Box all = c.box();
+        if ( _stale )
+            gather();
         memset( c.px, 0, c.w * c.h * sizeof *c.px );
         /* the cells, the far ones first */
         const int far = m.size - m.size / 2;
@@ -555,11 +656,11 @@ namespace h4
                 continue;
             if ( top - _top >= c.y + c.h )
                 break;
-            /* x = ( size + s - 2 row ) * 32 - size * 16 */
-            const int wide = ( m.size + s ) * 32 - m.size * 16;
+            /* x = ( size + s - 2 row ) * 32 - size * 16, and it begins 32 before */
+            const int wide = ( m.size + s ) * 32 - m.size * 16 - 32;
             const int first = std::max( { 0, s - m.size + 1, ( wide - c.x - c.w ) >> 6 } ), last = std::min( { s, m.size - 1, ( wide - c.x + 64 ) >> 6 } );
             for ( int row = first; row <= last; ++row ) {
-                const int left = m.x( row, s - row );
+                const int left = m.x( row, s - row ) - 32;
                 if ( left < c.x + c.w && left + 64 > c.x && m.cell( row, s - row, _level ) )
                     tile( c, row, s - row, left, top );
             }
@@ -567,58 +668,107 @@ namespace h4
         /* first what lies, then all shadows, then what stands */
         for ( int i = 0; i < _lying; ++i ) {
             const Near & n = _near[_piece[i].near_];
-            show( c, all, n, SHADOW, n.frame );
-            show( c, all, n, PICTURE, n.frame );
+            show( c, all, *n.head, n.x, n.y, SHADOW, n.frame );
+            show( c, all, *n.head, n.x, n.y, PICTURE, n.frame );
+        }
+        int k = 0; /* of the Actors; one as deep as an object is nearer */
+        const auto actor = [&]( const What what, const int i ) {
+            const Actor & a = _actor[_seen[i]];
+            show( c, all, *a.head, a.x, a.y, what, a.frame );
+        };
+        for ( ; k < _seens && _actor[_seen[k]].depth == LIES; ++k ) {
+            actor( SHADOW, k );
+            actor( PICTURE, k );
         }
         for ( int i = 0; i < _nears; ++i )
             if ( !_near[i].head->lies )
-                show( c, all, _near[i], SHADOW, _near[i].frame );
+                show( c, all, *_near[i].head, _near[i].x, _near[i].y, SHADOW, _near[i].frame );
+        for ( int i = k; i < _seens; ++i )
+            actor( SHADOW, i );
         for ( int i = _lying; i < _pieces; ++i ) {
             const Piece & p = _piece[i];
             const Near & n = _near[p.near_];
+            while ( k < _seens && _actor[_seen[k]].depth > p.depth )
+                actor( PICTURE, k++ );
             const Box part = Box{ n.x + p.from * 32, c.y, n.x + p.to * 32, c.y + c.h }.cut( all );
             if ( !part.empty() )
-                show( c, part, n, PICTURE, n.frame );
+                show( c, part, *n.head, n.x, n.y, PICTURE, n.frame );
         }
+        while ( k < _seens )
+            actor( PICTURE, k++ );
+    }
+
+    /* another frame, if it is one: only what the two cover is changed */
+    bool View::turn( const Head & h, uint16_t & is, const uint16_t frame, const int x, const int y, Box & changed )
+    {
+        if ( frame == is )
+            return false;
+        changed = {};
+        const Ref * const ref = const_cast<Head &>( h ).ref();
+        for ( int i = 0; i < h.refs; ++i )
+            if ( ref[i].what != OTHER && ( ref[i].frame == frame + 1 || ref[i].frame == is + 1 ) )
+                changed = changed.with( ref[i].box() );
+        changed = changed.moved( x, y );
+        is = frame;
+        return true;
     }
 
     bool View::step( const uint32_t ms, Box & changed )
     {
-        while ( _turn < _nears ) {
-            Near & n = _near[_turn++];
-            if ( n.head->frames < 2 || !n.head->fps )
+        if ( _stale )
+            gather();
+        while ( _turn < _nears + _seens ) {
+            const int i = _turn++;
+            if ( i < _nears ) {
+                Near & n = _near[i];
+                /* not all alike: each begins somewhere else */
+                if ( n.head->frames > 1 && n.head->fps && turn( *n.head, n.frame, static_cast<uint16_t>( ( ms * n.head->fps / 1000 + n.thing * 7u ) % n.head->frames ), n.x, n.y, changed ) )
+                    return true;
                 continue;
-            /* not all alike: each begins somewhere else */
-            const uint16_t frame = static_cast<uint16_t>( ( ms * n.head->fps / 1000 + n.thing * 7u ) % n.head->frames );
-            if ( frame == n.frame )
-                continue;
-            /* only what the two frames cover */
-            changed = {};
-            const Ref * const ref = n.head->ref();
-            for ( int i = 0; i < n.head->refs; ++i )
-                if ( ref[i].what != OTHER && ( ref[i].frame == frame + 1 || ref[i].frame == n.frame + 1 ) )
-                    changed = changed.with( ref[i].box() );
-            changed = changed.moved( n.x, n.y );
-            n.frame = frame;
-            return true;
+            }
+            const int k = _seen[i - _nears];
+            Actor & a = _actor[k];
+            if ( a.runs && a.head->frames > 1 && turn( *a.head, a.frame, static_cast<uint16_t>( ( ms * a.runs / 1000 + k * 5u ) % a.head->frames ), a.x, a.y, changed ) )
+                return true;
         }
         _turn = 0;
         return false;
     }
 
-    const Thing * View::under( const int x, const int y )
+    const Thing * View::under( const int x, const int y, int * const actor )
     {
+        if ( actor )
+            *actor = -1;
+        if ( _stale )
+            gather();
+        const auto in = [&]( Head & h, const int hx, const int hy, const int frame ) {
+            Ref * const ref = h.ref();
+            for ( int k = 0; k < h.refs; ++k )
+                if ( ref[k].what == PICTURE && ( !ref[k].frame || ref[k].frame == frame + 1 ) && !ref[k].box().moved( hx, hy ).cut( { x, y, x + 1, y + 1 } ).empty()
+                     && skinSeen( ref[k], _ring.get( *_pack, ref[k] ), false, x - hx, y - hy ) )
+                    return true;
+            return false;
+        };
+        int k = _seens - 1;
+        const auto actors = [&]( const int depth ) { /* those that are nearer */
+            for ( ; actor && k >= 0 && _actor[_seen[k]].depth <= depth; --k ) {
+                const Actor & a = _actor[_seen[k]];
+                if ( a.about != NONE && in( *a.head, a.x, a.y, a.frame ) ) {
+                    *actor = _seen[k];
+                    return true;
+                }
+            }
+            return false;
+        };
         for ( int i = _pieces; i--; ) {
             const Piece & p = _piece[i];
             const Near & n = _near[p.near_];
-            if ( i >= _lying && ( x < n.x + p.from * 32 || x >= n.x + p.to * 32 ) )
-                continue;
-            Ref * const ref = n.head->ref();
-            for ( int k = 0; k < n.head->refs; ++k )
-                if ( ref[k].what == PICTURE && ( !ref[k].frame || ref[k].frame == n.frame + 1 ) && !ref[k].box().moved( n.x, n.y ).cut( { x, y, x + 1, y + 1 } ).empty()
-                     && skinSeen( ref[k], _ring.get( *_pack, ref[k] ), false, x - n.x, y - n.y ) )
-                    return &_map->thing[n.thing];
+            if ( actors( p.depth ) )
+                return nullptr;
+            if ( ( i < _lying || ( x >= n.x + p.from * 32 && x < n.x + p.to * 32 ) ) && in( *n.head, n.x, n.y, n.frame ) )
+                return &_map->thing[n.thing];
         }
+        actors( LIES );
         return nullptr;
     }
 }

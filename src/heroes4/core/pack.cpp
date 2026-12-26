@@ -15,7 +15,7 @@ namespace h4
 {
     namespace
     {
-        constexpr uint32_t KIND_OF_FILE = 0x31503448; /* "H4P1": another number when the layout changes */
+        constexpr uint32_t KIND_OF_FILE = 0x32503448; /* "H4P2": another number when the layout changes */
 
         uint32_t half( const uint8_t * const p )
         {
@@ -350,41 +350,37 @@ namespace h4
         return nullptr;
     }
 
-    Head * Pack::object( const uint32_t hash )
+    /* a file of the game that is being put here */
+    struct Pack::Making
     {
-        const Slot * const s = slot( hash );
-        if ( s->hash )
-            return head( *s );
-        const Store::Entry * const e = _store->find( hash );
-        uint32_t size = 0;
-        uint8_t * const from = e ? _store->load( *e, size ) : nullptr;
-        if ( !from )
-            return nullptr;
-        Object o;
+        static constexpr int MOST = 400;
+        uint8_t * const from;
+        Ref * const ref;
         Out out;
-        Head h = {};
-        struct Free
-        {
-            uint8_t * p;
-            Ref * r = nullptr;
-            ~Free()
-            {
-                bigFree( p );
-                bigFree( r );
-            }
-        } both{ from };
-        if ( !objectRead( from, size, o ) ) {
-            lastError = "a picture of the map is broken";
-            return nullptr;
-        }
-        constexpr int MOST = 400;
-        Ref * const ref = both.r = static_cast<Ref *>( bigAlloc( MOST * sizeof( Ref ) ) );
         Census census;
-        if ( !ref || !census.cell ) {
-            lastError = "no memory to unpack a picture";
-            return nullptr;
-        }
+        Head h = {};
         Box all = {}, image = {};
+        explicit Making( uint8_t * const file )
+            : from( file )
+            , ref( static_cast<Ref *>( bigAlloc( MOST * sizeof( Ref ) ) ) )
+        {
+            if ( !ref || !census.cell )
+                lastError = "no memory to unpack a picture";
+        }
+        ~Making()
+        {
+            bigFree( from );
+            bigFree( ref );
+        }
+        bool ok() const
+        {
+            return ref && census.cell;
+        }
+    };
+
+    bool Pack::frames( Making & m, const Object & o )
+    {
+        Head & h = m.h;
         Bytes b( o.layer, static_cast<uint32_t>( o.end - o.layer ) );
         for ( int i = 0; i < o.layers; ++i ) {
             Layer l;
@@ -394,15 +390,15 @@ namespace h4
             if ( what == OTHER || ( l.depth && l.depth != 1 && l.depth != 4 ) )
                 continue;
             Ref r = {};
-            if ( !out.layer( l, r, o.dx, o.dy ) )
-                return nullptr;
+            if ( !m.out.layer( l, r, o.dx, o.dy ) )
+                return false;
             r.what = what;
             r.name = Store::hash( l.name.s, l.name.n );
-            all = all.with( r.box() );
+            m.all = m.all.with( r.box() );
             if ( what == PICTURE )
-                image = image.with( r.box() );
-            if ( base && h.refs < MOST ) {
-                ref[h.refs++] = r;
+                m.image = m.image.with( r.box() );
+            if ( base && h.refs < Making::MOST ) {
+                m.ref[h.refs++] = r;
                 continue;
             }
             /* "frame 1 2": of several */
@@ -414,58 +410,174 @@ namespace h4
                 else if ( n ) {
                     r.frame = static_cast<uint16_t>( n );
                     h.frames = std::max( h.frames, r.frame );
-                    if ( h.refs < MOST )
-                        ref[h.refs++] = r;
+                    if ( h.refs < Making::MOST )
+                        m.ref[h.refs++] = r;
                     if ( n == 1 && what == PICTURE )
                         for ( int y = l.box.y0; y < l.box.y1; ++y )
                             for ( int x = l.box.x0; x < l.box.x1; ++x ) {
                                 uint32_t v;
                                 const uint8_t * bgr;
                                 if ( pixel( l, x, y, v, bgr ) && v > 7 )
-                                    census.count( colourOf( bgr ) );
+                                    m.census.count( colourOf( bgr ) );
                             }
                     n = 0;
                 }
             }
         }
         h3::alive();
-        h.x0 = static_cast<int16_t>( all.x0 );
-        h.y0 = static_cast<int16_t>( all.y0 );
-        h.x1 = static_cast<int16_t>( all.x1 );
-        h.y1 = static_cast<int16_t>( all.y1 );
-        h.ix0 = static_cast<int16_t>( image.x0 );
-        h.ix1 = static_cast<int16_t>( image.x1 );
-        h.first = static_cast<int16_t>( o.first );
-        h.deep = static_cast<uint16_t>( o.deep );
-        h.rows = static_cast<uint8_t>( o.rows );
-        h.columns = static_cast<uint8_t>( o.columns );
-        h.lies = o.lies;
-        h.fps = static_cast<uint8_t>( o.fps );
-        h.size = out.n;
+        return true;
+    }
+
+    /* the Head behind the layers, and all of it into the file; o: of an object of the map */
+    Head * Pack::finish( Making & m, const uint32_t hash, const Object * const o )
+    {
+        Head & h = m.h;
+        h.x0 = static_cast<int16_t>( m.all.x0 );
+        h.y0 = static_cast<int16_t>( m.all.y0 );
+        h.x1 = static_cast<int16_t>( m.all.x1 );
+        h.y1 = static_cast<int16_t>( m.all.y1 );
+        h.ix0 = static_cast<int16_t>( m.image.x0 );
+        h.ix1 = static_cast<int16_t>( m.image.x1 );
+        h.size = m.out.n;
         h.from = _end;
-        census.tell( h.tint );
-        const uint32_t headAt = out.n, flats = ( o.rows * o.columns + 31 ) / 32 * 4, depths = ( o.deep + 1 ) / 2 * 4;
-        const uint32_t bytes = sizeof h + flats + depths + h.refs * sizeof( Ref );
+        m.census.tell( h.tint );
+        const auto bits = []( const uint32_t n ) { return ( n + 7 ) / 8; };
+        uint32_t flats = 0, depths = 0, cells = 0, triggers = 0, walls = 0, heights = 0;
+        if ( o ) {
+            h.first = static_cast<int16_t>( o->first );
+            h.deep = static_cast<uint16_t>( o->deep );
+            h.rows = static_cast<uint8_t>( o->rows );
+            h.columns = static_cast<uint8_t>( o->columns );
+            h.lies = o->lies;
+            h.fps = static_cast<uint8_t>( o->fps );
+            h.flagged = o->flagged;
+            h.flagX = static_cast<int16_t>( o->flagX );
+            h.flagY = static_cast<int16_t>( o->flagY );
+            flats = ( o->rows * o->columns + 31 ) / 32 * 4;
+            depths = ( o->deep + 1 ) / 2 * 4;
+            const uint32_t left = o->rows * ( o->columns + 1 ), right = o->columns * ( o->rows + 1 );
+            cells = bits( o->rows * o->columns );
+            triggers = o->triggers ? bits( left ) + bits( right ) : 0;
+            walls = o->walls ? bits( left * 2 ) + bits( right * 2 ) : 0;
+            heights = o->heights ? ( o->rows + 1 ) * ( o->columns + 1 ) : 0;
+            /* most have none of it */
+            const auto none = []( const uint8_t * const p, const uint32_t n ) { return std::all_of( p, p + n, []( const uint8_t c ) { return !c; } ); };
+            triggers = none( o->triggers, triggers ) ? 0 : triggers;
+            walls = none( o->walls, walls ) ? 0 : walls;
+            heights = none( o->heights, heights ) ? 0 : heights;
+            h.foot = static_cast<uint8_t>( ( triggers ? TRIGGERS : 0 ) | ( walls ? WALLS : 0 ) | ( heights ? HEIGHTS : 0 ) );
+        }
+        const uint32_t headAt = m.out.n, refs = h.refs * sizeof( Ref ), bytes = ( sizeof h + flats + depths + refs + cells + triggers + walls + heights + 3 ) & ~3u;
         h.bytes = static_cast<uint16_t>( bytes );
-        uint8_t * const q = out.more( bytes );
+        if ( bytes > 65535 ) {
+            lastError = "a picture has too many frames";
+            return nullptr;
+        }
+        uint8_t * const q = m.out.more( bytes );
         if ( !q )
             return nullptr;
-        for ( int i = 0; i < o.rows; ++i )
-            for ( int j = 0; j < o.columns; ++j )
-                if ( o.flatCell( i, j ) ) {
-                    q[sizeof h + ( j * o.rows + i ) / 8] = static_cast<uint8_t>( q[sizeof h + ( j * o.rows + i ) / 8] | 1 << ( j * o.rows + i ) % 8 );
+        for ( int i = 0; o && i < o->rows; ++i )
+            for ( int j = 0; j < o->columns; ++j )
+                if ( o->flatCell( i, j ) ) {
+                    q[sizeof h + ( j * o->rows + i ) / 8] = static_cast<uint8_t>( q[sizeof h + ( j * o->rows + i ) / 8] | 1 << ( j * o->rows + i ) % 8 );
                     h.flat = 1;
                 }
         memcpy( q, &h, sizeof h );
-        if ( o.deep )
-            memcpy( q + sizeof h + flats, o.depths, o.deep * 2 );
         for ( int i = 0; i < h.refs; ++i )
-            ref[i].at += _end;
-        memcpy( q + sizeof h + flats + depths, ref, h.refs * sizeof( Ref ) );
-        Head * const made_ = add( hash, out.p, out.n, headAt, bytes ) ? static_cast<Head *>( bigAlloc( bytes ) ) : nullptr;
+            m.ref[i].at += _end;
+        uint8_t * p = q + sizeof h + flats;
+        const auto put = [&p]( const void * const from, const uint32_t n, const uint32_t room ) {
+            if ( n )
+                memcpy( p, from, n );
+            p += room;
+        };
+        put( o ? o->depths : nullptr, o ? o->deep * 2 : 0, depths );
+        put( m.ref, refs, refs );
+        if ( o ) {
+            put( o->blocked, cells, cells );
+            put( o->triggers, triggers, triggers );
+            put( o->walls, walls, walls );
+            put( o->heights, heights, heights );
+        }
+        Head * const made_ = add( hash, m.out.p, m.out.n, headAt, bytes ) ? static_cast<Head *>( bigAlloc( bytes ) ) : nullptr;
         if ( made_ )
             memcpy( made_, q, bytes );
         return made_;
+    }
+
+    Head * Pack::object( const uint32_t hash )
+    {
+        const Slot * const s = slot( hash );
+        if ( s->hash )
+            return head( *s );
+        const Store::Entry * const e = _store->find( hash );
+        uint32_t size = 0;
+        uint8_t * const from = e ? _store->load( *e, size ) : nullptr;
+        if ( !from )
+            return nullptr;
+        Object o;
+        Making m( from );
+        if ( !objectRead( from, size, o ) ) {
+            lastError = "a picture of the map is broken";
+            return nullptr;
+        }
+        return m.ok() && frames( m, o ) ? finish( m, hash, &o ) : nullptr;
+    }
+
+    Head * Pack::sequence( const uint32_t hash )
+    {
+        const Slot * const s = slot( hash );
+        if ( s->hash )
+            return head( *s );
+        const Store::Entry * const e = _store->find( hash );
+        uint32_t size = 0;
+        uint8_t * const from = e ? _store->load( *e, size ) : nullptr;
+        if ( !from )
+            return nullptr;
+        Object o;
+        Making m( from );
+        if ( !sequenceRead( from, size, o ) ) {
+            lastError = "a figure's picture is broken";
+            return nullptr;
+        }
+        return m.ok() && frames( m, o ) ? finish( m, hash, nullptr ) : nullptr;
+    }
+
+    Head * Pack::moving( const char * const name )
+    {
+        const uint32_t hash = Store::hash( name, static_cast<uint32_t>( strlen( name ) ) );
+        const Slot * const s = slot( hash );
+        if ( s->hash )
+            return head( *s );
+        uint32_t size = 0;
+        uint8_t * const from = _store->load( name, size );
+        if ( !from )
+            return nullptr;
+        Object o = {};
+        Making m( from );
+        Bytes b( from, size );
+        o.layers = static_cast<int>( b.u16() );
+        o.layer = b.p;
+        Box all = {};
+        for ( int i = 0; i < o.layers; ++i ) {
+            Layer l;
+            if ( !layerRead( b, l ) )
+                break;
+            all = all.with( l.box );
+        }
+        o.end = b.p;
+        const uint32_t version = b.u16(), ms = b.u16();
+        b.take( b.u32() * 4 );
+        const bool x = version >= 2 && b.u8(), y = version >= 2 && b.u8();
+        const int px = version >= 2 ? b.i32() : 0, py = version >= 2 ? b.i32() : 0;
+        if ( !b.ok ) {
+            lastError = "an animation is broken";
+            return nullptr;
+        }
+        o.dx = -( x ? px : ( all.x0 + all.x1 ) / 2 );
+        o.dy = -( y ? py : ( all.y0 + all.y1 ) / 2 );
+        m.h.fps = static_cast<uint8_t>( 1000 / std::max<uint32_t>( ms, 10 ) );
+        return m.ok() && frames( m, o ) ? finish( m, hash, nullptr ) : nullptr;
     }
 
     Head * Pack::group( const char * const name, const int num, const int den )
@@ -549,12 +661,13 @@ namespace h4
     }
 
     /* a Tint, 256 colours, where the 100 tiles are, the tiles */
-    bool Pack::ground( const char * const name, uint32_t & at )
+    bool Pack::ground( const char * const name, uint32_t & at, uint32_t & bytes )
     {
         const uint32_t hash = Store::hash( name, static_cast<uint32_t>( strlen( name ) ) );
         const Slot * const s = slot( hash );
         if ( s->hash ) {
             at = s->at;
+            bytes = s->bytes;
             return true;
         }
         uint32_t size = 0;
@@ -602,6 +715,7 @@ namespace h4
             if ( ok ) {
                 census.tell( *reinterpret_cast<Tint *>( out ) );
                 at = _end;
+                bytes = FRONT + body;
                 ok = add( hash, out, FRONT + body, 0, FRONT + body );
             }
         }
@@ -609,13 +723,6 @@ namespace h4
         bigFree( from );
         h3::alive();
         return ok;
-    }
-    uint32_t Pack::groundBytes( const uint32_t at ) const
-    {
-        for ( uint32_t i = 0; i < SLOTS; ++i )
-            if ( _slot[i].hash && _slot[i].at == at )
-                return _slot[i].bytes;
-        return 0;
     }
 
     /* ---- the ring ---- */

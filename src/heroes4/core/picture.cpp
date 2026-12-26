@@ -25,6 +25,8 @@ namespace h4
         }
     }
 
+    bool framesRead( Bytes & b, uint32_t sequence, Object & o, Box & image, Box & shadow );
+
     bool layerRead( Bytes & b, Layer & to )
     {
         const uint32_t colours = b.u16(), version = b.u16();
@@ -72,25 +74,58 @@ namespace h4
         if ( version > 6 || o.rows > 64 || o.columns > 64 )
             return false;
         o.blocked = b.take( bits( cells ) );
-        b.take( edges ? bits( left ) + bits( right ) : bits( cells ) );
-        if ( version >= 6 )
-            b.take( bits( left * 2 ) + bits( right * 2 ) + ( o.rows + 1 ) * ( o.columns + 1 ) );
+        o.triggers = b.take( edges ? bits( left ) + bits( right ) : bits( cells ) );
+        if ( !edges )
+            o.triggers = nullptr;
+        if ( version >= 6 ) {
+            o.walls = b.take( bits( left * 2 ) + bits( right * 2 ) );
+            o.heights = b.take( ( o.rows + 1 ) * ( o.columns + 1 ) );
+        }
         if ( version >= 2 && b.u16() == 0 )
             for ( int i = 0; i < 3; ++i ) {
                 b.u16();
                 word( b );
             }
         o.flat = version >= 4 ? static_cast<int>( b.u8() ) : cells > 1;
-        if ( version >= 5 && b.u8() )
-            b.take( 8 );
+        if ( version >= 5 && b.u8() ) {
+            o.flagged = true;
+            o.flagX = b.i32();
+            o.flagY = b.i32();
+        }
         o.lies = b.u8() != 0;
         const uint32_t layering = version >= 1 ? b.u16() : 0;
         const uint32_t sequence = layering && b.u16() ? b.u16() : 0; /* that there is a version, and the version */
+        Box image, shadow;
+        if ( !framesRead( b, sequence, o, image, shadow ) )
+            return false;
+        if ( !o.lies ) {
+            /* the oldest files count the shadow's columns, too */
+            const Box all = layering < 2 ? image.with( shadow ) : image;
+            const uint32_t deep = b.u32();
+            o.depths = b.take( deep * 2 );
+            o.deep = static_cast<int>( deep );
+            o.first = ( all.x0 + o.dx ) >> 5;
+        }
+        return b.ok;
+    }
+
+    /* a figure's: one thing it does in one direction */
+    bool sequenceRead( const uint8_t * const p, const uint32_t n, Object & o )
+    {
+        Bytes b( p, n );
+        const uint32_t version = b.u16();
+        o = {};
+        Box image, shadow;
+        return version <= 2 && framesRead( b, version ? b.u16() : 0, o, image, shadow );
+    }
+
+    bool framesRead( Bytes & b, const uint32_t sequence, Object & o, Box & image, Box & shadow )
+    {
         if ( sequence >= 3 )
             b.take( 6 );
         o.layers = static_cast<int>( b.u16() );
         o.layer = b.p;
-        Box image = {}, shadow = {};
+        image = shadow = {};
         for ( int i = 0; i < o.layers; ++i ) {
             Layer l;
             if ( !layerRead( b, l ) )
@@ -105,14 +140,6 @@ namespace h4
         o.dy = b.i32();
         if ( sequence == 1 )
             word( b ); /* whose it is */
-        if ( !o.lies ) {
-            /* the oldest files count the shadow's columns, too */
-            const Box all = layering < 2 ? image.with( shadow ) : image;
-            const uint32_t deep = b.u32();
-            o.depths = b.take( deep * 2 );
-            o.deep = static_cast<int>( deep );
-            o.first = ( all.x0 + o.dx ) >> 5;
-        }
         return b.ok;
     }
 

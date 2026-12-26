@@ -571,7 +571,7 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       the 149 creatures are the same with it and without. NOT hw-tested.
     - The view does not go beyond the map's edge, where the original has a frame of stone (`edg.def`): not done. The flag on the top of a high picture in the topmost rows, 13 of
       the 5973 mines of the original's maps (Titans Winter, 87,1), was never seen so. Such a flag is now drawn at the edge, over its mine; `h3fog` tries it, all are
-      seen. Not as in the original. NOT hw-tested.
+      seen. Not as in the original. hw-confirmed 2026-12-26 (DV).
     - Codes (2026-12-26, `cheats.inc`): Tab, a line instead of the one under the map, Enter; the list is in the README. The game is marked (`cheated`, saved from stage 13 on; `Crusade::spare` for a campaign) and
       its result is not among the high scores; none with several persons at the board. `h3cheats` tries them, 0 wrong on all maps of the original. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
@@ -642,7 +642,9 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 |---|---|
 | 1 (done on the PC, 2026-12-26) | the archives, all of a map, the picture of the map with its heights, light, roads and objects |
 | 2 (done, hw-confirmed 2026-12-26 on DV) | the same on the board, scrolled with the mouse, and the six towns' screens: whether 8 MB of PSRAM, the card's speed and the colours will do |
-| 3, if they do | armies and heroes, turns, towns, battle, magic, the computer's players |
+| 3.1 (done, hw-confirmed 2026-12-26 on DV) | armies and heroes on the map, their ways, ships, days |
+| 3.2 | what is taken and visited, the player's resources, the fog, the game's own panel |
+| 3.3 and on | towns that are built in, battle, magic, the computer's players |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -686,5 +688,27 @@ pictures); the other boards are NOT hw-tested:
 - A map with its pictures unpacked is there in about 2 to 5 s, the 594 pictures were unpacked in 47 s at 252 MHz; a town in 0.6 s, its picture in 94 ms.
 - 1.8 MB of PSRAM are free with this map. At 252 MHz with the PSRAM at 63 everything took about twice as long.
 
-Simplified: which picture of a ground lies where is our own chance, not the original's; armies are not drawn; there is no fog, so in caves
+Simplified: which picture of a ground lies where is our own chance, not the original's; there is no fog, so in caves
 strips of ground are seen behind the walls that the game never shows.
+
+### Stage 3.1: armies, ways, days
+
+- `world.cpp`: the armies of the map with their figures and flags, monsters the map leaves open, random towns by their owner's kind and their walls; an army is chosen,
+  its way is shown (green: today, red: later), it walks with the game's own steps, boards a ship and lands. `way.cpp`: what is barred, bridges and ramps, by which
+  sides an object is entered, the cells enemies keep, the cheapest way. `picture.cpp` reads what an object covers for that.
+- The cells of the map were drawn 32 pixels too far to the right of what stands on them, since stage 1 and also on DV; found with the first armies and corrected.
+- `/pico-heroes/heroes4.bin` of before is made anew: the first start unpacks the pictures again.
+- In the firmware (keys at the top of `app/main.cpp`): a click chooses an army, one shows the way, a second one there sends it; H or space the next army, E the
+  end of the day, Esc no army; one's own town is entered by an army or, with none chosen, by a click.
+- Check: `h4map DATA MAP -army DAYS SEED`: armies sent about at random, each picture against one drawn anew, then into a town and back.
+
+Measured on the PC with a limit of 7.75 MB: 105 maps with 6 days each, 0 wrong and no picture missing; a way takes 13 ms at the worst.
+SRAM: OL 93.2 %, M2 93.4, M1 96.7, DV 96.8, Z0 99.0.
+
+On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26 with A Land Without a King (86 armies) and A Tale of Two Enemies: the way to a fountain
+and to the town's gate, the walk, the end of the day, into the town and back. A way takes 11 ms, 33 ms when there is none (4606 cells); a step of 16 pixels aside
+15 ms, down 20, aslant 23, as before the armies; with the lines of figures (F) shown 28 to 35. 1.4 MB of PSRAM are free. A town takes 0.7 s, 6.9 s the first time,
+when its pictures are unpacked. NOT hw-tested: ships, the level under the ground with armies, the heaviest maps, the other boards.
+
+Simplified: nobody fights and nothing is taken yet, an army only stops there; one player moves, the others stand; heroes have no skills that make them faster; a hero
+looks as the class does; random artifacts, resources and dwellings still have the map maker's signs; a line of text in the corner stands for the game's panel.

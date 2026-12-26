@@ -1,10 +1,11 @@
 /*
- * pico-heroes - Heroes IV on the board, as far as it is: a map that is scrolled and the six towns, to see whether 8 MB of PSRAM,
- * the card's speed and 256 colours are enough.
+ * pico-heroes - Heroes IV on the board, as far as it is: a map with its armies, the ways and days of one player, and the six towns.
  *
  * From the card: /heroes4/data/ *.h4r and /heroes4/maps/ *.h4c of the original game. The unpacked pictures go to
  * /pico-heroes/heroes4.bin.
- *   the mouse at the sides, the arrows or a pad: scroll; a click on a town: into it, on its picture outside a building or Esc: back
+ *   the mouse at the sides, the arrows or a pad: scroll
+ *   a click on one's own army chooses it; then a click shows the way, a second one there sends it
+ *   H, space: the next army that can go; E: the end of the day; Esc: no army; a click on a town then: into it, Esc: back
  *   N, P the next map and the one before, U the level under, 1-6 the towns, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -38,12 +39,16 @@ namespace
     h4::Pack pack;
     h4::Map map;
     h4::View view;
+    h4::World world;
     h4::Show show;
     h4::TownScreen town;
     bool ready, inTown, figures;
     int mapNumber, row;
     char mapFile[300];
     char figure[2][54];
+    char note[54]; /* a line for some seconds: who is chosen, what day it is */
+    uint32_t noteTill;
+    h4::Font font;
 
     /* ---- plain text: while something is loaded, and what was measured ---- */
     void plain()
@@ -102,6 +107,43 @@ namespace
         return found;
     }
 
+    __attribute__( ( format( printf, 1, 2 ) ) ) void tell( const char * fmt, ... )
+    {
+        va_list ap;
+        va_start( ap, fmt );
+        vsnprintf( note, sizeof note, fmt, ap );
+        va_end( ap );
+        printf( "h4: %s\n", note );
+        noteTill = static_cast<uint32_t>( time_us_64() / 1000 ) + 4000;
+    }
+
+    void tellArmy()
+    {
+        const h4::Army & a = world.army( world.chosen );
+        char name[40];
+        world.nameOf( a, name, sizeof name );
+        tell( "Day %d. %s: movement %ld of %d", world.day, name, static_cast<long>( a.left ), world.mostOf( a, a.boat != 255 ) );
+    }
+
+    /* the army's picture is kept away from the sides */
+    void follow( const int far )
+    {
+        const h4::Army & a = world.army( world.chosen );
+        const h4::Box b = world.boxOf( world.chosen );
+        const int x = b.empty() ? map.x( a.at.row, a.at.column ) : ( b.x0 + b.x1 ) / 2, y = b.empty() ? map.y( a.at.row, a.at.column ) : ( b.y0 + b.y1 ) / 2;
+        const int px = SCREEN_W / 2 - far * 160, py = SCREEN_H / 2 - far * 120; /* 0: in the middle */
+        show.go( std::clamp( show.x(), x - SCREEN_W + px, x - px ), std::clamp( show.y(), y - SCREEN_H + py, y - py ), a.at.level );
+    }
+
+    void choose( const int army )
+    {
+        world.choose( army );
+        if ( army < 0 )
+            return tell( "Day %d", world.day );
+        follow( 0 );
+        tellArmy();
+    }
+
     /* the map's colours and its picture where it was */
     bool mapShow( const bool wake )
     {
@@ -124,6 +166,7 @@ namespace
     {
         town.close();
         view.close();
+        world.close();
         map.close();
         ready = inTown = false;
         plain();
@@ -136,13 +179,15 @@ namespace
         say( "%s: %dx%d, levels %d, %lu ms", map.name, map.size, map.size, map.levels, since( t ) );
         t = time_us_64();
         pack.made = 0;
-        if ( !h3::paletteBegin() || !view.open( pack, map, GROUNDS, RING, bar ) ) {
+        if ( !h3::paletteBegin() || !world.open( map, store, map.seed ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !view.wake( GROUNDS, RING ) ) {
             say( "%s", h4::lastError );
             return false;
         }
         say( "%lu pictures, %lu of them unpacked now: %lu ms", map.models, pack.made, since( t ) );
+        say( "%d armies, %d grounds at once, missing %lu", world.armies(), view.grounds(), world.missing );
         say( "PSRAM free %u KB, the file %lu MB", static_cast<unsigned>( frank_psram_free() / 1024 ), pack.used() >> 20 );
         show.open( view, map, h3screen, canvas );
+        show.letters( &font );
         ready = true;
         t = time_us_64();
         view.count();
@@ -156,6 +201,7 @@ namespace
         t = time_us_64();
         show.all();
         printf( "h4: palette %lu ms, %.1f dB; the first picture %lu ms, again %lu ms, missing %lu\n", colours, h3::palettePsnr(), first, since( t ), view.missing );
+        choose( world.nextArmy( -1 ) );
         screenPalette( h3::palette );
         return true;
     }
@@ -268,7 +314,7 @@ namespace
 
     void key( const uint8_t k )
     {
-        if ( k == KEY_N || k == KEY_P )
+        if ( ( k == KEY_N || k == KEY_P ) && !world.walking() )
             nextMap( k == KEY_N ? 1 : -1 );
         else if ( !ready )
             return;
@@ -276,13 +322,23 @@ namespace
             townShow( k - KEY_1 );
         else if ( k == KEY_ESC && inTown )
             townLeave();
-        else if ( inTown )
+        else if ( inTown || world.walking() )
             return;
+        else if ( k == KEY_H || k == KEY_SPACE )
+            choose( world.nextArmy( world.chosen ) );
+        else if ( k == KEY_E ) {
+            world.endDay();
+            if ( world.chosen >= 0 )
+                tellArmy();
+            else
+                tell( "Day %d", world.day );
+        }
+        else if ( k == KEY_ESC )
+            choose( -1 );
         else if ( k == KEY_U && map.levels > 1 )
             show.go( show.x(), show.y(), ( show.level() + 1 ) % map.levels );
         else if ( k == KEY_F ) {
             figures = !figures;
-            show.all();
         }
         else if ( k == KEY_R )
             measure();
@@ -311,6 +367,8 @@ int main()
             say( "%s: %s", DATA, h4::lastError );
         if ( data && !pack.open( file, store ) )
             say( "%s: %s", file, h4::lastError );
+        else if ( data && !font.open( store, "font.prose_antique.14" ) )
+            say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
         else if ( data )
@@ -363,22 +421,62 @@ int main()
             }
         }
         else {
-            if ( figures ) /* the words go before the picture is moved */
-                show.paint( { show.x(), show.y(), show.x() + SCREEN_W, show.y() + 32 } );
-            const int far = ms;
+            const bool walks = world.walking();
+            const h4::World::Event e = world.walk( clock );
+            if ( walks )
+                follow( 1 );
+            if ( e != h4::World::NOTHING ) {
+                const h4::Thing * const t = e == h4::World::ENTERED ? world.thingAt( world.entered ) : nullptr;
+                if ( t && ( t->kind == h4::A_TOWN || t->kind == h4::ANY_TOWN ) && t->owner == world.me && t->many < h4::TOWNS ) {
+                    townShow( t->many );
+                    last = time_us_64();
+                    continue;
+                }
+                if ( e == h4::World::MET && world.met >= 0 ) {
+                    char name[40];
+                    world.nameOf( world.army( world.met ), name, sizeof name );
+                    tell( "%s: there are no battles yet", name );
+                }
+                else if ( e == h4::World::ENTERED )
+                    tell( "Nothing is taken or visited yet" );
+                else
+                    tellArmy();
+            }
+            const int far = walks ? 0 : ms; /* then the picture goes with the army */
             const int dx = ( input.arrows & 2 || px >= SCREEN_W - 3 ? far : 0 ) - ( input.arrows & 1 || px < 3 ? far : 0 );
             const int dy = ( input.arrows & 8 || py >= SCREEN_H - 3 ? far : 0 ) - ( input.arrows & 4 || py < 3 ? far : 0 );
             show.go( show.x() + dx, show.y() + dy, show.level() );
             show.step( clock, dx || dy ? 2000 : 8000 );
-            if ( input.click )
-                if ( const h4::Thing * const on = view.under( show.x() + px, show.y() + py ); on && ( on->kind == h4::A_TOWN || on->kind == h4::ANY_TOWN ) ) {
-                    townShow( on->many < h4::TOWNS ? on->many : ( on->row + on->column ) % h4::TOWNS );
+            if ( input.click && !world.walking() ) {
+                const int x = show.x() + px, y = show.y() + py;
+                int actor = -1;
+                const h4::Thing * const on = view.under( x, y, &actor );
+                const int army = actor >= 0 ? view.actor( actor ).about : h4::NONE;
+                h4::Spot to;
+                if ( army < world.armies() && army != world.chosen && world.army( army ).owner == world.me && !world.army( army ).empty() )
+                    choose( army );
+                else if ( world.chosen < 0 && on && ( on->kind == h4::A_TOWN || on->kind == h4::ANY_TOWN ) && on->many < h4::TOWNS ) {
+                    townShow( on->many );
                     last = time_us_64();
                     continue;
                 }
-            if ( figures )
-                for ( int i = 0; i < 2; ++i )
-                    screenText( 0, i, figure[i], h3::PAL_WHITE );
+                else if ( world.chosen >= 0 && army != world.chosen && world.army( world.chosen ).at.level == show.level() && world.aim( x, y, show.level(), to ) ) {
+                    if ( world.planned( to ) ) {
+                        if ( !world.go( clock ) )
+                            tellArmy();
+                    }
+                    else {
+                        const uint64_t from = time_us_64();
+                        const bool is = world.plan( to );
+                        printf( "h4: a way to %d %d: %d, %lu cells, %lu us\n", to.row, to.column, is, world.ways().looked, static_cast<uint32_t>( time_us_64() - from ) );
+                        if ( !is )
+                            tell( "There is no way" );
+                    }
+                }
+            }
+            show.say( 0, static_cast<int32_t>( noteTill - clock ) > 0 ? note : "" );
+            for ( int i = 0; i < 2; ++i )
+                show.say( 1 + i, figures ? figure[i] : "" );
         }
         const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
         busy += us;

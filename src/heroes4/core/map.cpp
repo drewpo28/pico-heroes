@@ -18,13 +18,15 @@ namespace h4
         enum Kind : uint8_t
         {
             OTHER, TOWN, RANDOM_TOWN, OLD_MINE, ARTIFACT, CARRIED_HERO, CONSERVATORY, RANDOM_CONSERVATORY, DWELLING, RANDOM_DWELLING, NAMED, GARRISON, MARKER, OUTPOST, PRISON, QUEST_GATE, QUEST_GUARD, HUT,
-            MONSTER, SHRINE, RANDOM_SHRINE, RANDOM_TEACHER, RANDOM_TEMPLE, SCHOOL
+            MONSTER, SHRINE, RANDOM_SHRINE, RANDOM_TEACHER, RANDOM_TEMPLE, SCHOOL, SPAN, RAMP
         };
+        static_assert( MONSTER == A_MONSTER && SPAN == A_SPAN && RAMP == A_RAMP );
         const struct
         {
             const char * word;
             Kind kind;
         } KINDS[] = { { "town", TOWN },
+                      { "bridge", SPAN },
                       { "random_town", RANDOM_TOWN },
                       { "abandoned_mine", OLD_MINE },
                       { "artifact", ARTIFACT },
@@ -72,6 +74,30 @@ namespace h4
         {
             const char *word, *has;
         };
+        const char * const ALIGNMENT[TOWNS] = { "life", "order", "death", "chaos", "nature", "might" };
+        uint8_t alignment( const Word & w )
+        {
+            for ( int a = 0; a < TOWNS; ++a )
+                if ( w.is( ALIGNMENT[a] ) )
+                    return static_cast<uint8_t>( a );
+            return TOWNS;
+        }
+        /* one more at the end; the room grows by itself */
+        template <class T> bool more( T *& list, uint32_t & n, const T & what )
+        {
+            if ( !( n & ( n - 1 ) ) ) {
+                T * const to = static_cast<T *>( bigAlloc( ( n ? n * 2 : 1 ) * sizeof( T ) ) );
+                if ( !to )
+                    return false;
+                if ( n )
+                    memcpy( to, list, n * sizeof( T ) );
+                bigFree( list );
+                list = to;
+            }
+            list[n++] = what;
+            return true;
+        }
+
         const Grammar ACTIONS[] = { { "seq", "L" }, { "if", "BXX" }, { "text", "sl" }, { "give_creature", "122" }, { "take_creature", "122" }, { "inc_exp", "14" }, { "inc_level", "11" }, { "win", "1" }, { "lose", "1" },
                                     { "set_num", "sN" }, { "set_bool", "sB" }, { "gosub", "s" }, { "detonate", "s" }, { "give_material", "1m" }, { "take_material", "1m" }, { "give_artifact", "1A" }, { "rem_artifact", "1A" },
                                     { "change_owner", "1" }, { "no_op", "" }, { "rem_event", "" }, { "rem_this", "" }, { "set_vc_text", "1s" }, { "set_lc_text", "1s" }, { "set_v_msg", "1s" }, { "set_l_msg", "1s" },
@@ -89,9 +115,10 @@ namespace h4
         struct Reader
         {
             Bytes & b;
+            Map & map;
             const char * why = nullptr;
-            int first = 0; /* what an army begins with */
-            int many = 0;
+            Band band = {};
+            Hero last = {};
 
             void no( const char * const reason )
             {
@@ -170,9 +197,12 @@ namespace h4
                     case 'A':
                         artifacts();
                         break;
-                    case 'c':
+                    case 'c': { /* it is within an army that is being read */
+                        const Band mine = band;
                         stacks();
+                        band = mine;
                         break;
+                    }
                     case 'h':
                         b.take( 2 );
                         break;
@@ -266,13 +296,15 @@ namespace h4
                 const uint32_t v = b.u16();
                 if ( v < 8 || v > 10 )
                     return no( "the version of a hero" );
-                const uint32_t who = b.u16();
-                if ( first == NONE )
-                    first = HERO | ( who & 0x3FFF ), many = 1;
-                b.take( 3 );
+                Hero one = {};
+                one.who = static_cast<uint16_t>( b.u16() );
+                one.trade = static_cast<uint8_t>( b.u8() );
+                one.man = static_cast<uint8_t>( b.u8() );
+                one.level = static_cast<uint8_t>( b.u8() );
                 b.take( v >= 10 ? 4 : 6 );
                 word( b );
-                word( b );
+                const Word called = word( b );
+                snprintf( one.name, sizeof one.name, "%.*s", static_cast<int>( called.n ), called.s ? called.s : "" );
                 if ( flag() )
                     b.take( 36 );
                 spells();
@@ -283,27 +315,36 @@ namespace h4
                 events( 3, false );
                 if ( v >= 9 )
                     b.u8();
+                last = one;
             }
-            void stack()
+            void stack( Stack & to )
             {
                 const uint32_t kind = b.u8();
-                if ( kind == 1 )
-                    return hero();
+                if ( kind == 1 ) {
+                    hero();
+                    to = { static_cast<uint16_t>( HERO | map.heroes ), 1 };
+                    if ( b.ok && !more( map.hero, map.heroes, last ) )
+                        no( "no memory for a hero" );
+                    return;
+                }
                 if ( kind == 255 )
                     return;
                 if ( kind )
                     return no( "the kind of a stack" );
                 const uint32_t v = version( 1, "the version of a stack" ), who = b.u16(), n = b.u16();
-                if ( first == NONE && who != 0xFFFF )
-                    first = static_cast<int>( who ), many = static_cast<int>( n );
+                if ( who != 0xFFFF )
+                    to = { static_cast<uint16_t>( who ), static_cast<uint16_t>( n ) };
                 if ( v )
                     artifacts();
             }
             void stacks()
             {
                 version( 0, "the version of an army's stacks" );
-                for ( int i = 0; i < 7 && b.ok; ++i )
-                    stack();
+                for ( int i = 0; i < STACKS && b.ok; ++i ) {
+                    Stack s{ NONE, 0 };
+                    stack( s );
+                    band.stack[i] = s;
+                }
             }
             void garrison()
             {
@@ -313,19 +354,26 @@ namespace h4
             void army( Thing & t )
             {
                 const uint32_t v = version( 9, "the version of an army" );
-                first = NONE;
-                if ( !v )
-                    return;
+                for ( Stack & s : band.stack )
+                    s = { NONE, 0 };
+                band.least = band.most = 0;
+                band.more = false;
+                t.model = static_cast<uint16_t>( map.bands );
+                if ( v )
+                    armyRest( v, t );
+                if ( b.ok && !more( map.band, map.bands, band ) )
+                    no( "no memory for an army" );
+            }
+            void armyRest( const uint32_t v, Thing & t )
+            {
                 if ( v >= 2 )
                     t.owner = static_cast<uint8_t>( b.u8() );
                 if ( v < 3 && flag() ) {
                     version( 0, "a single stack" );
-                    stack();
+                    stack( band.stack[0] );
                 }
                 else
                     stacks();
-                t.model = static_cast<uint16_t>( first );
-                t.many = static_cast<uint16_t>( many );
                 if ( v >= 4 && ( v < 5 || flag() ) )
                     b.take( 2 );
                 if ( v >= 6 )
@@ -335,13 +383,15 @@ namespace h4
                 if ( v >= 8 )
                     b.u8();
                 if ( v >= 9 )
-                    b.u8();
+                    band.more = b.u8() != 0;
             }
 
+            uint8_t linked = TOWNS; /* the alignment, TOWNS: any */
             void link()
             {
                 version( 0, "a link" );
                 const Word w = word( b );
+                linked = alignment( w );
                 if ( w.is( "player" ) )
                     b.u8();
                 else if ( w.is( "town" ) )
@@ -354,10 +404,16 @@ namespace h4
                 t.owner = static_cast<uint8_t>( b.u8() );
                 word( b );
                 garrison();
-                if ( flag() )
-                    b.take( 12 );
+                /* its walls: 0 none, 1 a fort, 2 a citadel, 3 a castle, by the set of what is built there */
+                t.boat = 0;
+                if ( flag() ) {
+                    const uint8_t * const built = b.take( 12 );
+                    for ( int i = 1; built && i <= 3; ++i )
+                        if ( built[0] >> ( 2 + i ) & 1 )
+                            t.boat = static_cast<uint8_t>( i );
+                }
                 else
-                    b.u8();
+                    t.boat = b.u8() != 0;
                 events( 4, false );
                 if ( v >= 7 && flag() )
                     skills(), skills();
@@ -385,6 +441,7 @@ namespace h4
                     if ( v != 7 )
                         return no( "the version of a random town" );
                     link();
+                    t.many = linked;
                     return town( b.u16(), t );
                 }
                 if ( !v )
@@ -459,7 +516,7 @@ namespace h4
                         word( b );
                     return;
                 case MONSTER:
-                    return monster( v );
+                    return monster( v, t );
                 case SHRINE:
                 case RANDOM_SHRINE:
                     if ( v >= 2 )
@@ -482,19 +539,32 @@ namespace h4
                 }
                 no( "an object that should have nothing more" );
             }
-            void monster( const uint32_t v )
+            void monster( const uint32_t v, Thing & t )
             {
+                linked = TOWNS;
                 if ( v >= 3 && flag() ) /* how it stands, how far it goes */
                     b.take( 2 );
                 if ( v >= 2 )
                     events( 3, false );
                 link();
                 if ( v >= 4 )
-                    b.take( 8 ); /* from how many to how many */
+                    band.least = b.u32(), band.most = b.u32();
+                else
+                    band.least = band.most = 0;
+                for ( Stack & s : band.stack )
+                    s = { NONE, 0 };
+                band.linked = linked;
+                t.many = static_cast<uint16_t>( map.bands );
+                if ( b.ok && !more( map.band, map.bands, band ) )
+                    no( "no memory for monsters" );
             }
         };
     }
 
+    int Map::index( const int row, const int column ) const
+    {
+        return row < 0 || row >= size || column < _row[row].from || column >= _row[row].to ? -1 : static_cast<int>( _start[row] ) + column - _row[row].from;
+    }
     bool Map::corner( const int row, const int column ) const
     {
         return row >= 0 && row <= size && column >= _row[size + row].from && column < _row[size + row].to;
@@ -577,6 +647,17 @@ namespace h4
         return ok;
     }
 
+    int Map::modelOf( const uint32_t hash )
+    {
+        const uint32_t k = static_cast<uint32_t>( std::find( model, model + models, hash ) - model );
+        if ( k == models ) {
+            if ( models == MODELS )
+                return -1;
+            model[models++] = hash;
+        }
+        return static_cast<int>( k );
+    }
+
     bool Map::read( const uint8_t * const p, const uint32_t bytes )
     {
         Bytes b( p, bytes );
@@ -586,7 +667,7 @@ namespace h4
     bool Map::body( Bytes & b )
     {
         static char said[120];
-        Reader r{ b };
+        Reader r{ b, *this };
         const uint8_t * const start = b.p;
         const auto fail = [&]( const char * const where, const uint32_t i ) {
             snprintf( said, sizeof said, "%s %u at %u: %s", where, static_cast<unsigned>( i ), static_cast<unsigned>( b.p - start ), r.why ? r.why : "the end of the map, or no memory" );
@@ -605,8 +686,16 @@ namespace h4
         levels = static_cast<int>( b.u8() );
         seed = b.u32();
         const uint32_t players = b.u8();
-        for ( uint32_t i = 0; i < players; ++i )
-            b.take( 5 );
+        for ( uint32_t i = 0; i < players; ++i ) {
+            const uint32_t who = b.u8(), man = b.u8();
+            b.take( 2 );
+            const uint32_t kind = b.u8();
+            if ( who < PLAYERS ) {
+                kinds[who] = static_cast<uint8_t>( kind & 63 );
+                playing = static_cast<uint8_t>( playing | 1 << who );
+                human = static_cast<uint8_t>( human | ( man ? 1 : 0 ) << who );
+            }
+        }
         const Word called = word( b );
         snprintf( name, sizeof name, "%.*s", static_cast<int>( called.n ), called.s ? called.s : "" );
         b.u8();
@@ -697,7 +786,6 @@ namespace h4
 
         /* what stands on it; the pictures' names once each */
         thing = static_cast<Thing *>( bigAlloc( things * sizeof( Thing ) + 1 ) );
-        constexpr uint32_t MODELS = 4096;
         model = static_cast<uint32_t *>( bigAlloc( MODELS * sizeof( uint32_t ) ) );
         if ( !thing || !model )
             return fail( "no memory for things:", things );
@@ -727,23 +815,21 @@ namespace h4
                     if ( is.is( k.word ) )
                         t.kind = k.kind;
                 if ( t.kind == A_TOWN || t.kind == ANY_TOWN ) {
-                    static const char * const alignment[6] = { "life", "order", "death", "chaos", "nature", "might" };
-                    t.many = 6;
-                    for ( int a = 0; a < 6; ++a )
-                        if ( more.is( alignment[a] ) )
-                            t.many = static_cast<uint16_t>( a );
+                    t.many = alignment( more );
                 }
+                if ( t.kind == SPAN && more.is( "ramp" ) )
+                    t.kind = RAMP;
+                if ( t.kind == MONSTER )
+                    r.band.level = static_cast<uint8_t>( more.n && more.s[more.n - 1] >= '1' && more.s[more.n - 1] <= '4' ? more.s[more.n - 1] - '0' : 0 );
                 if ( b.ok )
                     r.object( static_cast<Kind>( t.kind ), v, more.is( "scroll" ) || more.is( "parchment" ), t );
+                if ( t.kind == ANY_TOWN && picture.n > 2 && !strncmp( picture.s + picture.n - 2, " r", 2 ) )
+                    t.boat |= 4; /* it looks to the right */
                 const uint32_t h = Store::hash( ".h4d", 4, Store::hash( picture.s, picture.n, Store::hash( "adv_object.", 11 ) ) );
-                const uint32_t * const at = std::find( model, model + models, h );
-                t.model = static_cast<uint16_t>( at - model );
-                if ( t.model == models ) {
-                    if ( models == MODELS )
-                        r.no( "too many pictures" );
-                    else
-                        model[models++] = h;
-                }
+                const int k = modelOf( h );
+                if ( k < 0 )
+                    r.no( "too many pictures" );
+                t.model = static_cast<uint16_t>( std::max( k, 0 ) );
             }
             if ( !b.ok )
                 return fail( "object", i );
@@ -825,7 +911,7 @@ namespace h4
 
     void Map::close()
     {
-        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
+        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
                            static_cast<void *>( _height ) } )
             bigFree( p );
         *this = {};

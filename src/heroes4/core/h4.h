@@ -129,12 +129,31 @@ namespace h4
         uint16_t row, column;
         uint8_t level, owner; /* NOBODY */
         uint8_t kind;         /* ARMY, or its place among the words of the kinds */
-        uint8_t boat;         /* an army's: 255 on land */
-        uint16_t model;       /* of Map::model; for an army the creature or the hero that is its first, | HERO, NONE */
-        uint16_t many;        /* of an army's first; of a town its type, TOWNS: any */
+        uint8_t boat;         /* an army's: 255 on land; of a town its walls, 0..3, | 4: a random one that looks to the right */
+        uint16_t model;       /* of Map::model; for an army of Map::band */
+        uint16_t many;        /* of monsters their Band; of a town its type, TOWNS: any */
     };
-    constexpr uint8_t ARMY = 255, A_TOWN = 1, ANY_TOWN = 2;
+    constexpr uint8_t ARMY = 255, GONE = 254, A_TOWN = 1, ANY_TOWN = 2, A_MONSTER = 18, A_SPAN = 24, A_RAMP = 25;
     constexpr uint16_t HERO = 0x8000, NONE = 0xFFFF;
+    constexpr int TOWNS = 6; /* Life, Order, Death, Chaos, Nature, Might */
+    constexpr int STACKS = 7;
+    struct Stack
+    {
+        uint16_t what, many; /* a creature, or its place among the map's heroes | HERO; NONE */
+    };
+    struct Band /* an army as the map has it, or monsters that are chosen at the start */
+    {
+        Stack stack[STACKS];
+        uint32_t least, most; /* so many peasants they are worth; 0: by their level */
+        uint8_t level, linked; /* 1..4, 0: any; alignment, TOWNS: any */
+        bool more;             /* the first creatures of the owner's town come to it at the start */
+    };
+    struct Hero
+    {
+        uint16_t who; /* the portrait, NONE: any */
+        uint8_t trade, man, level; /* class, 255: any; 0 a woman, 1 a man, 255: as the portrait is */
+        char name[21];
+    };
 
     struct Row
     {
@@ -153,7 +172,13 @@ namespace h4
         const Cell * cell( int row, int column, int level ) const;  /* nullptr: there is none */
         int height( int row, int column, int level ) const;         /* of a corner, 0 outside */
         bool corner( int row, int column ) const;
-        /* where a cell's 64 x 32 begin in the picture of size * 32 by size * 16 */
+        /* its place among the cells of a level, -1 */
+        int index( int row, int column ) const;
+        uint32_t cells() const
+        {
+            return _cells;
+        }
+        /* a cell's upper corner in the picture of size * 32 by size * 16: its 64 x 32 begin 32 to the left */
         int x( const int row, const int column ) const
         {
             return ( size + column - row ) * 32 - size * 16;
@@ -164,13 +189,20 @@ namespace h4
         }
 
         int version = 0, size = 0, levels = 0, maps = 0; /* maps: how many there are in the file */
+        uint8_t playing = 0, human = 0; /* a bit for each player */
+        uint8_t kinds[PLAYERS] = {};    /* bits of the towns each can have */
+        uint32_t bands = 0, heroes = 0;
+        Band * band = nullptr;
+        Hero * hero = nullptr;
         uint32_t seed = 0, things = 0, reaches = 0, models = 0, unpacked = 0;
         char name[64] = {};
         Thing * thing = nullptr;
         Reach * reach = nullptr;
         uint32_t * model = nullptr; /* hashes of their files' names */
+        int modelOf( uint32_t hash ); /* a new one if need be; -1: there are too many */
 
     private:
+        static constexpr uint32_t MODELS = 4096;
         bool body( Bytes & b );
         Row * _row = nullptr; /* cells, then corners; with where they begin */
         uint32_t * _start = nullptr;
@@ -214,6 +246,12 @@ namespace h4
     {
         int rows, columns, flat, fps, layers;
         const uint8_t * blocked; /* a bit for each cell, column by column */
+        /* from version 3, 6: the edges to the column before (row by row in each column), then to the row before (column by column in each
+         * row); over which edges one comes into the object, what cannot be crossed (a bit on a bridge, a bit on the ground); then the
+         * corners' heights, row by row */
+        const uint8_t *triggers, *walls, *heights;
+        bool flagged;
+        int flagX, flagY;
         bool lies;               /* below what stands */
         int dx, dy;
         const uint8_t *layer, *end, *depths; /* depths: 16 bits for each 32 pixels of its width, from first on */
@@ -221,6 +259,7 @@ namespace h4
         bool flatCell( int row, int column ) const;
     };
     bool objectRead( const uint8_t * p, uint32_t n, Object & to );
+    bool sequenceRead( const uint8_t * p, uint32_t n, Object & to );
 
     /* ---- a part of a larger picture that is being drawn, in 16 bits (RGB565) ---- */
     struct Canvas
@@ -270,6 +309,7 @@ namespace h4
     {
         uint16_t colour[16], weight[16];
     };
+    enum Foot : uint8_t { TRIGGERS = 1, WALLS = 2, HEIGHTS = 4 };
     struct Head /* of a file: then come the bits of its flat cells, the depths, the Refs */
     {
         int16_t x0, y0, x1, y1; /* of all its pictures and shadows */
@@ -280,6 +320,9 @@ namespace h4
         uint16_t frames;
         uint8_t direct; /* the pixels are colours themselves */
         uint8_t flat;
+        uint8_t foot; /* what stands behind the Refs: TRIGGERS, WALLS, HEIGHTS */
+        uint8_t flagged;
+        int16_t flagX, flagY;
         uint32_t from, size; /* where all its layers are */
         Tint tint;
         const uint8_t * flats() const
@@ -289,6 +332,11 @@ namespace h4
         const int16_t * depths() const
         {
             return reinterpret_cast<const int16_t *>( flats() + ( rows * columns + 31 ) / 32 * 4 );
+        }
+        /* the blocked cells, then as in Object */
+        const uint8_t * steps() const
+        {
+            return reinterpret_cast<const uint8_t *>( const_cast<Head *>( this )->ref() + refs );
         }
         Ref * ref()
         {
@@ -311,9 +359,10 @@ namespace h4
         /* bigFree() them; nullptr: lastError. What the file does not have yet is made */
         Head * object( uint32_t hash );
         Head * group( const char * name, int num, int den ); /* a file of layers or an animation, num / den of its size */
-        bool ground( const char * name, uint32_t & at );
+        Head * sequence( uint32_t hash );                    /* of a figure */
+        Head * moving( const char * name );                  /* an animation around its middle */
+        bool ground( const char * name, uint32_t & at, uint32_t & bytes );
         static constexpr uint32_t GROUND = sizeof( Tint ) + 512 + 400 + 110000; /* the most one has */
-        uint32_t groundBytes( uint32_t at ) const;
         bool read( uint32_t at, void * to, uint32_t n );
         bool sync();
         const Store & store() const
@@ -330,11 +379,14 @@ namespace h4
         {
             uint32_t hash, at, bytes;
         };
-        static constexpr uint32_t SLOTS = 4096, TABLE = 512, DATA = 65536;
+        static constexpr uint32_t SLOTS = 8192, TABLE = 512, DATA = 131072;
         Slot * slot( uint32_t hash );
         bool add( uint32_t hash, const uint8_t * p, uint32_t n, uint32_t headAt, uint32_t headBytes );
         Head * head( const Slot & s );
         struct Out;
+        struct Making;
+        bool frames( Making & m, const Object & o );
+        Head * finish( Making & m, uint32_t hash, const Object * o );
         const Store * _store = nullptr;
         File * _file = nullptr;
         Slot * _slot = nullptr;
@@ -390,11 +442,27 @@ namespace h4
     };
 
     /* ---- the picture of a map ---- */
+    struct Actor /* what moves about there, or comes and goes: a figure, a flag, an arrow */
+    {
+        Head * head;     /* not its own; nullptr: nothing */
+        int16_t x, y;    /* where its picture's 0, 0 is in the map's */
+        int16_t depth;   /* as an object's: -1 - row - column; LIES */
+        uint16_t frame;
+        uint8_t level;
+        uint8_t runs;    /* frames in a second, 0: the frame is given */
+        uint16_t about;  /* whose it is, NONE */
+        Box box() const
+        {
+            return Box{ head->x0, head->y0, head->x1, head->y1 }.moved( x, y );
+        }
+    };
+    constexpr int16_t LIES = 32767;
+
     class View
     {
     public:
         using Told = void ( * )( uint32_t done, uint32_t all );
-        bool open( Pack & p, const Map & m, uint32_t groundBytes, uint32_t ringBytes, Told told = nullptr );
+        bool open( Pack & p, const Map & m, Told told = nullptr ); /* then wake() */
         void close();
         /* fewer grounds where the memory ends before */
         bool wake( uint32_t groundBytes, uint32_t ringBytes ); /* the memory of what is drawn: lent to another screen by rest() */
@@ -405,9 +473,34 @@ namespace h4
         void draw( const Canvas & c );
         /* the next object that moves: false when all have had their turn since the last time it said so */
         bool step( uint32_t ms, Box & changed );
-        const Thing * under( int x, int y ); /* what stands there */
+        const Thing * under( int x, int y, int * actor = nullptr ); /* what stands there; or the Actor's place, -1 */
+
+        /* places for Actors; what a change of theirs covers is collected for dirty() */
+        bool actors( int most );
+        void put( int place, const Actor & a );
+        const Actor & actor( const int place ) const
+        {
+            return _actor[place];
+        }
+        bool dirty( Box & b );
+        const Head * headOf( const Thing & t ) const
+        {
+            return t.kind >= GONE ? nullptr : _head[t.model];
+        }
+        int highOf( const Thing & t ) const /* how high it stands */
+        {
+            return _high[&t - _map->thing];
+        }
+        Box looked() const
+        {
+            return _looked;
+        }
 
         uint32_t loads = 0, loadedBytes = 0, missing = 0, tiles = 0, headBytes = 0;
+        int grounds() const
+        {
+            return _slots;
+        }
         uint32_t seen() const
         {
             return _nears;
@@ -428,7 +521,16 @@ namespace h4
         int light( int row, int column, int level ) const;
         int standsAt( const Thing & t, const Head & o ) const;
         bool masksRead();
-        void show( const Canvas & c, const Box & clip, const Near & n, What what, int frame );
+        void show( const Canvas & c, const Box & clip, Head & h, int x, int y, What what, int frame );
+        void gather();
+        void mark( const Box & b );
+        static bool turn( const Head & h, uint16_t & is, uint16_t frame, int x, int y, Box & changed );
+        static constexpr int SEEN = 400, MARKS = 6;
+        Actor * _actor = nullptr;
+        uint16_t * _seen = nullptr; /* the Actors in the part looked at, the far ones first */
+        int _actors = 0, _seens = 0, _marks = 0;
+        Box _mark[MARKS] = {};
+        bool _stale = false; /* _seen is of before a change */
 
         Pack * _pack = nullptr;
         const Map * _map = nullptr;
@@ -460,6 +562,10 @@ namespace h4
         void all();
         bool step( uint32_t ms, uint32_t us ); /* what moves by itself, for about so long; true: something did */
         void paint( const Box & b );          /* of the map's picture */
+        /* words over the picture, in its corner; they are put together with it, so nothing flickers */
+        void letters( const Font * f );
+        void say( int line, const char * s );
+        static constexpr int LINES = 3;
         int x() const
         {
             return _x;
@@ -481,10 +587,209 @@ namespace h4
         int _x = 0, _y = 0, _level = 0;
         bool _drawn = false;
         Box _look = {};
+        Box wordsAt() const;
+        const Font * _font = nullptr;
+        char _line[LINES][64] = {};
+    };
+
+    /* ---- where one can go (way.cpp) ---- */
+    /* directions clockwise from the upper right: the even ones go over a cell's side, the odd ones over its corner */
+    constexpr int DIRECTIONS = 8;
+    extern const int8_t ROW_BY[DIRECTIONS], COLUMN_BY[DIRECTIONS];
+    struct Spot
+    {
+        int16_t row, column;
+        uint8_t level;
+        bool up; /* on a bridge */
+        bool is( const Spot & s ) const
+        {
+            return row == s.row && column == s.column && level == s.level && up == s.up;
+        }
+    };
+    struct Step
+    {
+        int16_t row, column;
+        uint8_t up, direction;
+        uint8_t sea;    /* on board of a ship then */
+        uint8_t enters; /* it is no place to stand: what is there is entered, or an army met */
+        uint32_t cost;  /* from the beginning */
+    };
+    class Ways
+    {
+    public:
+        bool open( const Map & m, const View & v ); /* after the pictures' heads are there */
+        void close();
+        ~Ways()
+        {
+            close();
+        }
+        bool there( const Spot & s ) const; /* one can stand there as such */
+        bool bridge( const Spot & s ) const;
+        bool ramp( const Spot & s ) const;
+        bool sea( const Spot & s ) const;
+        bool blocked( const Spot & s ) const; /* not by armies */
+        int height( const Spot & s ) const;   /* of who stands there */
+        bool next( const Spot & from, int direction, Spot & to ) const; /* the cell there, up or down a ramp */
+        bool wall( const Spot & from, int direction ) const;            /* between the two */
+        bool entry( const Spot & from, int direction ) const;           /* an object is entered so */
+        bool enters( const Spot & s ) const; /* an object is entered there, from one side or another */
+
+        enum Held : uint8_t { FREE, OWN, SHIP, ENEMY };
+        void hold( const Spot & s, Held who );
+        Held held( const Spot & s ) const;
+        void guard( int level ); /* the cells that the enemies there keep, two around each; after a change of theirs */
+        int guarded( const Spot & s ) const; /* where the enemy is, -1 */
+
+        /* the cheapest way; 0: there is none. left, most: movement today, a day, on land and at sea */
+        int find( const Spot & from, bool atSea, const int ( &left )[2], const int ( &most )[2], const Spot & to, Step * steps, int room );
+        static int costOf( int ground );
+        uint32_t looked = 0; /* cells, the last time */
+
+    private:
+        struct Node;
+        struct Bridge
+        {
+            uint16_t cell;
+            uint8_t level;
+            int16_t height;
+        };
+        uint16_t bits( const Spot & s ) const;
+        uint16_t * at( const Spot & s );
+        void stamp( const Thing & t, const Head & h, uint8_t * heights );
+        const Bridge * bridgeAt( const Spot & s ) const;
+        int node( const Spot & s ) const;
+        bool climbs( const Spot & from, int direction ) const;
+        const Map * _map = nullptr;
+        uint16_t * _bits = nullptr;
+        uint16_t * _fast = nullptr; /* the same for the search, without ramps and bridges */
+        uint8_t * _guard = nullptr;
+        Bridge * _bridge = nullptr;
+        Node * _node = nullptr;
+        uint16_t * _heap = nullptr;
+        uint32_t _bridges = 0, _corners = 0;
+    };
+
+    /* ---- the armies and the days (world.cpp) ---- */
+    struct Figure /* who is seen on the map */
+    {
+        int16_t x, y, flagX, flagY;
+        uint16_t length[3]; /* of the way it goes as it sets off, in each round of steps, as it stops */
+        uint8_t fps[4];
+        uint32_t sequence[4][DIRECTIONS]; /* hashes, 0: none */
+        Head * head[4][DIRECTIONS];
+        uint32_t name;
+    };
+    enum Doing : uint8_t { STANDS, SETS_OFF, WALKS, STOPS };
+    struct Creature
+    {
+        char word[20], name[24];
+        uint16_t move, experience;
+        uint8_t level, alignment; /* TOWNS: none */
+        uint8_t growth;
+    };
+    struct Army
+    {
+        Stack stack[STACKS];
+        Spot at;
+        uint8_t owner, boat; /* NOBODY; 255: on land, or the alignment of its ship */
+        uint8_t facing;
+        bool there;
+        int16_t figure;
+        int32_t left; /* movement today */
+        bool empty() const;
+    };
+    class World
+    {
+    public:
+        /* the armies, and monsters chosen where the map leaves it open; then the pictures' heads, then dress() */
+        bool open( Map & m, const Store & s, uint32_t seed );
+        bool dress( Pack & p, View & v );
+        void close();
+        ~World()
+        {
+            close();
+        }
+
+        int me = 0, day = 1, chosen = -1; /* whose turn it is; the army */
+        int armies() const
+        {
+            return _armies;
+        }
+        const Army & army( const int i ) const
+        {
+            return _army[i];
+        }
+        int mostOf( const Army & a, bool sea ) const; /* movement in a day */
+        void nameOf( const Army & a, char * to, uint32_t room ) const;
+        void choose( int army ); /* -1: none */
+        int nextArmy( int after ) const; /* of mine, one that can still go first; -1 */
+        /* the way there is shown; false: there is none. Then go(): as far as today allows */
+        bool plan( const Spot & to );
+        bool planned( const Spot & to ) const;
+        bool go( uint32_t ms );
+        bool walking() const
+        {
+            return _walks;
+        }
+        enum Event : uint8_t { NOTHING, ARRIVED, TIRED, MET, ENTERED };
+        Event walk( uint32_t ms ); /* once more while it walks */
+        int met = -1; /* the army it came to */
+        Spot entered = {}; /* where the object is */
+        void endDay();
+        /* what is under a point of the map's picture: where the chosen army goes by it, an object's entry or an army's cell */
+        bool aim( int x, int y, int level, Spot & to ) const;
+        const Thing * thingAt( const Spot & s ) const; /* the object that is entered there, nullptr */
+        bool cellAt( int x, int y, int level, Spot & to ) const;
+        int armyOf( const Actor & a ) const
+        {
+            return a.about;
+        }
+        Box boxOf( int army ) const; /* where it is seen */
+        const Ways & ways() const
+        {
+            return _ways;
+        }
+        const Creature & creature( const int i ) const
+        {
+            return _creature[i];
+        }
+        uint32_t missing = 0;
+
+    private:
+        bool tables( const Store & s );
+        void monsters( const Thing & t, Army & a );
+        void towns( const int * kind );
+        int leader( const Army & a ) const;
+        int figure( const Army & a );
+        int figure( const char * name );
+        Head * head( Figure & f, int doing, int direction );
+        void place( int army, int x, int y, int doing, int frame );
+        void stand( int army );
+        void point( const Spot & s, int & x, int & y ) const; /* the upper corner of a cell as high as one stands */
+        void arrows();
+        Ways::Held heldBy( const Army & a ) const;
+        void enter( const Step & s );
+        uint32_t chance( uint32_t below );
+        static constexpr int ARROWS = 240, WAY = 700, FLAGS = 260, FIGURES = 110;
+        Map * _map = nullptr;
+        View * _view = nullptr;
+        Pack * _pack = nullptr;
+        Ways _ways;
+        Army * _army = nullptr;
+        Creature * _creature = nullptr;
+        Figure * _figure = nullptr;
+        Step * _way = nullptr;
+        Head *_flag[PLAYERS] = {}, *_ring = nullptr, *_arrow[2][25] = {};
+        int _armies = 0, _creatures = 0, _figures = 0, _steps = 0, _shown = 0;
+        uint32_t _chance = 1;
+        /* the walk: so many steps of _way today, how long they are, and what is played on the way */
+        bool _walks = false, _enters = false;
+        int _today = 0, _done = 0, _length = 0, _spent = 0, _frames[3] = {}, _rounds = 0;
+        uint32_t _since = 0;
+        Spot _from = {};
     };
 
     /* ---- a town ---- */
-    constexpr int TOWNS = 6; /* Life, Order, Death, Chaos, Nature, Might */
     class TownScreen
     {
     public:

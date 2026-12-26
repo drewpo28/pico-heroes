@@ -1,9 +1,10 @@
 /*
  * pico-heroes - Heroes IV on the PC: reads maps, and draws them.
  *   h4map DATA MAP...                       every map is read to its last byte
- *   h4map DATA MAP -view OUT.ppm X Y - - LEVEL [RING KB]     the board's screen at X Y of the map's picture; X -1: its middle
+ *   h4map DATA MAP -view OUT.ppm X Y - - LEVEL [RING KB]     the board's screen at X Y of the map's picture; X -1: its middle, -2: the first army and a way from it, -3: a random town
  *   h4map DATA MAP -all OUT.ppm DIVISOR LEVEL                the whole map, made smaller
  *   h4map DATA MAP -walk STEPS SEED                          scrolled at random, against pictures drawn anew
+ *   h4map DATA MAP -army DAYS SEED [OUT.ppm]                 armies are sent about for so many days, against pictures drawn anew
  *   h4map DATA - -town OUT.ppm TYPE GROUND [OUT2.ppm]        a town with all its buildings
  * The unpacked pictures go to the file PACK (build-host/h4pack.bin).
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -139,19 +140,37 @@ int main( int argc, char ** argv )
         return printf( "map: %s\n", h4::lastError ), 1;
     printf( "%s: %dx%d, levels %d\n", m.name, m.size, m.size, m.levels );
     h4::View view;
+    h4::World world;
     memoryPeak = memoryNow;
     const uint32_t groundKb = getenv( "GROUND" ) ? atoi( getenv( "GROUND" ) ) : 3300, ringKb = number( 10, 1536 );
     t = now();
-    if ( !h3::paletteBegin() || !view.open( pack, m, groundKb * 1024, ringKb * 1024 ) )
+    if ( !h3::paletteBegin() || !world.open( m, store, m.seed ) || !view.open( pack, m ) || !world.dress( pack, view ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
         return printf( "view: %s\n", h4::lastError ), 1;
     printf( "opened in %.0f ms, new in the file %u (%u MB of it), heads %u KB, memory %zu KB, at most %zu\n", now() - t, pack.made, pack.used() >> 20, view.headBytes >> 10, memoryNow >> 10, memoryPeak >> 10 );
     view.count();
     h3::paletteEnd( true );
-    printf( "palette %.1f dB\n", h3::palettePsnr() );
+    printf( "palette %.1f dB; %d grounds at once, %d armies, missing %u\n", h3::palettePsnr(), view.grounds(), world.armies(), world.missing );
+    wrong += world.missing != 0;
 
     if ( !strcmp( argv[3], "-view" ) ) {
         const int level = number( 9, 0 );
         int x = number( 5, -1 ), y = number( 6, -1 );
+        world.choose( world.nextArmy( -1 ) );
+        const bool from = x == -2 && world.chosen >= 0;
+        if ( from ) /* where the first army is */
+            x = std::max( 0, m.x( world.army( world.chosen ).at.row, world.army( world.chosen ).at.column ) - 320 ), y = std::max( 0, m.y( world.army( world.chosen ).at.row, world.army( world.chosen ).at.column ) - 240 );
+        if ( from ) { /* and the longest way there is from it to what is seen */
+            const h4::Army & a = world.army( world.chosen );
+            h4::Spot to{}, best = a.at;
+            for ( int i = 0, far = 0; i < 160; ++i )
+                if ( world.cellAt( x + 40 + i * 97 % 560, y + 40 + i * 41 % 400, a.at.level, to ) )
+                    if ( const int is = std::abs( to.row - a.at.row ) + std::abs( to.column - a.at.column ); is > far && world.plan( to ) )
+                        far = is, best = to;
+            world.plan( best );
+        }
+        for ( uint32_t i = 0; x == -3 && i < m.things; ++i ) /* the first town the map left open */
+            if ( m.thing[i].kind == h4::ANY_TOWN && m.thing[i].level == level )
+                x = std::max( 0, m.x( m.thing[i].row, m.thing[i].column ) - 320 ), y = std::max( 0, m.y( m.thing[i].row, m.thing[i].column ) - 280 );
         if ( x < 0 )
             x = ( m.size * 32 - h4::SHOW_W ) / 2, y = ( m.size * 16 - h4::SHOW_H ) / 2;
         h4::Show show;
@@ -170,6 +189,10 @@ int main( int argc, char ** argv )
         h4::Show show;
         show.open( view, m, screen, canvas );
         srand( number( 5, 1 ) );
+        h4::Font font;
+        if ( !font.open( store, "font.prose_antique.14" ) )
+            printf( "WRONG: %s\n", h4::lastError ), ++wrong;
+        show.letters( &font );
         int x = m.size * 16, y = m.size * 8, dx = 16, dy = 0, level = 0;
         uint32_t most = 0, all = 0, was = 0, mostReads = 0, wasReads = 0;
         const int steps = number( 4, 600 );
@@ -178,6 +201,8 @@ int main( int argc, char ** argv )
                 dx = rand() % 49 - 24, dy = rand() % 33 - 16;
             if ( rand() % 200 == 0 )
                 level = rand() % m.levels, x = rand() % ( m.size * 32 ), y = rand() % ( m.size * 16 );
+            if ( i % 30 == 7 )
+                show.say( rand() % 3, rand() % 3 ? "Day 1. Movement 1992" : "" );
             show.go( x + dx, y + dy, level );
             x = show.x();
             y = show.y();
@@ -204,6 +229,110 @@ int main( int argc, char ** argv )
             }
         }
         printf( "%d steps: read %.1f KB a step, %u KB and %u reads at most, missing %u, memory at most %zu KB\n%d wrong\n", steps, all / 1024.0 / steps, most >> 10, mostReads, view.missing, memoryPeak >> 10, wrong );
+    }
+    else if ( !strcmp( argv[3], "-army" ) ) { /* -army DAYS SEED [OUT] */
+        h4::Show show;
+        show.open( view, m, screen, canvas );
+        srand( number( 5, 1 ) );
+        const auto whole = [&]( const char * const when ) { /* the picture on the screen is as one drawn anew */
+            for ( ; show.step( 0, 1000000 ); )
+                ;
+            memcpy( again, screen, sizeof screen );
+            show.all();
+            int n = 0, at = -1;
+            for ( size_t k = 0; k < sizeof screen; ++k )
+                if ( screen[k] != again[k] )
+                    ++n, at = at < 0 ? static_cast<int>( k ) : at;
+            if ( n )
+                printf( "WRONG: %s, %d pixels, the first at %d,%d\n", when, n, at % 640, at / 640 ), ++wrong;
+        };
+        int goes = 0, none = 0, met = 0, entered = 0, tired = 0, sailed = 0, landed = 0, cells = 0, moved = 0;
+        double slowest = 0;
+        uint32_t clock = 1000, looked = 0;
+        for ( int day = 0; day < number( 4, 10 ); ++day ) {
+            for ( int turn = 0; turn < 3; ++turn ) {
+                int i = world.nextArmy( rand() % std::max( 1, world.armies() ) );
+                if ( i < 0 )
+                    break;
+                world.choose( i );
+                const h4::Army & a = world.army( i );
+                show.go( m.x( a.at.row, a.at.column ) - 320, m.y( a.at.row, a.at.column ) - 240, a.at.level );
+                for ( int tries = 0; tries < 12; ++tries ) {
+                    h4::Spot to;
+                    if ( !world.cellAt( show.x() + rand() % 640, show.y() + rand() % 480, a.at.level, to ) )
+                        continue;
+                    t = now();
+                    const bool is = world.plan( to );
+                    slowest = std::max( slowest, now() - t );
+                    looked = std::max( looked, world.ways().looked );
+                    if ( !is ) {
+                        ++none;
+                        continue;
+                    }
+                    if ( rand() % 4 == 0 )
+                        whole( "arrows" );
+                    const bool ship = a.boat != 255;
+                    const int left = a.left;
+                    if ( !world.go( clock ) )
+                        break;
+                    ++goes;
+                    h4::World::Event e = h4::World::NOTHING;
+                    for ( int frames = 0; world.walking(); ++frames ) {
+                        e = world.walk( clock += 20 + rand() % 60 );
+                        ++moved;
+                        while ( show.step( 0, 1000000 ) )
+                            ;
+                        if ( frames % 16 == 5 )
+                            whole( "a walk" );
+                    }
+                    cells += left - a.left;
+                    met += e == h4::World::MET;
+                    entered += e == h4::World::ENTERED;
+                    tired += e == h4::World::TIRED;
+                    sailed += !ship && a.boat != 255;
+                    landed += ship && a.boat == 255;
+                    if ( !world.ways().there( a.at ) || world.ways().sea( a.at ) != ( a.boat != 255 ) || a.left < 0 )
+                        printf( "WRONG: army %d stands at %d %d %d, ship %d, movement %d\n", i, a.at.row, a.at.column, a.at.up, a.boat, a.left ), ++wrong;
+                    whole( "the end of a walk" );
+                    break;
+                }
+            }
+            world.choose( -1 );
+            world.endDay();
+        }
+        /* into a town and back: is there memory for both */
+        show.go( show.x(), show.y(), show.level() );
+        show.all();
+        memcpy( again, screen, sizeof screen );
+        view.rest();
+        {
+            static h4::TownScreen town;
+            const size_t before = memoryPeak;
+            memoryPeak = memoryNow;
+            if ( !town.open( pack, number( 5, 1 ) % h4::TOWNS, 1, "Town", screen, canvas ) )
+                printf( "WRONG: the town: %s\n", h4::lastError ), ++wrong;
+            town.all();
+            printf( "with a town %zu KB at most; ", memoryPeak >> 10 );
+            memoryPeak = std::max( before, memoryPeak );
+            town.close();
+        }
+        if ( !view.wake( groundKb * 1024, ringKb * 1024 ) )
+            printf( "WRONG: back: %s\n", h4::lastError ), ++wrong;
+        show.all();
+        if ( memcmp( again, screen, sizeof screen ) )
+            printf( "WRONG: another picture after a town\n" ), ++wrong;
+        if ( world.chosen < 0 && world.nextArmy( -1 ) >= 0 ) { /* what is pointed at has a cell */
+            world.choose( world.nextArmy( -1 ) );
+            int aims = 0;
+            for ( int i = 0; i < 200; ++i )
+                if ( h4::Spot to{}; world.aim( show.x() + rand() % 640, show.y() + rand() % 480, show.level(), to ) )
+                    aims += m.index( to.row, to.column ) >= 0;
+            printf( "%d of 200 aimed\n", aims );
+        }
+        printf( "%d walks (%d frames, %d movement), no way %d; tired %d, met %d, entered %d, sailed %d, landed %d; way at most %.1f ms, %u cells; missing %u, %u; memory at most %zu KB\n%d wrong\n", goes, moved, cells, none, tired, met,
+                entered, sailed, landed, slowest, looked, view.missing, world.missing, memoryPeak >> 10, wrong );
+        if ( argc > 6 )
+            picture( argv[6] );
     }
     else { /* -all OUT DIVISOR LEVEL, in all colours */
         const int by = std::max( 1, number( 5, 4 ) ), level = number( 6, 0 ), W = m.size * 32 / by, H = m.size * 16 / by;
@@ -232,6 +361,7 @@ int main( int argc, char ** argv )
         save( argv[4], rgb, W, H );
         wrong = view.missing != 0;
     }
+    world.close();
     view.close();
     m.close();
     pack.close();

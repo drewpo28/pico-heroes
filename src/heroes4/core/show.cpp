@@ -6,6 +6,7 @@
 #include "h4.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 namespace h4
@@ -52,9 +53,37 @@ namespace h4
             for ( int x = all.x0; x < all.x1; x += wide ) {
                 const Canvas c{ _canvas, x, y, std::min( wide, all.x1 - x ), std::min( high, all.y1 - y ) };
                 _view->draw( c );
+                for ( int i = 0; _font && i < LINES; ++i )
+                    if ( _line[i][0] )
+                        _font->draw( c, _x + 8, _y + 6 + i * _font->height(), _line[i], 0xFFFF );
                 toPalette( c, _screen + ( y - _y ) * SHOW_W + x - _x, SHOW_W );
                 h3::alive();
             }
+    }
+
+    Box Show::wordsAt() const
+    {
+        Box b = {};
+        for ( int i = 0; _font && i < LINES; ++i )
+            if ( _line[i][0] )
+                b = b.with( { _x + 4, _y + 2 + i * _font->height(), _x + 16 + _font->width( _line[i] ), _y + 10 + ( i + 1 ) * _font->height() } );
+        return b;
+    }
+
+    void Show::letters( const Font * const f )
+    {
+        _font = f;
+        memset( _line, 0, sizeof _line );
+    }
+
+    void Show::say( const int line, const char * const s )
+    {
+        if ( !strncmp( _line[line], s, sizeof _line[line] - 1 ) )
+            return;
+        const Box was = wordsAt();
+        snprintf( _line[line], sizeof _line[line], "%s", s );
+        if ( _drawn )
+            paint( was.with( wordsAt() ) );
     }
 
     void Show::all()
@@ -71,6 +100,7 @@ namespace h4
         const bool anew = !_drawn || level != _level || std::abs( dx ) >= SHOW_W || std::abs( dy ) >= SHOW_H;
         if ( !anew && !dx && !dy )
             return;
+        const Box was = wordsAt(); /* where they are in the map's picture */
         _x = x;
         _y = y;
         const Box now{ x, y, x + SHOW_W, y + SHOW_H };
@@ -94,6 +124,9 @@ namespace h4
         const int y0 = dy < 0 ? y - dy : y, y1 = dy > 0 ? y + SHOW_H - dy : y + SHOW_H;
         if ( dx )
             paint( dx > 0 ? Box{ x + SHOW_W - dx, y0, x + SHOW_W, y1 } : Box{ x, y0, x - dx, y1 } );
+        /* the words were moved with the picture */
+        if ( !was.empty() )
+            paint( was.with( wordsAt() ) );
     }
 
     bool Show::step( const uint32_t ms, const uint32_t us )
@@ -101,6 +134,10 @@ namespace h4
         const uint64_t from = h3::nowUs();
         bool some = false;
         Box b;
+        while ( _view->dirty( b ) ) {
+            paint( b );
+            some = true;
+        }
         while ( h3::nowUs() - from < us && _view->step( ms, b ) ) {
             paint( b );
             some = true;
