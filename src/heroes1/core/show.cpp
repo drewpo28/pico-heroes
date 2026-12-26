@@ -274,7 +274,6 @@ namespace h1
     void Show::statusDraw()
     {
         static const char * const STUFF[STUFFS] = { "wood", "mercury", "ore", "sulfur", "crystal", "gems", "gold" };
-        static const uint8_t CREST[ANY_SIDE] = { 0, 2, 1, 3 };
         const Canvas c = { _screen + STATUS.y0 * W + STATUS.x0, W, STATUS };
         const int middle = ( STATUS.x0 + STATUS.x1 ) / 2;
         h1::draw( c, _stone.frame( 0 ), STATUS.x0, STATUS.y0 );

@@ -191,18 +191,22 @@ namespace h1
                 return i;
         return -1;
     }
-    void Message::draw( const Canvas & c ) const
+    void Message::sheet( const Canvas & c, const Icn & buybuild, const uint8_t dark[256], const int x, const int y, const int strips )
     {
-        darken( c, { _x + 18, _y + 62, _x + 304, _y + _height + 4 }, _dark );
-        const auto piece = [&]( const int i, const int y ) {
-            const Frame f = _frame.frame( i );
-            h1::draw( c, f, _x + HALF - f.x, _y + y - f.y );
-            drawMirror( c, f, _x + HALF - 1 + f.x, _y + y - f.y );
+        darken( c, { x + 18, y + 62, x + 304, y + TOP + strips * STRIP + BOTTOM + 4 }, dark );
+        const auto piece = [&]( const int i, const int down ) {
+            const Frame f = buybuild.frame( i );
+            h1::draw( c, f, x + HALF - f.x, y + down - f.y );
+            drawMirror( c, f, x + HALF - 1 + f.x, y + down - f.y );
         };
         piece( 0, 0 );
-        for ( int i = 0; i < _strips; ++i )
+        for ( int i = 0; i < strips; ++i )
             piece( 1, TOP + i * STRIP );
-        piece( 2, TOP + _strips * STRIP );
+        piece( 2, TOP + strips * STRIP );
+    }
+    void Message::draw( const Canvas & c ) const
+    {
+        sheet( c, _frame, _dark, _x, _y, _strips );
         _font.block( &c, _x + TEXT_X, _y + TEXT_Y + ASCENT, TEXT_W, LINE, _tale.text );
         /* the pictures stand on one line, a lower one in the middle of the higher */
         for ( int i = 0; i < _tale.icons; ++i ) {

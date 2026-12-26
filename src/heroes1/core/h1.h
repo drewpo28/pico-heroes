@@ -193,6 +193,8 @@ namespace h1
             return buttons() - 1;
         }
         int pressed = -1;
+        /* the paper of this window and of its kin, with its shadow */
+        static void sheet( const Canvas & c, const Icn & buybuild, const uint8_t dark[256], int x, int y, int strips );
 
     private:
         int buttons() const
@@ -401,6 +403,8 @@ namespace h1
     };
     extern const Breed BREED[CREATURES];
     int32_t worthOf( int kind );
+    inline constexpr uint8_t CREST[4] = { 0, 2, 1, 3 }; /* a Side's among the four of a colour */
+    extern const char * const MORALE[7], * const LUCK[7]; /* from -3 on */
 
     /* ---- the rules: heroes, their ways, days ---- */
     enum Stuff : uint8_t { WOOD, MERCURY, ORE, SULFUR, CRYSTAL, GEMS, GOLD, STUFFS };
@@ -417,11 +421,14 @@ namespace h1
         const char *name, *story;
         uint8_t effect;
         int16_t value;
+        const char * about;
     };
     struct Charm
     {
         const char * name;
         uint8_t level, icon, weight;
+        bool fight; /* for battles */
+        const char * about;
     };
     constexpr int SPELLS = 29;
     extern const Relic RELIC[RELICS];
@@ -448,7 +455,18 @@ namespace h1
         }
         int morale() const; /* without his army */
         int luck() const;
+        int mixed() const; /* and what his army adds to the morale */
         bool takes( int relic ); /* false: the bag is full */
+        int space() const /* the book lies in the bag too */
+        {
+            return BAG - book;
+        }
+        int stacks() const;
+        /* what lies in a slot goes to another one of his or of another hero: moved, put together or exchanged. false: that cannot be,
+           for nobody gives away the last of his army */
+        bool give( int slot, Hero & to, int at );
+        bool split( int slot, Hero & to, int at, int many ); /* so many of them, to somebody else */
+        bool hand( int relic, Hero & to, int at ); /* at: beyond his last one: at the end */
         bool room( int kind ) const; /* for creatures */
         void joins( int kind, int many );
     };
@@ -460,6 +478,7 @@ namespace h1
     };
     extern const char * const HERO_NAMES[HEROES], * const SIDE_NAMES[ANY_SIDE];
     int levelOf( int32_t experience ); /* from 1 on */
+    int32_t nextLevelAt( int32_t experience );
 
     class World
     {
@@ -494,6 +513,12 @@ namespace h1
         {
             return _hero[i];
         }
+        Hero & papers( const int i ) /* for the hero's screen and for the meeting */
+        {
+            return _hero[i];
+        }
+        bool mayDismiss( int hero ) const;
+        void dismiss( int hero );
         int heroAt( int x, int y ) const; /* -1: none */
         int mostOf( const Hero & h ) const; /* movement a day */
         bool canGo( const Hero & h ) const /* one step at least */
@@ -622,6 +647,90 @@ namespace h1
         static constexpr int PIECES = 24;
         Box _dirt[PIECES];
         int _dirts = 0;
+    };
+
+    /* ---- the window that tells about creatures, in battle and out of it ---- */
+    struct Troop
+    {
+        static constexpr int W = 402, H = 229;
+        enum { EXIT, DISMISS };
+        int kind = 0, many = 0, attack = 0, defense = 0, shots = 0, morale = 0, luck = 0;
+        bool own = false;     /* their own skills too, and the names of morale and luck */
+        bool dismiss = false; /* a button for it */
+        bool held = false;    /* no buttons at all */
+        static bool load( const Agg & a, int kind, Icn & paper, Icn & body );
+        void draw( const Canvas & c, const Icn & paper, const Icn & body, const Font & font, int x, int y, int tick, int pressed ) const;
+        Box buttonBox( int x, int y, int i ) const;
+    };
+
+    /* ---- a hero's screen, and the window where two heroes of one player meet ---- */
+    class Papers
+    {
+    public:
+        static constexpr int W = 640, H = 480;
+        ~Papers()
+        {
+            close();
+        }
+        bool open( const Agg & a, World & w, int hero, uint8_t * screen, uint8_t * band, int bandSize );
+        bool meet( const Agg & a, World & w, int mover, int other, uint8_t * screen, uint8_t * band, int bandSize );
+        void close(); /* what was on the screen is there again */
+        bool isOpen() const
+        {
+            return _agg;
+        }
+        void all();
+        void step( uint32_t ms );
+        /* false: it is closed. ask: the right button went down, asks: it is down */
+        bool mouse( int x, int y, bool click, bool held, bool ask, bool asks, bool shift );
+        enum { BACK = 8, ENTER = 13, ESC = 27, UP = 1, DOWN, EARLIER, LATER };
+        bool key( uint8_t k ); /* one of these, a digit or a capital */
+        Box boxOf( int item ) const; /* for tests: */
+        int at( int x, int y ) const;
+
+    private:
+        /* what the mouse can meet, layer by layer: the uppermost has it all */
+        enum Item { NONE = -1, YES, NO, EXIT_TROOP = 10, DISMISS_TROOP, MORE = 20, LESS, OKAY, CANCEL, EXIT_BOOK = 30, FIGHTS, TRAVELS_, BEFORE, NEXT, CHARMS = 40,
+                    EXIT_HERO = 50, DISMISS_HERO, OF_MORALE, OF_LUCK, OF_EXPERIENCE, SKILLS = 56, ARMY = 60, BAGS = 70, EXIT_MEETING = 100, FACES = 102, ARMIES = 110, BOTH_BAGS = 120, ITEMS = 148 };
+        bool begin( const Agg & a, World & w, uint8_t * screen, uint8_t * band, int bandSize );
+        bool heroOpen( int hero );
+        void heroClose();
+        bool act( int item, bool right, bool shift );
+        void slot( int side, int i, bool right, bool shift );
+        void relic( int side, int i, bool right );
+        void troop( int side, int i, bool held );
+        void tell( const Tale & t, int then = 0 );
+        void tellClose();
+        void hint( int x, int y );
+        void part( Box b );
+        void draw( const Canvas & c ) const;
+        void drawHero( const Canvas & c ) const;
+        void drawMeeting( const Canvas & c ) const;
+        void drawBook( const Canvas & c ) const;
+        void drawSplit( const Canvas & c ) const;
+        void press( int item );
+        void moraleTale( Tale & t ) const;
+        void luckTale( Tale & t ) const;
+        int charms( int to[SPELLS] ) const;
+        Hero & of( const int side ) const /* a meeting has two of them */
+        {
+            return _world->papers( _view >= 0 ? _view : _pair[side] );
+        }
+        const Agg * _agg = nullptr;
+        World * _world = nullptr;
+        uint8_t * _screen = nullptr, * _band = nullptr, * _under = nullptr, * _paper = nullptr, * _table = nullptr;
+        int _bandSize = 0;
+        int _pair[2] = { -1, -1 }, _view = -1; /* view: whose screen is there */
+        bool _meets = false, _bookOpen = false, _fight = false, _troopOpen = false, _splits = false, _held = false;
+        int _page = 0, _tick = 0, _pressed = NONE, _hot = NONE, _then = 0;
+        int _side = -1, _slot = -1, _relicSide = -1, _relic = -1; /* what is picked */
+        int _troopSide = 0, _troopSlot = 0, _toSide = 0, _toSlot = 0, _many = 0, _most = 0;
+        Troop _troop;
+        char _hint[72] = "";
+        uint8_t _dark[256];
+        Icn _parts, _strip, _bodies, _relics, _face, _crest, _swap, _small, _smallRelics, _faces[2], _pages, _charms, _frame, _plates, _buttons, _sheet, _body;
+        Font _font, _little;
+        Message _message;
     };
 
     /* ---- the game's screen, 640 x 480: its frame, a window on the map, the small map, the buttons and what day it is ---- */

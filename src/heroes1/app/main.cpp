@@ -4,6 +4,7 @@
  * From the card: /heroes1/data/HEROES.AGG and /heroes1/maps/ *.map of the original game.
  *   the mouse at the sides, the arrows or a pad: scroll; a click on the small map goes there
  *   a click on the map: the way there, a second one: go; while he walks: stop
+ *   a click on the chosen hero, a second one in the list or Enter: his screen; a click on another one of mine: the way to him, they meet
  *   the lists: a hero, a town; the head or H: the next hero that can go; the horse or Space: he goes on; the status: army, funds, date
  *   the hourglass or E: the next day; the disk or Esc: back to the start page; V: the fog off and on
  *   a battle: a click goes, strikes or shoots; the tent or H: the general, who can retreat; the right button or T: a creature;
@@ -57,6 +58,7 @@ namespace
     h1::Arena arena;
     h1::Message message;
     h1::Hire hiring;
+    h1::Papers papers; /* a hero's screen, or two heroes meet */
     enum Asked { NOTHING_ASKED, JOIN, REFUSED, GROWN, TALE, END_DAY } asked = NOTHING_ASKED;
     bool fighting;
     struct /* what a window covers */
@@ -196,6 +198,23 @@ namespace
         update();
         centre( world.hero( hero ).x, world.hero( hero ).y );
         show.tell();
+        status( h1::Show::AUTO );
+    }
+
+    /* his screen, or with another one the window where they meet */
+    void papersOpen( const int hero, const int other = -1 )
+    {
+        if ( hero < 0 || world.walking() )
+            return;
+        const uint64_t t = time_us_64();
+        screenPointer( false );
+        const bool ok = other < 0 ? papers.open( agg, world, hero, h3screen, band, sizeof band ) : papers.meet( agg, world, hero, other, h3screen, band, sizeof band );
+        printf( "h1: %s in %lu ms, PSRAM free %u KB\n", ok ? "a hero's papers" : h3::lastError, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    void came( h1::World::Event e );
+    void papersDone()
+    {
+        came( world.next() ); /* a hero may be gone, his army is another */
         status( h1::Show::AUTO );
     }
 
@@ -458,7 +477,9 @@ namespace
                     fight();
                     return;
                 }
-                status( h1::Show::NOTE, SAYS_MS, 0, 0, "Another hero.\nNo meeting yet." );
+                papersOpen( world.chosen, world.who );
+                if ( papers.isOpen() )
+                    return;
                 break;
             case World::CAME: {
                 char text[64];
@@ -488,22 +509,22 @@ namespace
         if ( !h1::Map::in( x, y ) )
             return;
         const int who = view.scene.dark( x, y ) ? -1 : world.heroAt( x, y );
-        if ( who >= 0 && who != world.chosen && world.hero( who ).owner == world.me && !world.planned( x, y ) ) {
+        const bool mine = who >= 0 && world.hero( who ).owner == world.me;
+        if ( mine && who == world.chosen )
+            papersOpen( who );
+        else if ( mine && world.chosen < 0 )
             choose( who );
-            return;
-        }
-        if ( world.chosen < 0 )
-            return;
-        if ( world.planned( x, y ) )
+        else if ( world.chosen >= 0 && world.planned( x, y ) )
             go();
-        else
-            world.plan( x, y );
+        else if ( world.chosen >= 0 && !world.plan( x, y ) && mine ) /* there is no way to him */
+            choose( who );
     }
 
     void mapLoad( const int by )
     {
         mapNumber = ( std::max( mapNumber, by < 0 ? 0 : -1 ) + by + mapCount ) % mapCount;
         maps( mapNumber );
+        papers.close();
         message.close();
         hiring.close();
         h1::bigFree( under.px );
@@ -637,6 +658,14 @@ namespace
         }
         if ( looking )
             return;
+        if ( papers.isOpen() ) {
+            using h1::Papers;
+            const uint8_t c = k == KEY_ENTER ? Papers::ENTER : k == KEY_ESC ? Papers::ESC : k == KEY_BACKSPACE ? Papers::BACK : k == KEY_UP ? Papers::UP : k == KEY_DOWN ? Papers::DOWN : k == KEY_PAGE_UP ? Papers::EARLIER : k == KEY_PAGE_DOWN ? Papers::LATER
+                              : k == KEY_SPACE ? ' ' : k >= KEY_1 && k <= KEY_0 ? '0' + ( k - KEY_1 + 1 ) % 10 : k >= KEY_A && k <= KEY_Z ? 'A' + k - KEY_A : 0;
+            if ( c && !papers.key( c ) )
+                papersDone();
+            return;
+        }
         if ( hiring.isOpen() ) {
             const int b = k == KEY_UP ? h1::Hire::MORE : k == KEY_DOWN ? h1::Hire::LESS : k == KEY_ENTER ? h1::Hire::OKAY : k == KEY_ESC ? h1::Hire::CANCEL : h1::Hire::NONE;
             if ( b != h1::Hire::NONE && hiring.press( b ) )
@@ -666,6 +695,8 @@ namespace
             act( h1::Show::NEXT_HERO );
         else if ( k == KEY_SPACE )
             act( h1::Show::MOVE );
+        else if ( k == KEY_ENTER )
+            papersOpen( world.chosen );
         else if ( k == KEY_V ) {
             world.lifted = !world.lifted;
             update();
@@ -722,8 +753,8 @@ int main()
         h3::alive();
         screenAlive();
         if ( receive() && ready ) {
-            fighting ? arena.all() : mapShow();
-            if ( message.isOpen() && !fighting )
+            fighting ? arena.all() : papers.isOpen() ? papers.all() : mapShow();
+            if ( message.isOpen() && !fighting && !papers.isOpen() )
                 message.draw( WHOLE_SCREEN );
             if ( hiring.isOpen() ) {
                 hiring.shade( WHOLE_SCREEN );
@@ -781,6 +812,13 @@ int main()
             continue;
         }
         pointer( 0 );
+        if ( papers.isOpen() ) {
+            papers.step( static_cast<uint32_t>( now / 1000 ) );
+            if ( !papers.mouse( px, py, input.click, input.held, input.ask, input.asks, input.shift ) )
+                papersDone();
+            spent();
+            continue;
+        }
         if ( looking ) {
             if ( !input.asks ) {
                 looking = false;
@@ -861,8 +899,10 @@ int main()
                 world.halt();
             else if ( h1::Show::inWindow( px, py ) )
                 cellAt( ( px - h1::Show::WINDOW.x0 + show.x() ) / h1::TILE, ( py - h1::Show::WINDOW.y0 + show.y() ) / h1::TILE );
-            else if ( const int line = h1::Show::heroAt( px, py ); line >= 0 )
-                choose( show.heroOf( line ) );
+            else if ( const int line = h1::Show::heroAt( px, py ); line >= 0 ) {
+                const int hero = show.heroOf( line );
+                hero >= 0 && hero == world.chosen ? papersOpen( hero ) : choose( hero );
+            }
             else if ( const int at = h1::Show::townAt( px, py ); at >= 0 && show.townOf( at ) >= 0 )
                 centre( map.town[show.townOf( at )].x, map.town[show.townOf( at )].y );
             else if ( const h1::Box & b = h1::Show::STATUS; px >= b.x0 && py >= b.y0 && px < b.x1 && py < b.y1 ) {

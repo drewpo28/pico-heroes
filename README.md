@@ -166,7 +166,8 @@ town in the panel goes to it, one more into it, Esc comes back. The panel's top 
 The first map of the card is opened. The mouse at the sides or the arrows scroll it, a click on the small map goes there.
 
 - A click on the map shows the way there, green as far as today's movement goes; a second click on the same place sends the hero. A click while he walks stops him.
-- The lists on the right choose a hero or show a town. The button with the head, or `H`: the next hero that can go; the horse, or Space: the hero goes on.
+- The lists on the right choose a hero or show a town. A click on the chosen hero, or Enter, opens his screen: skills, army, artifacts, spell book.
+- A click on another hero of yours leads to him, and they exchange creatures and artifacts; Shift held divides a troop. The button with the head, or `H`: the next hero that can go; the horse, or Space: the hero goes on.
 - The hourglass, or `E`: the next day; it asks first while a hero can still move. A click on the window below: the army, the resources, the date.
 - The right button held tells what a place, a hero, a town or a button is.
 - `V` lifts the fog. `N` and `P` are the next map and the one before; the disk or Esc leads back to the start screen.
@@ -254,7 +255,7 @@ several persons at one board: `build-host/h3seats DATA-DIR MAPS-DIR FILE.h3m OUT
 the campaigns' screens: `build-host/h3camp DATA-DIR OUT-DIR`, and one campaign (0..19) from its beginning to its end, films too: `build-host/h3camp DATA-DIR OUT-DIR NUMBER [WAY]`;
 sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`;
 random maps: `build-host/h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]`, each with a picture from above;
-Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` (then days, how many times larger the armies, a seed) its heroes at large, the places and the battles;
+Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` (then days, how many times larger the armies, a seed) its heroes at large, the places and the battles, with `-papers` the hero's screen and the meeting;
 `-rules` and `-arena` in the map's place after a `-` are battles by themselves, without and with the screen.
 
 ## Licence

@@ -254,7 +254,7 @@ namespace
             for ( int i = 0; i < w.heroes(); ++i ) /* so they come further */
                 for ( Stack & k : const_cast<Hero &>( w.hero( i ) ).army )
                     k.many = static_cast<int16_t>( k.many * times );
-            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, grown = 0, hired = 0, places[128] = {};
+            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, grown = 0, hired = 0, friends = 0, places[128] = {};
             size_t longest = 0;
             Message window;
             Hire hire;
@@ -299,7 +299,7 @@ namespace
                                 if ( !Map::in( x, y ) || ( x == h.x && y == h.y ) )
                                     continue;
                                 const int kind = m.at( x, y ).kind;
-                                bool want = kind == A_RESOURCE || ( kind == A_MONSTER && k % 3 ) || ( kind > 128 && kind != A_TOWN && kind != A_CASTLE && w.stops( x, y ) && k % 2 ) || ( r > 10 && k > r * 3 );
+                                bool want = w.heroAt( x, y ) >= 0 || kind == A_RESOURCE || ( kind == A_MONSTER && k % 3 ) || ( kind > 128 && kind != A_TOWN && kind != A_CASTLE && w.stops( x, y ) && k % 2 ) || ( r > 10 && k > r * 3 );
                                 for ( int i = 0; i < m.mines; ++i )
                                     want = want || ( m.mine[i].x == x && m.mine[i].y == y && w.mineOwner( i ) != p );
                                 if ( want )
@@ -507,6 +507,21 @@ namespace
                                         bad( "a hero without an army", w.hero( i ).x, w.hero( i ).y );
                                 }
                             }
+                            else if ( e == World::MET_HERO ) { /* a friend: they stand beside each other and exchange something */
+                                const Hero & o = w.hero( w.who );
+                                if ( w.who == w.chosen || std::max( abs( o.x - h.x ), abs( o.y - h.y ) ) != 1 || h.dir > 7 || h.x + World::DX[h.dir] != o.x || h.y + World::DY[h.dir] != o.y )
+                                    bad( "a friend who is not there", o.x, o.y );
+                                static uint8_t kept[sizeof screen];
+                                memcpy( kept, screen, sizeof kept );
+                                Papers papers_;
+                                if ( !papers_.meet( a, w, w.chosen, w.who, screen, band, Show::VIEW * Show::BAND ) )
+                                    bad( "no window to meet", 0, 0 );
+                                papers_.close();
+                                if ( memcmp( kept, screen, sizeof kept ) )
+                                    bad( "the meeting leaves something behind", 0, 0 );
+                                w.papers( w.chosen ).give( any( STACKS ), w.papers( w.who ), any( STACKS ) );
+                                ++friends;
+                            }
                             else if ( e == World::CAME )
                                 status( any( 2 ) ? Show::NOTE : Show::DATE, 0, 0, "Nothing happens\nhere yet" );
                             update();
@@ -555,9 +570,9 @@ namespace
                 wrong += *p != 0xA5;
             for ( const uint8_t * p = band + Show::VIEW * Show::BAND; p < band + sizeof band; ++p )
                 wrong += *p != 0xA5;
-            printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d, told %d, guards %d, hired %d, moved %d, lost %d, artifacts %d; %d joined, %d won, %d lost, %d levels; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
+            printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d (%d friends), told %d, guards %d, hired %d, moved %d, lost %d, artifacts %d; %d joined, %d won, %d lost, %d levels; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, starts, days, count[World::STEPPED], count[World::TOOK], count[World::OWNED], owned, m.mines, count[World::CAME], count[World::MET_MONSTER],
-                    count[World::MET_HERO], count[World::TOLD], count[World::MET_GUARD], hired, count[World::MOVED], count[World::LOST], carried, joined, victories, defeats, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
+                    count[World::MET_HERO], friends, count[World::TOLD], count[World::MET_GUARD], hired, count[World::MOVED], count[World::LOST], carried, joined, victories, defeats, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
             printf( "places, text %zu:", longest );
             for ( int i = 0; i < 128; ++i )
                 if ( places[i] )
@@ -717,6 +732,164 @@ namespace
                 battles, wins[0], wins[1], stuck, rounds, longest, strikes, seconds, shots, spells, grown, morale, frozen, fled, never, wrong );
     }
 
+    /* the hero's screen and the meeting: the mouse and the keys do what they like. Nobody and nothing is lost but what is dismissed,
+       and the screen is what all() would draw. SHOTS: a few pictures instead */
+    void papers( const h1::Agg & a, const char * const name, const int turns, const uint32_t from, const char * const shots )
+    {
+        using namespace h1;
+        Map m;
+        World w;
+        static uint8_t screen[Show::W * Show::H], band[Show::VIEW * Show::BAND], was[sizeof screen];
+        if ( !m.open( name ) ) {
+            printf( "WRONG: %s: %s\n", name, h3::lastError ), ++wrong;
+            return;
+        }
+        uint32_t seed = from * 7919 + 17;
+        const auto roll = [&seed]( const int n ) {
+            seed = seed * 1103515245u + 12345u;
+            return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
+        };
+        int opened = 0, met = 0, compared = 0, gone = 0, left = 0, items[160] = {};
+        size_t before = 0;
+        double slowest = 0;
+        for ( int turn = 0; turn < turns; ++turn ) {
+            m.begin( from + static_cast<uint32_t>( turn ) );
+            if ( !w.open( m, from + static_cast<uint32_t>( turn ) ) || w.heroes() < 2 )
+                return static_cast<void>( printf( "%s: no two heroes\n", name ) );
+            uint64_t many[CREATURES] = {}, things[RELICS] = {};
+            for ( int i = 0; i < 2; ++i ) {
+                Hero & h = w.papers( i );
+                h.owner = 0;
+                h.id = static_cast<uint8_t>( i + roll( HEROES / 2 ) * 2 );
+                h.side = static_cast<uint8_t>( roll( 4 ) );
+                h.book = roll( 2 );
+                h.spells = h.book ? static_cast<uint32_t>( roll( 1 << 23 ) ) << 6 : 0;
+                h.blessed = static_cast<uint8_t>( roll( 128 ) );
+                h.experience = roll( 1500000 ) >> roll( 12 );
+                h.relics = 0;
+                for ( int k = roll( BAG + 1 ); k > 0; --k )
+                    h.takes( roll( 3 ) ? 4 + roll( RELICS - 4 ) : 8 + roll( 5 ) );
+                const int alone = roll( STACKS );
+                for ( int k = 0; k < STACKS; ++k ) {
+                    h.army[k] = { static_cast<uint8_t>( k * 5 + roll( 5 ) ), static_cast<int16_t>( k == alone || roll( 2 ) ? 1 + roll( roll( 4 ) ? 90 : 30000 ) : 0 ) };
+                    many[h.army[k].kind] += h.army[k].many;
+                }
+                for ( int k = 0; k < h.relics; ++k )
+                    ++things[h.bag[k]];
+            }
+            const int heroes = w.heroes();
+            for ( uint8_t & p : was )
+                p = static_cast<uint8_t>( roll( 256 ) );
+            memcpy( screen, was, sizeof was );
+            Papers p;
+            const bool meets = roll( 3 );
+            if ( !turn )
+                before = memoryNow;
+            const double t = now();
+            if ( meets ? !p.meet( a, w, 0, 1, screen, band, sizeof band ) : !p.open( a, w, roll( 2 ), screen, band, sizeof band ) ) {
+                printf( "WRONG: %s: no window: %s\n", name, h3::lastError ), ++wrong;
+                return;
+            }
+            slowest = std::max( slowest, now() - t );
+            ++( meets ? met : opened );
+            bool open = true, dismissed = false;
+            int x = 300, y = 200;
+            bool held = false, asks = false;
+            for ( int step = 0; step < 400 && open; ++step ) {
+                int target = 0; /* something that can be met now */
+                for ( int k = 0; k < 60; ++k ) {
+                    target = roll( 148 );
+                    if ( const Box b = p.boxOf( target ); !b.empty() && p.at( ( b.x0 + b.x1 ) / 2, ( b.y0 + b.y1 ) / 2 ) == target )
+                        break;
+                }
+                const auto question = [&p] {
+                    const Box yes = p.boxOf( 0 );
+                    return p.at( ( yes.x0 + yes.x1 ) / 2, ( yes.y0 + yes.y1 ) / 2 ) == 0;
+                };
+                bool asked = question();
+                if ( const Box b = p.boxOf( target ); !held && !asks && roll( 8 ) && !b.empty() && ( ( target != 50 && target != 100 ) || !roll( 5 ) ) ) {
+                    x = ( b.x0 + b.x1 ) / 2;
+                    y = ( b.y0 + b.y1 ) / 2;
+                }
+                else if ( !roll( 6 ) ) {
+                    x = roll( 640 );
+                    y = roll( 480 );
+                }
+                const int there = p.at( x, y );
+                const bool click = !held && !asks && roll( 3 ), ask = !click && !held && !asks && !roll( 4 );
+                held = click || ( held && !roll( 2 ) );
+                asks = ask || ( asks && roll( 2 ) );
+                if ( click && there >= 0 )
+                    ++items[there];
+                open = p.mouse( x, y, click, held, ask, asks, roll( 2 ) );
+                asked = asked || ( open && question() );
+                if ( open && !roll( 12 ) && !held && !asks )
+                    open = p.key( static_cast<uint8_t>( "\x01\x01\x02\x03\x04 5 08\rYN\x1b"[roll( 14 )] ) );
+                if ( open )
+                    p.step( static_cast<uint32_t>( step * 40 ) );
+                uint64_t now_[CREATURES] = {}, have[RELICS] = {};
+                bool less = false;
+                for ( int i = 0; i < w.heroes() && w.heroes() == heroes && i < 2; ++i ) {
+                    const Hero & h = w.hero( i );
+                    if ( !h.stacks() || h.relics > h.space() )
+                        printf( "WRONG: %s, turn %d: a hero with %d stacks, %d artifacts\n", name, turn, h.stacks(), h.relics ), ++wrong;
+                    for ( const Stack & k : h.army )
+                        now_[k.kind] += std::max<int>( k.many, 0 );
+                    for ( int k = 0; k < h.relics; ++k )
+                        ++have[h.bag[k]];
+                }
+                if ( w.heroes() != heroes ) {
+                    if ( !asked || open )
+                        printf( "WRONG: %s, turn %d: a hero is gone, unasked\n", name, turn ), ++wrong;
+                    dismissed = true;
+                    break;
+                }
+                for ( int k = 0; k < CREATURES; ++k ) {
+                    less = less || now_[k] < many[k];
+                    if ( now_[k] > many[k] || ( now_[k] < many[k] && !asked ) )
+                        printf( "WRONG: %s, turn %d, step %d: %s: %d became %d\n", name, turn, step, BREED[k].names, static_cast<int>( many[k] ), static_cast<int>( now_[k] ) ), ++wrong;
+                }
+                if ( memcmp( have, things, sizeof have ) )
+                    printf( "WRONG: %s, turn %d, step %d: other artifacts\n", name, turn, step ), ++wrong;
+                left += less;
+                memcpy( many, now_, sizeof many );
+                if ( open && !roll( 10 ) ) {
+                    static uint8_t seen[sizeof screen];
+                    memcpy( seen, screen, sizeof seen );
+                    p.all();
+                    ++compared;
+                    if ( memcmp( seen, screen, sizeof seen ) ) {
+                        size_t i = 0;
+                        while ( seen[i] == screen[i] )
+                            ++i;
+                        printf( "WRONG: %s, turn %d, step %d: another picture, first at %zu, %zu\n", name, turn, step, i % 640, i / 640 ), ++wrong;
+                    }
+                }
+                if ( shots && open && !roll( 12 ) ) {
+                    char file[200];
+                    snprintf( file, sizeof file, "%s%03d.ppm", shots, turn * 40 + step / 10 );
+                    save( file, screen, Show::W, Show::H );
+                }
+            }
+            gone += dismissed;
+            p.close();
+            if ( memcmp( screen, was, sizeof was ) )
+                printf( "WRONG: %s, turn %d: what was on the screen is not back\n", name, turn ), ++wrong;
+            w.close();
+            if ( !turn )
+                before = memoryNow;
+            else if ( memoryNow != before )
+                printf( "WRONG: %s: %zu bytes are left\n", name, memoryNow - before ), ++wrong, before = memoryNow;
+        }
+        int never = 0;
+        for ( const int i : { 0, 1, 10, 11, 20, 21, 22, 23, 30, 31, 32, 33, 34, 40, 41, 42, 43, 50, 51, 52, 53, 54, 56, 60, 70, 100, 102, 103, 110, 115, 120, 134 } )
+            if ( !items[i] ) {
+                printf( " %d never clicked;", i );
+                ++never;
+            }
+        printf( "%s: %d screens, %d meetings, %.1f ms at worst; compared %d, %d heroes and %d stacks dismissed, %d never; %d wrong\n", name, opened, met, slowest, compared, gone, left, never, wrong );
+    }
+
     /* two armies and a place, all by the seed */
     struct Fight
     {
@@ -846,7 +1019,7 @@ namespace
 int main( int argc, char ** argv )
 {
     if ( argc < 3 )
-        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
+        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | MAP -papers [TURNS] [SEED] [SHOTS] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
     h1::Agg agg;
     if ( !agg.open( argv[1] ) || !h1::paletteRead( agg, palette ) )
         return printf( "%s\n", h3::lastError ), 1;
@@ -860,6 +1033,8 @@ int main( int argc, char ** argv )
         rules( argc > 4 ? atoi( argv[4] ) : 5000 );
     else if ( argc > 3 && !strcmp( argv[3], "-walk" ) )
         walk( agg, argv[2], argc > 4 ? argv[4] : nullptr );
+    else if ( argc > 3 && !strcmp( argv[3], "-papers" ) )
+        papers( agg, argv[2], argc > 4 ? atoi( argv[4] ) : 40, argc > 5 ? static_cast<uint32_t>( atoi( argv[5] ) ) : 1, argc > 6 ? argv[6] : nullptr );
     else if ( argc > 3 && !strcmp( argv[3], "-army" ) )
         army( agg, argv[2], argc > 4 && argv[4][0] != '-' ? argv[4] : nullptr, argc > 5 ? atoi( argv[5] ) : 21, argc > 6 ? atoi( argv[6] ) : 1, argc > 7 ? static_cast<uint32_t>( atoi( argv[7] ) ) : 11 );
     else if ( argc > 4 && !strcmp( argv[3], "-all" ) ) {

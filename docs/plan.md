@@ -846,4 +846,23 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   the turn ends, a battle after it. 6.6 MB of PSRAM are free on the map. NOT hw-tested: mines' texts, dwellings and hiring, guards, levels, joining, stone liths, the other boards.
 - SRAM of HoMM1's image: 85.9 % on OL, 86.0 on M2, 89.4 on M1 and DV, 91.6 on Z0.
 
-Next: the hero's screen, the meeting of two heroes, towns, magic, boats, the computer's players, campaigns, sound, saved games.
+### Stage 6: the hero's screen, two heroes meet
+
+- `papers.cpp`: the original's hero screen (skills, morale and luck with what they come from, experience, the crest, the army, 14 artifacts, the bar that says what a click does), the spell book to look into,
+  the window for creatures with their dismissal, and the window where two heroes of one player exchange creatures and artifacts. Places, words and rules are those OpenHeroes1 wrote down.
+- All of it is drawn layer upon layer into the band in SRAM and copied out piece by piece; what was on the screen is kept in PSRAM and is back at once when it closes.
+- A click on the chosen hero, a second one in the list, or Enter opens his screen. A click on another hero of one's own is the way to him; who stands beside him needs no movement. Shift, or a pad's
+  shoulder, held with the second click divides the creatures.
+- The rules are the hero's: `Hero::give`, `split`, `hand`. The last creatures of a hero stay with him, like ones are put together, the book and the Fizbin of Misfortune cannot be given away; with a book there
+  is room for 13 artifacts. A hero who has neither a comrade nor a town cannot be dismissed.
+- The creatures' window of battles is the same code now; the battle's options tell the hero's luck, which was always "Normal" there.
+- Simplified so far: the book shows each spell as often as the knowledge allows, nothing is cast yet; artifacts lie without gaps. On none of the maps does the player begin with two heroes: they meet once the
+  tavern is there.
+- Checks: `h1map MAP -papers [TURNS] [SEED] [SHOTS]`, the mouse and the keys at random over two heroes: nobody and nothing is lost but what was dismissed after a question, the screen is as drawn anew, the map
+  is back afterwards. 4500 windows with 30 seeds; `-army` with 154 friends met on the way; the checks of the earlier stages again: 0 wrong. `-papers` and `-army` also with the address and undefined sanitizers.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26: the hero's screen, the creatures' window, the right button on a skill, the empty bag; with a second hero
+  put beside the first through the debug probe the way to him, the meeting, an artifact and creatures given away, back to the map. The screen is there after 220 ms, the meeting after 118, 5.7 MB of PSRAM
+  are free. NOT hw-tested: the book, dividing creatures and Shift, dismissals, the other boards.
+- SRAM of HoMM1's image: 86.2 % on OL, 86.3 on M2, 89.7 on M1 and DV, 91.9 on Z0; HoMM3's on Z0 stays at 99.7.
+
+Next: towns, magic, boats, the computer's players, campaigns, sound, saved games.

@@ -65,7 +65,9 @@ void inputPoll( const bool menu )
         }
     };
     frank_key_t k;
+    static bool shiftKey;
     while ( frank_input_key( &k ) ) {
+        shiftKey = k.modifiers & 0x22;
         if ( k.key >= KEY_RIGHT && k.key <= KEY_UP ) {
             static const uint8_t bit[4] = { 2, 1, 8, 4 };
             if ( k.down )
@@ -94,6 +96,7 @@ void inputPoll( const bool menu )
     static uint32_t padWas;
     const uint32_t pressed = pad & ~padWas, released = padWas & ~pad;
     padWas = pad;
+    input.shift = shiftKey || pad & ( FRANK_PAD_L1 | FRANK_PAD_R1 );
     static const struct
     {
         uint32_t bit;

@@ -30,13 +30,10 @@ namespace h1
         constexpr int ROOT = 13; /* a walk's pictures go so far each */
         constexpr int BLIND_ICON = 7, PARALYZED_ICON = 18;
         constexpr int SPLIT = 10; /* from this picture of .std on: shadows */
-        constexpr uint8_t CREST[ANY_SIDE] = { 0, 2, 1, 3 };
         constexpr Box AUTO_BUTTON = { 0, Arena::BAR, 48, Arena::H }, SKIP_BUTTON = { 592, Arena::BAR, 640, Arena::H };
-        constexpr int INFO_X = 42, INFO_Y = 58, INFO_W = 402, INFO_H = 229, EXIT_X = 282, EXIT_Y = 181;
+        constexpr int INFO_X = 42, INFO_Y = 58;
         constexpr int GEN_X = 195, GEN_Y = 139, GEN_W = 250, GEN_H = 202;
         constexpr int END_X = 159, END_Y = 2, END_W = 320, END_H = 458, OKAY_X = 120, OKAY_Y = 414, SCENE_X = 49, SCENE_Y = 38, SCENE_W = 223, SCENE_H = 125, STRIP = 640;
-        const char * const MORALE[7] = { "Treason", "Awful", "Poor", "Normal", "Good", "Great", "Blood!" };
-        const char * const LUCK[7] = { "Cursed", "Awful", "Bad", "Normal", "Good", "Great", "Irish" };
 
         Box around( const Box & a, const Box & b )
         {
@@ -1029,10 +1026,8 @@ namespace h1
         char name[16];
         bool ok = false;
         if ( pane == INFO ) {
-            const Unit & u = _battle->unit( who );
-            snprintf( name, sizeof name, "%s.wip", u.breed().file );
-            ok = _pane1.load( *_agg, "viewarmy.icn" ) && ( _pane2.load( *_agg, name ) || _pane2.load( *_agg, ( snprintf( name, sizeof name, "%s.wlk", u.breed().file ), name ) ) );
-            _paneBox = { INFO_X, INFO_Y, INFO_X + INFO_W, INFO_Y + INFO_H };
+            ok = Troop::load( *_agg, _battle->unit( who ).kind, _pane1, _pane2 );
+            _paneBox = { INFO_X, INFO_Y, INFO_X + Troop::W, INFO_Y + Troop::H };
         }
         else if ( pane == OPTIONS ) {
             snprintf( name, sizeof name, "port%04d.icn", _battle->army( who ).hero->id );
@@ -1082,8 +1077,8 @@ namespace h1
 
     Box Arena::paneButtonBox( const int i ) const
     {
-        const Box b = _pane == INFO ? Box{ INFO_X + EXIT_X, INFO_Y + EXIT_Y, 72, 27 } : _pane == OPTIONS ? Box{ GEN_X + 15 + 59 * i, GEN_Y + 148, 43, 48 } : Box{ END_X + OKAY_X, END_Y + OKAY_Y, 80, 25 };
-        return _pane == ASK ? _message.buttonBox( i ) : Box{ b.x0, b.y0, b.x0 + b.x1, b.y0 + b.y1 };
+        const Box b = _pane == OPTIONS ? Box{ GEN_X + 15 + 59 * i, GEN_Y + 148, 43, 48 } : Box{ END_X + OKAY_X, END_Y + OKAY_Y, 80, 25 };
+        return _pane == ASK ? _message.buttonBox( i ) : _pane == INFO ? Troop().buttonBox( INFO_X, INFO_Y, i ) : Box{ b.x0, b.y0, b.x0 + b.x1, b.y0 + b.y1 };
     }
     int Arena::paneButtonAt( const int x, const int y ) const
     {
@@ -1114,36 +1109,15 @@ namespace h1
         if ( _pane == ASK )
             _message.draw( c );
         else if ( _pane == INFO ) {
-            const Unit & u = _battle->unit( _paneWho );
-            const Breed & b = u.breed();
-            constexpr int MIDDLE = INFO_X + 283;
-            at( c, _pane1.frame( 0 ), INFO_X, INFO_Y );
-            const Frame first = _pane2.frame( 0 );
-            h1::draw( c, _pane2.frame( _tick % 6 ), INFO_X + 110 - first.x - first.w / 2, INFO_Y + 168 );
-            at( c, _pane1.frame( 1 ), INFO_X + 41, INFO_Y + 174 );
-            at( c, _pane1.frame( 4 + ( _message.pressed == 0 ) ), INFO_X + EXIT_X, INFO_Y + EXIT_Y );
-            snprintf( s, sizeof s, "%d", _many[_paneWho] );
-            _font.middle( c, INFO_X + 112, INFO_Y + 198, s );
-            snprintf( s, sizeof s, "%s", b.name );
-            s[0] = static_cast<char>( s[0] - 'a' + 'A' );
-            _font.middle( c, MIDDLE, INFO_Y + 36, s );
-            int y = INFO_Y + ( u.shots > 0 ? 55 : 59 );
-            const auto row = [&]( const char * const fmt, const auto... what ) {
-                snprintf( s, sizeof s, fmt, what... );
-                _font.middle( c, MIDDLE, y, s );
-                y += u.shots > 0 ? 15 : 16;
-            };
-            static const char * const SPEEDS[4] = { "Slow", "Medium", "Fast", "Very Fast" };
-            const auto spirit = []( const int v ) { return v > 0 ? "Good" : v < 0 ? "Bad" : "Normal"; };
-            row( "Attack Skill: %d", _battle->attackOf( _paneWho ) );
-            row( "Defense Skill: %d", _battle->defenseOf( _paneWho ) );
-            if ( u.shots > 0 )
-                row( "Shots: %d", u.shots );
-            row( "Damage: %d-%d", b.least, b.most );
-            row( "Hit Points: %d", b.health );
-            row( "Speed: %s", SPEEDS[b.speed - 1] );
-            row( "Morale: %s", spirit( _battle->moraleOf( _paneWho ) ) );
-            row( "Luck: %s", spirit( _battle->luckOf( _paneWho ) ) );
+            Troop t;
+            t.kind = _battle->unit( _paneWho ).kind;
+            t.many = _many[_paneWho];
+            t.attack = _battle->attackOf( _paneWho );
+            t.defense = _battle->defenseOf( _paneWho );
+            t.shots = _battle->unit( _paneWho ).shots;
+            t.morale = _battle->moraleOf( _paneWho );
+            t.luck = _battle->luckOf( _paneWho );
+            t.draw( c, _pane1, _pane2, _font, INFO_X, INFO_Y, _tick, _message.pressed );
         }
         else if ( _pane == OPTIONS ) {
             const Hero & h = *_battle->army( _paneWho ).hero;
@@ -1168,7 +1142,7 @@ namespace h1
             row( "Spell Power: %d", h.skillOf( 2 ) );
             row( "Knowledge: %d", h.skillOf( 3 ) );
             row( "Morale: %s", MORALE[morale + 3] );
-            row( "Luck: %s", LUCK[3] );
+            row( "Luck: %s", LUCK[h.luck() + 3] );
             for ( int i = 0; i < 4; ++i ) {
                 const Box b = paneButtonBox( i );
                 at( c, _pane1.frame( 7 + 2 * i + ( _message.pressed == i ) ), b.x0, b.y0 );

@@ -110,9 +110,99 @@ namespace h1
     }
     bool Hero::takes( const int relic )
     {
-        if ( relics >= BAG )
+        if ( relics >= space() )
             return false;
         bag[relics++] = static_cast<uint8_t>( relic );
+        return true;
+    }
+    int Hero::mixed() const
+    {
+        uint32_t kinds = 0, sides = 0;
+        for ( const Stack & s : army )
+            if ( s.many > 0 ) {
+                kinds |= 1u << s.kind;
+                sides |= 1u << BREED[s.kind].from;
+            }
+        int n = 0;
+        for ( ; sides; sides &= sides - 1 )
+            ++n;
+        return !( kinds & ( kinds - 1 ) ) ? 0 : n == 1 ? 1 : 2 - n;
+    }
+    int Hero::stacks() const
+    {
+        return static_cast<int>( std::count_if( army, army + STACKS, []( const Stack & s ) { return s.many > 0; } ) );
+    }
+    bool Hero::give( const int slot, Hero & to, const int at )
+    {
+        Stack &a = army[slot], &b = to.army[at];
+        if ( a.many <= 0 || &a == &b )
+            return false;
+        if ( &to != this ) {
+            const auto same = []( Hero & h, const int kind ) -> Stack * {
+                Stack * const s = std::find_if( h.army, h.army + STACKS, [kind]( const Stack & k ) { return k.many > 0 && k.kind == kind; } );
+                return s < h.army + STACKS ? s : nullptr;
+            };
+            Stack * const there = same( to, a.kind );
+            if ( stacks() == 1 && ( b.many <= 0 || there ) )
+                return false;
+            if ( there ) {
+                if ( there->many + a.many > MOST )
+                    return false;
+                there->many = static_cast<int16_t>( there->many + a.many );
+                a.many = 0;
+                return true;
+            }
+            if ( Stack * const here = b.many > 0 ? same( *this, b.kind ) : nullptr ) {
+                if ( here->many + b.many > MOST )
+                    return false;
+                here->many = static_cast<int16_t>( here->many + b.many );
+                b = a;
+                a.many = 0;
+                return true;
+            }
+        }
+        else if ( b.many > 0 && b.kind == a.kind ) {
+            if ( b.many + a.many > MOST )
+                return false;
+            b.many = static_cast<int16_t>( b.many + a.many );
+            a.many = 0;
+            return true;
+        }
+        std::swap( a, b );
+        return true;
+    }
+    bool Hero::split( const int slot, Hero & to, const int at, const int many )
+    {
+        Stack & a = army[slot];
+        if ( &to == this || many <= 0 || many >= a.many )
+            return false;
+        Stack * b = std::find_if( to.army, to.army + STACKS, [&a]( const Stack & k ) { return k.many > 0 && k.kind == a.kind; } );
+        if ( b == to.army + STACKS ) {
+            b = &to.army[at];
+            if ( b->many > 0 )
+                return false;
+            *b = { a.kind, 0 };
+        }
+        if ( b->many + many > MOST )
+            return false;
+        b->many = static_cast<int16_t>( b->many + many );
+        a.many = static_cast<int16_t>( a.many - many );
+        return true;
+    }
+    bool Hero::hand( const int relic, Hero & to, const int at )
+    {
+        if ( relic < 0 || relic >= relics || at < 0 )
+            return false;
+        if ( at < to.relics )
+            std::swap( bag[relic], to.bag[at] );
+        else if ( &to == this )
+            std::rotate( bag + relic, bag + relic + 1, bag + relics );
+        else {
+            if ( !to.takes( bag[relic] ) )
+                return false;
+            std::copy( bag + relic + 1, bag + relics, bag + relic );
+            --relics;
+        }
         return true;
     }
     bool Hero::room( const int kind ) const

@@ -69,11 +69,15 @@ namespace h1
     }
 
     /* ---- experience ---- */
+    static const int32_t FROM[] = { 1000,  2000,  3200,  4500,  6000,  7700,   9000,   11000,  13200,  15500,  18500,  22100,  26420,  31604,  37824,  45288,  54244,
+                                    64991, 77887, 93362, 111932, 134216, 160956, 193044, 231549, 277755, 333202, 399738, 479581, 575392, 690365, 828332, 993892, 1192564 };
     int levelOf( const int32_t experience )
     {
-        static const int32_t FROM[] = { 1000,  2000,  3200,  4500,  6000,  7700,   9000,   11000,  13200,  15500,  18500,  22100,  26420,  31604,  37824,  45288,  54244,
-                                        64991, 77887, 93362, 111932, 134216, 160956, 193044, 231549, 277755, 333202, 399738, 479581, 575392, 690365, 828332, 993892, 1192564 };
         return 1 + static_cast<int>( std::upper_bound( std::begin( FROM ), std::end( FROM ), experience ) - FROM );
+    }
+    int32_t nextLevelAt( const int32_t experience )
+    {
+        return FROM[std::min<int>( levelOf( experience ), std::size( FROM ) ) - 1];
     }
 
     void World::grow( Hero & h )
@@ -511,7 +515,8 @@ namespace h1
         int dir = 0;
         while ( dir < 7 && d != DX[dir] * SIZE + DY[dir] )
             ++dir;
-        if ( h.left < price( h, h.x, h.y, dir, h.left ) )
+        const int friend_ = heroAt( _route[_at] / SIZE, _route[_at] % SIZE ); /* who stands beside him he meets without a step */
+        if ( h.left < price( h, h.x, h.y, dir, h.left ) && ( friend_ < 0 || _hero[friend_].owner != h.owner ) )
             return false;
         _walking = true;
         _halt = false;
@@ -547,9 +552,9 @@ namespace h1
                 if ( h.x + DX[d] == x && h.y + DY[d] == y )
                     h.dir = static_cast<uint8_t>( d );
             const int cost = price( h, h.x, h.y, h.dir, h.left );
-            if ( _halt || h.left < cost )
-                return stop( STOPPED );
             const int other = heroAt( x, y );
+            if ( _halt || ( h.left < cost && ( other < 0 || _hero[other].owner != h.owner ) ) )
+                return stop( STOPPED );
             if ( lies( _map->at( x, y ).kind ) || other >= 0 ) {
                 forget();
                 who = other;
@@ -635,6 +640,23 @@ namespace h1
         }
         --_heroes;
         chosen = chosen == i ? -1 : chosen - ( chosen > i );
+    }
+    bool World::mayDismiss( const int i ) const
+    {
+        int left = 0;
+        for ( int k = 0; k < _heroes; ++k )
+            left += k != i && _hero[k].owner == _hero[i].owner;
+        for ( int k = 0; k < _map->towns; ++k )
+            left += _townOwner[k] == static_cast<int8_t>( _hero[i].owner );
+        return left;
+    }
+    void World::dismiss( const int i )
+    {
+        if ( i == chosen )
+            forget();
+        remove( i );
+        if ( chosen < 0 )
+            chosen = nextHero( -1 );
     }
     void World::fought( const bool won, const Stack left[STACKS], const Stack theirs[STACKS], const int32_t gain )
     {
