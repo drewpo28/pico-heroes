@@ -36,6 +36,10 @@ namespace h1
         } constexpr CLASS[] = { { 191, 80, 2000 }, { 195, 0, 400 }, { 196, 80, 1000 }, { 197, 500, 2500 }, { 198, 2000, 100000 } };
         constexpr int GHOST = 26, FIRST_ARTIFACT = 4, ARTIFACT_KINDS = 37; /* the four ultimate ones lie in the ground */
     }
+    int32_t worthOf( const int kind )
+    {
+        return WILD[kind].worth;
+    }
 
     bool Map::open( const char * const file )
     {

@@ -13,6 +13,13 @@ void screenText( int col, int row, const char * s, uint8_t colour ); /* cells of
 /* put over the picture as its lines go out: an arrow, and at the top right a memory card while
  * the card is at work (blue, red when it writes) or screenAlive() has not been called for a while */
 void screenPointer( bool on, int x = 0, int y = 0 );
+struct PointerShape /* another one instead of the arrow. It must lie in SRAM and stay as it is while it is shown */
+{
+    static constexpr int W = 40, H = 32, NONE = 255; /* NONE: nothing there */
+    uint8_t w, h, x, y; /* x, y: the point of it that points */
+    uint8_t px[H][W];
+};
+void screenPointerShape( const PointerShape * s ); /* nullptr: the arrow */
 void screenIcon( bool on );
 void screenCard( bool write );
 void screenAlive();

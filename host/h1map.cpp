@@ -3,11 +3,15 @@
  *   h1map HEROES.AGG MAP...                   every map is read, and what is in it is looked at
  *   h1map HEROES.AGG MAP -all OUT.ppm [SEED]  the whole map
  *   h1map HEROES.AGG MAP -walk [OUT.ppm]      the screen, scrolled here and there: always as if drawn anew
- *   h1map HEROES.AGG MAP -army [OUT.ppm] [DAYS]  the heroes of all the players walk about: their ways, what they take, days, the fog
+ *   h1map HEROES.AGG MAP -army [OUT.ppm] [DAYS] [TIMES]  the heroes of all the players, their armies so many times as large, walk about:
+ *                                             their ways, what they take, days, the fog, battles
  *   h1map HEROES.AGG - -sprites               every sprite of the archive is one
+ *   h1map HEROES.AGG - -battle OUT.ppm MS [SEED] [X Y] [KEYS]  a battle on the screen, as it is so many milliseconds later
+ *   h1map HEROES.AGG - -arena [HOW MANY] [FIRST]  battles on the screen: always as if drawn anew
+ *   h1map HEROES.AGG - -rules [HOW MANY]      battles without a picture, of all creatures against all: the rules hold
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-#include "../src/heroes1/core/h1.h"
+#include "../src/heroes1/core/battle.h"
 #include "platform.h"
 
 #include <chrono>
@@ -186,7 +190,7 @@ namespace
     }
 
     /* the heroes of all the players go for what they can reach */
-    void army( const h1::Agg & a, const char * const name, const char * const out, const int days )
+    void army( const h1::Agg & a, const char * const name, const char * const out, const int days, const int times )
     {
         using namespace h1;
         const size_t before = memoryNow;
@@ -247,7 +251,10 @@ namespace
             update();
             s.all();
             same();
-            int starts = 0, out4 = 0;
+            for ( int i = 0; i < w.heroes(); ++i ) /* so they come further */
+                for ( Stack & k : const_cast<Hero &>( w.hero( i ) ).army )
+                    k.many = static_cast<int16_t>( k.many * times );
+            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, grown = 0;
             for ( int i = 0; i < w.heroes(); ++i ) { /* everyone can leave the place he begins at */
                 const Hero & h = w.hero( i );
                 ++starts;
@@ -278,7 +285,7 @@ namespace
                     s.tell();
                     status( Show::AUTO );
                     bool was = false;
-                    for ( int turn = 0; turn < 40 && w.canGo( w.hero( w.chosen ) ); ++turn ) {
+                    for ( int turn = 0; turn < 40 && w.chosen >= 0 && w.hero( w.chosen ).owner == p && w.canGo( w.hero( w.chosen ) ); ++turn ) {
                         const Hero & h = w.hero( w.chosen );
                         /* the nearest thing of those tried, or somewhere */
                         int gx = -1, gy = -1;
@@ -289,7 +296,7 @@ namespace
                                 if ( !Map::in( x, y ) || ( x == h.x && y == h.y ) )
                                     continue;
                                 const int kind = m.at( x, y ).kind;
-                                bool want = kind == A_RESOURCE || ( r > 10 && k > r * 3 );
+                                bool want = kind == A_RESOURCE || ( kind == A_MONSTER && k % 3 ) || ( r > 10 && k > r * 3 );
                                 for ( int i = 0; i < m.mines; ++i )
                                     want = want || ( m.mine[i].x == x && m.mine[i].y == y && w.mineOwner( i ) != p );
                                 if ( want )
@@ -324,7 +331,7 @@ namespace
                                     dir = d;
                             if ( dir < 0 || !w.open( x, y, dir ) )
                                 bad( "a step that cannot be", to.x, to.y );
-                            if ( i + 1 < w.steps() && w.stops( to.x, to.y ) )
+                            if ( i + 1 < w.steps() && w.stops( to.x, to.y, gx * SIZE + gy ) )
                                 bad( "a way through", to.x, to.y );
                             if ( v.scene.dark( to.x, to.y ) )
                                 bad( "a way in the dark", to.x, to.y );
@@ -349,6 +356,8 @@ namespace
                             const int bx = h.x, by = h.y, left = h.left;
                             e = w.walk( ms );
                             ++count[e];
+                            if ( e == World::MET_MONSTER && ( m.at( w.foeX, w.foeY ).kind != A_MONSTER || std::max( abs( w.foeX - h.x ), abs( w.foeY - h.y ) ) != 1 || w.much <= 0 ) )
+                                bad( "monsters that are not there", w.foeX, w.foeY );
                             if ( ( h.x != bx || h.y != by ) && ( h.left >= left || std::max( abs( h.x - bx ), abs( h.y - by ) ) != 1 ) )
                                 bad( "a step for nothing", h.x, h.y );
                             if ( h.left < 0 || m.at( h.x, h.y ).second & BLOCKED || ( w.heroAt( h.x, h.y ) != w.chosen ) )
@@ -384,11 +393,71 @@ namespace
                                 bad( "a mine not taken", h.x, h.y );
                             status( Show::FUNDS );
                         }
+                        else if ( e == World::MET_MONSTER || ( e == World::MET_HERO && w.hero( w.who ).owner != p ) ) {
+                            if ( e == World::MET_MONSTER && w.offers() && any( 3 ) ) {
+                                int before = 0, after = 0;
+                                for ( const Stack & k : h.army )
+                                    before += k.kind == w.what ? std::max<int>( k.many, 0 ) : 0;
+                                const int what = w.what, much = w.much;
+                                w.join();
+                                for ( const Stack & k : h.army )
+                                    after += k.kind == what ? std::max<int>( k.many, 0 ) : 0;
+                                ++joined;
+                                if ( after != before + much || m.at( w.foeX, w.foeY ).kind == A_MONSTER )
+                                    bad( "they have not joined", w.foeX, w.foeY );
+                            }
+                            else {
+                                Script none_;
+                                Battle b;
+                                Battle::Army one, two;
+                                const Hero was_ = h;
+                                one.hero = &h;
+                                one.computer = two.computer = true;
+                                two.hero = w.who >= 0 ? &w.hero( w.who ) : nullptr;
+                                two.kind = static_cast<uint8_t>( w.what );
+                                two.many = w.much;
+                                b.open( one, two, 1 + static_cast<uint32_t>( any( 30000 ) ) );
+                                for ( int who; ( who = b.next( none_ ) ) != Battle::OVER && b.rounds() < 300; )
+                                    if ( who >= 0 )
+                                        b.act( who, b.choose( who ), none_ );
+                                Stack left[STACKS], theirs[STACKS];
+                                b.survivors( 0, left );
+                                b.survivors( 1, theirs );
+                                const bool won = b.winner() == 0;
+                                const int heroes = w.heroes(), kind = w.what, met = w.who, fx = w.foeX, fy = w.foeY;
+                                const int32_t gain = won ? b.experienceFor( 0 ) : 0;
+                                ( won ? victories : defeats )++;
+                                w.fought( won, left, theirs, gain );
+                                if ( w.heroes() != heroes - ( !won || met >= 0 ) )
+                                    bad( "so many heroes cannot be", w.heroes(), heroes );
+                                if ( met < 0 && ( m.at( fx, fy ).kind == A_MONSTER ) == won )
+                                    bad( "the monsters are there after a victory, or not after a defeat", fx, fy );
+                                if ( met < 0 && !won && m.at( fx, fy ).sprite1 != kind )
+                                    bad( "other monsters", fx, fy );
+                                if ( won ) {
+                                    const Hero & now_ = w.hero( w.chosen );
+                                    int more = 0;
+                                    for ( int k = 0; k < 4; ++k )
+                                        more += now_.skill[k] - was_.skill[k];
+                                    if ( now_.id != was_.id || now_.experience != was_.experience + gain || now_.level != levelOf( now_.experience ) || more != now_.level - was_.level || more != w.levels )
+                                        bad( "his experience", more, w.levels );
+                                    grown += more;
+                                }
+                                for ( int i = 0; i < w.heroes(); ++i ) {
+                                    bool any_ = false;
+                                    for ( const Stack & k : w.hero( i ).army )
+                                        any_ = any_ || k.many > 0;
+                                    if ( !any_ )
+                                        bad( "a hero without an army", w.hero( i ).x, w.hero( i ).y );
+                                }
+                            }
+                        }
                         else
-                            status( any( 2 ) ? Show::NOTE : Show::DATE, 0, 0, "Monsters:\nno battles yet" );
+                            status( any( 2 ) ? Show::NOTE : Show::DATE, 0, 0, "Nothing happens\nhere yet" );
                         w.lifted = was = false;
                         update();
                         s.tell();
+                        status( Show::AUTO );
                         same();
                     }
                     w.lifted = false;
@@ -421,28 +490,308 @@ namespace
                 wrong += *p != 0xA5;
             for ( const uint8_t * p = band + Show::VIEW * Show::BAND; p < band + sizeof band; ++p )
                 wrong += *p != 0xA5;
-            printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d, other %d; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
+            printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d, other %d; %d joined, %d won, %d lost, %d levels; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, starts, days, count[World::STEPPED], count[World::TOOK], count[World::OWNED], owned, m.mines, count[World::CAME], count[World::MET_MONSTER],
-                    count[World::MET_HERO], count[World::FOUND], plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
+                    count[World::MET_HERO], count[World::FOUND], joined, victories, defeats, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
         }
         if ( memoryNow != before )
             printf( "WRONG: %s: %zu bytes are left\n", name, memoryNow - before ), ++wrong;
+    }
+
+    /* what the script tells is what has happened, nobody stands on another, every battle ends */
+    void rules( const int battles )
+    {
+        using namespace h1;
+        std::vector<Beat> beats( Script::MOST );
+        Script s;
+        s.beat = beats.data();
+        uint32_t seed = 12345;
+        const auto roll = [&seed]( const int n ) {
+            seed = seed * 1103515245u + 12345u;
+            return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
+        };
+        int wins[2] = {}, longest = 0, rounds = 0, strikes = 0, shots = 0, morale = 0, frozen = 0, spells = 0, grown = 0, seconds = 0, fled = 0, stuck = 0, kinds[CREATURES] = {};
+        for ( int n = 0; n < battles; ++n ) {
+            Hero h[2] = {};
+            for ( Hero & a : h ) {
+                a.side = static_cast<uint8_t>( roll( 4 ) );
+                a.skill[0] = static_cast<uint8_t>( roll( 6 ) );
+                a.skill[1] = static_cast<uint8_t>( roll( 6 ) );
+                const int alone = roll( STACKS ); /* somebody is there always */
+                for ( int i = 0; i < STACKS; ++i )
+                    if ( i == alone || roll( 3 ) ) {
+                        const int kind = roll( CREATURES );
+                        a.army[i] = { static_cast<uint8_t>( kind ), static_cast<int16_t>( 1 + roll( 1 + 40000 / worthOf( kind ) % 3000 ) ) };
+                    }
+            }
+            Battle b;
+            const int kind = roll( CREATURES );
+            Battle::Army one, two;
+            one.hero = &h[0];
+            one.computer = roll( 2 );
+            if ( roll( 2 ) )
+                two.hero = &h[1];
+            else {
+                two.kind = static_cast<uint8_t>( kind );
+                two.many = 1 + roll( 40 );
+            }
+            b.open( one, two, 1 + static_cast<uint32_t>( n ) );
+            for ( int i = roll( 4 ); i > 0; --i )
+                b.block( roll( ROWS ) * COLS + 2 + roll( 3 ) );
+            int many[MOST_UNITS], cell[MOST_UNITS], start[2] = {};
+            for ( int i = 0; i < b.units(); ++i ) {
+                many[i] = b.unit( i ).many;
+                cell[i] = b.unit( i ).cell;
+                start[b.unit( i ).side] += many[i];
+                ++kinds[b.unit( i ).kind];
+            }
+            if ( !two.hero && start[1] != two.many ) {
+                printf( "%d: %d monsters became %d\n", n, two.many, start[1] );
+                ++wrong;
+            }
+            const auto bad = [&]( const char * const what, const int who ) {
+                if ( ++wrong < 20 )
+                    printf( "battle %d, round %d: %s, %s\n", n, b.rounds(), what, who < 0 ? "-" : b.unit( who ).breed().name );
+            };
+            const bool wild = !roll( 4 ); /* mine do whatever they may */
+            for ( int turn = 0;; ++turn ) {
+                s.n = 0;
+                const int who = b.next( s );
+                if ( who == Battle::OVER )
+                    break;
+                if ( b.rounds() > 400 ) {
+                    ++stuck;
+                    break;
+                }
+                if ( who == Battle::FROZEN ) {
+                    ++frozen;
+                    continue;
+                }
+                if ( !b.unit( who ).able() )
+                    bad( "acts though he cannot", who );
+                Action a = b.choose( who );
+                if ( !b.can( who, a ) )
+                    bad( "the computer wants what is not allowed", who );
+                if ( wild && !b.computer( b.unit( who ).side ) ) {
+                    const Action w = { static_cast<Action::What>( roll( 200 ) ? roll( 4 ) : 4 ), static_cast<int8_t>( roll( 3 ) ? roll( FIELD ) : -1 ), static_cast<int8_t>( roll( b.units() ) ) };
+                    if ( b.can( who, w ) )
+                        a = w;
+                }
+                b.act( who, a, s );
+                longest = std::max( longest, s.n );
+                if ( s.n >= Script::MOST )
+                    bad( "the script is full", who );
+                for ( int i = 0; i < s.n; ++i ) {
+                    const Beat & t = beats[i];
+                    if ( t.what == Beat::HURT ) {
+                        if ( !t.n )
+                            bad( "a blow that hits nobody", who );
+                        for ( int k = 0; k < t.n; ++k ) {
+                            if ( t.hit[k].fell != ( t.hit[k].many < many[t.hit[k].who] ) )
+                                bad( "the dead do not agree", t.hit[k].who );
+                            many[t.hit[k].who] = t.hit[k].many;
+                        }
+                        seconds += t.n > 1;
+                    }
+                    else if ( t.what == Beat::GROW ) {
+                        many[t.who] = t.many;
+                        ++grown;
+                    }
+                    else if ( t.what == Beat::WALK || t.what == Beat::FLY ) {
+                        for ( int k = 0; k < t.n; ++k ) {
+                            bool step = t.what == Beat::FLY;
+                            for ( int d = 0; d < 6; ++d )
+                                step = step || beside( cell[t.who], d ) == t.path[k];
+                            if ( !step )
+                                bad( "a step too long", t.who );
+                            cell[t.who] = t.path[k];
+                        }
+                        if ( !t.n || ( t.what == Beat::WALK && t.n > b.unit( t.who ).breed().speed ) )
+                            bad( "a way too long, or none", t.who );
+                    }
+                    else if ( t.what == Beat::SWING && b.dirOf( t.who, t.at ) < 0 )
+                        bad( "strikes from afar", t.who );
+                    else if ( t.what == Beat::SAY && ( strlen( t.text ) < 5 || strlen( t.text ) > 95 ) )
+                        bad( "a line that is too short or too long", t.who );
+                    strikes += t.what == Beat::SWING;
+                    shots += t.what == Beat::SHOT;
+                    spells += t.what == Beat::SPELL;
+                    morale += t.what == Beat::MORALE;
+                }
+                uint64_t held = 0;
+                for ( int i = 0; i < b.units(); ++i ) {
+                    const Unit & u = b.unit( i );
+                    if ( u.many != many[i] || u.cell != cell[i] )
+                        bad( "the script tells another thing", i );
+                    if ( u.many <= 0 )
+                        continue;
+                    const uint64_t mine = uint64_t( 1 ) << u.cell | uint64_t( 1 ) << u.front();
+                    if ( held & mine || u.front() / COLS != u.cell / COLS || u.top <= 0 || u.top > u.breed().health )
+                        bad( "stands on another, or beyond the field", i );
+                    held |= mine;
+                }
+            }
+            if ( const int w = b.winner(); w >= 0 ) {
+                ++wins[w];
+                if ( b.experienceFor( w ) < 0 )
+                    bad( "less than no experience", -1 );
+            }
+            fled += b.fled();
+            rounds = std::max( rounds, b.rounds() );
+        }
+        int never = 0;
+        for ( const int k : kinds )
+            never += !k;
+        printf( "%d battles, %d won by who attacks and %d by the other, %d without an end; at most %d rounds and %d beats\n"
+                "%d strikes, %d of more than one, %d shots, %d spells, %d times ghosts grew, courage %d, panic %d, %d fled; %d creatures never came; %d wrong\n",
+                battles, wins[0], wins[1], stuck, rounds, longest, strikes, seconds, shots, spells, grown, morale, frozen, fled, never, wrong );
+    }
+
+    /* two armies and a place, all by the seed */
+    struct Fight
+    {
+        h1::Hero hero[2] = {};
+        h1::Battle battle;
+        h1::Arena arena;
+        std::vector<uint8_t> screen = std::vector<uint8_t>( h1::Arena::W * h1::Arena::H ), band = std::vector<uint8_t>( h1::Show::VIEW * h1::Show::BAND );
+        uint32_t seed;
+        int roll( const int n )
+        {
+            seed = seed * 1103515245u + 12345u;
+            return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
+        }
+        bool open( const h1::Agg & a, const uint32_t from )
+        {
+            using namespace h1;
+            seed = from * 7919 + 17;
+            for ( Hero & h : hero ) {
+                h.id = static_cast<uint8_t>( roll( HEROES ) );
+                h.side = static_cast<uint8_t>( roll( 4 ) );
+                h.owner = static_cast<uint8_t>( roll( 4 ) );
+                for ( uint8_t & k : h.skill )
+                    k = static_cast<uint8_t>( roll( 5 ) );
+                const int alone = roll( STACKS );
+                for ( int i = 0; i < STACKS; ++i )
+                    if ( i == alone || roll( 3 ) ) {
+                        const int kind = roll( CREATURES );
+                        h.army[i] = { static_cast<uint8_t>( kind ), static_cast<int16_t>( 1 + roll( 1 + 20000 / worthOf( kind ) % 400 ) ) };
+                    }
+            }
+            Battle::Army one, two;
+            one.hero = &hero[0];
+            two.computer = true;
+            two.hero = roll( 2 ) ? &hero[1] : nullptr;
+            two.kind = static_cast<uint8_t>( roll( CREATURES ) );
+            two.many = 1 + roll( 30 );
+            battle.open( one, two, from );
+            Arena::Field f;
+            f.ground = static_cast<uint8_t>( roll( 7 ) );
+            f.woods = roll( 2 );
+            if ( arena.open( a, battle, f, from, screen.data(), band.data(), static_cast<int>( band.size() ) ) )
+                return true;
+            printf( "WRONG: battle %u: %s\n", from, h3::lastError ), ++wrong;
+            return false;
+        }
+    };
+
+    void battleShot( const h1::Agg & a, const char * const out, const int ms, const uint32_t seed, const int x, const int y, const char * keys )
+    {
+        static Fight f;
+        if ( !f.open( a, seed ) )
+            return;
+        f.arena.all();
+        f.arena.automatic = keys && *keys == 'A'; /* from the beginning */
+        keys += f.arena.automatic;
+        for ( int t = 1; t < ms; t += 16 )
+            f.arena.step( static_cast<uint32_t>( t ) );
+        for ( const char * k = keys; k && *k; ++k )
+            f.arena.key( static_cast<uint8_t>( *k == '.' ? 13 : *k ) );
+        for ( int t = 0; t < 64; t += 16 )
+            f.arena.step( static_cast<uint32_t>( ms + t ) );
+        printf( "pointer %d\n", f.arena.pointer( x, y ) );
+        save( out, f.screen.data(), h1::Arena::W, h1::Arena::H );
+    }
+
+    /* the mouse and the keys do what they like; what is on the screen is what all() would draw */
+    void arena( const h1::Agg & a, const int battles, const int first )
+    {
+        using namespace h1;
+        int steps = 0, over = 0, wins = 0, looked = 0;
+        double worst = 0, sum = 0;
+        uint64_t points = 0;
+        for ( int n = first; n < first + battles; ++n ) {
+            static Fight f;
+            f.arena.close();
+            if ( !f.open( a, static_cast<uint32_t>( n + 1 ) ) )
+                continue;
+            f.arena.all();
+            const bool lazy = n % 2;
+            uint32_t t = 0;
+            int turns = 0;
+            for ( ; !f.arena.over() && turns < 60000; ++turns ) {
+                t += static_cast<uint32_t>( 8 + f.roll( lazy ? 60 : 16 ) );
+                const double from = now();
+                f.arena.step( t );
+                const double took = now() - from;
+                sum += took;
+                worst = std::max( worst, took );
+                ++steps;
+                if ( !f.roll( 6 ) ) {
+                    const int x = f.roll( 640 ), y = f.roll( 480 );
+                    if ( const int p = f.arena.pointer( x, y ); p < -1 || p > 14 )
+                        printf( "WRONG: battle %d: pointer %d\n", n, p ), ++wrong;
+                    f.arena.click( x, y, !f.roll( 9 ) );
+                    if ( f.roll( 2 ) )
+                        f.arena.hold( f.roll( 640 ), f.roll( 480 ) );
+                    f.arena.let( f.roll( 3 ) ? x : f.roll( 640 ), f.roll( 3 ) ? y : f.roll( 480 ) );
+                }
+                if ( !f.roll( 40 ) )
+                    f.arena.key( static_cast<uint8_t>( "AST H\r\x1b N"[f.roll( 9 )] ) );
+                if ( !f.roll( 25 ) && !f.arena.over() ) {
+                    f.arena.step( t ); /* what a click has changed */
+                    const std::vector<uint8_t> was = f.screen;
+                    f.arena.all();
+                    ++looked;
+                    if ( was != f.screen ) {
+                        size_t i = 0;
+                        while ( was[i] == f.screen[i] )
+                            ++i;
+                        if ( ++wrong < 10 )
+                            printf( "WRONG: battle %d, at %u ms: another picture, first at %zu, %zu\n", n, t, i % 640, i / 640 );
+                    }
+                }
+            }
+            over += f.arena.over();
+            wins += f.arena.over() && f.battle.winner() == 0;
+            points += f.arena.redrawn;
+            f.arena.redrawn = 0;
+            if ( !f.arena.over() )
+                printf( "WRONG: battle %d does not end\n", n ), ++wrong;
+        }
+        printf( "%d battles, %d over, %d won; %d steps, %.3f ms each, the worst %.1f, %d points redrawn; %d looks; %d wrong\n", battles, over, wins, steps, sum / std::max( steps, 1 ), worst,
+                static_cast<int>( points / static_cast<uint64_t>( std::max( steps, 1 ) ) ), looked, wrong );
     }
 }
 
 int main( int argc, char ** argv )
 {
     if ( argc < 3 )
-        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] | - -sprites\n" ), 1;
+        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
     h1::Agg agg;
     if ( !agg.open( argv[1] ) || !h1::paletteRead( agg, palette ) )
         return printf( "%s\n", h3::lastError ), 1;
     if ( argc > 3 && !strcmp( argv[3], "-sprites" ) )
         sprites( agg );
+    else if ( argc > 5 && !strcmp( argv[3], "-battle" ) )
+        battleShot( agg, argv[4], atoi( argv[5] ), argc > 6 ? atoi( argv[6] ) : 1, argc > 7 ? atoi( argv[7] ) : 300, argc > 8 ? atoi( argv[8] ) : 200, argc > 9 ? argv[9] : nullptr );
+    else if ( argc > 3 && !strcmp( argv[3], "-arena" ) )
+        arena( agg, argc > 4 ? atoi( argv[4] ) : 20, argc > 5 ? atoi( argv[5] ) : 0 );
+    else if ( argc > 3 && !strcmp( argv[3], "-rules" ) )
+        rules( argc > 4 ? atoi( argv[4] ) : 5000 );
     else if ( argc > 3 && !strcmp( argv[3], "-walk" ) )
         walk( agg, argv[2], argc > 4 ? argv[4] : nullptr );
     else if ( argc > 3 && !strcmp( argv[3], "-army" ) )
-        army( agg, argv[2], argc > 4 && argv[4][0] != '-' ? argv[4] : nullptr, argc > 5 ? atoi( argv[5] ) : 21 );
+        army( agg, argv[2], argc > 4 && argv[4][0] != '-' ? argv[4] : nullptr, argc > 5 ? atoi( argv[5] ) : 21, argc > 6 ? atoi( argv[6] ) : 1 );
     else if ( argc > 4 && !strcmp( argv[3], "-all" ) ) {
         h1::Map m;
         if ( !m.open( argv[2] ) )

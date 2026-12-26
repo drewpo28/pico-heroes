@@ -136,10 +136,47 @@ namespace h1
         {
             text( c, x - width( s ) / 2, base, s, colour );
         }
+        /* broken into lines at the spaces and where the text says so, each about the middle; returns how many there are */
+        int block( const Canvas * c, int x, int base, int width, int step, const char * s, uint8_t colour = WHITE ) const; /* nullptr: only counts */
         static constexpr uint8_t WHITE = 1;
 
     private:
         Icn _icn;
+    };
+
+    /* ---- what lies in a shadow: for each colour the one that is half as bright ---- */
+    bool darkMake( const Agg & a, uint8_t to[256] );
+    void darken( const Canvas & c, const Box & b, const uint8_t dark[256] );
+    void drawShade( const Canvas & c, const Frame & f, int x, int y, bool mirror, const uint8_t dark[256] ); /* a plain one; the corner as draw() and drawMirror() have it */
+
+    /* ---- the game's window with a text and a button or two ---- */
+    class Message
+    {
+    public:
+        static constexpr int ON_MAP = 97, ELSEWHERE = 177;
+        ~Message()
+        {
+            close();
+        }
+        bool open( const Agg & a, const char * text, bool asks, int x, int y = -1, int portrait = -1 ); /* asks: yes and no; y -1: where it always is */
+        void close();
+        bool isOpen() const
+        {
+            return _open;
+        }
+        void draw( const Canvas & c ) const;
+        Box box() const; /* with its shadow */
+        int buttonAt( int x, int y ) const; /* 0: okay or yes, 1: no, -1 */
+        Box buttonBox( int i ) const;
+        int pressed = -1;
+
+    private:
+        bool _open = false, _asks = false;
+        int _x = 0, _y = 0, _strips = 0, _height = 0;
+        char _text[256];
+        uint8_t _dark[256];
+        Icn _frame, _buttons, _plate, _face;
+        Font _font;
     };
 
     /* ---- a map: always 72 x 72 ---- */
@@ -285,6 +322,19 @@ namespace h1
         int _grounds = 0;
     };
 
+    /* ---- the creatures ---- */
+    enum Can : uint16_t { WIDE = 1, FLIES = 2, TWICE = 4, REACHES = 8, NO_ANSWER = 16, ALWAYS = 32, AROUND = 64, REGROWS = 128, RAISES = 256, DEAD = 512, IMMUNE = 1024 };
+    enum Fire : uint8_t { PHYSICAL, RED_FIRE, BLUE_FIRE, ELECTRIC, CLOUD };
+    struct Breed
+    {
+        const char *name, *names, *file; /* of the four files of pictures, without .std and so on */
+        uint8_t from; /* a Side; ANY_SIDE: of none */
+        uint8_t fire, attack, defense, least, most, health, speed, shots; /* least, most: the damage of one */
+        uint16_t can;
+    };
+    extern const Breed BREED[CREATURES];
+    int32_t worthOf( int kind );
+
     /* ---- the rules: heroes, their ways, days ---- */
     enum Stuff : uint8_t { WOOD, MERCURY, ORE, SULFUR, CRYSTAL, GEMS, GOLD, STUFFS };
     struct Stack
@@ -300,6 +350,8 @@ namespace h1
         int16_t left; /* the movement of today */
         int32_t experience;
         Stack army[STACKS];
+        uint8_t skill[4]; /* attack, defence, power, knowledge */
+        uint8_t level;
     };
     struct Kingdom
     {
@@ -307,7 +359,8 @@ namespace h1
         int32_t funds[STUFFS];
         int16_t home; /* a town */
     };
-    extern const char * const HERO_NAMES[HEROES];
+    extern const char * const HERO_NAMES[HEROES], * const SIDE_NAMES[ANY_SIDE];
+    int levelOf( int32_t experience ); /* from 1 on */
 
     class World
     {
@@ -374,9 +427,19 @@ namespace h1
         Event walk( uint32_t ms ); /* to be asked all the time; what a step has led to */
         int what = 0, much = 0, who = -1; /* of the last event: a Stuff or a Kind and how much of it, whom he met */
 
+        /* after MET_MONSTER: what are so many, their cell is there */
+        int foeX = 0, foeY = 0;
+        bool offers() const; /* they would rather come along */
+        Event join(); /* he takes them */
+        /* how a battle of the chosen one has ended. left: what is alive of his army, theirs: of the other hero's, or [0] the monsters.
+           The loser is gone. Afterwards it is as at a step: he has come to something, perhaps */
+        Event fought( bool won, const Stack left[STACKS], const Stack theirs[STACKS], int32_t gain );
+        int levels = 0; /* so many by the last battle, and of what more */
+        uint8_t more[4] = {};
+
         /* may one go from here to the cell in this direction; whoever stands there */
         bool open( int x, int y, int dir, bool ship = false ) const;
-        bool stops( int x, int y ) const; /* a way ends here */
+        bool stops( int x, int y, int foe = -1 ) const; /* a way ends here; not for those who hold this cell, if one goes for them */
         int guard( int x, int y ) const; /* the cell of the monster that holds this one; -1 */
         void look( int player, int x, int y, int far );
         bool lifted = false; /* no fog; tell() */
@@ -391,6 +454,10 @@ namespace h1
         int straight( const Hero & h, int x, int y ) const;
         int price( const Hero & h, int x, int y, int dir, int left ) const;
         Event visit( Hero & h, int x, int y );
+        Event arrive( Hero & h );
+        void met( Hero & h, int cell );
+        void remove( int hero );
+        void grow( Hero & h );
         void arrows();
         void flags();
         void touch( const Box & b );
@@ -407,7 +474,7 @@ namespace h1
         Arrow * _arrow = nullptr;
         Actor _actor[MOST_HEROES];
         int _steps = 0, _at = 0; /* of the way: how many, and where he is on it */
-        bool _walking = false, _halt = false, _west = false;
+        bool _walking = false, _halt = false, _west = false, _arrives = false; /* arrives: there is something in his cell, after the battle */
         uint32_t _since = 0;
         int _progress = 0; /* of 256 */
         static constexpr int PIECES = 24;

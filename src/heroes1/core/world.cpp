@@ -18,14 +18,13 @@ namespace h1
     const char * const HERO_NAMES[HEROES] = { "Kilburn", "Haart",   "Gallant", "Arturius", "Tyro",  "Maximus", "Ector",  "Dimitri", "Ambrose", "Thundax", "Ergon",   "Kelzen",
                                               "Tsabu",   "Crag",    "Jojosh",  "Atlas",    "Yog",   "Antoine", "Ariel",  "Vatawna", "Carlawn", "Rebecca", "Luna",    "Astra",
                                               "Natasha", "Gem",     "Troyan",  "Agar",     "Crodo", "Falagar", "Barok",  "Arie",    "Kastore", "Sandro",  "Wrath",   "Vesper" };
+    const char * const SIDE_NAMES[ANY_SIDE] = { "Knight", "Sorceress", "Barbarian", "Warlock" };
     constexpr int World::DX[8], World::DY[8];
 
     namespace
     {
         constexpr int EACH = 9; /* heroes of a side; their pictures go knight, barbarian, sorceress, warlock */
         constexpr uint8_t FACES[ANY_SIDE] = { 0, 2, 1, 3 };
-        /* how fast a creature is, 1 to 3 */
-        constexpr uint8_t SPEED[CREATURES] = { 1, 1, 2, 2, 3, 3, 2, 1, 3, 1, 2, 2, 2, 1, 2, 3, 2, 3, 2, 3, 2, 2, 1, 2, 3, 3, 2, 3 };
         struct
         {
             uint8_t kind, least, most, other, least2, most2;
@@ -68,6 +67,32 @@ namespace h1
         }
     }
 
+    /* ---- experience ---- */
+    int levelOf( const int32_t experience )
+    {
+        static const int32_t FROM[] = { 1000,  2000,  3200,  4500,  6000,  7700,   9000,   11000,  13200,  15500,  18500,  22100,  26420,  31604,  37824,  45288,  54244,
+                                        64991, 77887, 93362, 111932, 134216, 160956, 193044, 231549, 277755, 333202, 399738, 479581, 575392, 690365, 828332, 993892, 1192564 };
+        return 1 + static_cast<int>( std::upper_bound( std::begin( FROM ), std::end( FROM ), experience ) - FROM );
+    }
+
+    void World::grow( Hero & h )
+    {
+        static const uint8_t WEIGHTS[ANY_SIDE][9][4] = {
+            { { 20, 60, 10, 10 }, { 60, 20, 10, 10 }, { 20, 60, 10, 10 }, { 25, 25, 25, 25 }, { 20, 60, 10, 10 }, { 60, 20, 10, 10 }, { 20, 60, 10, 10 }, { 20, 60, 10, 10 }, { 25, 25, 25, 25 } },
+            { { 5, 5, 20, 70 }, { 5, 5, 70, 20 }, { 5, 5, 20, 70 }, { 10, 10, 40, 40 }, { 10, 10, 30, 50 }, { 10, 10, 50, 30 }, { 10, 10, 30, 50 }, { 10, 10, 30, 50 }, { 20, 20, 30, 30 } },
+            { { 70, 20, 5, 5 }, { 20, 70, 5, 5 }, { 70, 20, 5, 5 }, { 40, 40, 10, 10 }, { 70, 20, 5, 5 }, { 20, 70, 5, 5 }, { 70, 20, 5, 5 }, { 70, 20, 5, 5 }, { 40, 40, 10, 10 } },
+            { { 5, 5, 70, 20 }, { 5, 5, 20, 70 }, { 5, 5, 70, 20 }, { 10, 10, 40, 40 }, { 10, 10, 50, 30 }, { 10, 10, 30, 50 }, { 10, 10, 50, 30 }, { 10, 10, 50, 30 }, { 20, 20, 30, 30 } } };
+        for ( const int to = levelOf( h.experience ); h.level < to; ) {
+            const uint8_t * const w = WEIGHTS[h.side][std::min( h.level++ - 1, 8 )];
+            int roll = static_cast<int>( _map->chance( 100 ) ), k = 0;
+            while ( k < 3 && roll >= w[k] )
+                roll -= w[k++];
+            ++h.skill[k];
+            ++more[k];
+            ++levels;
+        }
+    }
+
     /* ---- the beginning ---- */
     void World::create( const int player, const int side, const int x, const int y )
     {
@@ -88,6 +113,9 @@ namespace h1
         h.y = static_cast<uint8_t>( y );
         h.dir = 2;
         h.experience = static_cast<int32_t>( 40 + _map->chance( 51 ) );
+        static const uint8_t SKILLS[ANY_SIDE][4] = { { 1, 2, 1, 1 }, { 0, 0, 2, 3 }, { 2, 1, 1, 1 }, { 0, 0, 3, 2 } };
+        memcpy( h.skill, SKILLS[side], sizeof h.skill );
+        h.level = 1;
         const auto & a = FIRST[side];
         h.army[0] = { a.kind, static_cast<int16_t>( ( a.least * 10 + _map->chance( ( a.most - a.least ) * 10 + 10 ) ) / 10 ) };
         const bool one = _map->chance( 100 ) < 50, two = _map->chance( 100 ) >= 25;
@@ -175,6 +203,7 @@ namespace h1
             Hero & h = _hero[before];
             h.id = p[16];
             h.experience = static_cast<int32_t>( le4( p + 21 ) );
+            grow( h );
             bool any = false;
             for ( int k = 0; k < STACKS; ++k )
                 any = any || static_cast<int16_t>( le2( p + 6 + k * 2 ) ) > 0;
@@ -206,7 +235,7 @@ namespace h1
         _arrow = nullptr;
         _map = nullptr;
         _heroes = _steps = _at = _dirts = _progress = 0;
-        _walking = _halt = _west = false;
+        _walking = _halt = _west = _arrives = false;
         chosen = -1;
     }
 
@@ -216,7 +245,7 @@ namespace h1
         int slowest = 3;
         for ( const Stack & s : h.army )
             if ( s.many > 0 )
-                slowest = std::min<int>( slowest, SPEED[s.kind % CREATURES] );
+                slowest = std::min<int>( slowest, BREED[s.kind % CREATURES].speed );
         return 30 + slowest * 10;
     }
     void World::incomeOf( const int player, int32_t to[STUFFS] ) const
@@ -300,9 +329,10 @@ namespace h1
             }
         return -1;
     }
-    bool World::stops( const int x, const int y ) const
+    bool World::stops( const int x, const int y, const int foe ) const
     {
-        return !scenery( _map->at( x, y ).kind ) || heroAt( x, y ) >= 0 || guard( x, y ) >= 0;
+        const int g = guard( x, y );
+        return !scenery( _map->at( x, y ).kind ) || heroAt( x, y ) >= 0 || ( g >= 0 && g != foe );
     }
 
     int World::straight( const Hero & h, const int x, const int y ) const
@@ -373,7 +403,7 @@ namespace h1
                         waiting = 0;
                         break;
                     }
-                    if ( cell != start && stops( x, y ) )
+                    if ( cell != start && stops( x, y, goal ) )
                         continue;
                     ++looked;
                     for ( int d = 0; d < 8; ++d ) {
@@ -505,12 +535,9 @@ namespace h1
             const int other = heroAt( x, y );
             if ( lies( _map->at( x, y ).kind ) || other >= 0 ) {
                 forget();
-                if ( other >= 0 ) {
-                    who = other;
-                    return stop( MET_HERO );
-                }
-                const Event e = visit( h, x, y );
-                if ( e == TOOK ) {
+                who = other;
+                const Event e = other >= 0 ? MET_HERO : visit( h, x, y );
+                if ( e == TOOK || e == MET_MONSTER || ( other >= 0 && _hero[other].owner != h.owner ) ) {
                     h.left = static_cast<int16_t>( h.left - cost );
                     if ( h.left < straight( h, x, y ) )
                         h.left = 0;
@@ -535,16 +562,110 @@ namespace h1
         ++_at;
         _progress = -1;
         look( h.owner, h.x, h.y, h.side == WARLOCK ? WARLOCK_SEES : HERO_SEES );
-        if ( !scenery( _map->at( h.x, h.y ).kind ) ) {
-            forget();
-            return stop( visit( h, h.x, h.y ) );
-        }
+        /* who stands beside the way attacks first; what is in the cell waits until he is beaten */
+        _arrives = !scenery( _map->at( h.x, h.y ).kind );
         if ( const int m = guard( h.x, h.y ); m >= 0 ) {
             forget();
-            what = _map->at( m / SIZE, m % SIZE ).sprite1;
+            met( h, m );
             return stop( MET_MONSTER );
         }
+        if ( _arrives ) {
+            forget();
+            return stop( arrive( h ) );
+        }
         return _at >= _steps ? stop( STOPPED ) : STEPPED;
+    }
+
+    World::Event World::arrive( Hero & h )
+    {
+        const bool is = _arrives;
+        _arrives = false;
+        return is ? visit( h, h.x, h.y ) : STOPPED;
+    }
+
+    /* ---- monsters and battles ---- */
+    void World::met( Hero & h, const int cell )
+    {
+        foeX = cell / SIZE;
+        foeY = cell % SIZE;
+        what = _map->at( foeX, foeY ).sprite1 % CREATURES;
+        much = std::max( _map->at( foeX, foeY ).amount & ~JOINS, 1 );
+        for ( int d = 0; d < 8; ++d ) /* he looks at them */
+            if ( h.x + DX[d] == foeX && h.y + DY[d] == foeY )
+                h.dir = static_cast<uint8_t>( d );
+    }
+    bool World::offers() const
+    {
+        constexpr int GHOST = 26;
+        if ( chosen < 0 || !( _map->at( foeX, foeY ).amount & JOINS ) || what == GHOST )
+            return false;
+        int64_t army = 0;
+        bool room = false;
+        for ( const Stack & s : _hero[chosen].army ) {
+            room = room || s.many <= 0 || s.kind == what;
+            army += s.many > 0 ? static_cast<int64_t>( s.many ) * worthOf( s.kind ) : 0;
+        }
+        return room && army * 4 > static_cast<int64_t>( much ) * worthOf( what ) * 7; /* 1.75 times as strong */
+    }
+    World::Event World::join()
+    {
+        Hero & h = _hero[chosen];
+        Stack * to = nullptr;
+        for ( Stack & s : h.army )
+            if ( s.many > 0 && s.kind == what )
+                to = &s;
+        for ( Stack & s : h.army )
+            if ( !to && s.many <= 0 ) {
+                to = &s;
+                s = { static_cast<uint8_t>( what ), 0 };
+            }
+        if ( to ) {
+            to->many = static_cast<int16_t>( std::min( to->many + much, 32000 ) );
+            _map->take( foeX, foeY );
+            touchCell( foeX, foeY, 1 );
+        }
+        return arrive( h );
+    }
+    void World::remove( const int i )
+    {
+        touch( View::boxOf( _actor[i] ) );
+        for ( int k = i; k + 1 < _heroes; ++k ) {
+            _hero[k] = _hero[k + 1];
+            _actor[k] = _actor[k + 1];
+        }
+        --_heroes;
+        chosen = chosen == i ? -1 : chosen - ( chosen > i );
+    }
+    World::Event World::fought( const bool won, const Stack left[STACKS], const Stack theirs[STACKS], const int32_t gain )
+    {
+        forget();
+        levels = 0;
+        std::fill( more, more + 4, 0 );
+        if ( chosen < 0 )
+            return NOTHING;
+        if ( !won ) {
+            if ( who >= 0 )
+                std::copy( theirs, theirs + STACKS, _hero[who].army );
+            else
+                _map->at( foeX, foeY ).amount = static_cast<uint8_t>( std::clamp<int>( theirs[0].many, 1, JOINS - 1 ) );
+            _arrives = false;
+            remove( chosen );
+            chosen = nextHero( -1 );
+            return NOTHING;
+        }
+        std::copy( left, left + STACKS, _hero[chosen].army );
+        if ( who >= 0 ) {
+            remove( who );
+            who = -1;
+        }
+        else {
+            _map->take( foeX, foeY );
+            touchCell( foeX, foeY, 1 );
+        }
+        Hero & h = _hero[chosen];
+        h.experience += gain;
+        grow( h );
+        return arrive( h );
     }
 
     World::Event World::visit( Hero & h, const int x, const int y )
@@ -560,7 +681,8 @@ namespace h1
             return TOOK;
         }
         if ( c.kind == A_MONSTER ) {
-            what = c.sprite1;
+            _arrives = false; /* he stays where he is */
+            met( h, x * SIZE + y );
             return MET_MONSTER;
         }
         for ( int i = 0; i < _map->mines; ++i )

@@ -1,0 +1,1256 @@
+/*
+ * pico-heroes - see battle.h: the picture of a battle, and what the mouse does there.
+ *
+ * Which picture is shown when, how fast, and where everything lies on the screen is as in the original; OpenHeroes1
+ * (github.com/sonchau-dev/openheroes1) has measured it: Copyright (c) 2026 OpenHeroes1 contributors, MIT licence,
+ * ../LICENSE.openheroes1.
+ *
+ * The ground is drawn once, into a picture of its own. After that only the pieces in which something has changed are put together, from
+ * the back to the front, in fast memory, and then copied to the screen.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "battle.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iterator>
+
+namespace h1
+{
+    namespace
+    {
+        constexpr int CYCLOPS = 11, PHOENIX = 17, HYDRA = 22, DRAGON = 23;
+        constexpr int GLOW = 228, HARM = 224, GLOWS = 4, GLOW_MS = 160;
+        constexpr int SWING_MS = 125, SHOT_MS = 83, HIT_MS = 83, WINCE_MS = 450, BIRD_MS = 189, LUCK_MS = 200, WALK_MS = 83, HOLD_MS = 100;
+        constexpr int WALK_X = 160, WALK_Y = 215, FLY = 180, MISSILE = 2500; /* points in a second */
+        constexpr int ROOT = 13; /* a walk's pictures go so far each */
+        constexpr int BLIND_ICON = 7, PARALYZED_ICON = 18;
+        constexpr int SPLIT = 10; /* from this picture of .std on: shadows */
+        constexpr uint8_t CREST[ANY_SIDE] = { 0, 2, 1, 3 };
+        constexpr Box AUTO_BUTTON = { 0, Arena::BAR, 48, Arena::H }, SKIP_BUTTON = { 592, Arena::BAR, 640, Arena::H };
+        constexpr int INFO_X = 42, INFO_Y = 58, INFO_W = 402, INFO_H = 229, EXIT_X = 282, EXIT_Y = 181;
+        constexpr int GEN_X = 195, GEN_Y = 139, GEN_W = 250, GEN_H = 202;
+        constexpr int END_X = 159, END_Y = 2, END_W = 320, END_H = 458, OKAY_X = 120, OKAY_Y = 414, SCENE_X = 49, SCENE_Y = 38, SCENE_W = 223, SCENE_H = 125, STRIP = 640;
+        const char * const MORALE[7] = { "Treason", "Awful", "Poor", "Normal", "Good", "Great", "Blood!" };
+        const char * const LUCK[7] = { "Cursed", "Awful", "Bad", "Normal", "Good", "Great", "Irish" };
+
+        Box around( const Box & a, const Box & b )
+        {
+            return a.empty() ? b : b.empty() ? a : Box{ std::min( a.x0, b.x0 ), std::min( a.y0, b.y0 ), std::max( a.x1, b.x1 ), std::max( a.y1, b.y1 ) };
+        }
+        Box frameBox( const Frame & f, const int x, const int y, const bool mirror )
+        {
+            return mirror ? Box{ x - f.x - f.w + 1, y + f.y, x - f.x + 1, y + f.y + f.h } : Box{ x + f.x, y + f.y, x + f.x + f.w, y + f.y + f.h };
+        }
+        void put( const Canvas & c, const Frame & f, const int x, const int y, const bool mirror )
+        {
+            mirror ? drawMirror( c, f, x, y ) : draw( c, f, x, y );
+        }
+        /* its corner there, whatever the picture says */
+        void at( const Canvas & c, const Frame & f, const int x, const int y )
+        {
+            draw( c, f, x - f.x, y - f.y );
+        }
+        bool inside( const Box & b, const int x, const int y )
+        {
+            return x >= b.x0 && y >= b.y0 && x < b.x1 && y < b.y1;
+        }
+        bool solid( const Frame & f, const int x, const int y, const bool mirror, const int px, const int py )
+        {
+            uint8_t one = 0, two = 1;
+            put( { &one, 1, { px, py, px + 1, py + 1 } }, f, x, y, mirror );
+            put( { &two, 1, { px, py, px + 1, py + 1 } }, f, x, y, mirror );
+            return one == two;
+        }
+        bool reaching( const int kind )
+        {
+            return kind == CYCLOPS || kind == PHOENIX || kind == DRAGON;
+        }
+        int tagX( const Unit & u, const int cell )
+        {
+            return feetX( cell ) + ( u.wide() ? ( u.side ? -95 : 75 ) : ( u.side ? -39 : 8 ) );
+        }
+        /* a picture as it lies in the archive: two bytes, its width and height, the points */
+        uint8_t * picture( const Agg & a, const char * const name, const int w, const int h )
+        {
+            uint32_t size = 0;
+            uint8_t * const p = a.load( name, size );
+            if ( p && size >= static_cast<uint32_t>( 6 + w * h ) && static_cast<int>( le2( p + 2 ) ) == w )
+                return p;
+            if ( p )
+                lastError = "a picture of HEROES.AGG is not one";
+            bigFree( p );
+            return nullptr;
+        }
+    }
+
+    /* more trees than mountains around */
+    Arena::Field Arena::fieldAt( const Map & m, const int x, const int y )
+    {
+        Field f;
+        f.ground = static_cast<uint8_t>( m.ground( x, y ) );
+        int lead = 0;
+        for ( int far = 0; far < 3; ++far )
+            for ( int d = 0; d < 8; ++d ) {
+                const int tx = x + World::DX[d] * far, ty = y + World::DY[d] * far;
+                if ( !Map::in( tx, ty ) || m.at( tx, ty ).sprite1 == NO_SPRITE )
+                    continue;
+                const int group = m.at( tx, ty ).group1 % 16;
+                lead += ( group == TREES ) - ( group == MOUNTAINS );
+            }
+        f.woods = lead > 0;
+        return f;
+    }
+
+    bool Arena::open( const Agg & a, Battle & b, const Field & f, uint32_t seed, uint8_t * const screen, uint8_t * const band, const int bandSize )
+    {
+        static const char * const GROUNDS[7] = { "boat", "grass", "snow", "swamp", "lava", "desert", "dgrass" };
+        static const char * const SKIES[7][2] = { { "boat", "boat" }, { "mtnwgrsf", "frstwgrs" }, { "snowmtnf", "snowfrst" }, { "swamp", "swamp" }, { "lava", "lava" }, { "desert", "desert" }, { "mtnwdrtf", "frstwdrt" } };
+        close();
+        _agg = &a;
+        _battle = &b;
+        _screen = screen;
+        _band = band;
+        _bandSize = bandSize;
+        _mine = b.computer( 0 ) && !b.computer( 1 );
+        const int ground = std::min<int>( f.ground, 6 );
+        char name[16];
+        _back = static_cast<uint8_t *>( bigAlloc( W * BAR ) );
+        _script.beat = static_cast<Beat *>( bigAlloc( Script::MOST * sizeof( Beat ) ) );
+        if ( !_back || !_script.beat ) {
+            close();
+            lastError = "no memory for the battle";
+            return false;
+        }
+        bool ok = darkMake( a, _dark ) && _font.load( a, "font.icn" ) && _little.load( a, "smalfont.icn" ) && _bar.load( a, "textbar.icn" ) && _tent.load( a, "tent.icn" ) && _spells.load( a, "spells.icn" );
+        static const char * const HITS[5] = { "physical.icn", "redfire.icn", "bluefire.icn", "electric.icn", "cloud.icn" };
+        uint32_t fires = 0;
+        for ( int i = 0; i < b.units(); ++i )
+            fires |= 1u << b.unit( i ).breed().fire;
+        for ( int i = 0; i < 5; ++i )
+            ok = ok && ( !( fires >> i & 1 ) || _hits[i].load( a, HITS[i] ) );
+        ok = ok && _magic[0].load( a, "magic02.icn" ) && _magic[1].load( a, "magic03.icn" ) && _birds[0].load( a, "moraleb.icn" ) && _birds[1].load( a, "moraleg.icn" ) && _lucks[0].load( a, "cloudluk.icn" )
+             && _lucks[1].load( a, "rainbluk.icn" );
+        int banks = 0;
+        for ( int i = 0; i < b.units() && ok; ++i ) {
+            const int kind = b.unit( i ).kind;
+            int k = 0;
+            while ( k < banks && _bank[k].kind != kind )
+                ++k;
+            _of[i] = static_cast<int8_t>( k );
+            if ( k < banks )
+                continue;
+            static const char * const ENDS[BANKS] = { "std", "wlk", "atk" };
+            _bank[banks++].kind = kind;
+            for ( int j = 0; j < BANKS && ok; ++j )
+                if ( j != SHOOT || BREED[kind].shots ) {
+                    snprintf( name, sizeof name, "%s.%s", BREED[kind].file, ENDS[j] );
+                    ok = _bank[k].icn[j].load( a, name );
+                }
+        }
+
+        /* the ground, once for all */
+        snprintf( name, sizeof name, "%s.bkg", SKIES[ground][f.woods] );
+        uint8_t * const sky = ok ? picture( a, name, W, SKY ) : nullptr;
+        Icn tiles;
+        snprintf( name, sizeof name, "%s.xtl", GROUNDS[ground] );
+        ok = sky && tiles.load( a, name );
+        snprintf( name, sizeof name, "%s.obj", GROUNDS[ground] );
+        ok = ok && _things.load( a, name );
+        if ( ok ) {
+            memcpy( _back, sky + 6, W * SKY );
+            memset( _back + W * SKY, 0, W * ( BAR - SKY ) );
+            static const uint8_t VARIANTS[11] = { 4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10 };
+            const Canvas field = { _back + W * SKY, W, { 0, SKY, W, BAR } };
+            for ( int row = 0; row <= 5; ++row )
+                for ( int col = -2; col <= 7; ++col ) {
+                    const int mixed = ( ( col * 37 + row * 61 + col * row * 17 + 5 ) % 11 + 11 ) % 11;
+                    if ( VARIANTS[mixed] < tiles.count() )
+                        h1::draw( field, tiles.frame( VARIANTS[mixed] ), FEET_X + col * STEP_X + ( row & 1 ) * STEP_X / 2, FEET_Y + row * STEP_Y );
+                }
+            /* what stands in the way; two in one cell: the later one is there */
+            const auto roll = [&seed]( const uint32_t n ) {
+                seed = seed * 1103515245u + 12345u;
+                return static_cast<int>( ( seed >> 8 ) % n );
+            };
+            for ( int i = roll( 4 ); i > 0; --i ) {
+                const int cell = 2 + roll( 3 ) + COLS * roll( ROWS );
+                int frame = roll( 3 ), k = 0;
+                if ( frame == 2 && ( ground == WATERY || ground == LAVA ) )
+                    frame = 0;
+                while ( k < _obstacles && _obstacle[k].cell != cell )
+                    ++k;
+                _obstacle[k] = { cell, frame % _things.count() };
+                _obstacles += k == _obstacles;
+                b.block( cell );
+            }
+        }
+        bigFree( sky );
+        if ( !ok ) {
+            close();
+            return false;
+        }
+        for ( int i = 0; i < b.units(); ++i ) {
+            _cell[i] = b.unit( i ).cell;
+            _many[i] = b.unit( i ).many;
+            _spell[i] = NO_SPELL;
+            rest( i );
+            _was[i] = _look[i];
+        }
+        return true;
+    }
+
+    void Arena::close()
+    {
+        paneClose();
+        for ( Bank & b : _bank ) {
+            b.kind = -1;
+            for ( Icn & i : b.icn )
+                i.drop();
+        }
+        for ( Icn * const i : { &_bar, &_tent, &_things, &_spells, &_magic[0], &_magic[1], &_birds[0], &_birds[1], &_lucks[0], &_lucks[1] } )
+            i->drop();
+        for ( Icn & i : _hits )
+            i.drop();
+        _font.drop();
+        _little.drop();
+        bigFree( _back );
+        bigFree( _script.beat );
+        _back = nullptr;
+        _script = {};
+        memset( _thing, 0, sizeof _thing );
+        memset( _thingWas, 0, sizeof _thingWas );
+        _agg = nullptr;
+        _battle = nullptr;
+        _acting = _glow = _barPressed = -1;
+        _beat = _obstacles = _dirts = _tick = 0;
+        _playing = _over = _waiting = _begun = automatic = false;
+        _hold = 0;
+        _text[0] = 0;
+    }
+
+    /* ---- how one looks ---- */
+    const Icn & Arena::pictures( const int who, const int bank ) const
+    {
+        return _bank[_of[who]].icn[bank];
+    }
+    Arena::Look Arena::stand( const int who, const bool left ) const
+    {
+        const Unit & u = _battle->unit( who );
+        const int cell = _cell[who];
+        const bool away = left != ( u.side == 1 );
+        Look l;
+        memset( &l, 0, sizeof l );
+        l.x = static_cast<int16_t>( feetX( cell ) + ( u.wide() && away ? ( u.side ? -STEP_X : STEP_X ) : 0 ) );
+        l.y = static_cast<int16_t>( feetY( cell ) );
+        l.many = _many[who];
+        l.bank = STAND;
+        l.body = 1;
+        l.over = -1;
+        l.shade = static_cast<int8_t>( u.kind == HYDRA ? 9 : reaching( u.kind ) ? 16 : SPLIT );
+        l.mirror = left;
+        l.there = l.tag = _many[who] > 0;
+        l.row = static_cast<uint8_t>( cell / COLS );
+        l.cell = static_cast<uint8_t>( cell );
+        l.spell = _spell[who];
+        return l;
+    }
+    void Arena::rest( const int who )
+    {
+        _left[who] = _battle->unit( who ).side == 1;
+        _look[who] = stand( who, _left[who] );
+    }
+    void Arena::wince( const int who )
+    {
+        Look & l = _look[who];
+        const int kind = _battle->unit( who ).kind;
+        l = stand( who, _left[who] );
+        l.body = 2;
+        l.shade = static_cast<int8_t>( kind == HYDRA ? 10 : reaching( kind ) ? 17 : 11 );
+    }
+
+    Box Arena::boxOf( const int who, const Look & l ) const
+    {
+        if ( !l.there )
+            return {};
+        const Icn & icn = pictures( who, l.bank );
+        Box b = frameBox( icn.frame( l.body ), l.x, l.y, l.mirror );
+        if ( l.over >= 0 )
+            b = around( b, frameBox( icn.frame( l.over ), l.x, l.y, l.mirror ) );
+        if ( l.shade >= 0 )
+            b = around( b, frameBox( icn.frame( l.shade ), l.x, l.y, l.mirror ) );
+        if ( l.hue )
+            b = around( b, frameBox( icn.frame( 0 ), l.x, l.y, l.mirror ) );
+        if ( l.tag ) {
+            const int x = tagX( _battle->unit( who ), l.cell ), y = feetY( l.cell );
+            b = around( b, { x - 6, y - 12, x + 26, y + 2 } );
+            if ( l.spell )
+                b = around( b, { x - 48, y - 45, x + 68, y } );
+        }
+        return b;
+    }
+    Box Arena::boxOf( const Thing & t )
+    {
+        if ( !t.icn )
+            return {};
+        const Frame f = t.icn->frame( t.frame );
+        return { t.x, t.y, t.x + f.w, t.y + f.h };
+    }
+
+    void Arena::unit( const Canvas & c, const int who ) const
+    {
+        const Look & l = _look[who];
+        const Unit & u = _battle->unit( who );
+        const Icn & icn = pictures( who, l.bank );
+        if ( l.hue ) { /* its shape is a point larger on all sides, and the body covers the rest */
+            uint8_t flat[256];
+            memset( flat, l.hue, sizeof flat );
+            drawShade( c, icn.frame( 0 ), l.x, l.y, l.mirror, flat );
+        }
+        put( c, icn.frame( l.body ), l.x, l.y, l.mirror );
+        if ( l.over >= 0 )
+            put( c, icn.frame( l.over ), l.x, l.y, l.mirror );
+        if ( !l.tag )
+            return;
+        const int x = tagX( u, l.cell ), y = feetY( l.cell ) - 11;
+        char n[8];
+        snprintf( n, sizeof n, "%d", l.many );
+        at( c, _bar.frame( 5 ), x, y );
+        _little.middle( c, x + 10, y + 8, n );
+        if ( l.spell ) {
+            const Frame f = _spells.frame( l.spell == BLIND ? BLIND_ICON : PARALYZED_ICON );
+            at( c, f, u.side ? x + 21 : x - f.w - 1, feetY( l.cell ) - f.h - 1 );
+        }
+    }
+
+    void Arena::tent( const Canvas & c, const int side ) const
+    {
+        const Hero * const h = _battle->army( side ).hero;
+        if ( !h )
+            return;
+        const int look = CREST[h->side], x = side ? 560 : 48, y = side ? 235 : 155;
+        const Frame body = _tent.frame( look );
+        if ( side )
+            drawMirror( c, body, W - 1 + body.x, 172 );
+        else
+            h1::draw( c, body, -body.x, 92 );
+        at( c, _tent.frame( 4 + h->owner % PLAYERS ), x, y );
+        h1::draw( c, _tent.frame( 8 + look ), x + 8, y + 16 );
+    }
+    int Arena::tentAt( const int x, const int y ) const
+    {
+        for ( int side = 0; side < 2; ++side ) {
+            const Hero * const h = _battle->army( side ).hero;
+            if ( !h )
+                continue;
+            const Frame body = _tent.frame( CREST[h->side] ), flag = _tent.frame( 4 );
+            if ( !( side ? solid( body, W - 1 + body.x, 172, true, x, y ) : solid( body, -body.x, 92, false, x, y ) ) && !solid( flag, side ? 560 : 48, side ? 235 : 155, false, x, y ) )
+                continue;
+            for ( int i = 0; i < _battle->units(); ++i ) /* who stands before it is meant */
+                if ( const Look & l = _look[i]; l.there && l.row > side && solid( pictures( i, l.bank ).frame( l.body ), l.x, l.y, l.mirror, x, y ) )
+                    return -1;
+            return side;
+        }
+        return -1;
+    }
+
+    /* ---- the picture ---- */
+    void Arena::draw( const Canvas & c ) const
+    {
+        const Box & b = c.box;
+        for ( int y = b.y0; y < b.y1; ++y )
+            memcpy( c.px + ( y - b.y0 ) * c.stride, _back + y * W + b.x0, b.x1 - b.x0 );
+        const auto shade = [&]( const int i ) {
+            const Look & l = _look[i];
+            if ( l.there && l.shade >= 0 )
+                drawShade( c, pictures( i, l.bank ).frame( l.shade ), l.x, l.y, l.mirror, _dark );
+        };
+        for ( int row = 0; row < ROWS; ++row ) {
+            for ( int i = 0; i < _battle->units(); ++i )
+                if ( _look[i].row == row && !_look[i].high )
+                    shade( i );
+            for ( int i = 0; i < _obstacles; ++i )
+                if ( _obstacle[i].cell / COLS == row )
+                    h1::draw( c, _things.frame( _obstacle[i].frame ), feetX( _obstacle[i].cell ), feetY( _obstacle[i].cell ) );
+            if ( row == 1 || row == 2 )
+                tent( c, row - 1 );
+            for ( int i = 0; i < _battle->units(); ++i )
+                if ( _look[i].there && _look[i].row == row && !_look[i].high )
+                    unit( c, i );
+        }
+        for ( int i = 0; i < _battle->units(); ++i )
+            if ( _look[i].there && _look[i].high ) {
+                shade( i );
+                unit( c, i );
+            }
+        for ( const Thing & t : _thing )
+            if ( t.icn ) {
+                const Frame f = t.icn->frame( t.frame );
+                t.mirror ? drawMirror( c, f, t.x + f.w - 1 + f.x, t.y - f.y ) : at( c, f, t.x, t.y );
+            }
+        if ( _pane )
+            paneDraw( c );
+    }
+    void Arena::part( Box b )
+    {
+        b = b.cut( { 0, 0, W, BAR } );
+        if ( b.empty() )
+            return;
+        b.x0 &= ~3;
+        b.x1 = ( b.x1 + 3 ) & ~3;
+        const int w = b.x1 - b.x0, most = _bandSize / w;
+        redrawn += static_cast<uint32_t>( w * ( b.y1 - b.y0 ) );
+        for ( int y = b.y0; y < b.y1; y += most ) {
+            const Canvas c = { _band, w, { b.x0, y, b.x1, std::min( y + most, b.y1 ) } };
+            draw( c );
+            for ( int i = y; i < c.box.y1; ++i )
+                memcpy( _screen + i * W + b.x0, _band + ( i - y ) * w, w );
+        }
+    }
+    void Arena::touch( const Box & b )
+    {
+        if ( b.empty() )
+            return;
+        for ( int i = 0; i < _dirts; ++i ) /* those that lie on each other are one */
+            if ( !_dirt[i].cut( b ).empty() ) {
+                const Box both = around( _dirt[i], b );
+                _dirt[i] = _dirt[--_dirts];
+                touch( both );
+                return;
+            }
+        if ( _dirts == static_cast<int>( std::size( _dirt ) ) ) {
+            const Box both = around( _dirt[--_dirts], b );
+            touch( both );
+            return;
+        }
+        _dirt[_dirts++] = b;
+    }
+    void Arena::update()
+    {
+        for ( int i = 0; i < _battle->units(); ++i )
+            if ( memcmp( &_look[i], &_was[i], sizeof( Look ) ) ) {
+                touch( boxOf( i, _was[i] ) );
+                touch( boxOf( i, _look[i] ) );
+                _was[i] = _look[i];
+            }
+        for ( int i = 0; i < static_cast<int>( std::size( _thing ) ); ++i ) {
+            const Thing & a = _thing[i];
+            Thing & w = _thingWas[i];
+            if ( a.icn == w.icn && a.x == w.x && a.y == w.y && a.frame == w.frame && a.mirror == w.mirror )
+                continue;
+            touch( boxOf( w ) );
+            touch( boxOf( a ) );
+            w = a;
+        }
+        for ( int i = 0; i < _dirts; ++i )
+            part( _dirt[i] );
+        _dirts = 0;
+    }
+    void Arena::all()
+    {
+        _dirts = 0;
+        for ( int i = 0; i < _battle->units(); ++i )
+            _was[i] = _look[i];
+        memcpy( _thingWas, _thing, sizeof _thing );
+        part( { 0, 0, W, BAR } );
+        bar();
+    }
+
+    /* ---- the line below ---- */
+    void Arena::bar()
+    {
+        const Canvas c = { _band, W, { 0, BAR, W, H } };
+        at( c, _bar.frame( 1 + ( _barPressed == 0 || automatic ) ), AUTO_BUTTON.x0, BAR );
+        at( c, _bar.frame( 3 + ( _barPressed == 1 ) ), SKIP_BUTTON.x0, BAR );
+        const Frame half = _bar.frame( 0 );
+        drawMirror( c, half, 319 + half.x, BAR );
+        h1::draw( c, half, 320, BAR );
+        _font.middle( c, W / 2, BAR + 15, _text );
+        memcpy( _screen + BAR * W, _band, W * ( H - BAR ) );
+    }
+    void Arena::say( const char * const s )
+    {
+        if ( !strcmp( s, _text ) )
+            return;
+        snprintf( _text, sizeof _text, "%s", s );
+        bar();
+    }
+    void Arena::hint( const char * const fmt, ... )
+    {
+        char s[sizeof _text];
+        va_list va;
+        va_start( va, fmt );
+        vsnprintf( s, sizeof s, fmt, va );
+        va_end( va );
+        say( s );
+    }
+    void Arena::hintOf( const int who, const Action & a )
+    {
+        const Unit & u = _battle->unit( who );
+        const char * const whom = a.at >= 0 ? _battle->unit( a.at ).breed().name : "";
+        if ( a.what == Action::SHOOT )
+            hint( "Shoot %s(%d shot%s left)", whom, u.shots, u.shots > 1 ? "s" : "" );
+        else if ( a.what == Action::STRIKE )
+            hint( "Attack %s", whom );
+        else if ( a.what == Action::MOVE )
+            hint( "%s %s here.", u.breed().can & FLIES ? "Fly" : "Move", u.breed().name );
+    }
+
+    /* ---- what happens is played ---- */
+    void Arena::effect( const int slot, const int who, const Icn & icn, const int frame )
+    {
+        Thing & t = _thing[slot];
+        if ( frame < 0 || frame >= icn.count() ) {
+            t = {};
+            return;
+        }
+        const Unit & u = _battle->unit( who );
+        const Look l = stand( who, _left[who] );
+        const Frame f = icn.frame( frame );
+        const int x = l.x + ( u.wide() ? ( _left[who] ? -STEP_X / 2 : STEP_X / 2 ) : 0 );
+        t = { static_cast<int16_t>( std::max( x + f.x, 0 ) ), static_cast<int16_t>( std::max( l.y + f.y, 0 ) ), &icn, static_cast<int16_t>( frame ), 0 };
+    }
+
+    /* the way: on foot from cell to cell, a flyer straight there */
+    bool Arena::move( const Beat & b, int t )
+    {
+        const Unit & u = _battle->unit( b.who );
+        const bool flies = b.what == Beat::FLY;
+        bool left = u.side == 1;
+        int from = _cell[b.who], gone = 0;
+        for ( int i = 0; i < b.n; ++i ) {
+            const int to = b.path[i], dx = feetX( to ) - feetX( from ), dy = feetY( to ) - feetY( from );
+            if ( ( flies || !dy ) && dx )
+                left = dx < 0;
+            const int ms = std::max( flies ? static_cast<int>( sqrtf( static_cast<float>( dx * dx + dy * dy ) ) ) * 1000 / FLY : std::max( std::abs( dx ) * 1000 / WALK_X, std::abs( dy ) * 1000 / WALK_Y ), 1 );
+            if ( t < ms ) {
+                Look & l = _look[b.who];
+                const int8_t home = _cell[b.who];
+                _cell[b.who] = static_cast<int8_t>( from );
+                l = stand( b.who, left );
+                _cell[b.who] = home;
+                const int k = flies ? ( gone + t ) / WALK_MS % 6 : t * 6 / ms;
+                l.bank = WALK;
+                l.body = static_cast<int8_t>( k );
+                l.shade = static_cast<int8_t>( 6 + k );
+                l.x = static_cast<int16_t>( l.x + dx * t / ms + ( left ? ROOT : -ROOT ) * k );
+                l.y = static_cast<int16_t>( l.y + dy * t / ms );
+                l.high = flies;
+                l.tag = 0;
+                return false;
+            }
+            t -= ms;
+            gone += ms;
+            from = to;
+        }
+        return true;
+    }
+
+    void Arena::begin( const Beat & b )
+    {
+        const auto middle = [this]( const int who ) { return feetX( _cell[who] ) + ( _battle->unit( who ).wide() ? ( _battle->unit( who ).side ? -STEP_X / 2 : STEP_X / 2 ) : 0 ); };
+        switch ( b.what ) {
+        case Beat::SAY:
+            say( b.text );
+            break;
+        case Beat::WALK:
+        case Beat::FLY:
+            _glow = -1;
+            break;
+        case Beat::SWING:
+            _left[b.who] = middle( b.at ) < middle( b.who );
+            break;
+        case Beat::SHOT: {
+            const int a = _cell[b.who], to = _cell[b.at];
+            _left[b.who] = to % COLS < a % COLS || ( to % COLS == a % COLS && ( a / COLS & 1 ) );
+            break;
+        }
+        case Beat::HURT:
+            for ( int i = 0; i < b.n; ++i ) {
+                const Beat::Hit & h = b.hit[i];
+                _many[h.who] = h.many;
+                _spell[h.who] = NO_SPELL;
+                wince( h.who );
+                _look[h.who].there = 1; /* until the blood covers him */
+            }
+            break;
+        case Beat::GROW:
+            _many[b.who] = b.many;
+            _look[b.who].many = b.many;
+            break;
+        default:
+            break;
+        }
+    }
+
+    bool Arena::play( const Beat & b, const int t )
+    {
+        switch ( b.what ) {
+        case Beat::WALK:
+        case Beat::FLY:
+            if ( !move( b, t ) )
+                return false;
+            _cell[b.who] = b.path[b.n - 1];
+            rest( b.who );
+            return true;
+        case Beat::SWING: {
+            const Unit & u = _battle->unit( b.who );
+            const int steps = reaching( u.kind ) ? 2 + b.n : 1, k = std::min( t / SWING_MS, steps - 1 );
+            const int dy = _cell[b.at] / COLS - _cell[b.who] / COLS, way = dy < 0 ? 0 : dy ? 2 : 1;
+            Look & l = _look[b.who];
+            l = stand( b.who, _left[b.who] );
+            if ( u.kind == HYDRA ) {
+                static const int8_t BODY[3] = { 7, 5, 6 }, SHADE[3] = { 15, 13, 14 };
+                l.body = BODY[way];
+                l.shade = SHADE[way];
+            }
+            else {
+                l.body = 5;
+                l.over = static_cast<int8_t>( 6 + 3 * k + way );
+                l.shade = static_cast<int8_t>( ( reaching( u.kind ) ? 21 : 15 ) + 3 * k + way );
+            }
+            return t >= steps * SWING_MS;
+        }
+        case Beat::SHOT: {
+            const int k = std::min( t / SHOT_MS, 3 ), fly = t - 4 * SHOT_MS;
+            Look & l = _look[b.who];
+            l = stand( b.who, _left[b.who] );
+            l.bank = SHOOT;
+            l.body = 0;
+            l.over = static_cast<int8_t>( 1 + k );
+            l.shade = static_cast<int8_t>( 10 + k );
+            _thing[8] = {};
+            if ( fly < 0 )
+                return false;
+            const Unit & at = _battle->unit( b.at );
+            const int from = _cell[b.who], to = _cell[b.at] + ( at.wide() ? ( at.side ? -1 : 1 ) : 0 );
+            const int dc = to % COLS - from % COLS, dr = to / COLS - from / COLS, far = std::abs( dc ), high = std::abs( dr ), sign = ( dr > 0 ) - ( dr < 0 );
+            static const int8_t RAISED[5] = { -20, -15, 0, 15, 20 };
+            const int frame = 7 + sign * ( ( high > 1 ) + ( far <= 3 && high > 2 ) + ( far <= 3 && high == 1 ) );
+            const int x0 = feetX( from ) + ( _left[b.who] ? -80 : 80 ), y0 = feetY( from ) - 90 + RAISED[std::clamp( frame, 5, 9 ) - 5], x1 = feetX( to ), y1 = feetY( to ) - 90;
+            const int ms = static_cast<int>( sqrtf( static_cast<float>( ( x1 - x0 ) * ( x1 - x0 ) + ( y1 - y0 ) * ( y1 - y0 ) ) ) ) * 1000 / MISSILE;
+            if ( fly >= ms )
+                return true;
+            const Icn & icn = pictures( b.who, SHOOT );
+            if ( icn.count() <= 9 )
+                return true;
+            const Frame f = icn.frame( std::clamp( frame, 5, 9 ) );
+            const int x = x0 + ( x1 - x0 ) * fly / ms, y = y0 + ( y1 - y0 ) * fly / ms;
+            _thing[8] = { static_cast<int16_t>( dc < 0 ? x - f.x - f.w + 1 : x + f.x ), static_cast<int16_t>( y + f.y ), &icn, static_cast<int16_t>( std::clamp( frame, 5, 9 ) ), dc < 0 };
+            return false;
+        }
+        case Beat::HURT: {
+            const int fire = _battle->unit( b.who ).breed().fire;
+            const Icn & icn = _hits[fire];
+            const int k = t / HIT_MS, covered = fire == PHYSICAL ? 5 : icn.count() - 1;
+            bool blood = false;
+            for ( int i = 0; i < b.n; ++i ) {
+                if ( !b.hit[i].fell )
+                    continue;
+                blood = true;
+                effect( i, b.hit[i].who, icn, k );
+                if ( !b.hit[i].many && k >= covered )
+                    _look[b.hit[i].who].there = 0;
+            }
+            if ( blood ? k < icn.count() : t < WINCE_MS )
+                return false;
+            for ( int i = 0; i < b.n; ++i ) {
+                effect( i, b.hit[i].who, icn, -1 );
+                rest( b.hit[i].who );
+            }
+            return true;
+        }
+        case Beat::SPELL: {
+            const bool stiff = b.many == PARALYZED;
+            const Icn & icn = _magic[stiff];
+            const int k = t / HIT_MS;
+            if ( stiff )
+                wince( b.who );
+            effect( 0, b.who, icn, k < 2 * icn.count() ? k % icn.count() : -1 );
+            if ( k < 2 * icn.count() )
+                return false;
+            _spell[b.who] = static_cast<uint8_t>( b.many );
+            rest( b.who );
+            return true;
+        }
+        case Beat::MORALE:
+        case Beat::LUCK: {
+            const bool bird = b.what == Beat::MORALE;
+            const Icn & icn = ( bird ? _birds : _lucks )[b.good];
+            const int k = t / ( bird ? BIRD_MS : LUCK_MS );
+            if ( bird && !b.good )
+                wince( b.who );
+            effect( 0, b.who, icn, k );
+            if ( k < icn.count() )
+                return false;
+            rest( b.who );
+            return true;
+        }
+        case Beat::REST:
+            rest( b.who );
+            return true;
+        case Beat::PAUSE:
+            return t >= b.many;
+        default:
+            return true;
+        }
+    }
+
+    void Arena::perform( const Action & a )
+    {
+        _waiting = false;
+        _script.n = 0;
+        _battle->act( _acting, a, _script );
+        _playing = true;
+        _begun = false;
+        _beat = 0;
+        _since = _ms;
+    }
+
+    /* whose turn it is; a computer waits a moment, so one sees who it is */
+    void Arena::turn( const uint32_t ms )
+    {
+        if ( _hold ) {
+            if ( static_cast<int32_t>( ms - _hold ) < 0 )
+                return;
+            _hold = 0;
+            const Action a = _battle->choose( _acting );
+            const Action walks = { Action::MOVE, a.to, -1 };
+            if ( a.what != Action::PASS )
+                hintOf( _acting, a.to >= 0 ? walks : a );
+            perform( a );
+            return;
+        }
+        if ( _waiting ) {
+            if ( automatic )
+                _hold = ms + 1;
+            return;
+        }
+        _script.n = 0;
+        const int who = _battle->next( _script );
+        for ( int i = 0; i < _battle->units(); ++i ) { /* what a new round has changed */
+            _spell[i] = _battle->unit( i ).spell;
+            rest( i );
+        }
+        if ( who == Battle::OVER ) {
+            _glow = _acting = -1;
+            paneOpen( RESULT );
+            return;
+        }
+        if ( who == Battle::FROZEN ) {
+            _acting = _glow = -1;
+            _playing = true;
+            _begun = false;
+            _beat = 0;
+            _since = ms;
+            return;
+        }
+        _acting = _glow = who;
+        if ( _battle->computer( _battle->unit( who ).side ) || automatic )
+            _hold = ms + HOLD_MS / std::max( pace, 1 ) + 1;
+        else
+            _waiting = true;
+    }
+
+    void Arena::outlines()
+    {
+        const int k = static_cast<int>( _ms / GLOW_MS % GLOWS );
+        for ( int i = 0; i < _battle->units(); ++i ) {
+            Look & l = _look[i];
+            const bool still = l.there && l.bank == STAND && l.body == 1;
+            l.hue = static_cast<uint8_t>( !still ? 0 : i == _glow ? GLOW + k : l.spell ? HARM + k : 0 );
+        }
+    }
+
+    void Arena::step( const uint32_t ms )
+    {
+        if ( !_battle || _over )
+            return;
+        _ms = ms;
+        if ( _pane ) {
+            const int tick = static_cast<int>( ms / ( _pane == RESULT && _battle->winner() != _mine ? 187 : _pane == RESULT ? 150 : 100 ) );
+            if ( tick != _tick && ( _pane == RESULT || _pane == INFO ) ) {
+                _tick = tick;
+                touch( _pane == INFO ? Box{ INFO_X, INFO_Y, INFO_X + 215, INFO_Y + 180 } : Box{ END_X + SCENE_X, END_Y + SCENE_Y, END_X + SCENE_X + SCENE_W, END_Y + SCENE_Y + SCENE_H } );
+            }
+        }
+        else
+            for ( int guard = 0; guard < 8; ++guard ) { /* what takes no time is over at once */
+                if ( !_playing ) {
+                    turn( ms );
+                    if ( !_playing )
+                        break;
+                }
+                if ( _beat >= _script.n ) {
+                    _playing = false;
+                    continue;
+                }
+                const Beat & b = _script.beat[_beat];
+                if ( !_begun ) {
+                    begin( b );
+                    _begun = true;
+                    _since = ms;
+                }
+                if ( !play( b, static_cast<int>( ( ms - _since ) * static_cast<uint32_t>( std::max( pace, 1 ) ) ) ) )
+                    break;
+                ++_beat;
+                _begun = false;
+            }
+        outlines();
+        update();
+    }
+
+    /* ---- the mouse ---- */
+    int Arena::cellAt( const int x, const int y )
+    {
+        int best = -1, least = 1 << 30;
+        for ( int c = 0; c < FIELD; ++c ) {
+            const int dx = x - feetX( c ), dy = y - ( feetY( c ) - STEP_Y / 2 ), d = dx * dx + dy * dy;
+            if ( d < least ) {
+                best = c;
+                least = d;
+            }
+        }
+        return best;
+    }
+
+    /* what a click there would do. sword: the picture for an attack. From which side: where the mouse is, seen from who is attacked */
+    Action Arena::aim( const int x, const int y, int & sword ) const
+    {
+        const int cell = cellAt( x, y ), at = _battle->unitAt( cell );
+        const Unit & u = _battle->unit( _acting );
+        const uint64_t reach = _battle->reach( _acting );
+        if ( at < 0 ) {
+            const int back = u.side ? cell + 1 : cell - 1;
+            const int to = reach >> cell & 1 ? cell : u.wide() && back >= 0 && back / COLS == cell / COLS && ( reach >> back & 1 ) ? back : -1;
+            return to < 0 ? Action{} : Action{ Action::MOVE, static_cast<int8_t>( to ), -1 };
+        }
+        if ( _battle->unit( at ).side == u.side )
+            return {};
+        if ( _battle->shoots( _acting ) )
+            return { Action::SHOOT, -1, static_cast<int8_t>( at ) };
+        constexpr float PI = 3.14159265f;
+        const Unit & t = _battle->unit( at );
+        const auto turned = []( float a ) {
+            while ( a > PI )
+                a -= 2 * PI;
+            while ( a < -PI )
+                a += 2 * PI;
+            return fabsf( a );
+        };
+        Action best;
+        float least = 0, nearest = 0;
+        int length = 0;
+        for ( int c = 0; c < FIELD; ++c ) {
+            const bool stays = c == u.cell;
+            if ( !stays && !( reach >> c & 1 ) )
+                continue;
+            const Action a = { Action::STRIKE, static_cast<int8_t>( stays ? -1 : c ), static_cast<int8_t>( at ) };
+            if ( !_battle->can( _acting, a ) )
+                continue;
+            /* of his cells and those of the other the two that touch, nearest to the mouse */
+            float away = 1e9f;
+            int mine = c, his = t.cell;
+            const int cells[2] = { c, u.wide() ? ( u.side ? c - 1 : c + 1 ) : c }, others[2] = { t.cell, t.front() };
+            for ( const int p : cells )
+                for ( const int q : others )
+                    for ( int d = 0; d < 6; ++d )
+                        if ( beside( p, d ) == q ) {
+                            const float dx = static_cast<float>( x - feetX( p ) ), dy = static_cast<float>( y - feetY( p ) + STEP_Y / 2 );
+                            if ( dx * dx + dy * dy < away ) {
+                                away = dx * dx + dy * dy;
+                                mine = p;
+                                his = q;
+                            }
+                        }
+            const float cx = static_cast<float>( feetX( mine ) - feetX( his ) ), cy = static_cast<float>( feetY( mine ) - feetY( his ) );
+            const float mx = static_cast<float>( x - feetX( his ) ), my = static_cast<float>( y - feetY( his ) + STEP_Y / 2 );
+            const float angle = mx * mx + my * my < 4 ? 0 : turned( atan2f( my, mx ) - atan2f( cy, cx ) );
+            int8_t path[FIELD];
+            const int steps = stays ? 0 : _battle->wayOf( _acting, c, path );
+            if ( best.what == Action::PASS || angle < least - .05f || ( angle <= least + .05f && ( steps < length || ( steps == length && away < nearest ) ) ) ) {
+                best = a;
+                least = angle;
+                length = steps;
+                nearest = away;
+                static const uint8_t SWORDS[8] = { 8, 9, 14, 10, 11, 12, 13, 7 }; /* from the east on with the clock */
+                sword = SWORDS[static_cast<int>( lroundf( atan2f( -cy, -cx ) / ( PI / 4 ) ) + 8 ) % 8];
+            }
+        }
+        return best;
+    }
+
+    int Arena::pointer( const int x, const int y )
+    {
+        constexpr int ARROW = -1, NO = 0, GO = 1, SHOT = 3, GENERAL = 4, VIEW = 5;
+        if ( !_battle || _pane == INFO || _pane == ASK || _pane == RESULT )
+            return ARROW;
+        if ( _pane == OPTIONS ) {
+            static const char * const WHAT[4] = { "Cast Spell", "Retreat", "Surrender", "Cancel" };
+            const int i = paneButtonAt( x, y );
+            say( i < 0 ? "General's Options" : WHAT[i] );
+            return ARROW;
+        }
+        if ( y >= BAR ) {
+            if ( _waiting && ( x < AUTO_BUTTON.x1 || x >= SKIP_BUTTON.x0 ) )
+                say( x < AUTO_BUTTON.x1 ? "Auto Combat" : "Skip This Unit" );
+            return ARROW;
+        }
+        if ( !_waiting )
+            return ARROW;
+        if ( const int side = tentAt( x, y ); side >= 0 ) {
+            say( side == _mine ? "General's Options" : "View Opposing General" );
+            return GENERAL;
+        }
+        int sword = NO;
+        const Action a = aim( x, y, sword );
+        if ( a.what != Action::PASS ) {
+            hintOf( _acting, a );
+            return a.what == Action::MOVE ? GO : a.what == Action::SHOOT ? SHOT : sword;
+        }
+        const int at = _battle->unitAt( cellAt( x, y ) );
+        const Unit & u = _battle->unit( _acting );
+        if ( at >= 0 && _battle->unit( at ).side == u.side ) {
+            hint( "View %s info.", _battle->unit( at ).breed().name );
+            return VIEW;
+        }
+        say( at >= 0 && u.breed().shots && !u.shots ? "No shots left!" : "" );
+        return NO;
+    }
+
+    void Arena::click( const int x, const int y, const bool right )
+    {
+        if ( !_battle || _over )
+            return;
+        if ( _pane ) {
+            const int b = paneButtonAt( x, y );
+            if ( b >= 0 && !right ) {
+                _pressed = b;
+                _message.pressed = b;
+                touch( paneButtonBox( b ) );
+            }
+            else if ( _pane == INFO || ( _pane == OPTIONS && right ) )
+                paneClose();
+            return;
+        }
+        if ( automatic ) { /* whatever is pressed takes the command back */
+            automatic = false;
+            bar();
+            return;
+        }
+        if ( y >= BAR ) {
+            if ( !right )
+                _barPressed = x < AUTO_BUTTON.x1 ? 0 : x >= SKIP_BUTTON.x0 && _waiting ? 1 : -1;
+            bar();
+            return;
+        }
+        if ( !_waiting )
+            return;
+        const int at = _battle->unitAt( cellAt( x, y ) ), tents = tentAt( x, y );
+        if ( right || ( tents < 0 && at >= 0 && _battle->unit( at ).side == _battle->unit( _acting ).side ) ) {
+            if ( at >= 0 )
+                paneOpen( INFO, at );
+            return;
+        }
+        if ( tents >= 0 ) {
+            paneOpen( OPTIONS, tents );
+            return;
+        }
+        int sword = 0;
+        const Action a = aim( x, y, sword );
+        if ( a.what != Action::PASS )
+            perform( a );
+    }
+    void Arena::hold( const int x, const int y )
+    {
+        if ( _pressed >= 0 && _pane ) {
+            const int now = paneButtonAt( x, y ) == _pressed ? _pressed : -1;
+            if ( now != _message.pressed ) {
+                _message.pressed = now;
+                touch( paneButtonBox( _pressed ) );
+            }
+        }
+    }
+    void Arena::let( const int x, const int y )
+    {
+        if ( _barPressed >= 0 ) {
+            const int b = _barPressed;
+            _barPressed = -1;
+            if ( inside( b ? SKIP_BUTTON : AUTO_BUTTON, x, y ) ) {
+                if ( !b )
+                    automatic = true;
+                else if ( _waiting )
+                    perform( {} );
+            }
+            bar();
+        }
+        if ( _pressed >= 0 ) {
+            const int b = _pressed;
+            const bool there = _pane && paneButtonAt( x, y ) == b;
+            _pressed = _message.pressed = -1;
+            if ( _pane )
+                touch( paneButtonBox( b ) );
+            if ( there )
+                paneAct( b );
+        }
+    }
+    void Arena::key( const uint8_t k )
+    {
+        constexpr uint8_t ENTER = 13, ESC = 27;
+        if ( !_battle || _over )
+            return;
+        if ( _pane == ASK ) {
+            if ( k == 'Y' || k == ENTER )
+                paneAct( 0 );
+            else if ( k == 'N' || k == ESC )
+                paneAct( 1 );
+        }
+        else if ( _pane == OPTIONS ) {
+            if ( k == ESC )
+                paneAct( 3 );
+            else if ( k == 'R' )
+                paneAct( 1 );
+        }
+        else if ( _pane ) {
+            if ( k == ENTER || k == ESC || k == ' ' )
+                paneAct( 0 );
+        }
+        else if ( automatic || k == 'A' ) {
+            automatic = !automatic;
+            bar();
+        }
+        else if ( !_waiting )
+            return;
+        else if ( k == ' ' || k == 'S' )
+            perform( {} );
+        else if ( k == 'H' && _battle->army( _mine ).hero )
+            paneOpen( OPTIONS, _mine );
+        else if ( k == 'T' )
+            paneOpen( INFO, _acting );
+    }
+
+    /* ---- windows ---- */
+    void Arena::paneOpen( const int pane, const int who )
+    {
+        paneClose();
+        char name[16];
+        bool ok = false;
+        if ( pane == INFO ) {
+            const Unit & u = _battle->unit( who );
+            snprintf( name, sizeof name, "%s.wip", u.breed().file );
+            ok = _pane1.load( *_agg, "viewarmy.icn" ) && ( _pane2.load( *_agg, name ) || _pane2.load( *_agg, ( snprintf( name, sizeof name, "%s.wlk", u.breed().file ), name ) ) );
+            _paneBox = { INFO_X, INFO_Y, INFO_X + INFO_W, INFO_Y + INFO_H };
+        }
+        else if ( pane == OPTIONS ) {
+            snprintf( name, sizeof name, "port%04d.icn", _battle->army( who ).hero->id );
+            ok = _pane1.load( *_agg, "viewgen.icn" ) && _pane2.load( *_agg, name );
+            _paneBox = { GEN_X, GEN_Y, GEN_X + GEN_W, GEN_Y + GEN_H };
+        }
+        else if ( pane == ASK ) {
+            ok = _message.open( *_agg, "Are you sure you want to retreat?", true, 195, 60 );
+            _paneBox = _message.box();
+        }
+        else if ( pane == RESULT ) {
+            const bool won = _battle->winner() == _mine;
+            _picture = picture( *_agg, "winlose.bmp", 324, 459 );
+            _panorama = won ? nullptr : picture( *_agg, "losecmbt.bmp", STRIP, SCENE_H );
+            ok = _picture && ( won || _panorama ) && _pane1.load( *_agg, won ? "wincmbt.icn" : "losecmbt.icn" ) && ( won || _pane2.load( *_agg, "losewalk.icn" ) ) && _pane3.load( *_agg, "mons32.icn" );
+            _paneBox = { END_X, END_Y, END_X + END_W, END_Y + END_H };
+        }
+        if ( !ok ) { /* no window, but it goes on */
+            _paneBox = {};
+            paneClose();
+            if ( pane == RESULT )
+                _over = true;
+            else if ( pane == ASK )
+                perform( { Action::FLEE, -1, -1 } );
+            return;
+        }
+        _pane = pane;
+        _paneWho = who;
+        _tick = 0;
+        touch( _paneBox );
+    }
+    void Arena::paneClose()
+    {
+        if ( _pane )
+            touch( _paneBox );
+        _pane = NO_PANE;
+        _pressed = -1;
+        _message.close();
+        for ( Icn * const i : { &_pane1, &_pane2, &_pane3 } )
+            i->drop();
+        bigFree( _picture );
+        bigFree( _panorama );
+        _picture = _panorama = nullptr;
+    }
+
+    Box Arena::paneButtonBox( const int i ) const
+    {
+        const Box b = _pane == INFO ? Box{ INFO_X + EXIT_X, INFO_Y + EXIT_Y, 72, 27 } : _pane == OPTIONS ? Box{ GEN_X + 15 + 59 * i, GEN_Y + 148, 43, 48 } : Box{ END_X + OKAY_X, END_Y + OKAY_Y, 80, 25 };
+        return _pane == ASK ? _message.buttonBox( i ) : Box{ b.x0, b.y0, b.x0 + b.x1, b.y0 + b.y1 };
+    }
+    int Arena::paneButtonAt( const int x, const int y ) const
+    {
+        if ( _pane == ASK )
+            return _message.buttonAt( x, y );
+        for ( int i = 0; i < ( _pane == OPTIONS ? 4 : 1 ); ++i )
+            if ( inside( paneButtonBox( i ), x, y ) )
+                return i;
+        return -1;
+    }
+    void Arena::paneAct( const int button )
+    {
+        const int pane = _pane, who = _paneWho;
+        if ( pane == OPTIONS && button != 3 && ( button != 1 || who != _mine ) )
+            return; /* there are no spells yet, and nobody gives up for gold */
+        paneClose();
+        if ( pane == RESULT )
+            _over = true;
+        else if ( pane == OPTIONS && button == 1 )
+            paneOpen( ASK );
+        else if ( pane == ASK && button == 0 )
+            perform( { Action::FLEE, -1, -1 } );
+    }
+
+    void Arena::paneDraw( const Canvas & c ) const
+    {
+        char s[64];
+        if ( _pane == ASK )
+            _message.draw( c );
+        else if ( _pane == INFO ) {
+            const Unit & u = _battle->unit( _paneWho );
+            const Breed & b = u.breed();
+            constexpr int MIDDLE = INFO_X + 283;
+            at( c, _pane1.frame( 0 ), INFO_X, INFO_Y );
+            const Frame first = _pane2.frame( 0 );
+            h1::draw( c, _pane2.frame( _tick % 6 ), INFO_X + 110 - first.x - first.w / 2, INFO_Y + 168 );
+            at( c, _pane1.frame( 1 ), INFO_X + 41, INFO_Y + 174 );
+            at( c, _pane1.frame( 4 + ( _message.pressed == 0 ) ), INFO_X + EXIT_X, INFO_Y + EXIT_Y );
+            snprintf( s, sizeof s, "%d", _many[_paneWho] );
+            _font.middle( c, INFO_X + 112, INFO_Y + 198, s );
+            snprintf( s, sizeof s, "%s", b.name );
+            s[0] = static_cast<char>( s[0] - 'a' + 'A' );
+            _font.middle( c, MIDDLE, INFO_Y + 36, s );
+            int y = INFO_Y + ( u.shots > 0 ? 55 : 59 );
+            const auto row = [&]( const char * const fmt, const auto... what ) {
+                snprintf( s, sizeof s, fmt, what... );
+                _font.middle( c, MIDDLE, y, s );
+                y += u.shots > 0 ? 15 : 16;
+            };
+            static const char * const SPEEDS[4] = { "Slow", "Medium", "Fast", "Very Fast" };
+            const auto spirit = []( const int v ) { return v > 0 ? "Good" : v < 0 ? "Bad" : "Normal"; };
+            row( "Attack Skill: %d", _battle->attackOf( _paneWho ) );
+            row( "Defense Skill: %d", _battle->defenseOf( _paneWho ) );
+            if ( u.shots > 0 )
+                row( "Shots: %d", u.shots );
+            row( "Damage: %d-%d", b.least, b.most );
+            row( "Hit Points: %d", b.health );
+            row( "Speed: %s", SPEEDS[b.speed - 1] );
+            row( "Morale: %s", spirit( _battle->moraleOf( _paneWho ) ) );
+            row( "Luck: %s", spirit( _battle->luckOf( _paneWho ) ) );
+        }
+        else if ( _pane == OPTIONS ) {
+            const Hero & h = *_battle->army( _paneWho ).hero;
+            constexpr int MIDDLE = GEN_X + 189;
+            at( c, _pane1.frame( 0 ), GEN_X, GEN_Y );
+            at( c, _pane1.frame( 1 + h.owner % PLAYERS ), GEN_X + 133, GEN_Y + 36 );
+            at( c, _pane2.frame( 0 ), GEN_X + 12, GEN_Y + 42 );
+            snprintf( s, sizeof s, "%s the %s", HERO_NAMES[h.id], SIDE_NAMES[h.side] );
+            _font.middle( c, GEN_X + 125, GEN_Y + 20, s );
+            int y = GEN_Y + 50;
+            const auto row = [&]( const char * const fmt, const auto... what ) {
+                snprintf( s, sizeof s, fmt, what... );
+                _little.middle( c, MIDDLE, y, s );
+                y += 15;
+            };
+            int morale = 0;
+            for ( int i = 0; i < _battle->units(); ++i ) /* the dead ones of an army do not count */
+                if ( _battle->unit( i ).side == _paneWho && !( _battle->unit( i ).breed().can & DEAD ) )
+                    morale = _battle->moraleOf( i );
+            row( "Attack: %d", h.skill[0] );
+            row( "Defense: %d", h.skill[1] );
+            row( "Spell Power: %d", h.skill[2] );
+            row( "Knowledge: %d", h.skill[3] );
+            row( "Morale: %s", MORALE[morale + 3] );
+            row( "Luck: %s", LUCK[3] );
+            for ( int i = 0; i < 4; ++i ) {
+                const Box b = paneButtonBox( i );
+                at( c, _pane1.frame( 7 + 2 * i + ( _message.pressed == i ) ), b.x0, b.y0 );
+                if ( i != 3 && ( i != 1 || _paneWho != _mine ) )
+                    darken( c, b, _dark );
+            }
+        }
+        else if ( _pane == RESULT )
+            result( c );
+    }
+
+    void Arena::result( const Canvas & c ) const
+    {
+        const Box on = _paneBox.cut( c.box );
+        for ( int y = on.y0; y < on.y1; ++y )
+            memcpy( c.px + ( y - c.box.y0 ) * c.stride + on.x0 - c.box.x0, _picture + 6 + ( y - END_Y ) * 324 + on.x0 - END_X, std::max( on.x1 - on.x0, 0 ) );
+        const Box window = { END_X + SCENE_X, END_Y + SCENE_Y, END_X + SCENE_X + SCENE_W, END_Y + SCENE_Y + SCENE_H }, seen = window.cut( c.box );
+        const bool won = _battle->winner() == _mine;
+        const Hero * const h = _battle->army( _mine ).hero;
+        const char * const name = h ? HERO_NAMES[h->id] : "";
+        char s[200];
+        if ( won ) {
+            at( c, _pane1.frame( 0 ), window.x0, window.y0 );
+            const Frame f = _pane1.frame( 1 + _tick % 6 );
+            h1::draw( c, f, window.x0, window.y0 );
+            const int32_t gain = _battle->experienceFor( _mine );
+            const int levels = h ? levelOf( h->experience + gain ) - levelOf( h->experience ) : 0;
+            int n = snprintf( s, sizeof s, "%s", _battle->fled() ? "The enemy has fled!" : "A glorious victory!" );
+            if ( h )
+                n += snprintf( s + n, sizeof s - n, "\n\nFor valor in combat, %s receives %d experience", name, static_cast<int>( gain ) );
+            if ( levels > 0 )
+                snprintf( s + n, sizeof s - n, ", and gains %d level(s).", levels );
+        }
+        else {
+            const int pan = _tick * 2 % 418;
+            for ( int y = seen.y0; y < seen.y1 && seen.x0 < seen.x1; ++y )
+                memcpy( c.px + ( y - c.box.y0 ) * c.stride + seen.x0 - c.box.x0, _panorama + 6 + ( y - window.y0 ) * STRIP + pan + seen.x0 - window.x0, seen.x1 - seen.x0 );
+            drawPlain( c, _pane2.frame( _tick % 8 ), 270, 140, 0 );
+            if ( !h )
+                snprintf( s, sizeof s, "Your forces suffer a bitter defeat." );
+            else if ( _battle->fled() )
+                snprintf( s, sizeof s, "The cowardly %s flees from battle.", name );
+            else
+                snprintf( s, sizeof s, "Your forces suffer a bitter defeat, and %s abandons your cause.", name );
+        }
+        constexpr int MIDDLE = END_X + END_W / 2;
+        _font.block( &c, MIDDLE, END_Y + 176 + 14, 264, 16, s );
+        _little.middle( c, MIDDLE, END_Y + 260 + 12, "Battlefield Casualties" );
+        for ( int side = 0; side < 2; ++side ) {
+            const int y = END_Y + ( side ? 345 : 280 );
+            _little.middle( c, MIDDLE, y + 12, side ? "Defender" : "Attacker" );
+            int kind[STACKS], many[STACKS], n = 0;
+            for ( int i = 0; i < _battle->units(); ++i ) {
+                const Unit & u = _battle->unit( i );
+                if ( u.side != side || u.many >= u.first )
+                    continue;
+                int k = 0;
+                while ( k < n && kind[k] != u.kind )
+                    ++k;
+                if ( k == n ) {
+                    kind[n] = u.kind;
+                    many[n++] = 0;
+                }
+                many[k] += u.first - u.many;
+            }
+            if ( !n )
+                _little.middle( c, MIDDLE, y + 30, "None" );
+            for ( int k = 0, x = END_X + ( END_W - 40 * n ) / 2 + 3; k < n; ++k, x += 40 ) {
+                h1::draw( c, _pane3.frame( kind[k] ), x, y + 15 );
+                snprintf( s, sizeof s, "%d", many[k] );
+                _little.middle( c, x + 16, y + 55, s );
+            }
+        }
+        at( c, _pane1.frame( ( won ? 7 : 0 ) + ( _message.pressed == 0 ) ), END_X + OKAY_X, END_Y + OKAY_Y );
+    }
+}

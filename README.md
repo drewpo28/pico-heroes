@@ -8,7 +8,7 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, the
   towns' screens. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
-- **Heroes I**, our own engine as well, has only begun: heroes walk its maps, take what lies there and capture mines, day by day; no battles, no towns and no
+- **Heroes I**, our own engine as well, has only begun: heroes walk its maps, take what lies there, capture mines and fight, day by day; no towns, no magic and no
   opponents that move yet. It needs 16 MB of flash too.
 
 Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
@@ -170,7 +170,12 @@ The first map of the card is opened. The mouse at the sides or the arrows scroll
 - The hourglass, or `E`: the next day. A click on the window below: the army, the resources, the date.
 - `V` lifts the fog. `N` and `P` are the next map and the one before; the disk or Esc leads back to the start screen.
 
-Monsters bar the ways and cannot be fought yet, so most of a map stays closed.
+A monster or another player's hero beside the way means a battle; some monsters offer to join instead.
+
+- In a battle a click moves the creature whose turn it is, strikes or shoots; the pointer shows which. The right button held on a creature tells about it.
+- `AUTO`, or `A`, lets the computer play on; `SKIP` passes the turn. A click on the hero's tent opens the options with the retreat.
+
+There are no spells, no surrender and no sieges yet, and a hero who loses or retreats is gone.
 
 ## Build
 
@@ -248,7 +253,8 @@ several persons at one board: `build-host/h3seats DATA-DIR MAPS-DIR FILE.h3m OUT
 the campaigns' screens: `build-host/h3camp DATA-DIR OUT-DIR`, and one campaign (0..19) from its beginning to its end, films too: `build-host/h3camp DATA-DIR OUT-DIR NUMBER [WAY]`;
 sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`;
 random maps: `build-host/h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]`, each with a picture from above;
-Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` its heroes at large.
+Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` its heroes at large and their battles;
+`-rules` and `-arena` in the map's place after a `-` are battles by themselves, without and with the screen.
 
 ## Licence
 

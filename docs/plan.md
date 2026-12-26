@@ -815,4 +815,20 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
 - The two lists show their first four lines, their sliders do nothing yet.
 - SRAM of HoMM1's image: 84 % on OL and M2, 88 on M1 and DV, 90 on Z0; the new tables are in PSRAM.
 
-Next: battles, then places, towns, magic, boats, the computer's players, campaigns, sound, saved games.
+### Stage 4: battles
+
+- `battle.cpp`: the rules without a picture: the order of turns, morale, damage, answers, creatures of two cells, hydras, ghosts that grow, the genie, what some strikes leave behind; and the computer's
+  play, for `AUTO` and for who is attacked. A turn is a script of beats. `arena.cpp` plays them: the field, the pointer, the windows for a creature, the options, the retreat and the end.
+- `window.cpp`: the original's window with a text and its buttons. A monster may join, for money or for nothing, or be refused; a level gained has its window too.
+- `world.cpp`: who is met on the way attacks before what lies in the cell is visited. A click on a monster leads through the cells it guards itself. Experience, levels, the first skills.
+- The pointer has the original's shapes, on the map and in battle, drawn in the scanout (`screenPointerShape`).
+- Simplified so far: no spells, no surrender (their buttons are dark), no sieges, luck always 0; only one guard attacks a step; a hero who loses or retreats is gone, there is no tavern; losing the last one
+  does not end the game; the other players' heroes still stand; monsters that won once no longer offer to join; no sound.
+- Checks: `-rules`, 20000 battles of all 28 creatures: none without an end, at most 33 rounds. `-arena`, 180 battles, the screen as drawn anew. `-army`, 28 days on 30 maps, also with armies 15 times as large:
+  726 monsters met, 530 beaten, 156 joined. 0 wrong everywhere; parts of all three also with the address and undefined sanitizers.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26: a click on a monster and the way to it, battles of 6 and 7 units, moves, a creature's window, the options, `AUTO` to the end, victory
+  with its losses and defeat, back to the map. A battle is there after 0.2 s, drawn whole in 10 to 12 ms; 0.14 to 0.19 ms a step, 68 at worst; 5.9 MB of PSRAM are free. NOT hw-tested: joining and levels, a battle
+  with another hero, the retreat, the pointer's shapes (the dumps do not show it), the other boards.
+- SRAM of HoMM1's image: 85.6 % on OL, 85.7 on M2, 89.1 on M1 and DV, 91.3 on Z0; HoMM3's on Z0 stays at 99.7.
+
+Next: places, then towns, magic, boats, the computer's players, campaigns, sound, saved games.

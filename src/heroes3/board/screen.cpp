@@ -47,6 +47,7 @@ namespace
 
     volatile bool arrowOn, iconOn = true;
     volatile int arrowX, arrowY;
+    const PointerShape * volatile shape;
     volatile int iconLit; /* 0 off, 1 reading or busy, 2 writing */
     volatile uint32_t aliveUs, reads, writes;
     uint8_t lines[2][SCREEN_W] __attribute__( ( aligned( 4 ) ) ); /* one may be in use while the next is made */
@@ -65,9 +66,10 @@ namespace
     /* in the line interrupt. Its loops must not become calls of memcpy(), which is in the flash */
     __attribute__( ( optimize( "no-tree-loop-distribute-patterns" ) ) ) const uint8_t * __not_in_flash_func( row )( uint32_t y )
     {
-        const uint32_t ri = y - ICON_Y, ra = y - arrowY;
+        const PointerShape * const other = shape;
+        const uint32_t ri = y - ICON_Y, ra = y - arrowY + ( other ? other->y : 0 );
         const int lit = ri < static_cast<uint32_t>( ICON ) ? iconLit : 0;
-        const bool pointed = arrowOn && ra < static_cast<uint32_t>( ARROW );
+        const bool pointed = arrowOn && ra < static_cast<uint32_t>( other ? other->h : ARROW );
         if ( !lit && !pointed )
             return h3screen + y * SCREEN_W;
         uint8_t * line = lines[y & 1];
@@ -77,7 +79,13 @@ namespace
             to[i] = from[i];
         if ( lit )
             stamp( line, ICON_X, icon[ri], lit == 2 ? 1 : 2 );
-        if ( pointed )
+        if ( pointed && other ) {
+            const uint32_t x = arrowX - other->x;
+            for ( uint32_t i = 0; i < other->w; ++i )
+                if ( const uint8_t c = other->px[ra][i]; c != PointerShape::NONE && x + i < SCREEN_W )
+                    line[x + i] = c;
+        }
+        else if ( pointed )
             stamp( line, arrowX, arrow[ra], 0 );
         return line;
     }
@@ -133,6 +141,11 @@ void screenPointer( const bool on, const int x, const int y )
     arrowX = x;
     arrowY = y;
     arrowOn = on;
+}
+
+void screenPointerShape( const PointerShape * const s )
+{
+    shape = s;
 }
 
 void screenIcon( const bool on )
