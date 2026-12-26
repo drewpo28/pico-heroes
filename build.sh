@@ -1,10 +1,11 @@
 #!/bin/bash
 # pico-heroes - build for one board: ./build.sh [BOARD|all] [-clean] [-fast] [TARGET]
 #   BOARD: DV M1 M2 Z0 OL (default DV); -fast: starts at the board's 504 MHz instead of 252
-#   TARGET: heroes (default: all the games), test (the measurements), heroes3, heroes2, heroes4 (a map and the towns)
+#   TARGET: heroes (default: all the games), test (the measurements), heroes3, heroes2, heroes4 (a map and the towns),
+#     heroes1 (the maps)
 # The USB port is for a mouse and a keyboard; the console is on UART pins where PS/2 does not need them (DV, OL).
 # Output: build-<board>/<name>-pico-heroes.uf2 (all the games, for 16 MB of flash) and <name>-pico-heroes-4mb.uf2 (without
-#   HoMM4; the name: DVp2 m1p2 m2p2 z0p2 PCp2), <board>_heroes3-test.uf2
+#   HoMM4 and HoMM1; the name: DVp2 m1p2 m2p2 z0p2 PCp2), <board>_heroes3-test.uf2
 # PICO_SDK_PATH and PICO_TOOLCHAIN_PATH win over what is found in ~/.pico-sdk.
 # SPDX-License-Identifier: GPL-2.0-or-later
 set -e
@@ -15,8 +16,8 @@ for a in "$@"; do
     case $a in
         -clean) CLEAN=1 ;;
         -fast) FAST=1 ;;
-        heroes|heroes2|heroes3|heroes4|test) TARGET=$a ;;
-        -h|--help) sed -n 2,8p "$0"; exit 0 ;;
+        heroes|heroes1|heroes2|heroes3|heroes4|test) TARGET=$a ;;
+        -h|--help) sed -n 2,9p "$0"; exit 0 ;;
         -*) echo "no such option: $a" >&2; exit 1 ;;
         *) BOARD=$(echo "$a" | tr a-z A-Z) ;;
     esac

@@ -35,7 +35,7 @@ namespace h3
             Art art;
             uint8_t has[8];
         };
-        constexpr uint32_t MAGIC = 0x31505348; /* another number when the page is drawn otherwise */
+        constexpr uint32_t MAGIC = 0x32505348; /* another number when the page is drawn otherwise */
         constexpr uint32_t COLOURS = sizeof palette + sizeof shade + sizeof blendTo;
         Kept kept;
         bool fresh;
@@ -250,7 +250,7 @@ namespace h3
         big.middle( W / 2, 14, "Choose your game", true );
 
         static const char * const title[4] = { "Heroes I", "Heroes II", "Heroes III", "Heroes IV" };
-        const char * const files[4] = { "HEROES.AGG", f.need2 ? f.need2 : f.heroes2, f.need3 ? f.need3 : "H3bitmap.lod", "/heroes4/data/heroes4.h4r" };
+        const char * const files[4] = { "/heroes1/data/HEROES.AGG", f.need2 ? f.need2 : f.heroes2, f.need3 ? f.need3 : "H3bitmap.lod", "/heroes4/data/heroes4.h4r" };
         const int maps[4] = { f.maps1, f.maps2, f.maps3, f.maps4 };
         for ( int i = 0; i < 4; ++i ) { /* one picture at a time: they are large */
             Picture art;
@@ -272,9 +272,8 @@ namespace h3
             else {
                 dim( r, 170 );
                 big.middle( r.x + r.w / 2, r.y + 40, title[i], true );
-                small.middle( r.x + r.w / 2, r.y + 80, i == START_HEROES1 ? "Not playable yet" : "Not on the card. Copy", false );
-                if ( i != START_HEROES1 )
-                    small.middle( r.x + r.w / 2, r.y + 102, files[i], false );
+                small.middle( r.x + r.w / 2, r.y + 80, "Not on the card. Copy", false );
+                small.middle( r.x + r.w / 2, r.y + 102, files[i], false );
             }
             art.drop();
             one.close();
@@ -286,8 +285,6 @@ namespace h3
                     put( x, plate.y, 190, 150, 70 );
                 char s[40];
                 snprintf( s, sizeof s, "%d maps", maps[i] );
-                if ( i == START_HEROES1 )
-                    snprintf( s, sizeof s, "not playable yet" );
                 const int y = plate.y + ( plate.h - small.height() ) / 2 + 1;
                 small.draw( plate.x + 10, y, title[i], true );
                 small.draw( plate.x + plate.w - 10 - small.width( s ), y, s, false );

@@ -1,6 +1,6 @@
 # pico-heroes
 
-Heroes of Might and Magic III (our own engine) and II (fheroes2, `src/heroes2`) as one RP2350 firmware on murr-sdk.
+Heroes of Might and Magic III (our own engine), II (fheroes2, `src/heroes2`), and the beginnings of IV and I (our own engines) as one RP2350 firmware on murr-sdk.
 Read `docs/plan.md` first: the state, the numbers, the memory design, the stages.
 
 - `src/heroes3/core` is portable and knows nothing of the board: the platform's part is at the top of
@@ -8,7 +8,8 @@ Read `docs/plan.md` first: the state, the numbers, the memory design, the stages
 - After a change in the core: `host/build.sh`, `h3maps` over all the maps, `h3host`, `h3town`, `h3start`, `h3choose`, `h3heroes`, `h3magic`, `h3battle`, `h3levels`, `h3save`, `h3arts`, `h3fog`, `h3places`, `h3deeds`, `h3sea`, `h3rivals`, `h3moods`, `h3rules`, `h3realm`, `h3seats`, `h3camp` (the screens, and each of the 20 campaigns), `h3ends`, `h3scores`, `h3sound`, `h3random`, `h3cheats` and a look at
   their pictures; then `./build.sh all`. SRAM is nearly full: look at the RAM line.
 - `src/heroes4` is Heroes IV, a map with armies that walk, the fog, the panel and the towns so far: after a change `h4map` over all its maps (`-walk`, `-army`, `-visit`) and the six towns (`-town`), then `./build.sh all heroes4` (`docs/plan.md`, "Heroes IV").
-- `src/heroes3/app` is the firmware (start page, HoMM3), `src/heroes3/two` the jump to the other images: HoMM2 (`src/heroes2/`), HoMM4 (target `heroes4_image`), `src/heroes3/test` the speed test.
+- `src/heroes1` is Heroes I, its maps in the game's screen so far: after a change `h1map` over all its maps, `-walk` over each and `-sprites`, then `./build.sh all heroes1`.
+- `src/heroes3/app` is the firmware (start page, HoMM3), `src/heroes3/two` the jump to the other images: HoMM2 (`src/heroes2/`), HoMM4 (target `heroes4_image`), HoMM1 (`heroes1_image`), `src/heroes3/test` the speed test.
 - Licence GPL-2.0-or-later. Do not copy code from GPL-3.0 projects (frank-diablo). Game data
   (LOD, H4R, maps, music, sounds, video) never enters the repository.
 - No DMA to or from PSRAM while the picture runs. What core 1 calls from the scanout is in SRAM.

@@ -33,7 +33,7 @@ extern "C" const uint8_t __flash_binary_end[];
 
 namespace
 {
-    constexpr uint32_t STORE_AT = 0x500000; /* HoMM2's image is below 0x400000 (../../ld), then HoMM4's (../../../heroes4/ld) */
+    constexpr uint32_t STORE_AT = 0x600000; /* HoMM2's image is below 0x400000 (../../ld), then HoMM4's and HoMM1's (../../../heroes4/ld, heroes1/ld) */
     constexpr uint32_t RESERVE = 65536; /* the flash's end: a Bluetooth stack's, settings, ... */
     constexpr uint32_t BLOCK = 65536;
     constexpr uint32_t INDEX = 2 * BLOCK;

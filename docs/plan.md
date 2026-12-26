@@ -86,7 +86,7 @@ Two DEFs do not go into the swap's format (a frame over 64 KB): OVSLOT and TPMrk
 
 ### HoMM2's sprite store in the flash
 
-It is at 0x500000 here (at 0x400000 until 2026-12-26, HoMM4's image is there now) and at 0x380000 in pico-heroes2 by itself: whichever runs writes over the
+It is at 0x600000 here (until 2026-12-26 at 0x400000, then at 0x500000: HoMM4's and HoMM1's images are there now) and at 0x380000 in pico-heroes2 by itself: whichever runs writes over the
 other's. Taken from pico-heroes2 (5f26611) on 2026-12-23: a sprite found is compared whole, the start
 looks at one in every 64 KB and begins the store anew if it is wrong; the input starts after the
 store. hw-confirmed there for the store (DV), in this firmware hw-confirmed 2026-12-26 on DV that it is begun anew at its new place
@@ -763,17 +763,40 @@ Simplified: a scouting skill and artifacts do not widen the sight; the portrait 
 ### The start page with four games
 
 - Four cards, 2 x 2 (`src/heroes3/core/start.cpp`), a plate on each with the game's name and its maps. The pictures are the games' own: HoMM1's `heroes.bmp` (the AGG of the first part has 14 bytes an
-  entry and no offsets), HoMM4's menu picture out of `heroes4.h4r`. HoMM1 (`/heroes1/data/HEROES.AGG`, `/heroes1/maps/*.map`) says that it is not playable yet.
+  entry and no offsets), HoMM4's menu picture out of `heroes4.h4r`. HoMM1: `/heroes1/data/HEROES.AGG`, `/heroes1/maps/*.map`.
 - The finished page is kept in `/pico-heroes/start.page` and read back when nothing has changed (the files' sizes, the numbers of maps, the version): 0.85 s instead of 3.8, 4.7 the first time, when
   HoMM4's picture is looked for among 19000 names. Another look of the page needs another `MAGIC` there.
-- The flash: HoMM3 and the start page at 0, 1 MB; HoMM2 at 0x100000, 3 MB; HoMM4 at 0x400000, 1 MB; HoMM2's sprite store from 0x500000, the clocks in the last sectors. `heroes4_image` is HoMM4 linked
+- The flash: HoMM3 and the start page at 0, 1 MB; HoMM2 at 0x100000, 3 MB; HoMM4 at 0x400000, 1 MB; HoMM1 at 0x500000, 1 MB; HoMM2's sprite store from 0x600000, the clocks in the last sectors. `heroes4_image` is HoMM4 linked
   for that place, `heroes4` still starts by itself, for work on it.
-- Two files a board: `-pico-heroes.uf2` with all, for 16 MB; `-pico-heroes-4mb.uf2` without HoMM4: what it would write behind the end of a chip of 4 MB might land on the first image.
+- Two files a board: `-pico-heroes.uf2` with all, for 16 MB; `-pico-heroes-4mb.uf2` without HoMM4 and HoMM1: what they would write behind the end of a chip of 4 MB might land on the first image.
 - HoMM4 takes the clocks, the brightness, the mouse's speed and the card's sign from the board's settings. The panel's first button, or Esc with no army chosen, asks in the game's own words and leads back.
-  With HoMM4's files only on the card it starts at once: the page has no letters without HoMM2 or HoMM3.
+  With HoMM4's or HoMM1's files only on the card that game starts at once: the page has no letters without HoMM2 or HoMM3. With these two a page of plain text asks (NOT hw-tested).
 - Checks: `h3start` in four sets of games that are there or not, the kept page read back, cut short and with other facts; the HoMM3 suite (one map each, 159 maps, 20 campaigns): 0 wrong but the known row of
   `h3host` on Arrogance; `h4map` over 105 maps in the three ways and the six towns: 0 wrong.
 - SRAM: the fullest image takes 94.0 % on OL, 94.1 on M2, 97.4 on M1, 97.5 on DV, 99.7 on Z0. hw-confirmed 2026-12-26 on DV at 504/126/126: the page with the mouse and the keys, each of HoMM2, HoMM3 and HoMM4 started from it, HoMM4's
-  question answered both ways and the way back. NOT hw-tested: the other boards, a chip of 4 MB, HoMM1's picture on the board (its files are not on that card), HoMM4 alone on the card.
+  question answered both ways and the way back. NOT hw-tested: the other boards, a chip of 4 MB, HoMM4 alone on the card.
 
-Queued by the user: Heroes I (rules and formats: github.com/sonchau-dev/openheroes1, MIT).
+## Heroes I
+
+Our own engine, `src/heroes1`; the formats and some numbers of the rules are learnt from OpenHeroes1 (github.com/sonchau-dev/openheroes1, MIT: its code may be taken with the author named,
+`src/heroes1/LICENSE.openheroes1`). The game's screen is 640 x 480 with one palette of 256 colours: nothing is scaled, nothing is remapped. All a map's sprites are 0.95 MB and stay in PSRAM.
+
+### Stage 1: the files, the map and its picture
+
+- `files.cpp`: HEROES.AGG (its files lie one after another, the list has only sizes), the palette, ICN sprites. Letters and shadows have only a shape: their runs carry no bytes.
+- `map.cpp`: always 72 x 72 cells of 10 bytes, going down first. What is left to chance (towns, monsters, resources, artifacts) is chosen once at the beginning; the notes of the author are found, not read yet.
+- `view.cpp`: the original's order of drawing, any part of the map. Only monsters reach out of their cell. What moves has a new picture every 128 ms, monsters every 256; the water is five colours going round.
+
+### Stage 2: the game's screen and the fourth image
+
+- `show.cpp`: the frame (`bord.bmp`), a window of 448 x 448 on the map, the small map (2 points a cell, flat colours by ground, darker under trees and mountains, towns and mines grey: nobody owns any yet), the six
+  buttons, the day in the status window. The map is drawn in a band of 21 KB in SRAM and copied out; scrolled, what stays is moved.
+- The disk and Esc lead to the start page, the hourglass counts the day; the other buttons and the lists have nothing behind them yet.
+- The image is at 0x500000. `heroes1` starts by itself, for work on it.
+- Checks: `h1map` over 21 maps and 9 of the campaigns, and by pieces; `-walk` compares 400 moves with a screen drawn anew on each; 334 sprite files whole: 0 wrong. A monster under moving water did not
+  let the water move on every other step: found by `-walk`.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26: the start page's card, Claw and Archipelago, the small map, the hourglass, the way back. A map is there after 0.4 s, 7.0 MB of
+  PSRAM are free. Scrolling 1.0 to 1.4 ms a frame, a jump 4, what moves 0.1 to 0.25 a step. NOT hw-tested: the disk by a click, the other boards.
+- SRAM of HoMM1's image: 83 % on OL and M2, 87 on M1 and DV, 89 on Z0; the fullest image of all is still HoMM3's on Z0, 99.7.
+
+Next: heroes and their ways, days and income, the fog, places, towns, battles, magic, the computer's players, campaigns, sound, saved games.

@@ -1,4 +1,4 @@
-# pico-heroes - Heroes of Might and Magic II, III and IV on RP2350 boards
+# pico-heroes - Heroes of Might and Magic I, II, III and IV on RP2350 boards
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # ./build.sh BOARD   (MURR_SDK may point at another murr-sdk)
@@ -80,7 +80,16 @@ endforeach()
 target_link_options(heroes4_image BEFORE PRIVATE "LINKER:-L${CMAKE_CURRENT_LIST_DIR}/src/heroes4/ld")
 pico_add_link_depend(heroes4_image ${CMAKE_CURRENT_LIST_DIR}/src/heroes4/ld/pico_flash_region.ld)
 
-# ---- HoMM2, the second image; the three in one file, and one without HoMM4 for a flash of 4 MB ----
+# ---- heroes1: Heroes I so far, its maps in the game's screen; heroes1_image is the fourth image ----
+file(GLOB H1_APP CONFIGURE_DEPENDS src/heroes1/core/*.cpp src/heroes1/app/*.cpp)
+foreach(t heroes1 heroes1_image)
+    h3_firmware(${t} ${t} ${H1_APP} ${H4_PORT})
+    target_include_directories(${t} PRIVATE src/heroes2/src/port)
+endforeach()
+target_link_options(heroes1_image BEFORE PRIVATE "LINKER:-L${CMAKE_CURRENT_LIST_DIR}/src/heroes1/ld")
+pico_add_link_depend(heroes1_image ${CMAKE_CURRENT_LIST_DIR}/src/heroes1/ld/pico_flash_region.ld)
+
+# ---- HoMM2, the second image; the four in one file, and one without HoMM4 and HoMM1 for a flash of 4 MB ----
 add_subdirectory(src/heroes2 heroes2)
 string(TOLOWER "${FRANK_BOARD}" BL)
 # the firmware's file is named as in the sister projects: m1p2 m2p2 DVp2 PCp2 z0p2
@@ -94,8 +103,8 @@ set(BOTH ${CMAKE_BINARY_DIR}/${TAG}-pico-heroes.uf2)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_custom_command(OUTPUT ${BOTH}
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/tools/uf2join.py ${BOTH}
-        ${CMAKE_BINARY_DIR}/${BL}_heroes3.uf2 ${CMAKE_BINARY_DIR}/heroes2/${BL}_heroes2.uf2 ${CMAKE_BINARY_DIR}/${BL}_heroes4_image.uf2
-    DEPENDS heroes3 heroes2 heroes4_image tools/uf2join.py VERBATIM)
+        ${CMAKE_BINARY_DIR}/${BL}_heroes3.uf2 ${CMAKE_BINARY_DIR}/heroes2/${BL}_heroes2.uf2 ${CMAKE_BINARY_DIR}/${BL}_heroes4_image.uf2 ${CMAKE_BINARY_DIR}/${BL}_heroes1_image.uf2
+    DEPENDS heroes3 heroes2 heroes4_image heroes1_image tools/uf2join.py VERBATIM)
 set(SMALL ${CMAKE_BINARY_DIR}/${TAG}-pico-heroes-4mb.uf2)
 add_custom_command(OUTPUT ${SMALL}
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/tools/uf2join.py ${SMALL}
@@ -103,6 +112,6 @@ add_custom_command(OUTPUT ${SMALL}
     DEPENDS heroes3 heroes2 tools/uf2join.py VERBATIM)
 set(BOTH_ELF ${CMAKE_BINARY_DIR}/${BL}_heroes.elf)   # for the debugger, with HoMM3's symbols
 add_custom_command(OUTPUT ${BOTH_ELF}
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/tools/elfjoin.py ${BOTH_ELF} $<TARGET_FILE:heroes3> $<TARGET_FILE:heroes2> $<TARGET_FILE:heroes4_image>
-    DEPENDS heroes3 heroes2 heroes4_image tools/elfjoin.py VERBATIM)
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_LIST_DIR}/tools/elfjoin.py ${BOTH_ELF} $<TARGET_FILE:heroes3> $<TARGET_FILE:heroes2> $<TARGET_FILE:heroes4_image> $<TARGET_FILE:heroes1_image>
+    DEPENDS heroes3 heroes2 heroes4_image heroes1_image tools/elfjoin.py VERBATIM)
 add_custom_target(heroes ALL DEPENDS ${BOTH} ${SMALL} ${BOTH_ELF})

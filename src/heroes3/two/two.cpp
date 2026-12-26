@@ -28,6 +28,17 @@ void heroes4Start()
     frank_reboot_clean( false );
 }
 
+bool heroes1There()
+{
+    return twoLooksGood( reinterpret_cast<const uint32_t *>( XIP_BASE + HEROES1_AT ) );
+}
+
+void heroes1Start()
+{
+    watchdog_hw->scratch[TWO_SCRATCH] = ONE_GO;
+    frank_reboot_clean( false );
+}
+
 void startPageStart()
 {
     watchdog_hw->scratch[TWO_SCRATCH] = 0;

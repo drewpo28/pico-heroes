@@ -30,3 +30,8 @@ if [ -d src/heroes4/core ]; then
     ls src/heroes4/core/*.cpp | xargs -P "$(nproc)" -I{} sh -c "o=$O/h4-\$(basename {} .cpp).o; [ \$o -nt {} ] && [ \$o -nt src/heroes4/core/h4.h ] && [ \$o -nt $newest ] || $CXX -c {} -o \$o"
     $CXX host/h4map.cpp $O/h4-*.o $all build-host/z/*.o -o build-host/h4map
 fi
+# Heroes I
+if [ -d src/heroes1/core ]; then
+    ls src/heroes1/core/*.cpp | xargs -P "$(nproc)" -I{} sh -c "o=$O/h1-\$(basename {} .cpp).o; [ \$o -nt {} ] && [ \$o -nt src/heroes1/core/h1.h ] && [ \$o -nt $newest ] || $CXX -c {} -o \$o"
+    $CXX host/h1map.cpp $O/h1-*.o $all build-host/z/*.o -o build-host/h1map
+fi

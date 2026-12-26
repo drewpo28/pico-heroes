@@ -3287,7 +3287,9 @@ namespace
         }
     }
 
-    void noFiles()
+    /* there are no letters for the start page; two: Heroes I and IV are there, and a line of this page is chosen */
+    constexpr int LINE_1 = 3, LINE_4 = 5;
+    void noFiles( const bool two )
     {
         static uint8_t rgb[256][3] FRANK_PSRAM_BSS;
         rgb[1][0] = 255;
@@ -3296,10 +3298,17 @@ namespace
         memset( rgb[255], 255, 3 );
         screenClear( 0 );
         screenPalette( rgb );
-        static const char * const text[] = { "HEROES " FW_VERSION " " FW_BOARD, "", nullptr, "", "Copy from the original games:", "", "Heroes II: DATA/HEROES2.AGG",
+        static const char * const text[] = { "HEROES " FW_VERSION " " FW_BOARD, "", nullptr, "", "Copy from the original games:", "", "Heroes I: DATA/HEROES.AGG to /heroes1/data", " MAPS/*.MAP to /heroes1/maps", "", "Heroes II: DATA/HEROES2.AGG",
                                              "  to /heroes2/data", " MAPS/*.* to /heroes2/maps", " and from fheroes2 1.1.18:", "  resurrection.h2d", "  to /heroes2/files/data", "", "Heroes III: Data/H3sprite.lod,", "  Data/H3bitmap.lod to /heroes3/data",
                                              " Maps/*.h3m to /heroes3/maps", "  Data/Heroes3.snd to /heroes3/data", " Mp3/*.mp3 to /heroes3/mp3", "", "Heroes IV: Data/*.h4r to /heroes4/data",
                                              " Maps/*.h4c to /heroes4/maps" };
+        if ( two ) {
+            screenText( 0, 0, "HEROES " FW_VERSION " " FW_BOARD, 1 );
+            screenText( 0, LINE_1, "1  Heroes of Might and Magic I", 255 );
+            screenText( 0, LINE_4, "4  Heroes of Might and Magic IV", 255 );
+            screenText( 0, 8, "The page with pictures needs files of II or III.", 1 );
+            return;
+        }
         int y = 0;
         for ( const char * s : text )
             screenText( 0, y++, s ? s : card ? "no games on the card" : "no card", y <= 1 ? 1 : 255 );
@@ -3322,7 +3331,7 @@ namespace
             files( "/heroes1/maps", ".map", ".map", [&]( const FILINFO &, size_t ) { ++maps1; } );
         if ( four )
             files( "/heroes4/maps", ".h4c", ".h4c", [&]( const FILINFO &, size_t ) { ++maps4; } );
-        printf( "h3: HoMM1 %s; HoMM4 %s, %d maps\n", one ? "there" : "not there", four ? "there" : "not there", maps4 );
+        printf( "h3: HoMM1 %s, %d maps; HoMM4 %s, %d maps\n", one ? "there" : "not there", maps1, four ? "there" : "not there", maps4 );
         printf( "h3: HoMM2 %s, %d maps; HoMM3 %s, %d maps; SRAM free %u KB\n", two ? "there" : "not there", maps2, opened ? "there" : "not there", mapCount,
                 static_cast<unsigned>( frank_sram_free() / 1024 ) );
         const uint64_t t = time_us_64();
@@ -3335,11 +3344,12 @@ namespace
                                                } : static_cast<bool ( * )( void *, uint32_t )>( nullptr ) } );
         f_close( &saving );
         /* the game played last, or one that is there */
-        h3::StartItem item = settings.game >= 2 ? static_cast<h3::StartItem>( h3::START_HEROES1 + settings.game - 1 ) : h3::START_HEROES2;
-        for ( const h3::StartItem i : { h3::START_HEROES2, h3::START_HEROES3, h3::START_HEROES4 } )
+        h3::StartItem item = settings.game >= 1 ? static_cast<h3::StartItem>( h3::START_HEROES1 + settings.game - 1 ) : h3::START_HEROES2;
+        for ( const h3::StartItem i : { h3::START_HEROES2, h3::START_HEROES3, h3::START_HEROES4, h3::START_HEROES1 } )
             if ( !h3::startHas( item ) && h3::startHas( i ) )
                 item = i;
         h3::StartItem above = item; /* of the board's button */
+        bool plainPage = false;
         if ( shown ) {
             screenPalette( black );
             h3::startTouch();
@@ -3363,14 +3373,26 @@ namespace
                 trouble[0] = 0;
             }
         }
-        else if ( four && !two && !opened && heroes4There() ) /* there are no letters for this page, and nothing to choose */
+        else if ( const bool go1 = one && !two && !opened && heroes1There(), go4 = four && !two && !opened && heroes4There(); go1 != go4 ) { /* there are no letters for this page, and nothing to choose */
+            if ( go1 )
+                heroes1Start();
             heroes4Start();
+        }
         else
-            noFiles();
+            noFiles( plainPage = go1 );
 
         uint64_t received = 0;
         for ( ;; ) {
             bool go = false;
+            if ( plainPage ) {
+                screenPointer( true, input.x * 4 / 5, input.y * 4 / 5 );
+                const int line = input.click ? input.y * 4 / 5 / 16 : -1;
+                const auto pressed = []( const uint8_t k ) { return std::find( input.keys, input.keys + input.keyCount, k ) != input.keys + input.keyCount; };
+                if ( line == LINE_1 || pressed( KEY_1 ) )
+                    heroes1Start();
+                if ( line == LINE_4 || pressed( KEY_1 + 3 ) )
+                    heroes4Start();
+            }
             if ( shown && !received )
                 h3::startDraw( h3screen, item );
             menuPump();
@@ -3424,11 +3446,9 @@ namespace
             h3::startDraw( h3screen, item );
             if ( item == h3::START_BOARD )
                 boardDialog();
-            else if ( item == h3::START_HEROES1 )
-                menuAsk( "", "Heroes I is not playable yet." );
             else if ( !h3::startHas( item ) ) {
                 char s[160];
-                snprintf( s, sizeof s, "%s of the original game is not on the card, or cannot be read.", item == h3::START_HEROES2 ? AGG : item == h3::START_HEROES4 ? H4R : there( SPRITES ) ? PICTURES : SPRITES );
+                snprintf( s, sizeof s, "%s of the original game is not on the card, or cannot be read.", item == h3::START_HEROES2 ? AGG : item == h3::START_HEROES4 ? H4R : item == h3::START_HEROES1 ? AGG1 : there( SPRITES ) ? PICTURES : SPRITES );
                 menuAsk( "", s );
             }
             else if ( item == h3::START_HEROES2 ) {
@@ -3445,14 +3465,17 @@ namespace
                 notice( "Loading Heroes II..." );
                 heroes2Start();
             }
-            else if ( item == h3::START_HEROES4 ) {
-                if ( !heroes4There() ) {
-                    menuAsk( "", h2flashSize() < 16u << 20 ? "Heroes IV needs a board with 16 MB of flash." : "This firmware is without it: put the whole pico-heroes.uf2 on the board, not the one for 4 MB." );
+            else if ( item == h3::START_HEROES4 || item == h3::START_HEROES1 ) {
+                const bool one = item == h3::START_HEROES1;
+                if ( one ? !heroes1There() : !heroes4There() ) {
+                    menuAsk( "", h2flashSize() < 16u << 20 ? ( one ? "Heroes I needs a board with 16 MB of flash." : "Heroes IV needs a board with 16 MB of flash." ) : "This firmware is without it: put the whole pico-heroes.uf2 on the board, not the one for 4 MB." );
                     continue;
                 }
-                settings.game = 4;
+                settings.game = one ? 1 : 4;
                 settingsSave();
-                notice( "Loading Heroes IV..." );
+                notice( one ? "Loading Heroes I..." : "Loading Heroes IV..." );
+                if ( one )
+                    heroes1Start();
                 heroes4Start();
             }
             else {

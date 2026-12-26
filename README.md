@@ -1,6 +1,6 @@
 # pico-heroes
 
-Heroes of Might and Magic II, III and the beginnings of IV in one firmware for RP2350 boards with 8 MB of PSRAM, a microSD card
+Heroes of Might and Magic II, III and the beginnings of I and IV in one firmware for RP2350 boards with 8 MB of PSRAM, a microSD card
 and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start screen asks which one to play.
 
 - **Heroes III** is an engine of our own: scenarios, campaigns, random maps, the tutorial; against the computer or
@@ -8,12 +8,12 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, the
   towns' screens. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
-- **Heroes I** has its place on the start screen and is not playable yet.
+- **Heroes I**, our own engine as well, has only begun: its maps in the game's own screen, nobody walks there yet. It needs 16 MB of flash too.
 
 Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
-[Heroes III and IV](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
+[Heroes I, III and IV](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
 
-**The original games' files are needed** (tried with GOG's editions: Heroes III Complete, Heroes II Gold, Heroes IV Complete). They are not in this
+**The original games' files are needed** (tried with GOG's editions: Heroes III Complete, Heroes II Gold, Heroes IV Complete; Heroes I from its CD of 1995). They are not in this
 repository and must not be added to it. [Which ones, and where they go](#files-on-the-sd-card).
 
 ## Boards and firmware
@@ -31,7 +31,7 @@ The games were played on `DV`; for the other boards the firmware is built.
 To put it on a board: hold BOOTSEL while it is plugged in and copy the `.uf2` to the drive that appears, or `./flash.sh DV`.
 
 The module on the board may have 4 MB of flash or 16. For **16 MB** take the file in the table. For **4 MB** take the one beside it that ends in
-`-4mb.uf2`: it is the same without Heroes IV, which has no room there. With 16 MB Heroes II also keeps its unpacked pictures in the flash, so it waits
+`-4mb.uf2`: it is the same without Heroes I and IV, which have no room there. With 16 MB Heroes II also keeps its unpacked pictures in the flash, so it waits
 for the card less, and the clocks chosen in the board's settings are kept.
 
 The USB port takes a mouse and a keyboard (a hub too).
@@ -42,6 +42,9 @@ The card is FAT32 or exFAT. Each game needs only its own files; the others are t
 small letters in names are the same. Leave some 200 MB free: each game makes a swap file of 96 MB on the card.
 
 ```
+/heroes1/
+    data/                 HEROES.AGG
+    maps/                 *.MAP
 /heroes2/
     data/                 HEROES2.AGG, HEROES2X.AGG
     maps/                 *.MP2, *.MX2, *.H2C, *.HXC
@@ -55,6 +58,13 @@ small letters in names are the same. Leave some 200 MB free: each game makes a s
     data/                 *.h4r
     maps/                 *.h4c
 ```
+
+### Heroes I
+
+| | From the game's folder | To the card | |
+|---|---|---|---|
+| **needed** | `DATA/HEROES.AGG` (20 MB) | `/heroes1/data/` | pictures, texts |
+| **needed** | `MAPS/*.MAP` (1.3 MB) | `/heroes1/maps/` | the maps |
 
 ### Heroes II
 
@@ -150,11 +160,16 @@ The first map of the card is opened. A click chooses an army, another shows its 
 town in the panel goes to it, one more into it, Esc comes back. The panel's top button, or Esc with no army chosen, asks and leads back to the start screen.
 `N` and `P` are the next map and the one before, Tab shows the map on the whole screen, `V` lifts the fog.
 
+## Heroes I, as far as it is
+
+The first map of the card is opened. The mouse at the sides or the arrows scroll it, a click on the small map goes there; the hourglass is the next day.
+`N` and `P` are the next map and the one before; the disk or Esc leads back to the start screen.
+
 ## Build
 
 ```
 git submodule update --init
-./build.sh DV            # both games, starts at 252 MHz, flash and PSRAM at 63
+./build.sh DV            # all the games, starts at 252 MHz, flash and PSRAM at 63
 ./build.sh DV -fast      # starts at the board's 504 MHz
 ./build.sh DV test       # the test -> build-dv/dv_heroes3-test.uf2
 ./build.sh all           # every board
@@ -169,18 +184,19 @@ The console is on the debug UART of `DV` and `OL`; the others have none, its pin
 The version is `PORT_VERSION` in `CMakeLists.txt`, Heroes II's in `src/heroes2/CMakeLists.txt`.
 
 In VS Code the default build task (Ctrl+Shift+B, or F7 if bound to
-`workbench.action.tasks.build`) asks for the board and builds both games; the "Flash both games"
-task puts both on the board through a CMSIS-DAP probe. F5 flashes the chosen ELF and debugs it
-(Cortex-Debug): `<board>_heroes.elf` is both games with HoMM3's symbols. To debug HoMM2 flash that
+`workbench.action.tasks.build`) asks for the board and builds the games; the "Flash both games"
+task puts them all on the board through a CMSIS-DAP probe. F5 flashes the chosen ELF and debugs it
+(Cortex-Debug): `<board>_heroes.elf` is all of them with HoMM3's symbols. To debug HoMM2 flash that
 once, then take `<board>_heroes2.elf` and choose HoMM2 on the start screen.
 
 ## Sources
 
 - `src/heroes3/core`: Heroes III, portable: the formats (LOD, DEF, PCX, FNT, H3M), the palette, the sprite swap and cache, the rules, the screens.
 - `src/heroes3/app`: the firmware with the start screen and Heroes III. `src/heroes3/board`: the core's platform on the board.
-  `src/heroes3/two`: the jump to Heroes II. `src/heroes3/test`: the test firmware.
+  `src/heroes3/two`: the jump to the other games. `src/heroes3/test`: the test firmware.
 - `src/heroes2`: Heroes II: the engine (`fheroes2/`) and the port (`src/port/`).
-- `host/`: the core of Heroes III and its tests on the PC. `tools/`: flashing, files to the card, tables.
+- `src/heroes1`, `src/heroes4`: Heroes I and IV, each with a portable `core` and an `app`.
+- `host/`: the cores and their tests on the PC. `tools/`: flashing, files to the card, tables.
 
 ## The test
 
@@ -224,9 +240,11 @@ the overview of the kingdom, quest log, puzzle, thieves' guild: `build-host/h3re
 several persons at one board: `build-host/h3seats DATA-DIR MAPS-DIR FILE.h3m OUT-DIR [DAYS [PERSONS]]`;
 the campaigns' screens: `build-host/h3camp DATA-DIR OUT-DIR`, and one campaign (0..19) from its beginning to its end, films too: `build-host/h3camp DATA-DIR OUT-DIR NUMBER [WAY]`;
 sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`;
-random maps: `build-host/h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]`, each with a picture from above.
+random maps: `build-host/h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]`, each with a picture from above;
+Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen.
 
 ## Licence
 
 GPL-2.0-or-later ([LICENSE](LICENSE)). murr-sdk is MIT, zlib has its own.
+What the files of Heroes I mean and some numbers of its rules come from [OpenHeroes1](https://github.com/sonchau-dev/openheroes1), MIT (`src/heroes1/LICENSE.openheroes1`).
 Heroes of Might and Magic is a trademark of Ubisoft; this project has nothing to do with them.

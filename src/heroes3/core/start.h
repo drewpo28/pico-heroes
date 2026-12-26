@@ -11,7 +11,7 @@ namespace h3
 {
     enum StartItem
     {
-        START_HEROES1, /* its pictures are here, the game is not yet */
+        START_HEROES1,
         START_HEROES2,
         START_HEROES3,
         START_HEROES4,
