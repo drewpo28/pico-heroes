@@ -12,6 +12,15 @@
 
 namespace h3
 {
+    bool ( *makeRoom )( int step );
+    void * roomAlloc( const size_t n )
+    {
+        void * p = bigAlloc( n );
+        for ( int step = 0; !p && makeRoom && makeRoom( step ); ++step )
+            p = bigAlloc( n );
+        return p;
+    }
+
     Stats stats;
     const char * lastError = "";
 
@@ -131,7 +140,7 @@ namespace h3
         }
         const Entry & e = _dir[i];
         constexpr uint32_t WINDOW = 32768, STATE = 12288; /* zlib's; its state is in the fast memory, but for the time of a reading */
-        uint8_t * const block = static_cast<uint8_t *>( bigAlloc( 2 * PIECE + WINDOW + STATE ) );
+        uint8_t * const block = static_cast<uint8_t *>( roomAlloc( 2 * PIECE + WINDOW + STATE ) );
         if ( !block ) {
             lastError = "no memory";
             return false;
@@ -226,7 +235,7 @@ namespace h3
         }
         const Entry & e = _dir[i];
         const uint32_t stored = e.packed ? e.packed : e.size;
-        uint8_t * in = static_cast<uint8_t *>( bigAlloc( stored ) );
+        uint8_t * in = static_cast<uint8_t *>( roomAlloc( stored ) );
         if ( !in ) {
             lastError = "no memory";
             return nullptr;
@@ -239,7 +248,7 @@ namespace h3
         size = e.size;
         if ( ok && !e.packed )
             return in;
-        uint8_t * out = ok ? static_cast<uint8_t *>( bigAlloc( e.size ) ) : nullptr;
+        uint8_t * out = ok ? static_cast<uint8_t *>( roomAlloc( e.size ) ) : nullptr;
         if ( !out )
             lastError = ok ? "no memory" : "card read failed";
         else if ( !inflateAll( in, stored, out, e.size, false ) ) {

@@ -67,7 +67,7 @@ int main( int argc, char ** argv )
     }
     printf( "%zu heads of %zu maps, %zu bytes each\n", heads.size(), files.size(), sizeof heads[0] );
 
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     h3::Archives a;
     if ( !a.open( argv[1] ) || !h3::swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures ) || !h3::paint::skinLoad( &a.pictures, "", &a.sprites ) )
         return printf( "%s\n", h3::lastError ), 1;

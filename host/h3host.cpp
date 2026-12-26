@@ -253,7 +253,7 @@ int main( int argc, char ** argv )
     if ( argc < 4 )
         return printf( "h3host DATA-DIR MAP OUT-DIR\n" ), 1;
     const std::string to = where = argv[3];
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     h3::Archives a;
     if ( !a.open( argv[1] ) || !h3::swapOpen( ( to + "/swap.bin" ).c_str(), a.sprites ) || !h3::textLoad( a.pictures ) )
         return printf( "%s\n", h3::lastError ), 1;

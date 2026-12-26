@@ -243,6 +243,8 @@ namespace h3
             if ( f.cached )
                 return cache + f.cached - 1 + sizeof( Slot );
             const uint32_t n = ( f.bytes + sizeof( Slot ) + 7 ) & ~7u;
+            if ( !cache && makeRoom ) /* a loading took it, and nobody has given it back */
+                makeRoom( -1 );
             if ( !cache || n > cacheBytes )
                 return nullptr;
             const uint64_t t = nowUs();
@@ -498,10 +500,10 @@ namespace h3
             p += 16 + n * 17;
         }
         const uint32_t bytes = static_cast<uint32_t>( sizeof( Record ) + frames * sizeof( Frame ) + blocks * sizeof( Group ) );
-        Record * s = ok ? static_cast<Record *>( bigAlloc( bytes ) ) : nullptr;
+        Record * s = ok ? static_cast<Record *>( roomAlloc( bytes ) ) : nullptr;
         /* the packed form is never longer than this; the most of what one frame of the game needs */
         constexpr uint32_t ROOM = 512 * 1024;
-        uint8_t * out = s ? static_cast<uint8_t *>( bigAlloc( ROOM ) ) : nullptr;
+        uint8_t * out = s ? static_cast<uint8_t *>( roomAlloc( ROOM ) ) : nullptr;
         if ( !out ) {
             lastError = ok ? "no memory" : "bad DEF";
             bigFree( s );
@@ -522,7 +524,7 @@ namespace h3
         static uint8_t row[MAX_W] H3_COLD;
         static uint8_t packed[MAX_W * 2 + 2] H3_COLD;
         uint32_t fill = 0;
-        uint32_t * from = static_cast<uint32_t *>( bigAlloc( ( frames + 1 ) * sizeof( uint32_t ) ) ); /* frames used twice are packed once */
+        uint32_t * from = static_cast<uint32_t *>( roomAlloc( ( frames + 1 ) * sizeof( uint32_t ) ) ); /* frames used twice are packed once */
         ok = from != nullptr;
         const auto flush = [&]() {
             const uint64_t t = nowUs();
@@ -655,8 +657,8 @@ namespace h3
         if ( !w.at && !pack( lod, name, w ) )
             return nullptr;
         const uint32_t extra = w.bytes - sizeof( Record ), bytes = static_cast<uint32_t>( sizeof( Sprite ) + extra );
-        Record * r = static_cast<Record *>( bigAlloc( w.bytes ) );
-        Sprite * s = static_cast<Sprite *>( bigAlloc( bytes ) );
+        Record * r = static_cast<Record *>( roomAlloc( w.bytes ) );
+        Sprite * s = static_cast<Sprite *>( roomAlloc( bytes ) );
         const uint64_t t = nowUs();
         bool ok = r && s;
         if ( !ok )
@@ -824,7 +826,7 @@ namespace h3
         holes = withHoles;
         size = got = 0;
         if ( !lod.pour( name, this, []( void * const to, const uint8_t * p, const uint32_t n ) { return static_cast<Image *>( to )->piece( p, n ); } ) || got != size ) {
-            if ( size && got != size )
+            if ( raw && got != size ) /* else it is said already: there was no memory for it */
                 lastError = "bad PCX";
             drop();
             return false;
@@ -857,7 +859,7 @@ namespace h3
             deep = le32( p ) != all;
             size = deep ? all * 3 : all + 768;
             got = 0;
-            raw = w > 0 && h > 0 && w <= 4096 && h <= 4096 ? static_cast<uint8_t *>( bigAlloc( deep ? all * 2 : size ) ) : nullptr;
+            raw = w > 0 && h > 0 && w <= 4096 && h <= 4096 ? static_cast<uint8_t *>( roomAlloc( deep ? all * 2 : size ) ) : nullptr;
             if ( !raw ) {
                 lastError = "no memory for a picture";
                 return false;

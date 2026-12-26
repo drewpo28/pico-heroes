@@ -86,7 +86,7 @@ int main( int argc, char ** argv )
     }
 
     /* as on the board: 8 MB less what the firmware has for itself */
-    memoryLimit = 8 * 1024 * 1024 - 256 * 1024;
+    memoryBoard();
     static uint8_t screen[h4::SHOW_W * h4::SHOW_H], again[sizeof screen];
     static uint16_t canvas[h4::CANVAS];
     int wrong = 0;

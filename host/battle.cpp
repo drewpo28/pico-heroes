@@ -14,6 +14,7 @@
 #include "../src/heroes3/core/book.h"
 #include "../src/heroes3/core/fight.h"
 #include "../src/heroes3/core/scene.h"
+#include "../src/heroes3/core/towns.h"
 #include "hold.h"
 #include "platform.h"
 #include "wild.h"
@@ -1296,7 +1297,7 @@ namespace
     /* ---- the map's part ---- */
     void onMap( const Archives & a, const char * file )
     {
-        int fought[3] = {}, guards = 0, towns = 0, forts = 0;
+        int fought[3] = {}, guards = 0, towns = 0, forts = 0, razed = 0, left = 0;
         for ( int round = 0; round < 6; ++round ) {
             if ( !screenLoad( a, ADVENTURE, file, true ) || !worldPlays() )
                 return check( false, "the map is loaded again", round );
@@ -1323,7 +1324,9 @@ namespace
                 for ( const Force & f : b->army[1] )
                     if ( f.who != NOBODY )
                         sum += f.many, check( f.many > 0, "an empty stack" );
-                check( town || sum == ( t.amount & ~SAME_AMOUNT ), "how many attack", sum, t.amount );
+                const int kind = map().kind[t.kind].id;
+                const bool gate = kind == 33 || kind == 219; /* a garrison: its guards are kept elsewhere, and it stays */
+                check( town || gate || kind == 34 || kind == 79 || sum == ( t.amount & ~SAME_AMOUNT ), "how many attack", sum, kind );
                 forts += b->siege.fort != 0;
                 check( town ? b->siege.type < 9 && b->siege.fort < 4 && b->siege.built < 40 : !b->siege.fort, "the walls", b->siege.fort, b->siege.built );
                 check( b->ground < 8 && b->name[0], "where it is", b->ground );
@@ -1339,9 +1342,30 @@ namespace
                 static Force mine[ARMY];
                 memcpy( mine, b->army[0], sizeof mine );
                 ++fought[how];
+                int which = -1, own = -1; /* a town taken loses its capitol, if its new master has one */
+                for ( int i = 0; town && i < worldTowns(); ++i )
+                    if ( worldTown( i ).thing == thing )
+                        which = i;
+                    else if ( worldTown( i ).owner == w.player )
+                        own = i;
+                const uint64_t halls = 7ull << TOWN_HALL;
+                const bool two = own >= 0 && luck & 1;
+                if ( town ) {
+                    for ( int i = 0; i < worldTowns(); ++i )
+                        if ( worldTown( i ).owner == w.player )
+                            const_cast<Town &>( worldTown( i ) ).has &= ~( 1ull << CAPITOL );
+                    const_cast<Town &>( worldTown( which ) ).has |= halls;
+                    if ( two )
+                        const_cast<Town &>( worldTown( own ) ).has |= halls;
+                }
                 worldFought( how, how == BATTLE_WON ? mine : none, how == BATTLE_WON ? none : half, how == BATTLE_WON ? 40 : 0 );
                 if ( how == BATTLE_WON ) {
-                    check( town ? map().thing[thing].owner == w.player : map().thing[thing].z == NOWHERE, "the beaten ones are gone" );
+                    if ( town ) {
+                        check( ( worldTown( which ).has & halls ) == ( two ? halls & ~( 1ull << CAPITOL ) : halls ), "the capitol of a town that was taken", which, two );
+                        check( !two || worldTown( own ).has >> CAPITOL & 1, "his own capitol stays", own );
+                        ++( two ? razed : left );
+                    }
+                    check( town || gate ? map().thing[thing].owner == w.player : map().thing[thing].z == NOWHERE, "the beaten ones are gone", kind );
                     check( w.heroes == heroes && w.hero().id == id && w.hero().experience >= 40, "the winner" );
                 }
                 else {
@@ -1354,13 +1378,13 @@ namespace
                     int left = 0;
                     for ( const Force & f : half )
                         left += f.who == NOBODY ? 0 : f.many;
-                    check( town || ( map().thing[thing].amount & ~SAME_AMOUNT ) == std::max( left, 1 ), "those who are left", left );
+                    check( gate || kind == 79 || town || ( map().thing[thing].amount & ~SAME_AMOUNT ) == std::max( left, 1 ), "those who are left", left );
                     check( w.now == MOST_HEROES || w.hero().z != NOWHERE, "the next hero", w.now );
                     same( "the map without the hero", step, round );
                 }
             }
         }
-        printf( "on the map: %d battles with creatures, %d for towns (%d with walls); won %d, lost %d, fled %d\n", guards, towns, forts, fought[0], fought[1], fought[2] );
+        printf( "on the map: %d battles with creatures, %d for towns (%d with walls; the capitol went %d times, stayed %d); won %d, lost %d, fled %d\n", guards, towns, forts, razed, left, fought[0], fought[1], fought[2] );
         check( fought[0] + fought[1] + fought[2], "battles" );
     }
 }

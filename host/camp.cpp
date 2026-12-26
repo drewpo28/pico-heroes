@@ -501,7 +501,7 @@ int main( int argc, char ** argv )
         return printf( "h3camp DATA-DIR OUT-DIR [NUMBER [WAY]]\n" ), 1;
     data = argv[1];
     where = argv[2];
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     const std::string swap = where + "/swap" + ( argc > 3 ? std::string( argv[3] ) + ( argc > 4 ? argv[4] : "" ) : "" ) + ".bin";
     if ( !a.open( argv[1] ) || !swapOpen( swap.c_str(), a.sprites ) || !textLoad( a.pictures ) || !paint::skinLoad( &a.pictures, "", &a.sprites ) )
         return printf( "%s\n", lastError ), 1;

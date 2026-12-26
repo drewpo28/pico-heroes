@@ -542,6 +542,15 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       where they go, in 8 bytes that lay idle, so the saved games are the same; `host/ways.h` tests it in `h3rivals` and `h3seats`).
       "No memory" at the guild was told of again, 2026-12-26 (the board, the build and the map not known; not seen on the PC: 0 of 24 large maps, English and Russian files). The guild asks for 1150 KB
       now instead of 1900: its scrolls are read before the large picture, and a picture gets its colours in its own place (`Image::remap`, for all windows). NOT hw-tested.
+      Seen at last on very large maps (drew, 2026-12-26): "bad PCX" at the guild (in truth no memory: the text was wrong), "no memory" at a town entered for the first time, and windows without
+      their sprites and with a smearing pointer: the sprites' cache had been lent to a loading and there was no room to give it back. The PC tests had not seen it, for they had 8128 KB without holes; the board's
+      heap is 7512 KB, 432 of them the sound's. Now they have just that, with the board's own allocator (`memoryBoard()` in `host/platform.cpp`; `H3_LESS=700` takes so many KB more). A sprite new
+      to the swap file takes up to 2 MB for a moment, so a town and the kingdom read the sprites first; a town gives back what is not seen of it (hall, fort, windows: 1.4 MB) when the memory is
+      short and reads it again when it is wanted; any loading without room takes the texts, that, and the cache, one after another (`roomAlloc`), and the cache is made again before the next sprite
+      is drawn. `h3room` (new): days of the computers, then all nine towns, new and known to the swap file, their guilds, and hero, book, kingdom, thieves, level, question over them; 0 wrong on all 19 XL
+      maps, on Myth and Legend also with 700 KB less. hw-confirmed 2026-12-27 (DV, 504/126/126 MHz): Myth and Legend, Pandora's Box, Viking We Shall Go: all nine kinds of town with their guilds, seven of
+      them new to the swap file (6 to 9 s, later 2.4), the Academy's message and the level after it in a Dungeon, a battle, the others' turn; 2.2 MB left in a town.
+      A town taken loses its capitol if its new master has one already, as in the original (until now only the building of a second one was forbidden): `h3battle` with -1, `h3rivals` on all maps. NOT hw-tested.
       Found then: the second click of a double one on a town worked inside it and opened the guild; what is pressed
       while the game is busy for more than 0.15 s is dropped now (`inputPoll`): hw-confirmed 2026-12-25 (DV, by the user).
       Without `resurrection.h2d` (fheroes2's own file) HoMM2 ended at once without a word: the start screen now tells which file is missing and where to take it, and so does the page shown without any game. NOT hw-tested.

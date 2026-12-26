@@ -187,7 +187,7 @@ int main( int argc, char ** argv )
         return printf( "h3cheats DATA-DIR MAP OUT-DIR\n" ), 1;
     where = argv[3];
     file = argv[2];
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     static Archives archives;
     a = &archives;
     if ( !archives.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), archives.sprites ) || !textLoad( archives.pictures ) || !screenLoad( archives, ADVENTURE, file, true )

@@ -693,12 +693,7 @@ namespace h3
         t.armed = NO_ACT;
         lastError = nullptr;
         gather();
-        bool ok = paletteBegin() && t.back.load( a.pictures, "ovcast.pcx" ) && t.bar.load( a.pictures, "kresbar.pcx" ) && t.status.load( a.pictures, "kstatbar.pcx" );
-        for ( int i = 0; i < t.heroCount && ok; ++i ) {
-            char name[16];
-            portraitName( world().list[t.hero[i]].portrait(), name, sizeof name, true );
-            t.face[t.hero[i]].load( a.pictures, name );
-        }
+        bool ok = paletteBegin(); /* the sprites first: one that is new to the swap file takes much for a moment */
         const struct
         {
             Sprite ** to;
@@ -710,6 +705,12 @@ namespace h3
         for ( const auto & l : list )
             ok = ok && ( *l.to = spriteLoad( a.sprites, l.name ) );
         ok = ok && dollLoad( a ) && ( t.arts = spriteLoad( a.sprites, "artifact.def" ) ) && spriteLoad( a.sprites, "cradvntr.def" ) && swapSync();
+        ok = ok && t.back.load( a.pictures, "ovcast.pcx" ) && t.bar.load( a.pictures, "kresbar.pcx" ) && t.status.load( a.pictures, "kstatbar.pcx" );
+        for ( int i = 0; i < t.heroCount && ok; ++i ) {
+            char name[16];
+            portraitName( world().list[t.hero[i]].portrait(), name, sizeof name, true );
+            t.face[t.hero[i]].load( a.pictures, name );
+        }
         if ( ok )
             inksCount();
         if ( paletteCounting() )

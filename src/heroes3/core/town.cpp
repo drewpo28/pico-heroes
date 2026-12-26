@@ -107,6 +107,7 @@ namespace h3
 
             View view;
             Window window;
+            const Image * coming; /* is loaded for a window that is not there yet: it is not to be given back */
             uint32_t ms;
             int x, y;
             Act armed;
@@ -316,11 +317,66 @@ namespace h3
                 touch( SMITH_X, SMITH_Y, SMITH_W + 8, SMITH_H + 8 );
         }
         void light( int i );
+
+        /* the pictures that are not on the street: they are counted for the palette when the town is loaded, and may be
+         * given back till they are looked at, when the memory is short */
+        void need( Image & to, const char * name )
+        {
+            if ( to.px )
+                return;
+            const Image * const was = t.coming;
+            t.coming = &to;
+            const uint32_t cache = cacheSize();
+            char s[24];
+            snprintf( s, sizeof s, "%s.pcx", name );
+            if ( !to.load( t.a->pictures, s ) && cacheSize( 0 ) )
+                to.load( t.a->pictures, s );
+            to.remap();
+            if ( !cacheSize() )
+                cacheGive( cache );
+            t.coming = was;
+        }
+        void needView( const View v )
+        {
+            if ( v == HALL )
+                need( t.hall, t.facts->hall );
+            else if ( v == YARD ) {
+                need( t.yard, "tpcastl7" );
+                need( t.stats, "tpcainfo" );
+                need( t.card, t.facts->creatures );
+            }
+        }
+        void needWindow( const Window w )
+        {
+            if ( w == BUILD )
+                need( t.build, "tpubuild" );
+            else if ( w == HIRE ) {
+                need( t.hire, "tprcrt" );
+                need( t.card, t.facts->creatures );
+            }
+        }
+        void spareSome()
+        {
+            if ( !t.open || paletteCounting() )
+                return;
+            const struct
+            {
+                Image & i;
+                bool seen;
+            } all[] = { { t.hall, t.view == HALL },     { t.yard, t.view == YARD }, { t.stats, t.view == YARD }, { t.card, t.view == YARD || t.window == HIRE },
+                        { t.build, t.window == BUILD }, { t.hire, t.window == HIRE }, { t.inn, t.window != NONE }, { t.shop, t.window != NONE },
+                        { t.smith, t.window != NONE } };
+            for ( const auto & a : all )
+                if ( !a.seen && &a.i != t.coming )
+                    a.i.drop();
+        }
+
         void openWindow( const Window w )
         {
             light( -1 );
             touchWindow();
             t.window = w;
+            needWindow( w );
             t.armed = NO_ACT;
             t.dragging = false;
             touchWindow();
@@ -330,6 +386,7 @@ namespace h3
             light( -1 );
             t.window = NONE;
             t.view = v;
+            needView( v );
             t.armed = NO_ACT;
             t.from = t.row = -1;
             t.half = false;
@@ -402,11 +459,13 @@ namespace h3
             for ( Image * other : { &t.inn, &t.shop, &t.smith } ) /* one at a time */
                 other->drop();
             const uint32_t cache = cacheSize();
+            t.coming = &to;
             if ( !to.load( t.a->pictures, name, holes ) && cacheSize( 0 ) )
                 to.load( t.a->pictures, name, holes );
             to.remap();
             if ( !cacheSize() )
                 cacheGive( cache );
+            t.coming = nullptr;
             return to.px;
         }
 
@@ -1671,16 +1730,9 @@ namespace h3
                 snprintf( name, sizeof name, "%s.pcx", file );
                 return to.load( pic, name );
             };
-            if ( !image( t.back, t.facts->back ) || !image( t.panel, "townscrn" ) || !image( t.hall, t.facts->hall ) || !image( t.yard, "tpcastl7" )
-                 || !image( t.build, "tpubuild" ) || !image( t.hire, "tprcrt" ) )
-                return false;
-            image( t.bar, "aresbar" );
-            image( t.barHigh, "kresbar" );
-            image( t.card, t.facts->creatures );
-            image( t.stats, "tpcainfo" );
-            loadFaces();
             static const int lines[SHOP_TEXTS] = { 158, 159, 161, 162, 163, 164, 165, 169, 271 };
             worldLine( pic, lines, SHOP_TEXTS, t.shopText[0], sizeof t.shopText[0] );
+            /* the sprites first: one that is new to the swap file takes two megabytes for a moment */
             for ( int i = 0; i < places(); ++i ) {
                 snprintf( name, sizeof name, "%s.def", placeAt( i ).def );
                 t.place[i] = spriteLoad( spr, name );
@@ -1705,7 +1757,17 @@ namespace h3
                 if ( !( *l.to = spriteLoad( spr, name ) ) )
                     return false;
             }
-            return t.icons != nullptr && spriteLoad( spr, "cradvntr.def" ) != nullptr;
+            if ( !t.icons || !spriteLoad( spr, "cradvntr.def" ) )
+                return false;
+            if ( !image( t.back, t.facts->back ) || !image( t.panel, "townscrn" ) || !image( t.hall, t.facts->hall ) || !image( t.yard, "tpcastl7" )
+                 || !image( t.build, "tpubuild" ) || !image( t.hire, "tprcrt" ) )
+                return false;
+            image( t.bar, "aresbar" );
+            image( t.barHigh, "kresbar" );
+            image( t.card, t.facts->creatures );
+            image( t.stats, "tpcainfo" );
+            loadFaces();
+            return true;
         }
 
         Image * const images[] = { &t.back, &t.panel, &t.bar, &t.barHigh, &t.hall, &t.yard, &t.build, &t.hire, &t.card, &t.stats, &t.inn, &t.shop, &t.smith, &t.forge, &t.edge,
@@ -1747,6 +1809,11 @@ namespace h3
         for ( Image * i : images )
             i->remap();
         cacheGive( 3072 * 1024 );
+        if ( cacheSize() < 1024 * 1024 ) { /* a very large map: the pages of its street are worth more than what is behind it */
+            spareSome();
+            cacheGive( 3072 * 1024 );
+        }
+        sceneSpare( spareSome );
         findSeen();
         int own[48];
         const int n = mine( own, 48 );
@@ -1762,6 +1829,7 @@ namespace h3
         if ( !t.open )
             return;
         sceneCover( nullptr );
+        sceneSpare( nullptr );
         for ( Image * i : images )
             i->drop();
         cacheSize( 0 ); /* the town's is another size */

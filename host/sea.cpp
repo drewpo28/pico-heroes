@@ -879,7 +879,7 @@ int main( int argc, char ** argv )
     if ( argc < 4 )
         return printf( "h3sea DATA-DIR MAP OUT-DIR\n" ), 1;
     where = argv[3];
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     static Archives a;
     files = &a;
     if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !screenLoad( a, ADVENTURE, argv[2], true )

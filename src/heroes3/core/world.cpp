@@ -2427,6 +2427,12 @@ namespace h3
         {
             sceneThing( town[n].thing );
             m->thing[town[n].thing].owner = town[n].owner = w->player;
+            for ( int i = 0; i < towns; ++i ) /* one capitol a player: the town taken is left with its city hall */
+                if ( i != n && town[i].owner == w->player && town[i].has & town[n].has & bit( CAPITOL ) ) {
+                    town[n].has &= ~( bit( CAPITOL ) | bit( HALL_EXTRA + 2 ) );
+                    face( town[n] );
+                    break;
+                }
             entered = n;
             teach();
             lookAround();

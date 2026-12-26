@@ -66,6 +66,9 @@ namespace h3
     Under sceneOver( Cover draw, int x, int y, int w, int h );
     void sceneBack( const Under & was );
     void sceneUnder( const Band & b, Cover under = nullptr ); /* what is seen around the window; under: not the map but that */
+    /* what a screen can do without while another window is over it, and loads again by itself: it is asked for it when the
+     * memory is short. nullptr: nothing */
+    void sceneSpare( void ( *drop )() );
     /* before a window is loaded: the cache stays if there is so much memory without it; what is to be given to cacheGive() */
     uint32_t cacheLend( uint32_t need );
     void cacheGive( uint32_t bytes ); /* cacheSize() of so much or less, as the memory allows */

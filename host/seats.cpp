@@ -566,7 +566,7 @@ int main( int argc, char ** argv )
     where = argv[4];
     file = std::string( argv[2] ) + "/" + argv[3];
     const int days = argc > 5 ? atoi( argv[5] ) : 14, persons = argc > 6 ? atoi( argv[6] ) : 3;
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !mapHead( file.c_str(), head ) || !mapSeats( file.c_str(), seats ) )
         return printf( "%s\n", lastError ), 1;
     snprintf( head.file, sizeof head.file, "%s", argv[3] );

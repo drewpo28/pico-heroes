@@ -57,7 +57,7 @@ int main( int argc, char ** argv )
     if ( argc < 3 )
         return printf( "h3scores DATA-DIR OUT-DIR\n" ), 1;
     where = argv[2];
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     Archives a;
     if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !paint::skinLoad( &a.pictures, "", &a.sprites ) )
         return printf( "%s\n", lastError ), 1;

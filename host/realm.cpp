@@ -336,7 +336,7 @@ int main( int argc, char ** argv )
     if ( argc < 4 )
         return printf( "h3realm DATA-DIR MAP OUT-DIR\n" ), 1;
     where = argv[3];
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     static Archives files;
     a = &files;
     worldRivals( true );

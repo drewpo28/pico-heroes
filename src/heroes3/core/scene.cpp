@@ -1119,8 +1119,13 @@ namespace h3
         touchAll();
     }
 
+    static uint32_t taken; /* the cache's size when a loading took it, till it is given again */
+    static bool giveWay( int step );
+
     bool screenLoad( const Archives & a, const Screen s, const char * mapFile, const bool withMix )
     {
+        makeRoom = giveWay;
+        taken = 0;
         screenDrop();
         if ( !paletteBegin() )
             return false;
@@ -1260,23 +1265,63 @@ namespace h3
         viewSet( x + ( rest( h.x + DX[h.dir], 0 ) - x ) * h.done / 32, y + ( rest( h.y + DY[h.dir], 1 ) - y ) * h.done / 32, h.z );
     }
 
+    static void ( *spare )();
+    static bool giveWay( const int step )
+    {
+        if ( step < 0 ) {
+            if ( taken )
+                cacheGive( taken );
+        }
+        else if ( !step )
+            wordsDrop();
+        else if ( step == 1 && spare )
+            spare();
+        else if ( step <= 2 && cacheSize() ) {
+            taken = cacheSize();
+            cacheSize( 0 );
+        }
+        else
+            return step < 2;
+        return true;
+    }
+    void sceneSpare( void ( *const drop )() )
+    {
+        spare = drop;
+    }
+
     /* as much as there is, up to what is wanted; a megabyte is left for the windows */
     void cacheGive( uint32_t bytes )
     {
+        makeRoom = giveWay;
         if ( cacheSize() && cacheSize() >= bytes )
             return; /* it was not taken */
+        cacheSize( 0 ); /* a small one would only stand in the middle of the room for a large one */
         void * room = bigAlloc( 1024 * 1024 );
+        if ( !room || !cacheSize( bytes ) ) { /* the texts may lie in the middle of it; they are read again when they are wanted */
+            bigFree( room );
+            wordsDrop();
+            room = bigAlloc( 1024 * 1024 );
+        }
         while ( bytes > 512 * 1024 && !cacheSize( bytes ) )
             bytes -= 256 * 1024;
         bigFree( room );
-        if ( !cacheSize() )
-            cacheSize( 512 * 1024 );
+        for ( uint32_t least = 512 * 1024; !cacheSize() && least >= 128 * 1024; least -= 128 * 1024 )
+            cacheSize( least ); /* nothing is drawn without any */
+        taken = cacheSize() ? 0 : bytes; /* else once more before the next picture */
     }
 
     uint32_t cacheLend( const uint32_t need )
     {
-        const uint32_t bytes = cacheSize();
-        void * const room = bigAlloc( need );
+        const uint32_t bytes = cacheSize() ? cacheSize() : taken;
+        void * room = bigAlloc( need );
+        if ( !room ) {
+            wordsDrop();
+            room = bigAlloc( need );
+        }
+        if ( !room && spare ) {
+            spare();
+            room = bigAlloc( need );
+        }
         bigFree( room );
         if ( !room )
             cacheSize( 0 );

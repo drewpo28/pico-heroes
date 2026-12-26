@@ -104,7 +104,7 @@ namespace
         check( guildDone(), "the guild's button" );
         printf( "%s: guild %d, %d spells, palette %.1f dB, memory %zu KB at most\n", t.name, worldGuild( t ), says, palettePsnr(), peak / 1024 );
         guildClose();
-        check( wordless() == memory, "the guild's memory", int( memoryNow - memory ) );
+        check( wordless() <= memory, "the guild's memory", int( memoryNow - memory ) );
     }
 
     void pages( const Archives & a, const std::string & name )
@@ -176,7 +176,7 @@ int main( int argc, char ** argv )
     if ( argc < 4 )
         return printf( "h3magic DATA-DIR MAP OUT-DIR\n" ), 1;
     where = argv[3];
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     Archives a;
     if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures )
          || !screenLoad( a, ADVENTURE, argv[2], true ) || !cacheSize( 2048 * 1024 ) )

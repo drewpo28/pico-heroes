@@ -151,6 +151,10 @@ namespace h3
     int spritesMark();   /* a screen over this one: what is loaded from now on is its own */
     void spritesRelease( int mark ); /* and leaves; empties the cache */
     bool cacheSize( uint32_t bytes ); /* empties it; 0 gives the memory back */
+    /* bigAlloc() for what is loaded: when there is no room, makeRoom gives back one thing after another that can be had again
+     * (step 0, 1, ...; false: that was all; -1: a sprite is to be drawn and the cache is gone, it is made again). Not from within a drawing of a sprite */
+    void * roomAlloc( size_t n );
+    extern bool ( *makeRoom )( int step );
     uint32_t cacheSize();
     Sprite * spriteLoad( const Lod & lod, const char * name ); /* once a name; nullptr if there is none */
     void spritesRemap(); /* after paletteEnd(); those since the mark */

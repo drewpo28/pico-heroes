@@ -3,6 +3,10 @@
 #include "../src/heroes3/core/h3.h"
 extern size_t memoryNow, memoryPeak, memoryLimit;
 
+/* from here on the memory is the board's: so much, with its allocator, which leaves holes */
+void memoryBoard();
+size_t memoryBlock(); /* the largest piece there is now */
+
 /* the memory without the game's texts, which stay once they were asked for */
 size_t wordless();
 

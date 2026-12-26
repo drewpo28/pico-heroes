@@ -194,7 +194,7 @@ namespace h3
     bool paletteBegin()
     {
         if ( !counts )
-            counts = static_cast<uint32_t *>( bigAlloc( CELLS * sizeof( uint32_t ) ) );
+            counts = static_cast<uint32_t *>( roomAlloc( CELLS * sizeof( uint32_t ) ) );
         if ( !counts ) {
             lastError = "no memory for the palette";
             return false;
@@ -232,7 +232,7 @@ namespace h3
 
     void * paletteKeep()
     {
-        uint8_t * p = static_cast<uint8_t *>( bigAlloc( sizeof palette + sizeof shade + sizeof blendTo ) );
+        uint8_t * p = static_cast<uint8_t *>( roomAlloc( sizeof palette + sizeof shade + sizeof blendTo ) );
         if ( p ) {
             memcpy( p, palette, sizeof palette );
             memcpy( p + sizeof palette, shade, sizeof shade );

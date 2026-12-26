@@ -69,7 +69,7 @@ int hold( const h3::Archives & a, uint8_t ( &out )[N], const std::string & name,
         show();
         if ( memcmp( before.data(), out, N ) )
             wrong( "it leaves something behind", t, x, y ), where( before.data() );
-        if ( h3::spriteCount() != sprites || ( h3::cacheSize() == cache && memoryNow != memory ) || h3::cacheSize() + 512 * 1024 < cache )
+        if ( h3::spriteCount() != sprites || ( h3::cacheSize() == cache && memoryNow > memory ) || h3::cacheSize() + 512 * 1024 < cache )
             wrong( "it keeps memory", t, x, y ), printf( "  sprites %d %d, memory %zu %zu, cache %u %u\n", sprites, h3::spriteCount(), memory, memoryNow, cache, h3::cacheSize() );
     }
     printf( "the right button on %s: %d windows of %d\n", name.c_str(), shown, tries );
@@ -96,7 +96,7 @@ inline int divides( const h3::Archives & a, bool & ok )
     h3::splitKey( roll( 5 ) ? '\r' : 27 );
     ok = ok && h3::splitDone();
     h3::splitClose();
-    if ( wordless() - h3::cacheSize() != memory )
+    if ( wordless() - h3::cacheSize() > memory ) /* less: a town gave away what is not seen */
         printf( "  the window for a stack: %d bytes of memory, cache %u KB\n", static_cast<int>( wordless() - h3::cacheSize() - memory ), h3::cacheSize() / 1024 ), ok = false;
     return 1;
 }
@@ -148,7 +148,7 @@ int asks( const h3::Archives & a, uint8_t ( &out )[N], const std::string & name,
     show();
     if ( memcmp( before.data(), out, N ) )
         wrong( "it leaves something behind" );
-    if ( wordless() - h3::cacheSize() != memory )
+    if ( wordless() - h3::cacheSize() > memory ) /* less: a town gave away what is not seen */
         wrong( "it keeps memory" );
     return bad;
 }

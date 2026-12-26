@@ -294,7 +294,7 @@ namespace
             int choice;
             check( levelDone( choice ), "it is done", choice );
             levelClose();
-            check( wordless() == memory && cacheSize() == cache, "the memory after a level", int( memoryNow - memory ), int( cacheSize() - cache ) );
+            check( wordless() - cacheSize() <= memory - cache && cacheSize() + 512 * 1024 >= cache, "the memory after a level", int( memoryNow - memory ), int( cacheSize() - cache ) );
             show();
             check( !memcmp( street, out, sizeof out ), "the town after a level", time );
             worldRose( choice );
@@ -423,7 +423,7 @@ namespace
                 }
                 stallClose();
                 check( w.now == chosen, "the chosen hero stays", w.now, chosen );
-                check( wordless() - cacheSize() == memory - cache, "the window's memory", int( memoryNow - memory ) / 1024 );
+                check( wordless() - cacheSize() <= memory - cache, "the window's memory", int( memoryNow - memory ) / 1024 );
                 if ( s.kind == STALL_BONES ) {
                     check( soldiers() == had, "as many skeletons", soldiers(), had );
                     int bones = 0;
@@ -588,8 +588,8 @@ namespace
                     bad += hold( a, out, name, 12, [&]( const int x, const int y, h3::Tip & t ) { return heroTip( x, y, t ); }, [] { show(); }, []( const std::string & s ) { save( s ); } );
                 const uint32_t with = cacheSize();
                 close();
-                const uint32_t less = cache - cacheSize(); /* near the board's end a step of it may not come back */
-                check( less <= 256 * 1024 && wordless() + less == memory, "the memory after it", int( memoryNow - memory ), int( cacheSize() - cache ) );
+                const uint32_t less = cache - cacheSize(); /* near the board's end a step of it may not come back; and the town gives its unseen pictures away */
+                check( ( cacheSize() >= cache || less <= 512 * 1024 ) && wordless() - cacheSize() <= memory - cache, "the memory after it", int( memoryNow - memory ), int( cacheSize() - cache ) );
                 check( !memcmp( colours, palette, sizeof colours ), "the colours after it", row );
                 show();
                 check( !memcmp( street, out, sizeof out ), "the town after it", row );
@@ -716,7 +716,7 @@ int main( int argc, char ** argv )
     if ( argc < 4 )
         return printf( "h3town DATA-DIR MAP OUT-DIR [gifts]\n" ), 1;
     where = argv[3];
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     h3::Archives a;
     const bool gifts = argc > 4; /* anything: only the presents, for they want other players */
     h3::worldRivals( gifts );

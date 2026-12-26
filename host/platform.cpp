@@ -15,6 +15,49 @@
 
 size_t memoryNow, memoryPeak, memoryLimit = SIZE_MAX;
 
+/* the board's heap: its allocator, over as much as the board has behind .psram_bss */
+extern "C" {
+void * create_mspace_with_base( void * base, size_t capacity, int locked );
+void * mspace_malloc( void * space, size_t bytes );
+void mspace_free( void * space, void * p );
+}
+namespace
+{
+    constexpr size_t HEAP = 7512 * 1024; /* the boot log's "heap: ... PSRAM 0/7512 KB" */
+    constexpr size_t SOUND = 432 * 1024; /* what soundOpen() keeps there: the store, the music's ring, the list */
+    void * heap;
+    uint8_t * heapAt;
+}
+
+void memoryBoard()
+{
+    if ( const char * const kb = getenv( "H3_PLAIN" ) ) { /* the PC's own allocator, for the sanitizers: only so much of it */
+        memoryLimit = strtoul( kb, nullptr, 10 ) * 1024;
+        return;
+    }
+    const char * const less = getenv( "H3_LESS" ); /* so many KB are taken: what does it do then? */
+    heapAt = static_cast<uint8_t *>( malloc( HEAP ) );
+    heap = create_mspace_with_base( heapAt, HEAP, 0 );
+    const size_t other = SOUND + ( less ? strtoul( less, nullptr, 10 ) * 1024 : 0 );
+    mspace_malloc( heap, other );
+    memoryLimit = HEAP - other;
+}
+
+size_t memoryBlock()
+{
+    if ( !heap )
+        return SIZE_MAX;
+    size_t lo = 0, hi = HEAP;
+    while ( hi - lo > 1024 ) {
+        const size_t mid = ( lo + hi ) / 2;
+        void * const p = mspace_malloc( heap, mid );
+        if ( p )
+            mspace_free( heap, p );
+        ( p ? lo : hi ) = mid;
+    }
+    return lo;
+}
+
 namespace h3
 {
     struct File
@@ -71,7 +114,9 @@ namespace h3
     {
         if ( memoryNow + n + 16 > memoryLimit )
             return nullptr;
-        size_t * p = static_cast<size_t *>( malloc( n + 16 ) );
+        size_t * p = static_cast<size_t *>( heap ? mspace_malloc( heap, n + 16 ) : malloc( n + 16 ) );
+        if ( !p )
+            return nullptr;
         *p = n + 16;
         memoryNow += n + 16;
         if ( memoryNow > memoryPeak )
@@ -89,7 +134,10 @@ namespace h3
             return;
         size_t * q = static_cast<size_t *>( p ) - 2;
         memoryNow -= *q;
-        free( q );
+        if ( heap && reinterpret_cast<uint8_t *>( q ) >= heapAt && reinterpret_cast<uint8_t *>( q ) < heapAt + HEAP )
+            mspace_free( heap, q );
+        else
+            free( q );
     }
     uint64_t nowUs()
     {

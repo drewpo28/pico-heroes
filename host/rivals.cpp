@@ -14,6 +14,7 @@
 #include "../src/heroes3/core/battle.h"
 #include "../src/heroes3/core/save.h"
 #include "../src/heroes3/core/scene.h"
+#include "../src/heroes3/core/towns.h"
 #include "platform.h"
 #include "ways.h"
 #include "zlib.h"
@@ -208,6 +209,16 @@ namespace
             if ( t.z != NOWHERE && ( m.kind[t.kind].id == 34 || m.kind[t.kind].id == 70 ) )
                 check( t.owner != world().player, "the person's heroes are themselves again", i );
         }
+        static int most[8]; /* capitols a player: one, or what the map gave him */
+        int capitols[8] = {};
+        for ( int i = 0; i < worldTowns(); ++i )
+            if ( worldTown( i ).owner < 8 )
+                capitols[worldTown( i ).owner] += worldTown( i ).has >> CAPITOL & 1;
+        for ( int p = 0; p < 8; ++p ) {
+            if ( !world().day )
+                most[p] = std::max( 1, capitols[p] );
+            check( capitols[p] <= most[p], "capitols", p, capitols[p] );
+        }
         for ( int i = 0; i < worldTowns(); ++i ) {
             const Town & t = worldTown( i );
             check( t.owner == m.thing[t.thing].owner, "a town's owner", t.owner, m.thing[t.thing].owner );
@@ -356,7 +367,7 @@ int main( int argc, char ** argv )
     strong = getenv( "H3_STRONG" );
     const int days = argc > 5 ? atoi( argv[5] ) : 28;
     const std::string file = std::string( argv[2] ) + "/" + argv[3];
-    memoryLimit = 8 * 1024 * 1024 - 64 * 1024;
+    memoryBoard();
     static Archives a;
     if ( !a.open( argv[1] ) || !swapOpen( ( where + "/swap.bin" ).c_str(), a.sprites ) || !textLoad( a.pictures ) || !mapHead( file.c_str(), head ) )
         return printf( "%s\n", lastError ), 1;

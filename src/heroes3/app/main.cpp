@@ -437,7 +437,8 @@ namespace
         }
         const uint64_t from = time_us_64();
         const bool ok = h3::townOpen( archives, number );
-        printf( "h3: the town %s: %lu ms, cache %lu KB%s%s\n", t.name, static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), h3::cacheSize() / 1024,
+        printf( "h3: the town %s: %lu ms, cache %lu KB, memory left %lu KB%s%s\n", t.name, static_cast<uint32_t>( ( time_us_64() - from ) / 1000 ), h3::cacheSize() / 1024,
+                static_cast<uint32_t>( frank_psram_free() / 1024 ),
                 ok ? "" : ", ", ok ? "" : h3::lastError );
         if ( ok ) {
             been = static_cast<uint16_t>( been | 1 << t.type );

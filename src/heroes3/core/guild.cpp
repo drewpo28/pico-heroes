@@ -79,7 +79,7 @@ namespace h3
         /* the town's picture, by its type */
         static const char * const views[9] = { "cs", "rm", "tw", "in", "nc", "dn", "st", "fr", "el" };
         t = {};
-        t.cache = cacheLend( 1536 * 1024 );
+        t.cache = cacheLend( 2304 * 1024 ); /* the large picture is a megabyte till it has the palette's colours */
         t.palette = paletteKeep();
         if ( !t.palette ) {
             cacheGive( t.cache );
