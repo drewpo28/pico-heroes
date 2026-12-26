@@ -25,7 +25,10 @@ namespace h3
 
     namespace
     {
-        File files[7] FRANK_PSRAM_BSS; /* the archives and the swap, a film, the sounds, the music */
+        #ifndef H3_FILES
+#define H3_FILES 7 /* the archives and the swap, a film, the sounds, the music */
+#endif
+        File files[H3_FILES] FRANK_PSRAM_BSS;
         constexpr uint32_t SWAP_BYTES = 96u << 20; /* all of the archive packed is 86 MB */
 
         /* A sprite starts and ends anywhere: read as it lies it is up to three commands to the

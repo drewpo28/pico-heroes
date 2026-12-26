@@ -13,30 +13,32 @@
 
 namespace h4
 {
-    struct View::Model
+    struct View::Near /* an object in the part looked at */
     {
-        bool read, ok, lies;
-        uint8_t fps, frames;
-        int16_t x0, y0, x1, y1; /* with the shadow */
-        int16_t ix0, ix1;
-        int16_t first, columns;
-        int16_t * deep;
+        int16_t x, y; /* where its picture's 0, 0 is in the map's */
+        uint16_t thing, frame;
+        Head * head;
+        Box box() const
+        {
+            return Box{ head->x0, head->y0, head->x1, head->y1 }.moved( x, y );
+        }
     };
-    struct View::Piece /* 32 columns of an object, or all of one that lies */
+    struct View::Piece /* columns of it that are equally deep; from == to: it lies */
     {
-        uint16_t thing;
-        int16_t column, depth;
+        uint16_t near_;
+        int16_t from, to, depth; /* in 32 pixels */
     };
-    struct View::Kept
+    struct View::Slot /* a ground */
     {
-        uint32_t hash, size, used;
+        uint32_t hash, used;
         uint8_t * data;
-        uint32_t * table; /* of a ground: where its 100 tiles are, then its colours */
     };
 
     namespace
     {
-        constexpr int KEPT = 400, PIECES = 3000, SETS = 20, SIDE = 10, UNKNOWN = -32768, FAR = 460;
+        constexpr int NEARS = 1400, PIECES = 3500, SETS = 20, SIDE = 10, SLOTS = 40;
+        uint16_t flat_[2][64 * 32]; /* fast memory: the rhombus, column by column */
+        uint8_t ends[64 * 31];
 
         /* names of the sets of masks by their numbers in the maps */
         const char * const MASKS[SETS] = { "water_to_land 1", "water_to_land 1", "water_to_land 2", "water_to_land 2", "water_to_land 3", "land_to_water 1", "land_to_water 1",
@@ -61,40 +63,15 @@ namespace h4
             h = ( h ^ h >> 12 ) * 0x297A2D39u;
             return h ^ h >> 15;
         }
-        uint16_t lit( const uint16_t p, const int light ) /* 16: as it is */
-        {
-            const int r = ( p >> 11 ) * light >> 4, g = ( p >> 5 & 63 ) * light >> 4, b = ( p & 31 ) * light >> 4;
-            return static_cast<uint16_t>( std::min( r, 31 ) << 11 | std::min( g, 63 ) << 5 | std::min( b, 31 ) );
-        }
     }
 
-    bool View::open( const Store & s, const Map & m, const uint32_t cacheBytes )
+    bool View::masksRead()
     {
-        close();
-        _store = &s;
-        _map = &m;
-        _room = cacheBytes;
-        _model = static_cast<Model *>( bigAlloc( m.models * sizeof( Model ) + 1 ) );
-        _piece = static_cast<Piece *>( bigAlloc( PIECES * sizeof( Piece ) ) );
-        _kept = static_cast<Kept *>( bigAlloc( KEPT * sizeof( Kept ) ) );
-        _high = static_cast<int16_t *>( bigAlloc( m.things * sizeof( int16_t ) + 1 ) );
-        _light = static_cast<uint16_t *>( bigAlloc( 256 * sizeof( uint16_t ) ) );
-        _tile = static_cast<uint16_t *>( bigAlloc( 2 * 64 * 32 * sizeof( uint16_t ) ) );
         uint32_t size = 0;
-        if ( _model && _piece && _kept && _high && _light && _tile ) {
-            memset( _model, 0, m.models * sizeof( Model ) );
-            memset( _kept, 0, KEPT * sizeof( Kept ) );
-            std::fill( _high, _high + m.things, static_cast<int16_t>( UNKNOWN ) );
-            _masks = s.load( "transition.transitions", size );
-        }
-        else
-            lastError = "no memory for the picture of the map";
-        if ( !_masks ) {
-            close();
+        _masks = _pack->store().load( "transition.transitions", size );
+        if ( !_masks )
             return false;
-        }
-        /* the masks by set and number: 1 or 4 bits for each pixel of the rhombus */
-        uint32_t count = 0;
+        /* by set and number: 1 or 4 bits for each pixel of the rhombus */
         for ( int turn = 0; turn < 2; ++turn ) {
             uint32_t n = 0;
             for ( int i = 0; i < SETS; ++i ) {
@@ -112,18 +89,51 @@ namespace h4
                 }
                 if ( !b.ok ) {
                     lastError = "the masks of the ground are broken";
-                    close();
                     return false;
                 }
             }
             for ( int i = SETS; i <= 32; ++i )
                 _maskFirst[i] = static_cast<uint16_t>( n );
-            count = n;
-            if ( !turn && !( _maskAt = static_cast<uint32_t *>( bigAlloc( count * 4 + 4 ) ) ) ) {
+            if ( !turn && !( _maskAt = static_cast<uint32_t *>( bigAlloc( n * 4 + 4 ) ) ) ) {
                 lastError = "no memory for the masks";
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bool View::open( Pack & p, const Map & m, const uint32_t groundBytes, const uint32_t ringBytes, const Told told )
+    {
+        close();
+        _pack = &p;
+        _map = &m;
+        _head = static_cast<Head **>( bigAlloc( m.models * sizeof( Head * ) + 1 ) );
+        _high = static_cast<int16_t *>( bigAlloc( m.things * sizeof( int16_t ) + 1 ) );
+        _near = static_cast<Near *>( bigAlloc( NEARS * sizeof( Near ) ) );
+        _piece = static_cast<Piece *>( bigAlloc( PIECES * sizeof( Piece ) ) );
+        _slot = static_cast<Slot *>( bigAlloc( SLOTS * sizeof( Slot ) ) );
+        if ( _head )
+            memset( _head, 0, m.models * sizeof( Head * ) );
+        if ( _slot )
+            memset( _slot, 0, SLOTS * sizeof( Slot ) );
+        if ( !_head || !_high || !_near || !_piece || !_slot ) {
+            lastError = "no memory for the picture of the map";
+            close();
+            return false;
+        }
+        for ( uint32_t i = 0; i < m.models; ++i ) {
+            _head[i] = p.object( m.model[i] );
+            if ( _head[i] )
+                headBytes += _head[i]->bytes;
+            else if ( !strncmp( lastError, "no ", 3 ) || !strncmp( lastError, "the card", 8 ) || !strncmp( lastError, "card", 4 ) ) {
                 close();
                 return false;
             }
+            else
+                ++missing; /* there is no such picture: the game would not start, here it is not seen */
+            if ( told )
+                told( i + 1, m.models );
+            h3::alive();
         }
         /* how light an edge is by the difference of its ends */
         for ( int i = 0; i < 256; ++i ) {
@@ -134,124 +144,149 @@ namespace h4
             a -= PI / 2;
             _light[i] = static_cast<uint16_t>( 0x1555 + ( a > 0 ? a * 0xD556 / ( PI / 2 ) : 0 ) );
         }
-        _top = 0;
         for ( int l = 0; l < m.levels; ++l )
             for ( int r = 0; r <= m.size; ++r )
                 for ( int k = 0; k <= m.size + 1; ++k )
                     _top = std::max( _top, m.height( r, k, l ) );
+        for ( uint32_t i = 0; i < m.things; ++i ) {
+            const Thing & t = m.thing[i];
+            const Head * const h = t.kind == ARMY ? nullptr : _head[t.model];
+            _high[i] = static_cast<int16_t>( h ? standsAt( t, *h ) : 0 );
+        }
+        if ( !masksRead() || !p.sync() || !wake( groundBytes, ringBytes ) ) {
+            const char * const why = lastError;
+            close();
+            lastError = why;
+            return false;
+        }
         return true;
+    }
+
+    bool View::wake( const uint32_t groundBytes, const uint32_t ringBytes )
+    {
+        rest();
+        const bool ring = _ring.open( ringBytes );
+        const int most = std::min<int>( SLOTS, static_cast<int>( groundBytes / Pack::GROUND ) );
+        while ( _slots < most && ( _slot[_slots].data = static_cast<uint8_t *>( bigAlloc( Pack::GROUND ) ) ) )
+            ++_slots;
+        if ( _slots < most && _slots ) { /* something is left for the others */
+            bigFree( _slot[--_slots].data );
+            _slot[_slots].data = nullptr;
+        }
+        if ( _slots < 4 || !ring ) {
+            lastError = "no memory for the pictures of the map";
+            rest();
+            return false;
+        }
+        return true;
+    }
+    void View::rest()
+    {
+        _ring.close();
+        for ( int i = 0; _slot && i < SLOTS; ++i ) {
+            bigFree( _slot[i].data );
+            _slot[i] = {};
+        }
+        _slots = 0;
     }
 
     void View::close()
     {
-        for ( int i = 0; _kept && i < KEPT; ++i ) {
-            bigFree( _kept[i].data );
-            bigFree( _kept[i].table );
-        }
-        for ( uint32_t i = 0; _model && i < _map->models; ++i )
-            bigFree( _model[i].deep );
-        for ( void * p : { static_cast<void *>( _model ), static_cast<void *>( _piece ), static_cast<void *>( _kept ), static_cast<void *>( _high ), static_cast<void *>( _light ), static_cast<void *>( _tile ),
-                           static_cast<void *>( _masks ), static_cast<void *>( _maskAt ) } )
+        rest();
+        for ( uint32_t i = 0; _head && i < _map->models; ++i )
+            bigFree( _head[i] );
+        for ( void * p : { static_cast<void *>( _head ), static_cast<void *>( _high ), static_cast<void *>( _near ), static_cast<void *>( _piece ), static_cast<void *>( _slot ), static_cast<void *>( _masks ),
+                           static_cast<void *>( _maskAt ) } )
             bigFree( p );
         *this = {};
     }
 
-    const uint8_t * View::get( const uint32_t hash, uint32_t & size )
+    namespace
     {
-        Kept *free = nullptr, *oldest = nullptr;
-        for ( Kept * k = _kept; k < _kept + KEPT; ++k ) {
-            if ( k->data && k->hash == hash ) {
-                k->used = ++_clock;
-                size = k->size;
-                return k->data;
-            }
-            if ( !k->data )
-                free = k;
+        void nameOf( char ( &name )[64], const int what, const bool road, const int texture )
+        {
+            const int g = what & 31;
+            if ( road )
+                snprintf( name, sizeof name, "terrain.road.%s.%d", ROADS[g & 3], texture );
+            else if ( g < 9 )
+                snprintf( name, sizeof name, "terrain.%s.%d.%d", PLAIN[g], ( what >> 5 ) + 1, texture );
+            else if ( g >= MAGIC && g <= MAGIC_ORDER )
+                snprintf( name, sizeof name, "terrain.%s", SPECIAL[g - 9] );
+            else
+                snprintf( name, sizeof name, "terrain.%s.%d", SPECIAL[g - 9], texture );
         }
-        const Store::Entry * const e = _store->find( hash );
-        if ( !e )
-            return nullptr;
-        const uint32_t need = e->size & 0xFFFFFFF;
-        const auto drop = [&] {
-            oldest = nullptr;
-            for ( Kept * k = _kept; k < _kept + KEPT; ++k )
-                if ( k->data && ( !oldest || k->used < oldest->used ) )
-                    oldest = k;
-            if ( !oldest )
-                return false;
-            bigFree( oldest->data );
-            bigFree( oldest->table );
-            _used -= oldest->size;
-            *oldest = {};
-            free = oldest;
-            return true;
-        };
-        while ( ( !free || _used + need > _room ) && drop() )
-            ;
-        uint8_t * data = nullptr;
-        while ( !( data = _store->load( *e, size ) ) && drop() )
-            ;
-        if ( !data )
-            return nullptr;
-        ++loads;
-        loadedBytes += size;
-        _used += size;
-        *free = { hash, size, ++_clock, data, nullptr };
-        return data;
-    }
-
-    const uint32_t * View::tableOf( const uint8_t * const data ) const
-    {
-        for ( const Kept * k = _kept; k < _kept + KEPT; ++k )
-            if ( k->data == data )
-                return k->table;
-        return nullptr;
     }
 
     /* the ground's or the road's picture: 10 x 10 tiles that fit together */
     const uint8_t * View::ground( const int what, const bool road, const int texture )
     {
+        const uint32_t key = static_cast<uint32_t>( what | road << 8 | texture << 9 | 1 << 12 );
+        Slot * oldest = _slot;
+        for ( Slot * k = _slot; k < _slot + _slots; ++k ) {
+            if ( k->hash == key ) {
+                k->used = ++_clock;
+                return k->data;
+            }
+            if ( k->used < oldest->used )
+                oldest = k;
+        }
         char name[64];
-        const int g = what & 31;
-        if ( road )
-            snprintf( name, sizeof name, "terrain.road.%s.%d.h4d", ROADS[g & 3], texture );
-        else if ( g < 9 )
-            snprintf( name, sizeof name, "terrain.%s.%d.%d.h4d", PLAIN[g], ( what >> 5 ) + 1, texture );
-        else if ( g >= MAGIC && g <= MAGIC_ORDER )
-            snprintf( name, sizeof name, "terrain.%s.h4d", SPECIAL[g - 9] );
-        else
-            snprintf( name, sizeof name, "terrain.%s.%d.h4d", SPECIAL[g - 9], texture );
-        uint32_t size;
-        const uint8_t * const data = get( Store::hash( name, static_cast<uint32_t>( strlen( name ) ) ), size );
-        if ( !data ) {
+        nameOf( name, what, road, texture );
+        uint32_t at;
+        const uint32_t n = _pack->ground( name, at ) ? _pack->groundBytes( at ) : 0;
+        oldest->hash = 0;
+        if ( !n || n > Pack::GROUND || !_pack->read( at, oldest->data, n ) ) {
             ++missing;
             return nullptr;
         }
-        Kept * k = _kept;
-        while ( k->data != data )
-            ++k;
-        if ( k->table )
-            return data;
-        k->table = static_cast<uint32_t *>( bigAlloc( SIDE * SIDE * 4 + 512 ) );
-        Bytes b( data, size );
-        for ( int i = 0; i < SIDE * SIDE && k->table; ++i ) {
-            k->table[i] = static_cast<uint32_t>( b.p - data );
-            b.take( b.u32() );
-            b.take( 256 );
+        ++loads;
+        loadedBytes += n;
+        oldest->hash = key;
+        oldest->used = ++_clock;
+        return oldest->data;
+    }
+
+    void View::count() const
+    {
+        const auto tint = []( const Tint & t, const uint32_t times, const int light ) {
+            for ( int i = 0; i < 16; ++i )
+                if ( t.weight[i] ) {
+                    const uint16_t c = lit( t.colour[i], light );
+                    h3::paletteCount( ( c >> 11 ) << 3, ( c >> 5 & 63 ) << 2, ( c & 31 ) << 3, t.weight[i] * times );
+                }
+        };
+        const Map & m = *_map;
+        uint32_t used[128] = {};
+        for ( int l = 0; l < m.levels; ++l )
+            for ( int r = 0; r < m.size; ++r )
+                for ( int c = 0; c < m.size; ++c )
+                    if ( const Cell * const k = m.cell( r, c, l ) )
+                        if ( !( k->over >> 2 & 3 ) || k->over >> 4 )
+                            ++used[k->over & 3 ? 64 + ( k->over & 3 ) : k->ground & 63];
+        for ( int i = 0; i < 128; ++i )
+            if ( used[i] ) {
+                char name[64];
+                nameOf( name, i & 63, i > 63, 1 );
+                uint32_t at;
+                Tint t;
+                if ( !_pack->ground( name, at ) || !_pack->read( at, &t, sizeof t ) )
+                    continue;
+                /* a texture's count is of 100 cells, by sixteens */
+                tint( t, used[i] / 100 + 1, 16 );
+                tint( t, used[i] / 400 + 1, 11 );
+                tint( t, used[i] / 400 + 1, 20 );
+            }
+        uint16_t * const times = static_cast<uint16_t *>( bigAlloc( m.models * 2 + 2 ) );
+        if ( times ) {
+            memset( times, 0, m.models * 2 );
+            for ( uint32_t i = 0; i < m.things; ++i )
+                if ( m.thing[i].kind != ARMY )
+                    ++times[m.thing[i].model];
+            for ( uint32_t i = 0; i < m.models; ++i )
+                if ( _head[i] )
+                    tint( _head[i]->tint, times[i], 16 );
         }
-        const uint32_t colours = b.u32();
-        const uint8_t * const c = b.take( colours * 3 );
-        if ( !k->table || !c || colours > 256 ) {
-            ++missing;
-            bigFree( k->table );
-            k->table = nullptr;
-            return nullptr;
-        }
-        uint16_t * const colour = reinterpret_cast<uint16_t *>( k->table + SIDE * SIDE );
-        memset( colour, 0, 512 );
-        for ( uint32_t i = 0; i < colours; ++i )
-            colour[i] = static_cast<uint16_t>( ( c[i * 3 + 2] >> 3 ) << 11 | ( c[i * 3 + 1] >> 2 ) << 5 | c[i * 3] >> 3 );
-        return data;
+        bigFree( times );
     }
 
     const uint8_t * View::mask( const Reach & e ) const
@@ -262,7 +297,7 @@ namespace h4
 
     /* A cell of a ground into the rhombus. Pictures of 10 x 10 cells lie over the map in steps of 4, each moved a little and with
      * ragged edges, in an order that chance gives: so nothing is seen to repeat. */
-    void View::texture( uint16_t * const to, const int what, const bool road, const int row, const int column, const int level, const uint8_t * const mask )
+    void View::texture( uint16_t * const to, const int what, const bool road, const int row, const int column, const uint8_t * const mask )
     {
         struct Patch
         {
@@ -271,7 +306,7 @@ namespace h4
         } patch[9];
         int n = 0;
         const int g = what & 31;
-        const uint32_t seed = _map->seed + level * 977 + ( road ? 64 : 0 ) + what;
+        const uint32_t seed = _map->seed + _level * 977 + ( road ? 64 : 0 ) + what;
         if ( !road && g >= MAGIC && g <= MAGIC_ORDER )
             patch[n++] = { 0, ( row & 3 ) + 3, ( column & 3 ) + 3, 1 };
         else {
@@ -293,11 +328,10 @@ namespace h4
         const int bits = mask && *mask == 4 ? 4 : 1;
         for ( int i = first; i < n; ++i ) {
             const uint8_t * const data = ground( what, road, patch[i].number );
-            const uint32_t * const table = data ? tableOf( data ) : nullptr;
-            if ( !table )
+            if ( !data )
                 continue;
-            const uint16_t * const colour = reinterpret_cast<const uint16_t *>( table + SIDE * SIDE );
-            const uint8_t * const tile = data + table[patch[i].column * SIDE + patch[i].row];
+            const uint16_t * const colour = reinterpret_cast<const uint16_t *>( data + sizeof( Tint ) );
+            const uint8_t * const tile = data + reinterpret_cast<const uint32_t *>( data + sizeof( Tint ) + 512 )[patch[i].column * SIDE + patch[i].row];
             const uint32_t bytes = whole( tile );
             const uint8_t * seen = mask ? mask + 1 : nullptr;
             for ( int x = 0; x < 64; ++x ) {
@@ -336,34 +370,34 @@ namespace h4
         return ( edge( column - 1, column ) + edge( column, column + 1 ) ) / 2;
     }
 
-    void View::tile( const Canvas & c, const Box & clip, const int row, const int column, const int level, const int x, const int y )
+    void View::tile( const Canvas & c, const int row, const int column, const int x, const int y )
     {
         const Map & m = *_map;
+        const int level = _level;
         const Cell & cell = *m.cell( row, column, level );
         const int road = cell.over & 3;
         const bool rock = cell.over >> 2 & 3 && !( cell.over >> 4 ); /* solid: black, but it hides what is behind it */
         ++tiles;
         const Reach * const reach = m.reach + cell.first;
-        uint16_t *const flat = _tile, *const way = _tile + 64 * 32;
+        uint16_t *const flat = flat_[0], *const way = flat_[1];
         if ( !rock && ( !road || cell.roads ) ) {
-            texture( flat, cell.ground, false, row, column, level, nullptr );
+            texture( flat, cell.ground, false, row, column, nullptr );
             for ( int i = 0; i < cell.grounds; ++i )
                 if ( const uint8_t * const k = mask( reach[i] ) )
-                    texture( flat, reach[i].what, false, row, column, level, k );
+                    texture( flat, reach[i].what, false, row, column, k );
         }
         if ( rock )
             memset( flat, 0, 64 * 32 * sizeof *flat );
         else if ( road ) {
             uint16_t * const to = cell.roads ? way : flat;
-            texture( to, road, true, row, column, level, nullptr );
-            uint8_t ends[64 * 31];
+            texture( to, road, true, row, column, nullptr );
             memset( ends, 15, sizeof ends );
             for ( int i = cell.grounds; i < cell.grounds + cell.roads; ++i ) {
                 const uint8_t * k = mask( reach[i] );
                 if ( !k )
                     continue;
                 if ( reach[i].what ) {
-                    texture( to, reach[i].what, true, row, column, level, k );
+                    texture( to, reach[i].what, true, row, column, k );
                     continue;
                 }
                 const int bits = *k++ == 4 ? 4 : 1; /* here it ends */
@@ -383,12 +417,12 @@ namespace h4
         else
             for ( int i = cell.grounds; i < cell.grounds + cell.roads; ++i )
                 if ( const uint8_t * const k = reach[i].what ? mask( reach[i] ) : nullptr )
-                    texture( flat, reach[i].what, true, row, column, level, k );
+                    texture( flat, reach[i].what, true, row, column, k );
 
         /* top, left, right, bottom */
         const int h[4] = { y - m.height( row, column, level ), y + 16 - m.height( row + 1, column, level ), y + 16 - m.height( row, column + 1, level ), y + 32 - m.height( row + 1, column + 1, level ) };
         const int s[4] = { light( row, column, level ), light( row + 1, column, level ), light( row, column + 1, level ), light( row + 1, column + 1, level ) };
-        for ( int i = std::max( 0, clip.x0 - x ); i < std::min( 64, clip.x1 - x ); ++i ) {
+        for ( int i = std::max( 0, c.x - x ); i < std::min( 64, c.x + c.w - x ); ++i ) {
             const int k = ( i & 31 ) * 2 + 1;
             const auto between = [k]( const int a, const int b ) { return a * ( 64 - k ) + b * k; };
             const bool west = i < 32;
@@ -397,28 +431,32 @@ namespace h4
             if ( low <= top )
                 continue;
             const int rows = 31 - 2 * topOf( i ), step = ( rows << 16 ) / ( low - top ), more = ( l1 - l0 ) / ( low - top );
-            const int from = std::max( top, clip.y0 ), to = std::min( low, clip.y1 );
+            const int from = std::max( top, c.y ), to = std::min( low, c.y + c.h );
             int at = ( from - top ) * step, l = l0 + ( from - top ) * more + ( i & 1 ? 0x200 : 0 );
-            for ( int j = from; j < to; ++j, at += step, l += more )
-                c.px[j * c.w + x + i] = lit( flat[i * 32 + ( at >> 16 )], ( l + ( j & 1 ? 0x400 : 0 ) ) >> 11 );
+            if ( from >= to )
+                continue;
+            uint16_t * out = c.at( x + i, from );
+            for ( int j = from; j < to; ++j, at += step, l += more, out += c.w ) {
+                const int by = ( l + ( ( j - y ) & 1 ? 0x400 : 0 ) ) >> 11;
+                const uint16_t is = flat[i * 32 + ( at >> 16 )];
+                *out = by == 16 ? is : lit( is, by );
+            }
         }
     }
 
     /* how high an object stands: the mean of the corners of its cells, of the flat ones if it has them */
-    int View::standsAt( const Thing & t, const Object & o ) const
+    int View::standsAt( const Thing & t, const Head & o ) const
     {
         const Map & m = *_map;
-        bool some = false;
-        for ( int i = 0; i < o.rows; ++i )
-            for ( int j = 0; j < o.columns; ++j )
-                some = some || o.flatCell( i, j );
+        const bool some = o.flat;
+        const auto flat = [&]( const int row, const int column ) { return o.flats()[( column * o.rows + row ) / 8] >> ( column * o.rows + row ) % 8 & 1; };
         int sum = 0, n = 0;
         for ( int i = 0; i <= o.rows; ++i )
             for ( int j = 0; j <= o.columns; ++j ) {
                 bool used = !some;
                 for ( int k = 0; k < 4 && !used; ++k ) {
                     const int a = i - ( k & 1 ), b = j - ( k >> 1 );
-                    used = a >= 0 && b >= 0 && a < o.rows && b < o.columns && o.flatCell( a, b );
+                    used = a >= 0 && b >= 0 && a < o.rows && b < o.columns && flat( a, b );
                 }
                 if ( used && m.corner( t.row + i, t.column + j ) ) {
                     sum += m.height( t.row + i, t.column + j, t.level );
@@ -428,133 +466,144 @@ namespace h4
         return n ? ( sum + n / 2 ) / n : 0;
     }
 
-    View::Model * View::known( const int model, const uint8_t *& data, uint32_t & size )
-    {
-        Model & k = _model[model];
-        data = nullptr;
-        if ( k.read )
-            return k.ok ? &k : nullptr;
-        k.read = true;
-        data = get( _map->model[model], size );
-        Object o;
-        if ( !data || !objectRead( data, size, o ) ) {
-            ++missing;
-            return nullptr;
-        }
-        Box all = o.image;
-        if ( !o.shadow.empty() )
-            all = all.empty() ? o.shadow : Box{ std::min( all.x0, o.shadow.x0 ), std::min( all.y0, o.shadow.y0 ), std::max( all.x1, o.shadow.x1 ), std::max( all.y1, o.shadow.y1 ) };
-        k.x0 = static_cast<int16_t>( all.x0 );
-        k.y0 = static_cast<int16_t>( all.y0 );
-        k.x1 = static_cast<int16_t>( all.x1 );
-        k.y1 = static_cast<int16_t>( all.y1 );
-        k.ix0 = static_cast<int16_t>( o.image.x0 );
-        k.ix1 = static_cast<int16_t>( o.image.x1 );
-        k.lies = o.lies;
-        k.fps = static_cast<uint8_t>( o.fps );
-        k.frames = static_cast<uint8_t>( std::min( o.frames, 255 ) );
-        k.first = static_cast<int16_t>( o.first );
-        k.columns = static_cast<int16_t>( o.columnsDeep );
-        k.deep = static_cast<int16_t *>( bigAlloc( o.columnsDeep * 2 + 2 ) );
-        k.ok = k.deep;
-        for ( int i = 0; i < o.columnsDeep && k.deep; ++i )
-            k.deep[i] = static_cast<int16_t>( o.depths[i * 2] | o.depths[i * 2 + 1] << 8 );
-        return k.ok ? &k : nullptr;
-    }
-
-    void View::draw( const Canvas & c, const int x, const int y, const int level, const uint32_t ms )
+    void View::look( const Box & b, const int level )
     {
         const Map & m = *_map;
-        const Box clip{ 0, 0, c.w, c.h };
+        _level = level;
+        _looked = b;
+        /* who was there before goes on from the frame it has */
+        struct Was
+        {
+            uint16_t thing, frame;
+        };
+        static Was was[NEARS] H3_COLD;
+        const int wasNears = _nears;
+        for ( int i = 0; i < wasNears; ++i )
+            was[i] = { _near[i].thing, _near[i].frame };
+        _nears = _pieces = _lying = _turn = 0;
+        int k = 0;
+        for ( uint32_t i = 0; i < m.things && _nears < NEARS; ++i ) {
+            const Thing & t = m.thing[i];
+            Head * const h = t.kind == ARMY || t.level != level ? nullptr : _head[t.model];
+            if ( !h )
+                continue;
+            Near & n = _near[_nears];
+            n = { static_cast<int16_t>( m.x( t.row, t.column ) ), static_cast<int16_t>( m.y( t.row, t.column ) - _high[i] ), static_cast<uint16_t>( i ), 0, h };
+            if ( n.box().cut( b ).empty() )
+                continue;
+            while ( k < wasNears && was[k].thing < i )
+                ++k;
+            if ( k < wasNears && was[k].thing == i )
+                n.frame = was[k].frame;
+            const uint16_t is = static_cast<uint16_t>( _nears++ );
+            if ( h->lies ) {
+                if ( _pieces < PIECES )
+                    _piece[_pieces++] = { is, 0, 0, 32767 };
+                continue;
+            }
+            for ( int s = h->ix0 >> 5; s * 32 < h->ix1; ) {
+                const auto depth = [&]( const int c ) { return h->deep ? h->depths()[std::clamp( c - h->first, 0, h->deep - 1 )] : 0; };
+                int e = s + 1;
+                while ( e * 32 < h->ix1 && depth( e ) == depth( s ) )
+                    ++e;
+                if ( _pieces < PIECES )
+                    _piece[_pieces++] = { is, static_cast<int16_t>( s ), static_cast<int16_t>( e ), static_cast<int16_t>( std::clamp( depth( s ) - t.row - t.column, -32767, 32766 ) ) };
+                s = e;
+            }
+        }
+        std::sort( _piece, _piece + _pieces, []( const Piece & a, const Piece & c ) { return a.depth != c.depth ? a.depth > c.depth : a.near_ != c.near_ ? a.near_ < c.near_ : a.from < c.from; } );
+        while ( _lying < _pieces && _piece[_lying].depth == 32767 )
+            ++_lying;
+    }
+
+    void View::show( const Canvas & c, const Box & clip, const Near & n, const What what, const int frame )
+    {
+        if ( n.box().cut( clip ).empty() )
+            return;
+        Ref * const ref = n.head->ref();
+        for ( int i = 0; i < n.head->refs; ++i ) {
+            Ref & r = ref[i];
+            if ( r.what != what || ( r.frame && r.frame != frame + 1 ) || r.box().moved( n.x, n.y ).cut( clip ).empty() )
+                continue;
+            const uint8_t * const data = _ring.get( *_pack, r );
+            if ( data )
+                skinDraw( c, clip, r, data, false, n.x, n.y );
+            else
+                ++missing;
+        }
+    }
+
+    void View::draw( const Canvas & c )
+    {
+        const Map & m = *_map;
+        const Box all = c.box();
         memset( c.px, 0, c.w * c.h * sizeof *c.px );
-
         /* the cells, the far ones first */
-        for ( int s = 0; s < 2 * m.size - 1; ++s ) {
-            const int top = ( s - m.size ) * 16 + m.size * 8 - y;
-            if ( top + 32 <= 0 || top - _top >= c.h )
+        const int far = m.size - m.size / 2;
+        for ( int s = std::max( 0, ( ( c.y - 32 ) >> 4 ) + far ); s < 2 * m.size - 1; ++s ) {
+            const int top = ( s - m.size ) * 16 + m.size * 8;
+            if ( top + 32 <= c.y )
                 continue;
-            for ( int row = std::max( 0, s - m.size + 1 ); row <= std::min( s, m.size - 1 ); ++row ) {
-                const int left = m.x( row, s - row ) - x;
-                if ( left < c.w && left + 64 > 0 && m.cell( row, s - row, level ) )
-                    tile( c, clip, row, s - row, level, left, top );
+            if ( top - _top >= c.y + c.h )
+                break;
+            /* x = ( size + s - 2 row ) * 32 - size * 16 */
+            const int wide = ( m.size + s ) * 32 - m.size * 16;
+            const int first = std::max( { 0, s - m.size + 1, ( wide - c.x - c.w ) >> 6 } ), last = std::min( { s, m.size - 1, ( wide - c.x + 64 ) >> 6 } );
+            for ( int row = first; row <= last; ++row ) {
+                const int left = m.x( row, s - row );
+                if ( left < c.x + c.w && left + 64 > c.x && m.cell( row, s - row, _level ) )
+                    tile( c, row, s - row, left, top );
             }
         }
+        /* first what lies, then all shadows, then what stands */
+        for ( int i = 0; i < _lying; ++i ) {
+            const Near & n = _near[_piece[i].near_];
+            show( c, all, n, SHADOW, n.frame );
+            show( c, all, n, PICTURE, n.frame );
+        }
+        for ( int i = 0; i < _nears; ++i )
+            if ( !_near[i].head->lies )
+                show( c, all, _near[i], SHADOW, _near[i].frame );
+        for ( int i = _lying; i < _pieces; ++i ) {
+            const Piece & p = _piece[i];
+            const Near & n = _near[p.near_];
+            const Box part = Box{ n.x + p.from * 32, c.y, n.x + p.to * 32, c.y + c.h }.cut( all );
+            if ( !part.empty() )
+                show( c, part, n, PICTURE, n.frame );
+        }
+    }
 
-        /* what is seen: first what lies, then all shadows, then what stands, in stripes of 32 pixels sorted by depth */
-        int n = 0;
-        const auto place = [&]( const Thing & t, int & a, int & b ) {
-            a = m.x( t.row, t.column ) - x;
-            b = m.y( t.row, t.column ) - y - _high[&t - m.thing];
-        };
-        for ( uint32_t i = 0; i < m.things; ++i ) {
-            const Thing & t = m.thing[i];
-            const int a = m.x( t.row, t.column ) - x, b = m.y( t.row, t.column ) - y;
-            if ( t.kind == ARMY || t.level != level || a < -FAR || a > c.w + FAR || b < -FAR || b > c.h + FAR )
+    bool View::step( const uint32_t ms, Box & changed )
+    {
+        while ( _turn < _nears ) {
+            Near & n = _near[_turn++];
+            if ( n.head->frames < 2 || !n.head->fps )
                 continue;
-            const uint8_t * data;
-            uint32_t size;
-            const Model * const k = known( t.model, data, size );
-            if ( !k )
+            /* not all alike: each begins somewhere else */
+            const uint16_t frame = static_cast<uint16_t>( ( ms * n.head->fps / 1000 + n.thing * 7u ) % n.head->frames );
+            if ( frame == n.frame )
                 continue;
-            if ( _high[i] == UNKNOWN ) {
-                Object o;
-                if ( !data )
-                    data = get( m.model[t.model], size );
-                _high[i] = data && objectRead( data, size, o ) ? static_cast<int16_t>( standsAt( t, o ) ) : 0;
-            }
-            int u, v;
-            place( t, u, v );
-            if ( u + k->x1 <= 0 || u + k->x0 >= c.w || v + k->y1 <= 0 || v + k->y0 >= c.h )
-                continue;
-            ++objects;
-            if ( k->lies ) {
-                if ( n < PIECES )
-                    _piece[n++] = { static_cast<uint16_t>( i ), -32768, 32767 };
-                continue;
-            }
-            for ( int s = k->ix0 >> 5; s * 32 < k->ix1; ++s )
-                if ( n < PIECES && u + s * 32 + 32 > 0 && u + s * 32 < c.w ) {
-                    const int d = k->columns ? k->deep[std::clamp( s - k->first, 0, k->columns - 1 )] : 0;
-                    _piece[n++] = { static_cast<uint16_t>( i ), static_cast<int16_t>( s ), static_cast<int16_t>( std::clamp( d - t.row - t.column, -32767, 32766 ) ) };
-                }
+            n.frame = frame;
+            changed = n.box();
+            return true;
         }
-        std::sort( _piece, _piece + n, []( const Piece & a, const Piece & b ) {
-            return a.depth != b.depth ? a.depth > b.depth : a.thing != b.thing ? a.thing < b.thing : a.column < b.column;
-        } );
-        int lie = 0;
-        while ( lie < n && _piece[lie].column == -32768 )
-            ++lie;
-        const auto show = [&]( const Piece & p, const bool shadow, const Box & part ) {
-            const Thing & t = m.thing[p.thing];
-            uint32_t size;
-            const uint8_t * const data = get( m.model[t.model], size );
-            Object o;
-            if ( !data || !objectRead( data, size, o ) )
-                return;
-            int u, v;
-            place( t, u, v );
-            objectDraw( c, part, o, shadow, o.frames ? static_cast<int>( ms * static_cast<uint32_t>( o.fps ) / 1000 % o.frames ) : 0, u, v );
-        };
-        for ( int i = 0; i < lie; ++i )
-            show( _piece[i], true, clip ), show( _piece[i], false, clip );
-        for ( uint32_t i = 0; i < m.things; ++i ) {
-            const Thing & t = m.thing[i];
-            if ( t.kind == ARMY || t.level != level || _high[i] == UNKNOWN || !_model[t.model].ok || _model[t.model].lies )
+        _turn = 0;
+        return false;
+    }
+
+    const Thing * View::under( const int x, const int y )
+    {
+        for ( int i = _pieces; i--; ) {
+            const Piece & p = _piece[i];
+            const Near & n = _near[p.near_];
+            if ( i >= _lying && ( x < n.x + p.from * 32 || x >= n.x + p.to * 32 ) )
                 continue;
-            int u, v;
-            place( t, u, v );
-            const Model & k = _model[t.model];
-            if ( u + k.x1 > 0 && u + k.x0 < c.w && v + k.y1 > 0 && v + k.y0 < c.h )
-                show( { static_cast<uint16_t>( i ), 0, 0 }, true, clip );
+            Ref * const ref = n.head->ref();
+            for ( int k = 0; k < n.head->refs; ++k )
+                if ( ref[k].what == PICTURE && ( !ref[k].frame || ref[k].frame == n.frame + 1 ) && !ref[k].box().moved( n.x, n.y ).cut( { x, y, x + 1, y + 1 } ).empty()
+                     && skinSeen( ref[k], _ring.get( *_pack, ref[k] ), false, x - n.x, y - n.y ) )
+                    return &_map->thing[n.thing];
         }
-        for ( int i = lie; i < n; ) {
-            /* stripes beside each other in one go */
-            int e = i + 1;
-            while ( e < n && _piece[e].thing == _piece[i].thing && _piece[e].column == _piece[e - 1].column + 1 )
-                ++e;
-            const int u = m.x( m.thing[_piece[i].thing].row, m.thing[_piece[i].thing].column ) - x;
-            show( _piece[i], false, { u + _piece[i].column * 32, 0, u + _piece[e - 1].column * 32 + 32, c.h } );
-            i = e;
-        }
+        return nullptr;
     }
 }

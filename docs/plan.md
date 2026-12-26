@@ -635,10 +635,10 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | Stage | |
 |---|---|
 | 1 (done on the PC, 2026-12-26) | the archives, all of a map, the picture of the map with its heights, light, roads and objects |
-| 2 | the same on DV, scrolled with the mouse, and one town screen: whether 8 MB of PSRAM, the card's speed and the colours will do |
+| 2 (written 2026-12-26, NOT hw-tested) | the same on the board, scrolled with the mouse, and the six towns' screens: whether 8 MB of PSRAM, the card's speed and the colours will do |
 | 3, if they do | armies and heroes, turns, towns, battle, magic, the computer's players |
 
-What there is: `store.cpp` (nine archives as one, names kept as hashes), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
+What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
 
 Measured on the PC with the 105 maps of the Complete edition, all NOT hw-tested:
@@ -648,10 +648,27 @@ Measured on the PC with the 105 maps of the Complete edition, all NOT hw-tested:
 - A map takes at most 1031 KB, 3232 KB while it is read (its file, unpacked and in our form at once).
 - Pictures of the objects in a window of 640 x 480, each once: 0.9 MB on the average, 3.4 MB at the worst; 0.5 and 1.6 MB if only the
   first frame of each is kept. A ground is 106 KB more for each of its two pictures.
-- With a cache of 3 MB everything together takes at most 5.1 MB.
 
-To be solved for the board: what an object covers is known only when it is read, so all within 460 pixels of the window are loaded at first
-(up to 9 MB for the first picture); a list of their sizes has to be made once and kept on the card. The colours are RGB565 here.
+### Stage 2
+
+`./build.sh DV heroes4` makes `dv_heroes4.elf` / `.uf2`, a firmware of its own (`src/heroes4/app/main.cpp`; its keys are at the top of the file).
+On the card: `/heroes4/data/*.h4r` without music and movies (806 MB), `/heroes4/maps/*.h4c`.
+
+- `pack.cpp`: a picture is unpacked once into `/pico-heroes/heroes4.bin` (96 MB are taken at once), each layer by itself with its colours ready; its
+  frame, size and commonest colours stay in memory, so what an object covers is known without reading it. All 105 maps together fill 56 MB.
+- `view.cpp`: two caches, 3.3 MB for grounds (31 of 107 KB) and 1.5 MB for objects. Grounds need the larger one: with 1.7 MB some maps read
+  1.1 MB for each step of scrolling.
+- `show.cpp`: the screen's picture is kept in 256 colours, a scrolled one is moved and only its edge is drawn; one palette for a screen, what
+  lies between two colours is a pattern of both.
+- `town.cpp`: the six towns with all their buildings, at half size over a panel at 4/5; what moves, the building under the pointer is lit and
+  named. The map lends its caches to the town and gets them back. The buildings can not be clicked yet, the figures on the panel are zeros.
+
+Measured on the PC with a limit of 7.75 MB, all NOT hw-tested:
+
+- 105 maps, 200 random steps of scrolling each (and all that moves by itself): the picture is the same as one drawn anew, nothing missing;
+  at most 7.1 MB of memory; 46 KB from the card a step on the average, 162 KB on the worst map. A step is up to 24 pixels aside and 16 down.
+- The palette: 37 dB on the average for a map, 34 to 36 dB for a town. A town takes at most 3.8 MB while it is unpacked, 2.7 MB after.
+- SRAM: M2 92.1 %, OL 92.0, M1 95.4, DV 95.5, Z0 97.7.
 
 Simplified: which picture of a ground lies where is our own chance, not the original's; armies are not drawn; there is no fog, so in caves
 strips of ground are seen behind the walls that the game never shows.

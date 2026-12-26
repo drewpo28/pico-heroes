@@ -16,8 +16,8 @@ namespace h4
         {
             return c >= 'A' && c <= 'Z' ? static_cast<char>( c + 32 ) : c;
         }
-        /* the later hides the earlier */
-        const char * const NAMES[Store::MOST] = { "heroes4", "text", "music", "movies", "storm", "x2", "updates", "storm_override", "x2_override" };
+        /* the later hides the earlier. music and movies are not opened: nothing is taken from them yet */
+        const char * const NAMES[Store::MOST] = { "heroes4", "text", "storm", "x2", "updates", "storm_override", "x2_override" };
 
         /* a file that is read from its beginning to its end, by pieces */
         struct Stream

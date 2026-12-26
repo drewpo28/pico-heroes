@@ -23,42 +23,12 @@ namespace h4
         {
             return ( n + 7 ) / 8;
         }
-
-        /* "frame 1 2", "shadow 3": 0 for a picture, 1 for a shadow, -1 for what is not drawn; number -1: under every frame */
-        int part( const Word & w, const int number )
-        {
-            if ( number < 0 )
-                return w.is( "base_frame" ) ? 0 : w.is( "base_shadow" ) ? 1 : -1;
-            const int is = w.starts( "frame " ) ? 0 : w.starts( "shadow " ) ? 1 : -1;
-            for ( uint32_t i = is ? 7 : 6; is >= 0 && i < w.n; ++i ) {
-                int n = 0;
-                for ( ; i < w.n && w.s[i] >= '0' && w.s[i] <= '9'; ++i )
-                    n = n * 10 + w.s[i] - '0';
-                if ( n == number )
-                    return is;
-            }
-            return -1;
-        }
-        int highest( const Word & w )
-        {
-            int most = 0, n = 0;
-            for ( uint32_t i = 0; i < w.n; ++i ) {
-                n = w.s[i] >= '0' && w.s[i] <= '9' ? n * 10 + w.s[i] - '0' : 0;
-                most = std::max( most, n );
-            }
-            return w.starts( "frame " ) || w.starts( "shadow " ) ? most : 0;
-        }
-        void around( Box & a, const Box & b )
-        {
-            if ( b.empty() )
-                return;
-            a = a.empty() ? b : Box{ std::min( a.x0, b.x0 ), std::min( a.y0, b.y0 ), std::max( a.x1, b.x1 ), std::max( a.y1, b.y1 ) };
-        }
     }
 
     bool layerRead( Bytes & b, Layer & to )
     {
         const uint32_t colours = b.u16(), version = b.u16();
+        to.many = static_cast<int>( colours );
         to.colours = b.take( colours * 3 );
         to.name = word( b );
         to.depth = static_cast<int>( b.u8() );
@@ -81,43 +51,6 @@ namespace h4
                 b.take( ( size + 131 ) / 128 );
         }
         return b.ok;
-    }
-
-    void layerDraw( const Canvas & c, const Box & clip, const Layer & l, const int x, const int y )
-    {
-        const Box seen = l.box.moved( x, y ).cut( clip ).cut( { 0, 0, c.w, c.h } );
-        if ( seen.empty() || !l.rows || ( l.depth != 0 && l.depth != 1 && l.depth != 4 ) )
-            return;
-        uint16_t colour[256];
-        const int colours = static_cast<int>( std::min<uint32_t>( 256, static_cast<uint32_t>( reinterpret_cast<const uint8_t *>( l.name.s ) - 2 - l.colours ) / 3 ) );
-        for ( int i = 0; i < 256; ++i ) {
-            const uint8_t * const p = l.colours + i * 3;
-            colour[i] = i < colours ? static_cast<uint16_t>( ( p[2] >> 3 ) << 11 | ( p[1] >> 2 ) << 5 | p[0] >> 3 ) : 0;
-        }
-        const int left = l.box.x0 + x;
-        for ( int j = seen.y0; j < seen.y1; ++j ) {
-            const uint8_t * const row = l.rows + ( j - y - l.box.y0 ) * 8;
-            const int from = left + static_cast<int>( half( row ) ), to = left + static_cast<int>( half( row + 2 ) );
-            const int a = std::max( from, seen.x0 ), e = std::min( to, seen.x1 );
-            uint32_t at = whole( row + 4 ) + a - from;
-            uint16_t * out = c.px + j * c.w + a;
-            if ( l.depth == 0 )
-                for ( int i = a; i < e; ++i )
-                    *out++ = colour[l.index[at++]];
-            else if ( l.depth == 1 )
-                for ( int i = a; i < e; ++i, ++out, ++at ) {
-                    if ( l.index[at] )
-                        *out = colour[l.index[at]];
-                }
-            else
-                for ( int i = a; i < e; ++i, ++out, ++at ) {
-                    const uint32_t v = l.alpha[at / 2] >> ( at % 2 * 4 ) & 15;
-                    if ( v == 15 )
-                        *out = colour[l.index[at]];
-                    else if ( v )
-                        *out = mix( *out, colour[l.index[at]], v );
-                }
-        }
     }
 
     bool Object::flatCell( const int row, const int column ) const
@@ -157,47 +90,181 @@ namespace h4
             b.take( 6 );
         o.layers = static_cast<int>( b.u16() );
         o.layer = b.p;
+        Box image = {}, shadow = {};
         for ( int i = 0; i < o.layers; ++i ) {
             Layer l;
             if ( !layerRead( b, l ) )
                 return false;
-            o.frames = std::max( o.frames, highest( l.name ) );
             if ( l.name.starts( "frame " ) || l.name.is( "base_frame" ) )
-                around( o.image, l.box );
+                image = image.with( l.box );
             else if ( l.name.starts( "shadow " ) || l.name.is( "base_shadow" ) )
-                around( o.shadow, l.box );
+                shadow = shadow.with( l.box );
         }
         o.end = b.p;
         o.dx = b.i32();
         o.dy = b.i32();
         if ( sequence == 1 )
             word( b ); /* whose it is */
-        o.image = o.image.moved( o.dx, o.dy );
-        o.shadow = o.shadow.moved( o.dx, o.dy );
         if ( !o.lies ) {
             /* the oldest files count the shadow's columns, too */
-            Box all = o.image;
-            if ( layering < 2 )
-                around( all, o.shadow );
+            const Box all = layering < 2 ? image.with( shadow ) : image;
             const uint32_t deep = b.u32();
             o.depths = b.take( deep * 2 );
-            o.columnsDeep = static_cast<int>( deep );
-            o.first = all.x0 >> 5;
+            o.deep = static_cast<int>( deep );
+            o.first = ( all.x0 + o.dx ) >> 5;
         }
         return b.ok;
     }
 
-    void objectDraw( const Canvas & c, const Box & clip, const Object & o, const bool shadow, const int frame, const int x, const int y )
+    void skinDraw( const Canvas & c, const Box & clip, const Ref & r, const uint8_t * data, const bool direct, const int x, const int y, const int light )
     {
-        for ( const int number : { -1, frame + 1 } ) {
-            Bytes b( o.layer, static_cast<uint32_t>( o.end - o.layer ) );
-            for ( int i = 0; i < o.layers; ++i ) {
-                Layer l;
-                if ( !layerRead( b, l ) )
-                    return;
-                if ( part( l.name, number ) == ( shadow ? 1 : 0 ) )
-                    layerDraw( c, clip, l, x + o.dx, y + o.dy );
+        const Box seen = r.box().moved( x, y ).cut( clip ).cut( c.box() );
+        if ( seen.empty() || !data )
+            return;
+        const uint32_t colours = *reinterpret_cast<const uint32_t *>( data ), h = r.y1 - r.y0;
+        const uint16_t * colour = reinterpret_cast<const uint16_t *>( data + 4 );
+        const uint8_t * const rows = data + 4 + ( colours + 1 ) / 2 * 4;
+        const uint8_t * const index = rows + h * 8;
+        const uint32_t size = whole( rows + h * 8 - 4 ) + half( rows + h * 8 - 6 ) - half( rows + h * 8 - 8 );
+        const uint8_t * const alpha = index + ( ( direct ? size * 2 : size ) + 3 ) / 4 * 4;
+        uint16_t brighter[256];
+        if ( light != 16 && !direct ) {
+            for ( uint32_t i = 0; i < colours && i < 256; ++i )
+                brighter[i] = lit( colour[i], light );
+            colour = brighter;
+        }
+        for ( int j = seen.y0; j < seen.y1; ++j ) {
+            const uint8_t * const row = rows + ( j - y - r.y0 ) * 8;
+            const int left = r.x0 + x, from = left + static_cast<int>( half( row ) ), to = left + static_cast<int>( half( row + 2 ) );
+            const int a = std::max( from, seen.x0 ), e = std::min( to, seen.x1 );
+            if ( a >= e )
+                continue;
+            uint32_t at = whole( row + 4 ) + a - from;
+            uint16_t *out = c.at( a, j ), *const end = out + e - a;
+            if ( direct ) {
+                const uint16_t * p = reinterpret_cast<const uint16_t *>( index ) + at;
+                for ( ; out < end; ++out, ++p, ++at ) {
+                    const uint32_t v = r.kind == 4 ? alpha[at / 2] >> ( at % 2 * 4 ) & 15 : 15;
+                    if ( v ) {
+                        const uint16_t is = light == 16 ? *p : lit( *p, light );
+                        *out = v == 15 ? is : mix( *out, is, v );
+                    }
+                }
+                continue;
             }
+            const uint8_t * p = index + at;
+            if ( r.kind == 0 )
+                while ( out < end )
+                    *out++ = colour[*p++];
+            else if ( r.kind == 1 )
+                for ( ; out < end; ++out, ++p ) {
+                    if ( *p )
+                        *out = colour[*p];
+                }
+            else
+                for ( ; out < end; ++out, ++p, ++at ) {
+                    const uint32_t v = alpha[at / 2] >> ( at % 2 * 4 ) & 15;
+                    if ( v == 15 )
+                        *out = colour[*p];
+                    else if ( v )
+                        *out = mix( *out, colour[*p], v );
+                }
+        }
+    }
+
+    bool skinSeen( const Ref & r, const uint8_t * const data, const bool direct, const int x, const int y )
+    {
+        if ( !data || x < r.x0 || x >= r.x1 || y < r.y0 || y >= r.y1 )
+            return false;
+        /* drawn twice on one pixel, on black and on white: what is there does not let through what is under */
+        uint16_t px[2] = { 0, 0xFFFF };
+        for ( uint16_t & p : px )
+            skinDraw( { &p, x, y, 1, 1 }, { x, y, x + 1, y + 1 }, r, data, direct, 0, 0 );
+        return ( px[1] >> 11 ) - ( px[0] >> 11 ) < 16;
+    }
+
+    /* ---- letters ---- */
+    bool Font::open( const Store & s, const char * const name )
+    {
+        close();
+        uint32_t size = 0;
+        _data = s.load( name, size );
+        if ( !_data )
+            return false;
+        Bytes b( _data, size );
+        const uint32_t version = b.u16();
+        _levels = version > 0 && version < 0x100;
+        if ( version >= 0x100 ) {
+            _first = static_cast<int>( version & 255 );
+            _height = static_cast<int>( version >> 8 );
+        }
+        else {
+            _first = static_cast<int>( b.u8() );
+            _height = static_cast<int>( b.u8() );
+        }
+        b.take( 2 );
+        _count = static_cast<int>( b.u8() );
+        _letter = static_cast<uint16_t *>( bigAlloc( _count * 4 + 4 ) );
+        uint32_t * const at = reinterpret_cast<uint32_t *>( _letter );
+        for ( int i = 0; i < _count && at; ++i ) {
+            at[i] = static_cast<uint32_t>( b.p - _data );
+            const uint32_t w = b.u32(), h = b.u32();
+            b.take( 8 );
+            b.take( w < 256 && h < 256 ? w * h : 1u << 30 );
+        }
+        if ( !b.ok || !at ) {
+            lastError = "a font is broken, or no memory for it";
+            close();
+            return false;
+        }
+        return true;
+    }
+    void Font::close()
+    {
+        bigFree( _data );
+        bigFree( _letter );
+        *this = {};
+    }
+    bool Font::shape( const char ch, Shape & to ) const
+    {
+        const int i = static_cast<uint8_t>( ch ) - _first;
+        if ( i < 0 || i >= _count )
+            return false;
+        const uint8_t * const p = _data + reinterpret_cast<const uint32_t *>( _letter )[i];
+        to = { static_cast<int>( whole( p ) ), static_cast<int>( whole( p + 4 ) ), static_cast<int>( whole( p + 8 ) ), static_cast<int>( whole( p + 12 ) ), p + 16 };
+        return true;
+    }
+    int Font::width( const char * s ) const
+    {
+        int w = 0;
+        Shape l;
+        for ( bool first = true; *s; ++s )
+            if ( shape( *s, l ) ) {
+                w += ( first ? 0 : l.before ) + l.w + l.behind;
+                first = false;
+            }
+        return w;
+    }
+    void Font::draw( const Canvas & c, int x, const int y, const char * s, const uint16_t colour ) const
+    {
+        Shape l;
+        for ( bool first = true; *s; ++s ) {
+            if ( !shape( *s, l ) )
+                continue;
+            x += first ? 0 : l.before;
+            first = false;
+            for ( int j = std::max( y, c.y ); j < std::min( y + l.h, c.y + c.h ); ++j )
+                for ( int i = std::max( x, c.x ); i < std::min( x + l.w, c.x + c.w ); ++i ) {
+                    int p = l.p[( j - y ) * l.w + i - x];
+                    if ( !_levels )
+                        p = p == 1 ? 0x0F : p == 2 ? 0xF0 : p;
+                    uint16_t & out = *c.at( i, j );
+                    if ( p & 15 )
+                        out = mix( out, 0, p & 15 );
+                    if ( p >> 4 )
+                        out = mix( out, colour, p >> 4 );
+                }
+            x += l.w + l.behind;
         }
     }
 }

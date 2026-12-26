@@ -11,6 +11,7 @@
 
 namespace h4
 {
+    static_assert( sizeof( Thing ) <= 14, "there may be thousands" );
     namespace
     {
         /* the words of the kinds that have something behind them */
@@ -725,6 +726,13 @@ namespace h4
                 for ( const auto & k : KINDS )
                     if ( is.is( k.word ) )
                         t.kind = k.kind;
+                if ( t.kind == A_TOWN || t.kind == ANY_TOWN ) {
+                    static const char * const alignment[6] = { "life", "order", "death", "chaos", "nature", "might" };
+                    t.many = 6;
+                    for ( int a = 0; a < 6; ++a )
+                        if ( more.is( alignment[a] ) )
+                            t.many = static_cast<uint16_t>( a );
+                }
                 if ( b.ok )
                     r.object( static_cast<Kind>( t.kind ), v, more.is( "scroll" ) || more.is( "parchment" ), t );
                 const uint32_t h = Store::hash( ".h4d", 4, Store::hash( picture.s, picture.n, Store::hash( "adv_object.", 11 ) ) );

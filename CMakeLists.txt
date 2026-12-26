@@ -68,6 +68,11 @@ h3_firmware(heroes3 heroes3 ${H3_APP} src/heroes2/src/port/flash.cpp src/heroes2
 target_include_directories(heroes3 PRIVATE src/heroes2/src/port)
 h3_firmware(test heroes3-test src/heroes3/test/main.cpp)
 
+# ---- heroes4: Heroes IV so far, a map and the towns ----
+file(GLOB H4_APP CONFIGURE_DEPENDS src/heroes4/core/*.cpp src/heroes4/app/*.cpp)
+h3_firmware(heroes4 heroes4 ${H4_APP} src/heroes3/app/input.cpp)
+target_compile_definitions(heroes4 PRIVATE H3_FILES=9)   # seven archives, the pictures, a map
+
 # ---- HoMM2, the second image; the two in one file ----
 add_subdirectory(src/heroes2 heroes2)
 string(TOLOWER "${FRANK_BOARD}" BL)

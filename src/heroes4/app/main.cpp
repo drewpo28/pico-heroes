@@ -1,0 +1,399 @@
+/*
+ * pico-heroes - Heroes IV on the board, as far as it is: a map that is scrolled and the six towns, to see whether 8 MB of PSRAM,
+ * the card's speed and 256 colours are enough.
+ *
+ * From the card: /heroes4/data/ *.h4r and /heroes4/maps/ *.h4c of the original game. The unpacked pictures go to
+ * /pico-heroes/heroes4.bin.
+ *   the mouse at the sides, the arrows or a pad: scroll; a click on a town: into it, on its picture outside a building or Esc: back
+ *   N, P the next map and the one before, U the level under, 1-6 the towns, F figures, R measure
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cstring>
+
+#include "../../heroes3/app/input.h"
+#include "../../heroes3/board/receive.h"
+#include "../../heroes3/board/screen.h"
+#include "../core/h4.h"
+#include "frank/input.h"
+#include "frank/platform.h"
+#include "frank/psram.h"
+#include "frank/storage.h"
+#include "frank/video.h"
+#include "hardware/clocks.h"
+#include "pico/stdlib.h"
+
+namespace
+{
+    constexpr const char * DATA = "/heroes4/data";
+    constexpr const char * MAPS = "/heroes4/maps";
+    constexpr const char * OWN = "/pico-heroes";
+    constexpr uint32_t GROUNDS = 3300 * 1024, RING = 1536 * 1024;
+    constexpr int ROWS = SCREEN_H / 16;
+
+    uint16_t canvas[h4::CANVAS];
+    h4::Store store;
+    h4::Pack pack;
+    h4::Map map;
+    h4::View view;
+    h4::Show show;
+    h4::TownScreen town;
+    bool ready, inTown, figures;
+    int mapNumber, row;
+    char mapFile[300];
+    char figure[2][54];
+
+    /* ---- plain text: while something is loaded, and what was measured ---- */
+    void plain()
+    {
+        static uint8_t rgb[256][3];
+        memset( rgb[255], 255, 3 );
+        screenPointer( false );
+        screenClear( 0 );
+        screenPalette( rgb );
+        row = 0;
+    }
+
+    __attribute__( ( format( printf, 1, 2 ) ) ) void say( const char * fmt, ... )
+    {
+        char s[200];
+        va_list ap;
+        va_start( ap, fmt );
+        vsnprintf( s, sizeof s, fmt, ap );
+        va_end( ap );
+        printf( "h4: %s\n", s );
+        s[53] = 0;
+        if ( row < ROWS )
+            screenText( 0, row++, s, 255 );
+    }
+
+    void bar( const uint32_t done, const uint32_t all )
+    {
+        const int w = static_cast<int>( done * 600 / std::max<uint32_t>( all, 1 ) );
+        for ( int y = 440; y < 452; ++y )
+            memset( h3screen + y * SCREEN_W + 20, 255, w );
+        screenAlive();
+    }
+
+    uint32_t since( const uint64_t t )
+    {
+        return static_cast<uint32_t>( ( time_us_64() - t ) / 1000 );
+    }
+
+    /* the n-th map of the card; false: there are fewer */
+    bool nameMap( const int n )
+    {
+        static FFDIR d;
+        static FILINFO i;
+        if ( n < 0 || f_opendir( &d, MAPS ) != FR_OK )
+            return false;
+        int k = 0;
+        bool found = false;
+        while ( !found && f_readdir( &d, &i ) == FR_OK && i.fname[0] ) {
+            const size_t len = strlen( i.fname );
+            if ( len > 4 && !strcasecmp( i.fname + len - 4, ".h4c" ) && k++ == n ) {
+                snprintf( mapFile, sizeof mapFile, "%s/%s", MAPS, i.fname );
+                found = true;
+            }
+        }
+        f_closedir( &d );
+        return found;
+    }
+
+    /* the map's colours and its picture where it was */
+    bool mapShow( const bool wake )
+    {
+        inTown = false;
+        if ( !h3::paletteBegin() || ( wake && !view.wake( GROUNDS, RING ) ) ) {
+            say( "%s", h3::lastError );
+            return false;
+        }
+        view.count();
+        h3::paletteEnd( true );
+        screenPointer( false );
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        show.all();
+        screenPalette( h3::palette );
+        return true;
+    }
+
+    bool mapLoad()
+    {
+        town.close();
+        view.close();
+        map.close();
+        ready = inTown = false;
+        plain();
+        say( "%s", mapFile + strlen( MAPS ) + 1 );
+        uint64_t t = time_us_64();
+        if ( !map.open( mapFile ) ) {
+            say( "%s", h4::lastError );
+            return false;
+        }
+        say( "%s: %dx%d, levels %d, %lu ms", map.name, map.size, map.size, map.levels, since( t ) );
+        t = time_us_64();
+        pack.made = 0;
+        if ( !h3::paletteBegin() || !view.open( pack, map, GROUNDS, RING, bar ) ) {
+            say( "%s", h4::lastError );
+            return false;
+        }
+        say( "%lu pictures, %lu of them unpacked now: %lu ms", map.models, pack.made, since( t ) );
+        say( "PSRAM free %u KB, the file %lu MB", static_cast<unsigned>( frank_psram_free() / 1024 ), pack.used() >> 20 );
+        show.open( view, map, h3screen, canvas );
+        ready = true;
+        t = time_us_64();
+        view.count();
+        h3::paletteEnd( true );
+        const uint32_t colours = since( t );
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        t = time_us_64();
+        show.go( map.size * 16 - SCREEN_W / 2, map.size * 8 - SCREEN_H / 2, 0 );
+        const uint32_t first = since( t );
+        t = time_us_64();
+        show.all();
+        printf( "h4: palette %lu ms, %.1f dB; the first picture %lu ms, again %lu ms, missing %lu\n", colours, h3::palettePsnr(), first, since( t ), view.missing );
+        screenPalette( h3::palette );
+        return true;
+    }
+
+    void townShow( const int type )
+    {
+        plain();
+        view.rest();
+        town.close();
+        const uint64_t t = time_us_64();
+        static const char * const names[h4::TOWNS] = { "Life", "Order", "Death", "Chaos", "Nature", "Might" };
+        say( "%s", names[type] );
+        if ( !h3::paletteBegin() || !town.open( pack, type, 1, names[type], h3screen, canvas ) ) {
+            say( "%s", h4::lastError );
+            sleep_ms( 3000 );
+            town.close();
+            mapShow( true );
+            return;
+        }
+        inTown = true;
+        const uint32_t loaded = since( t );
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        town.all();
+        h3::paletteEnd( true );
+        const uint64_t t2 = time_us_64();
+        town.all();
+        printf( "h4: town %s: loaded in %lu ms, a picture %lu ms, palette %.1f dB, PSRAM free %u KB\n", names[type], loaded, since( t2 ), h3::palettePsnr(),
+                static_cast<unsigned>( frank_psram_free() / 1024 ) );
+        screenPalette( h3::palette );
+    }
+
+    void townLeave()
+    {
+        plain();
+        town.close();
+        mapShow( true );
+    }
+
+    /* scrolled as a hand does it, and what it costs */
+    void measure()
+    {
+        const int x0 = show.x(), y0 = show.y(), level = show.level();
+        static const struct
+        {
+            const char * name;
+            int dx, dy;
+        } ways[4] = { { "right 16", 16, 0 }, { "down 16", 0, 16 }, { "aslant 16, 8", 16, 8 }, { "standing", 0, 0 } };
+        char lines[8][54];
+        int n = 0;
+        for ( const auto & w : ways ) {
+            int dx = w.dx, dy = w.dy;
+            uint64_t go = 0, step = 0;
+            uint32_t worst = 0, frames = 0;
+            const uint32_t reads = view.ring().reads + view.loads, bytes = view.ring().readBytes + view.loadedBytes;
+            const uint64_t from = time_us_64();
+            while ( frames < 200 && time_us_64() - from < 12000000 ) {
+                const int x = show.x(), y = show.y();
+                uint64_t t = time_us_64();
+                show.go( x + dx, y + dy, level );
+                const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
+                go += us;
+                worst = std::max( worst, us );
+                if ( dx && show.x() == x )
+                    dx = -dx;
+                if ( dy && show.y() == y )
+                    dy = -dy;
+                t = time_us_64();
+                show.step( static_cast<uint32_t>( t / 1000 ), 8000 );
+                step += time_us_64() - t;
+                ++frames;
+                h3::alive();
+                screenAlive();
+            }
+            snprintf( lines[n++], sizeof lines[0], "%s: %.1f ms, worst %.0f; moving %.1f", w.name, go / 1000.0 / frames, worst / 1000.0, step / 1000.0 / frames );
+            snprintf( lines[n++], sizeof lines[0], "  from the card %.1f reads, %.1f KB a frame", static_cast<double>( view.ring().reads + view.loads - reads ) / frames,
+                      ( view.ring().readBytes + view.loadedBytes - bytes ) / 1024.0 / frames );
+        }
+        plain();
+        say( "%s %s, %lu MHz: %s", FW_VERSION, FW_BOARD, clock_get_hz( clk_sys ) / 1000000, map.name );
+        for ( int i = 0; i < n; ++i )
+            say( "%s", lines[i] );
+        const uint64_t t = time_us_64();
+        while ( time_us_64() - t < 15000000 ) {
+            inputPoll( false );
+            if ( input.click || input.keyCount )
+                break;
+            h3::alive();
+            screenAlive();
+            sleep_ms( 5 );
+        }
+        show.go( x0, y0, level );
+        mapShow( false );
+        printf( "h4: DONE\n" );
+    }
+
+    void nextMap( const int by )
+    {
+        const int was = mapNumber;
+        mapNumber += by;
+        if ( !nameMap( mapNumber ) ) {
+            mapNumber = 0;
+            if ( by < 0 ) /* the last one */
+                for ( mapNumber = was; nameMap( mapNumber + 1 ); )
+                    ++mapNumber;
+            nameMap( mapNumber );
+        }
+        mapLoad();
+    }
+
+    void key( const uint8_t k )
+    {
+        if ( k == KEY_N || k == KEY_P )
+            nextMap( k == KEY_N ? 1 : -1 );
+        else if ( !ready )
+            return;
+        else if ( k >= KEY_1 && k < KEY_1 + h4::TOWNS )
+            townShow( k - KEY_1 );
+        else if ( k == KEY_ESC && inTown )
+            townLeave();
+        else if ( inTown )
+            return;
+        else if ( k == KEY_U && map.levels > 1 )
+            show.go( show.x(), show.y(), ( show.level() + 1 ) % map.levels );
+        else if ( k == KEY_F ) {
+            figures = !figures;
+            show.all();
+        }
+        else if ( k == KEY_R )
+            measure();
+    }
+}
+
+int main()
+{
+    frank_init( FW_NAME, FW_VERSION );
+    screenStart();
+    frank_input_init();
+    plain();
+    say( "Heroes IV, %s %s, %lu MHz, %s", FW_VERSION, FW_BOARD, clock_get_hz( clk_sys ) / 1000000, frank_video_backend() );
+    const bool card = frank_sd_mount() == FR_OK;
+    if ( !card )
+        say( "no card" );
+    else {
+        f_mkdir( OWN );
+        const uint64_t t = time_us_64();
+        char file[40];
+        snprintf( file, sizeof file, "%s/heroes4.bin", OWN );
+        const bool data = store.open( DATA );
+        if ( data )
+            say( "archives: %lu files, %lu ms", store.count(), since( t ) );
+        else
+            say( "%s: %s", DATA, h4::lastError );
+        if ( data && !pack.open( file, store ) )
+            say( "%s: %s", file, h4::lastError );
+        else if ( data && !nameMap( 0 ) )
+            say( "no maps in %s", MAPS );
+        else if ( data )
+            mapNumber = -1; /* there is one to begin with */
+        if ( mapNumber != -1 ) {
+            say( "Copy from the original game to the card:" );
+            say( " Data/*.h4r but music and movies to %s", DATA );
+            say( " Maps/*.h4c to %s", MAPS );
+        }
+    }
+    frank_watchdog_start( 8000 );
+    frank_boot_ok();
+    const bool playable = mapNumber == -1;
+    if ( playable )
+        nextMap( 1 );
+
+    uint64_t last = time_us_64(), second = last;
+    uint32_t frames = 0, busy = 0, worst = 0, reads = 0;
+    for ( ;; ) {
+        frank_crumb( 100, 0 );
+        h3::alive();
+        screenAlive();
+        if ( receive() && ready ) {
+            if ( inTown )
+                town.all();
+            else
+                show.all();
+        }
+        const uint64_t now = time_us_64();
+        const int ms = static_cast<int>( std::min<uint64_t>( ( now - last ) / 1000, 60 ) );
+        last = now;
+        inputPoll( false );
+        if ( playable )
+            for ( int i = 0; i < input.keyCount; ++i )
+                key( input.keys[i] );
+        const int px = input.x * 4 / 5, py = input.y * 4 / 5;
+        if ( !ready ) {
+            sleep_ms( 5 );
+            continue;
+        }
+        screenPointer( true, px, py );
+        const uint64_t t = time_us_64();
+        const uint32_t clock = static_cast<uint32_t>( now / 1000 );
+        if ( inTown ) {
+            town.point( px, py );
+            town.step( clock, 10000 );
+            if ( input.click && !town.pointed() ) {
+                townLeave();
+                last = time_us_64();
+            }
+        }
+        else {
+            if ( figures ) /* the words go before the picture is moved */
+                show.paint( { show.x(), show.y(), show.x() + SCREEN_W, show.y() + 32 } );
+            const int far = ms;
+            const int dx = ( input.arrows & 2 || px >= SCREEN_W - 3 ? far : 0 ) - ( input.arrows & 1 || px < 3 ? far : 0 );
+            const int dy = ( input.arrows & 8 || py >= SCREEN_H - 3 ? far : 0 ) - ( input.arrows & 4 || py < 3 ? far : 0 );
+            show.go( show.x() + dx, show.y() + dy, show.level() );
+            show.step( clock, 8000 );
+            if ( input.click )
+                if ( const h4::Thing * const on = view.under( show.x() + px, show.y() + py ); on && ( on->kind == h4::A_TOWN || on->kind == h4::ANY_TOWN ) ) {
+                    townShow( on->many < h4::TOWNS ? on->many : ( on->row + on->column ) % h4::TOWNS );
+                    last = time_us_64();
+                    continue;
+                }
+            if ( figures )
+                for ( int i = 0; i < 2; ++i )
+                    screenText( 0, i, figure[i], h3::PAL_WHITE );
+        }
+        const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
+        busy += us;
+        worst = std::max( worst, us );
+        ++frames;
+        if ( now - second > 1000000 ) {
+            const uint32_t all = view.ring().reads + view.loads;
+            snprintf( figure[0], sizeof figure[0], "%lu fps, %.1f ms, worst %.0f", static_cast<uint32_t>( frames * 1000000ull / ( now - second ) ), busy / 1000.0 / frames,
+                      worst / 1000.0 );
+            snprintf( figure[1], sizeof figure[1], "%lu reads, %lu objects, %u KB free", all - reads, view.seen(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+            reads = all;
+            frames = busy = worst = 0;
+            second = now;
+        }
+        if ( us < 8000 )
+            sleep_us( 8000 - us );
+    }
+}
