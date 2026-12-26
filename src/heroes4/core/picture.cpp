@@ -116,7 +116,7 @@ namespace h4
         return b.ok;
     }
 
-    void skinDraw( const Canvas & c, const Box & clip, const Ref & r, const uint8_t * data, const bool direct, const int x, const int y, const int light )
+    void H3_FAST( skinDraw )( const Canvas & c, const Box & clip, const Ref & r, const uint8_t * data, const bool direct, const int x, const int y, const int light )
     {
         const Box seen = r.box().moved( x, y ).cut( clip ).cut( c.box() );
         if ( seen.empty() || !data )

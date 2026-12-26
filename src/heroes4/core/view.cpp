@@ -297,7 +297,7 @@ namespace h4
 
     /* A cell of a ground into the rhombus. Pictures of 10 x 10 cells lie over the map in steps of 4, each moved a little and with
      * ragged edges, in an order that chance gives: so nothing is seen to repeat. */
-    void View::texture( uint16_t * const to, const int what, const bool road, const int row, const int column, const uint8_t * const mask )
+    void H3_FAST( View::texture )( uint16_t * const to, const int what, const bool road, const int row, const int column, const uint8_t * const mask )
     {
         struct Patch
         {
@@ -334,8 +334,13 @@ namespace h4
             const uint8_t * const tile = data + reinterpret_cast<const uint32_t *>( data + sizeof( Tint ) + 512 )[patch[i].column * SIDE + patch[i].row];
             const uint32_t bytes = whole( tile );
             const uint8_t * seen = mask ? mask + 1 : nullptr;
-            for ( int x = 0; x < 64; ++x ) {
+            for ( int x = 0; x < _to; ++x ) {
                 const int top = topOf( x ), rows = 31 - 2 * top;
+                if ( x < _from ) {
+                    if ( seen )
+                        seen += ( rows * bits + 7 ) / 8;
+                    continue;
+                }
                 const uint8_t * p = tile + 4 + whole( tile + 4 + bytes + x * 4 );
                 uint16_t * const out = to + x * 32;
                 bool clear = true;
@@ -359,7 +364,7 @@ namespace h4
         }
     }
 
-    int View::light( const int row, const int column, const int level ) const
+    int H3_FAST( View::light )( const int row, const int column, const int level ) const
     {
         const Map & m = *_map;
         const int h = m.height( row, column, level );
@@ -370,13 +375,19 @@ namespace h4
         return ( edge( column - 1, column ) + edge( column, column + 1 ) ) / 2;
     }
 
-    void View::tile( const Canvas & c, const int row, const int column, const int x, const int y )
+    void H3_FAST( View::tile )( const Canvas & c, const int row, const int column, const int x, const int y )
     {
         const Map & m = *_map;
         const int level = _level;
         const Cell & cell = *m.cell( row, column, level );
         const int road = cell.over & 3;
         const bool rock = cell.over >> 2 & 3 && !( cell.over >> 4 ); /* solid: black, but it hides what is behind it */
+        /* top, left, right, bottom */
+        const int h[4] = { y - m.height( row, column, level ), y + 16 - m.height( row + 1, column, level ), y + 16 - m.height( row, column + 1, level ), y + 32 - m.height( row + 1, column + 1, level ) };
+        if ( std::max( { h[0], h[1], h[2], h[3] } ) <= c.y || std::min( { h[0], h[1], h[2], h[3] } ) >= c.y + c.h )
+            return;
+        _from = std::max( 0, c.x - x ); /* the columns that are wanted */
+        _to = std::min( 64, c.x + c.w - x );
         ++tiles;
         const Reach * const reach = m.reach + cell.first;
         uint16_t *const flat = flat_[0], *const way = flat_[1];
@@ -403,14 +414,14 @@ namespace h4
                 const int bits = *k++ == 4 ? 4 : 1; /* here it ends */
                 for ( int a = 0; a < 64; ++a ) {
                     const int rows = 31 - 2 * topOf( a );
-                    for ( int b = 0; b < rows; ++b ) {
+                    for ( int b = 0; b < rows && a >= _from && a < _to; ++b ) {
                         const int v = bits == 4 ? k[b / 2] >> ( b % 2 * 4 ) & 15 : ( k[b / 8] >> ( b % 8 ) & 1 ) * 15;
                         ends[a * 31 + b] = static_cast<uint8_t>( std::min<int>( ends[a * 31 + b], 15 - v ) );
                     }
                     k += ( rows * bits + 7 ) / 8;
                 }
             }
-            for ( int a = 0; a < 64 && cell.roads; ++a )
+            for ( int a = _from; a < _to && cell.roads; ++a )
                 for ( int b = 0; b < 31 - 2 * topOf( a ); ++b )
                     flat[a * 32 + b] = mix( flat[a * 32 + b], way[a * 32 + b], ends[a * 31 + b] );
         }
@@ -419,10 +430,8 @@ namespace h4
                 if ( const uint8_t * const k = reach[i].what ? mask( reach[i] ) : nullptr )
                     texture( flat, reach[i].what, true, row, column, k );
 
-        /* top, left, right, bottom */
-        const int h[4] = { y - m.height( row, column, level ), y + 16 - m.height( row + 1, column, level ), y + 16 - m.height( row, column + 1, level ), y + 32 - m.height( row + 1, column + 1, level ) };
         const int s[4] = { light( row, column, level ), light( row + 1, column, level ), light( row, column + 1, level ), light( row + 1, column + 1, level ) };
-        for ( int i = std::max( 0, c.x - x ); i < std::min( 64, c.x + c.w - x ); ++i ) {
+        for ( int i = _from; i < _to; ++i ) {
             const int k = ( i & 31 ) * 2 + 1;
             const auto between = [k]( const int a, const int b ) { return a * ( 64 - k ) + b * k; };
             const bool west = i < 32;
@@ -516,7 +525,7 @@ namespace h4
             ++_lying;
     }
 
-    void View::show( const Canvas & c, const Box & clip, const Near & n, const What what, const int frame )
+    void H3_FAST( View::show )( const Canvas & c, const Box & clip, const Near & n, const What what, const int frame )
     {
         if ( n.box().cut( clip ).empty() )
             return;
@@ -533,7 +542,7 @@ namespace h4
         }
     }
 
-    void View::draw( const Canvas & c )
+    void H3_FAST( View::draw )( const Canvas & c )
     {
         const Map & m = *_map;
         const Box all = c.box();
@@ -583,8 +592,14 @@ namespace h4
             const uint16_t frame = static_cast<uint16_t>( ( ms * n.head->fps / 1000 + n.thing * 7u ) % n.head->frames );
             if ( frame == n.frame )
                 continue;
+            /* only what the two frames cover */
+            changed = {};
+            const Ref * const ref = n.head->ref();
+            for ( int i = 0; i < n.head->refs; ++i )
+                if ( ref[i].what != OTHER && ( ref[i].frame == frame + 1 || ref[i].frame == n.frame + 1 ) )
+                    changed = changed.with( ref[i].box() );
+            changed = changed.moved( n.x, n.y );
             n.frame = frame;
-            changed = n.box();
             return true;
         }
         _turn = 0;

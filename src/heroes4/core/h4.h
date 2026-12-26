@@ -442,7 +442,7 @@ namespace h4
         uint16_t _maskFirst[33] = {};
         uint16_t _light[256] = {};
         Ring _ring;
-        int _slots = 0, _nears = 0, _pieces = 0, _lying = 0, _turn = 0, _level = 0, _top = 0;
+        int _slots = 0, _nears = 0, _pieces = 0, _lying = 0, _turn = 0, _level = 0, _top = 0, _from = 0, _to = 64;
         uint32_t _clock = 0;
         Box _looked = {};
     };

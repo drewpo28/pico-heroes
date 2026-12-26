@@ -369,7 +369,7 @@ int main()
             const int dx = ( input.arrows & 2 || px >= SCREEN_W - 3 ? far : 0 ) - ( input.arrows & 1 || px < 3 ? far : 0 );
             const int dy = ( input.arrows & 8 || py >= SCREEN_H - 3 ? far : 0 ) - ( input.arrows & 4 || py < 3 ? far : 0 );
             show.go( show.x() + dx, show.y() + dy, show.level() );
-            show.step( clock, 8000 );
+            show.step( clock, dx || dy ? 2000 : 8000 );
             if ( input.click )
                 if ( const h4::Thing * const on = view.under( show.x() + px, show.y() + py ); on && ( on->kind == h4::A_TOWN || on->kind == h4::ANY_TOWN ) ) {
                     townShow( on->many < h4::TOWNS ? on->many : ( on->row + on->column ) % h4::TOWNS );
