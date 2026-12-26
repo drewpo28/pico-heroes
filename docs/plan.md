@@ -539,6 +539,8 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       first level said "no memory", for `tpmage.pcx` lay packed and unpacked at once, 2.5 MB (a picture is inflated in pieces of 24 KB now, a deep one kept in 15 bits a pixel; all 4809 pictures are
       byte for byte the same on the PC); a hero's way was wiped at the turn's end (now it stays and is counted anew next day; where the board changes hands or a game with several persons is loaded, the waiting heroes keep only
       where they go, in 8 bytes that lay idle, so the saved games are the same; `host/ways.h` tests it in `h3rivals` and `h3seats`).
+      "No memory" at the guild was told of again, 2026-12-26 (the board, the build and the map not known; not seen on the PC: 0 of 24 large maps, English and Russian files). The guild asks for 1150 KB
+      now instead of 1900: its scrolls are read before the large picture, and a picture gets its colours in its own place (`Image::remap`, for all windows). NOT hw-tested.
       Found then: the second click of a double one on a town worked inside it and opened the guild; what is pressed
       while the game is busy for more than 0.15 s is dropped now (`inputPoll`): hw-confirmed 2026-12-25 (DV, by the user).
       Without `resurrection.h2d` (fheroes2's own file) HoMM2 ended at once without a word: the start screen now tells which file is missing and where to take it, and so does the page shown without any game. NOT hw-tested.

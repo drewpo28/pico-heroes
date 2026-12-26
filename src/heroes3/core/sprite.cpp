@@ -859,8 +859,8 @@ namespace h3
             return;
         const uint32_t n = static_cast<uint32_t>( w * h );
         const uint8_t * p = raw;
-        px = static_cast<uint8_t *>( bigAlloc( n ) );
-        if ( px && deep ) {
+        px = raw; /* over itself: a pixel is never longer than it was, and there may be no room for both */
+        if ( deep ) {
             uint32_t was = ~0u;
             uint8_t is = 0;
             const uint16_t * const from = reinterpret_cast<const uint16_t *>( raw );
@@ -873,17 +873,19 @@ namespace h3
                 if ( !( i & 16383 ) )
                     alive();
             }
+            if ( uint8_t * const half = static_cast<uint8_t *>( bigAlloc( n ) ) ) { /* without it, it only keeps more than it needs */
+                memcpy( half, px, n );
+                bigFree( px );
+                px = half;
+            }
         }
-        else if ( px ) {
+        else {
             uint8_t lut[256];
             for ( int i = 0; i < 256; ++i )
                 lut[i] = holes && isHole( p + n + i * 3 ) ? PAL_BLACK : paletteQuick( p[n + i * 3], p[n + i * 3 + 1], p[n + i * 3 + 2] ); /* that gives no PAL_BLACK */
             for ( uint32_t i = 0; i < n; ++i )
-                px[i] = lut[p[i]];
+                px[i] = lut[px[i]];
         }
-        else
-            lastError = "no memory for a picture";
-        bigFree( raw );
         raw = nullptr;
         alive();
     }

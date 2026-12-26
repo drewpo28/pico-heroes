@@ -79,7 +79,7 @@ namespace h3
         /* the town's picture, by its type */
         static const char * const views[9] = { "cs", "rm", "tw", "in", "nc", "dn", "st", "fr", "el" };
         t = {};
-        t.cache = cacheLend( 2560 * 1024 ); /* the large picture is in 24 bits */
+        t.cache = cacheLend( 1536 * 1024 );
         t.palette = paletteKeep();
         if ( !t.palette ) {
             cacheGive( t.cache );
@@ -95,11 +95,10 @@ namespace h3
         lastError = nullptr;
         char name[16];
         snprintf( name, sizeof name, "tpmage%s.pcx", views[worldTown( number ).type % 9] );
-        /* the large picture first: it takes the most memory while it is unpacked */
-        bool ok = paletteBegin() && t.back.load( a.pictures, "tpmage.pcx" );
-        ok = ok && t.view.load( a.pictures, name, true ) && ( t.scrolls = spriteLoad( a.sprites, "spellscr.def" ) )
-             && ( t.rolled = spriteLoad( a.sprites, "tpmages.def" ) ) && ( t.okay = spriteLoad( a.sprites, "tpmage1.def" ) )
-             && spriteLoad( a.sprites, "cradvntr.def" ) && swapSync();
+        /* the scrolls first: to unpack them takes a megabyte for a moment, and the large picture is one all the time */
+        bool ok = paletteBegin() && ( t.scrolls = spriteLoad( a.sprites, "spellscr.def" ) ) && ( t.rolled = spriteLoad( a.sprites, "tpmages.def" ) )
+             && ( t.okay = spriteLoad( a.sprites, "tpmage1.def" ) ) && spriteLoad( a.sprites, "cradvntr.def" ) && swapSync();
+        ok = ok && t.back.load( a.pictures, "tpmage.pcx" ) && t.view.load( a.pictures, name, true );
         if ( ok ) {
             t.bar.load( a.pictures, "kresbar.pcx" );
             inksCount();
