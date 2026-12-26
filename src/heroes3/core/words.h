@@ -19,6 +19,12 @@ namespace h3
         Word( const int i ) : n( i ) {}
         Word( const unsigned i ) : n( static_cast<int>( i ) ) {}
     };
+    /* The tables mark a cell with an x: a translation may have that of its own alphabet, which looks the same */
+    inline bool marked( const char c )
+    {
+        return c == 'x' || c == 'X' || static_cast<uint8_t>( c ) > 127;
+    }
+
     /* A cell of the game's texts is quoted when it begins with a quote: line ends are then text up to the closing one, and
      * two quotes are one. A quote elsewhere is a letter like others: a translation may have an odd one. A tab ends a cell
      * and CR LF a row, whatever the quotes; an LF alone is of the text: the Russian files seem to have no quotes around

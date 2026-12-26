@@ -89,6 +89,44 @@ namespace
     {
         present( out, band, SCALED, 0, 0, nullptr, nullptr, 0 );
     }
+    /* a town on the map looks like what is built in it: a village, with a fort, with a capitol; of all nine kinds */
+    void looks( const std::string & where )
+    {
+        Town & t = town( 0 );
+        const Map & m = map();
+        cacheGive( 2048 * 1024 );
+        World & w = all();
+        for ( int i = 1; i < worldTowns(); ++i ) /* one capitol a player */
+            town( i ).has &= ~one( CAPITOL );
+        t.owner = w.player;
+        const int own = t.type;
+        std::string seen;
+        for ( int k = 0; k < 9; ++k )
+            for ( int look = 0; look < 3; ++look ) {
+                t.type = static_cast<uint8_t>( ( own + 1 + k ) % 9 ); /* its own is the last one */
+                static const int BUILDS[3] = { TAVERN, FORT, CAPITOL };
+                t.has = ( one( BUILDINGS ) - 1 ) & ~( one( GRAIL ) | one( SHIP ) | one( BUILDS[look] ) | one( CAPITOL ) | ( look ? 0 : one( FORT ) | one( CITADEL ) | one( CASTLE ) ) );
+                t.built = false;
+                for ( int & r : w.have )
+                    r = 100000;
+                check( worldBuild( 0, BUILDS[look] ), "it is built", t.type, worldBuildState( t, BUILDS[look] ) );
+                viewSet( t.x * 32 - 300, t.y * 32 - 300, t.z );
+                screenStep( 40 );
+                touchAll();
+                show();
+                const Kind & is = m.kind[m.thing[t.thing].kind];
+                check( is.sprite && is.id == 98 && seen.find( is.def ) == std::string::npos, is.def, t.type, look );
+                seen += std::string( is.def ) + " ";
+                if ( t.type != own )
+                    continue;
+                FILE * f = fopen( ( where + "/look" + std::to_string( look ) + ".ppm" ).c_str(), "wb" );
+                fprintf( f, "P6\n%d %d\n255\n", OUT_W, OUT_H );
+                for ( const uint8_t p : out )
+                    fwrite( palette[p], 1, 3, f );
+                fclose( f );
+            }
+    }
+
     /* the hero goes to where some of them are not beside a wall: their picture, saved and loaded again */
     void newcomers( const Archives & a, const char * file, const std::string & where )
     {
@@ -626,6 +664,7 @@ int main( int argc, char ** argv )
     covers( a );
     weeks( a );
     hush( a );
+    looks( argv[3] );
     newcomers( a, argv[2], argv[3] );
     printf( "%d words were said; %d wrong\n", hearings, bad );
     return bad != 0;

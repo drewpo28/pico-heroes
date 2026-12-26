@@ -68,10 +68,10 @@ namespace h3
                 ++line, cell = 0;
             else if ( c == '\t' )
                 ++cell;
-            else if ( line >= 0 && c == 'x' && cell >= 2 && cell < 2 + WORN )
+            else if ( line >= 0 && marked( static_cast<char>( c ) ) && cell >= 2 && cell < 2 + WORN )
                 facts[line].at |= 1u << PLACE[cell - 2];
             else if ( line >= 0 && cell == 2 + WORN && c > ' ' )
-                facts[line].grade = static_cast<char>( c );
+                facts[line].grade = c == 0xD2 ? 'T' : static_cast<char>( c ); /* the Cyrillic letter that looks the same */
         }
         facts[0].at = 0;
     }

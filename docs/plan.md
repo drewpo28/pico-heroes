@@ -566,6 +566,11 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       stack said "no memory" (`splitOpen` now takes the cache of the pages when it must, as `tipOpen` does); their medium font is as high as the small one that stands for it at 640x480, so letters stand out of
       their line and lost a row where two pieces of the picture meet (`beside` in `scene.cpp`). `h3heroes` and `h3town` have 0 wrong with them; `h3fog` and `h3magic` find one each, seemingly for their English words.
       Still English there: what is written in our code ("has gained a level", "Month"). NOT hw-tested.
+    - A translation may mark the schools of `sptraits.txt` with the Cyrillic letter that looks like an x: no spell had a school then, so Town Portal went to the nearest town and every spell worked
+      as if not learnt, at any skill. Any such letter counts now (`marked` in `words.h`), also in `artraits.txt` for the places and the class; a scroll's text may have other words in its brackets.
+      Checked on the PC with tables changed that way; the client's own file was not seen.
+    - A town on the map kept the map maker's picture for ever. It follows its buildings now, as in VCMI: a village, with a fort, with a capitol (`face` in `world.cpp`), also in games saved before.
+      `h3rules` builds all three in all nine kinds of towns. NOT hw-tested.
     - Some translations have a third form of the names in `crtraits.txt` ("Plural2"), and every number stood one column off: creatures cost nothing, had no health and grew by
       their value for the computer (a user's photos of 2026-12-26, numbers match). The third column is now noticed by itself; tried on a file made so: all numbers and texts of
       the 149 creatures are the same with it and without. NOT hw-tested.

@@ -560,8 +560,11 @@ namespace h3
             return id == FLOTSAM || id == SEA_CHEST || id == SURVIVOR || id == BOTTLE || id == SHIPWRECK || id == BUOY;
         }
 
+        void face( const Town & t );
         void makeGround()
         {
+            for ( int i = 0; i < towns; ++i ) /* a saved game may be of the time when it stayed the map's */
+                face( town[i] );
             const int area = m->size * m->size;
             field.good = false;
             for ( int i = 0; i < area * m->levels; ++i )
@@ -1346,7 +1349,7 @@ namespace h3
                         else if ( column == 2 )
                             s.level = static_cast<uint8_t>( v );
                         else if ( column < 7 )
-                            s.schools |= static_cast<uint8_t>( ( strchr( c, 'x' ) != nullptr ) << ( column - 3 ) );
+                            s.schools |= static_cast<uint8_t>( marked( c[strspn( c, " " )] ) << ( column - 3 ) );
                         else if ( column < 11 )
                             s.cost[column - 7] = static_cast<uint8_t>( v );
                         else if ( column == 11 )
@@ -1431,6 +1434,33 @@ namespace h3
             return 1ULL << id;
         }
 
+        /* a town's picture on the map tells whether it has a fort and a capitol; the map itself has only its editor's */
+        void face( const Town & t )
+        {
+            static const char * const LOOK[3][TOWN_TYPES] = {
+                { "avccast0", "avcramp0", "avctowr0", "avcinft0", "avcnecr0", "avcdung0", "avcstro0", "avcftrt0", "avchfor0" },
+                { "avccasx0", "avcramx0", "avctowx0", "avcinfx0", "avcnecx0", "avcdunx0", "avcstrx0", "avcftrx0", "avchforx" },
+                { "avccasz0", "avcramz0", "avctowz0", "avcinfz0", "avcnecz0", "avcdunz0", "avcstrz0", "avcforz0", "avchforz" }
+            };
+            const int have = m->thing[t.thing].kind;
+            Kind want = m->kind[have];
+            snprintf( want.def, sizeof want.def, "%s.def", LOOK[!( t.has & bit( FORT ) ) ? 0 : t.has & bit( CAPITOL ) ? 2 : 1][t.type] );
+            if ( want.id != TOWN || !strcasecmp( want.def, m->kind[have].def ) )
+                return;
+            int kind = 0;
+            while ( kind < m->kinds && !( m->kind[kind].id == TOWN && m->kind[kind].sub == want.sub && !strcasecmp( m->kind[kind].def, want.def )
+                                          && !memcmp( m->kind[kind].block, want.block, sizeof want.block ) && !memcmp( m->kind[kind].visit, want.visit, sizeof want.visit ) ) )
+                ++kind;
+            want.sprite = nullptr;
+            if ( kind == m->kinds && ( kind = m->addKind( want ) ) < 0 )
+                return; /* no memory: it stays as it is */
+            if ( plays )
+                sceneThing( t.thing );
+            m->thing[t.thing].kind = static_cast<uint16_t>( kind );
+            if ( plays )
+                sceneThing( t.thing );
+        }
+
         /* what comes by itself with the others */
         void complete( Town & t )
         {
@@ -1442,6 +1472,7 @@ namespace h3
                 if ( level < LEVELS && t.has & bit( id ) && t.has & bit( DWELLING_UP + level ) && TOWNS[t.type].there & bit( id + 1 ) )
                     t.has |= bit( id + 1 );
             }
+            face( t );
         }
 
         /* the maps' list of what is built */
@@ -6970,9 +7001,9 @@ namespace h3
         from = from ? from + 1 : all;
         while ( *from == ' ' )
             ++from;
-        const char * const hole = strstr( from, "[spell name]" );
-        if ( hole && scroll )
-            snprintf( about, aboutSize, "%.*s%s%s", static_cast<int>( hole - from ), from, spell[id].name, hole + 12 );
+        const char * const hole = strchr( from, '[' ), * const end = hole ? strchr( hole, ']' ) : nullptr; /* a translation has its own words inside */
+        if ( end && scroll )
+            snprintf( about, aboutSize, "%.*s%s%s", static_cast<int>( hole - from ), from, spell[id].name, end + 1 );
         else
             snprintf( about, aboutSize, "%s", from );
     }

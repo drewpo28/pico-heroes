@@ -186,12 +186,16 @@ namespace h3
         }
 
         /* a hero's class has its own sprite: loaded when the first one of it is on the map */
-        bool strangers; /* creatures came that were not on the map: their picture is to be loaded */
+        bool strangers; /* creatures came that were not on the map, or a town has a new picture: it is to be loaded */
+        bool comes( const int thing )
+        {
+            return worldNewcomer( thing ) || theMap.kind[theMap.thing[thing].kind].id == 98;
+        }
         void loadStrangers()
         {
             strangers = false;
-            for ( int i = theMap.things - 1; i >= 0 && archives && worldNewcomer( i ); --i )
-                if ( Kind & k = theMap.kind[theMap.thing[i].kind]; !k.sprite && k.def[0] ) {
+            for ( int i = theMap.things - 1; i >= 0 && archives; --i )
+                if ( Kind & k = theMap.kind[theMap.thing[i].kind]; !k.sprite && k.def[0] && comes( i ) ) {
                     k.sprite = spriteLoad( archives->sprites, k.def );
                     stale = true;
                     touchAll();
@@ -1500,7 +1504,7 @@ namespace h3
         miniOld = true;
         const Thing & t = theMap.thing[number];
         const Sprite * s = theMap.kind[t.kind].sprite;
-        strangers |= !s && worldNewcomer( number );
+        strangers |= !s && comes( number );
         if ( s && t.z == shown.z ) /* the view may be elsewhere now, and back when it is drawn */
             spot( ( t.x + 1 ) * 32 - s->fullW, ( t.y + 1 ) * 32 - s->fullH, s->fullW, s->fullH );
         stale = true;
