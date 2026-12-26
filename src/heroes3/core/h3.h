@@ -159,6 +159,8 @@ namespace h3
     uint32_t spriteBytes( const Sprite & s );
     /* x, y: the corner of the full size */
     void draw( const Band & b, Sprite & s, int frame, int x, int y, const Look & look = Look() );
+    /* only the flag of a sprite, brought down to the line edge, if all of it is above */
+    void flagInside( const Band & b, Sprite & s, int frame, int x, int y, uint8_t colour, int edge );
     bool spriteHit( Sprite & s, int frame, int x, int y ); /* is there anything at this point of the full size */
 
     /* The last 32 colours of many windows' pictures are a player's; in the files they are the second one's. From now on

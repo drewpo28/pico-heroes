@@ -1218,6 +1218,14 @@ namespace h3
                                      : -1;
         }
 
+        /* some translations have a third form of the names there, and all the numbers one column further */
+        int nameForms( const Text & t )
+        {
+            char s[4];
+            t.cell( 2, 2, s, sizeof s );
+            return s[0] && ( s[0] < '0' || s[0] > '9' ) ? 3 : 2;
+        }
+
         bool readCreatures( const Lod & lod )
         {
             Text t = {};
@@ -1238,6 +1246,7 @@ namespace h3
                 if ( p < end && *p == '\t' )
                     ++p;
             };
+            const int forms = nameForms( t );
             for ( int line = 0; p < end; ++line ) {
                 /* the lines of each kind of creatures have three of titles between them */
                 const int c = creatureOf( line );
@@ -1246,6 +1255,8 @@ namespace h3
                     int v[21];
                     word( to.name, sizeof to.name );
                     word( to.plural, sizeof to.plural );
+                    if ( char third[4]; forms == 3 )
+                        word( third, sizeof third );
                     p = numbers( p, end, v, 21 );
                     for ( int r = 0; r < RESOURCES; ++r )
                         to.cost[r] = static_cast<uint16_t>( v[r] );
@@ -7098,9 +7109,14 @@ namespace h3
     void worldCreatureAbout( const Lod & texts, const int who, char * to, const uint32_t size )
     {
         to[0] = 0;
-        for ( int line = 0; line < 200; ++line )
-            if ( creatureOf( line ) == who )
-                return worldCell( texts, "crtraits.txt", line, 23, to, size );
+        Text list;
+        list.load( texts, "crtraits.txt" );
+        for ( int line = 0; line < 200 && list.p; ++line )
+            if ( creatureOf( line ) == who ) {
+                list.cell( line, 21 + nameForms( list ), to, size, true );
+                break;
+            }
+        list.drop();
     }
 
     bool worldTell( const Lod & texts, const int x, const int y, const int z, Shows & to )

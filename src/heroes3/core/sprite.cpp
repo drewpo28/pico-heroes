@@ -733,6 +733,38 @@ namespace h3
         }
     }
 
+    void flagInside( const Band & b, Sprite & s, const int frame, const int x, const int y, const uint8_t colour, const int edge )
+    {
+        Frame & f = s.frame[frame];
+        const uint8_t * const data = fetch( s, f );
+        if ( !data )
+            return;
+        int down = 0;
+        bool found = false;
+        for ( int turn = 0; turn < 2; ++turn ) /* where it is, then drawn */
+            for ( int i = 0; i < f.h; ++i ) {
+                const int row = y + f.y + i + down - b.y;
+                int at = x + f.x - b.x;
+                for ( const uint8_t * p = data + rowAt( data, f, i ); *p; ) {
+                    const uint8_t op = *p++;
+                    const int kind = op >> 6, n = kind == SHADOW ? op & 31 : op & 63;
+                    if ( kind == FLAG && !turn ) {
+                        if ( y + f.y + i >= edge )
+                            return; /* seen where it is */
+                        down = found ? down : edge + 2 - ( y + f.y + i );
+                        found = true;
+                    }
+                    for ( int k = std::max( 0, -at ); turn && kind == FLAG && row >= 0 && row < b.h && k < n && at + k < b.w; ++k )
+                        b.px[row * b.stride + at + k] = colour;
+                    at += n;
+                    if ( kind == COPY )
+                        p += n;
+                }
+                if ( turn && y + f.y + i >= edge )
+                    break;
+            }
+    }
+
     bool spriteHit( Sprite & s, const int frame, const int x, const int y )
     {
         Frame & f = s.frame[frame];

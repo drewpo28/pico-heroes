@@ -566,6 +566,12 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       stack said "no memory" (`splitOpen` now takes the cache of the pages when it must, as `tipOpen` does); their medium font is as high as the small one that stands for it at 640x480, so letters stand out of
       their line and lost a row where two pieces of the picture meet (`beside` in `scene.cpp`). `h3heroes` and `h3town` have 0 wrong with them; `h3fog` and `h3magic` find one each, seemingly for their English words.
       Still English there: what is written in our code ("has gained a level", "Month"). NOT hw-tested.
+    - Some translations have a third form of the names in `crtraits.txt` ("Plural2"), and every number stood one column off: creatures cost nothing, had no health and grew by
+      their value for the computer (a user's photos of 2026-12-26, numbers match). The third column is now noticed by itself; tried on a file made so: all numbers and texts of
+      the 149 creatures are the same with it and without. NOT hw-tested.
+    - The view does not go beyond the map's edge, where the original has a frame of stone (`edg.def`): not done. The flag on the top of a high picture in the topmost rows, 13 of
+      the 5973 mines of the original's maps (Titans Winter, 87,1), was never seen so. Such a flag is now drawn at the edge, over its mine; `h3fog` tries it, all are
+      seen. Not as in the original. NOT hw-tested.
     - Codes (2026-12-26, `cheats.inc`): Tab, a line instead of the one under the map, Enter; the list is in the README. The game is marked (`cheated`, saved from stage 13 on; `Crusade::spare` for a campaign) and
       its result is not among the high scores; none with several persons at the board. `h3cheats` tries them, 0 wrong on all maps of the original. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
@@ -635,7 +641,7 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | Stage | |
 |---|---|
 | 1 (done on the PC, 2026-12-26) | the archives, all of a map, the picture of the map with its heights, light, roads and objects |
-| 2 (written 2026-12-26, NOT hw-tested) | the same on the board, scrolled with the mouse, and the six towns' screens: whether 8 MB of PSRAM, the card's speed and the colours will do |
+| 2 (done, hw-confirmed 2026-12-26 on DV) | the same on the board, scrolled with the mouse, and the six towns' screens: whether 8 MB of PSRAM, the card's speed and the colours will do |
 | 3, if they do | armies and heroes, turns, towns, battle, magic, the computer's players |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
@@ -668,7 +674,17 @@ Measured on the PC with a limit of 7.75 MB, all NOT hw-tested:
 - 105 maps, 200 random steps of scrolling each (and all that moves by itself): the picture is the same as one drawn anew, nothing missing;
   at most 7.1 MB of memory; 46 KB from the card a step on the average, 162 KB on the worst map. A step is up to 24 pixels aside and 16 down.
 - The palette: 37 dB on the average for a map, 34 to 36 dB for a town. A town takes at most 3.8 MB while it is unpacked, 2.7 MB after.
-- SRAM: M2 92.1 %, OL 92.0, M1 95.4, DV 95.5, Z0 97.7.
+- SRAM: OL 93.0 %, M2 93.1, M1 96.4, DV 96.5, Z0 98.7.
+
+On DV at 504 MHz, the flash and the PSRAM at 126 (`./build.sh DV -fast heroes4`), hw-confirmed 2026-12-26 with A Land Without a King (152x152, 594
+pictures); the other boards are NOT hw-tested:
+
+- All of the picture is drawn in 243 ms; a step of 16 pixels aside takes 15 ms on the average (71 at the worst), down 18 (195), aslant 24 (72), with 4 to 6
+  reads from the card in each. What moves by itself takes 16 ms a step.
+- That was 569, 27, 62 and 87 ms before the drawing loops went to SRAM, cells began to be made only as wide as they are seen, and only what two frames
+  cover was drawn anew.
+- A map with its pictures unpacked is there in about 2 to 5 s, the 594 pictures were unpacked in 47 s at 252 MHz; a town in 0.6 s, its picture in 94 ms.
+- 1.8 MB of PSRAM are free with this map. At 252 MHz with the PSRAM at 63 everything took about twice as long.
 
 Simplified: which picture of a ground lies where is our own chance, not the original's; armies are not drawn; there is no fog, so in caves
 strips of ground are seen behind the walls that the game never shows.

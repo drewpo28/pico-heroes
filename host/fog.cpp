@@ -341,6 +341,45 @@ namespace
     }
 }
 
+/* the flag of a mine that is higher than the map is seen at the map's edge */
+static void flagsAtEdge( const Archives & a )
+{
+    int high = 0, seen = 0;
+    for ( int i = 0; i < 50 && !worldCalm(); ++i ) { /* what the first day tells */
+        static Ask q;
+        while ( worldAsks( a.pictures, q ) )
+            worldAnswer( 0 );
+        screenStep( 100 );
+    }
+    check( worldCheat( "vcmimap", -1, -1, -1 ) != CHEAT_NONE, "the map is not shown" );
+    for ( int i = 0; i < map().things; ++i ) {
+        Thing & t = const_cast<Map &>( map() ).thing[i];
+        const Sprite * const s = map().kind[t.kind].sprite;
+        if ( map().kind[t.kind].id != 53 || !s || ( t.y + 1 ) * 32 >= s->fullH )
+            continue;
+        const uint8_t was = t.owner;
+        int n[2] = {};
+        for ( const int owner : { 0, 1 } ) {
+            t.owner = static_cast<uint8_t>( owner );
+            viewSet( ( t.x - 9 ) * 32, 0, t.z );
+            screenStep( 0 );
+            touchAll();
+            present( out, band, WINDOW, 0, 0, nullptr, nullptr, 0 );
+            const int right = ( t.x + 1 ) * 32 - viewX() + 7;
+            for ( int y = 7; y < 7 + 96; ++y )
+                for ( int x = std::max( 7, right - s->fullW ); x < right && x < 601; ++x )
+                    n[owner] += out[y * 640 + x] == PAL_PLAYER + owner;
+        }
+        ++high;
+        seen += n[0] > 8 && n[1] > 8;
+        save( "edge" );
+        t.owner = was;
+    }
+    if ( high )
+        printf( "%d mines higher than the map, the flags of %d are seen\n", high, seen );
+    bad += high != seen;
+}
+
 int main( int argc, char ** argv )
 {
     if ( argc < 4 )
@@ -366,6 +405,8 @@ int main( int argc, char ** argv )
     places( a );
     fromTown( a );
     saved();
+    h3::screenLoad( a, ADVENTURE, argv[2], true ); /* the map alone again */
+    flagsAtEdge( a );
     printf( "%d wrong\n", bad );
     return bad != 0;
 }

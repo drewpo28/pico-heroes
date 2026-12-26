@@ -970,6 +970,13 @@ namespace h3
                 draw( b, *theMap.kind[t.kind].sprite, v->frame, v->x, v->y, look );
             }
             drawActors( b, there, visibleCount );
+            /* the map's edge cuts a high picture, and a mine's flag may be on the top of it: it is seen at the edge then */
+            for ( int i = 0; i < closeCount && b.y < 32 - oy; ++i ) {
+                const Visible & v = visible[close[i]];
+                const Thing & t = theMap.thing[v.thing];
+                if ( v.y < -oy && v.left < right && v.right > b.x )
+                    flagInside( b, *theMap.kind[t.kind].sprite, v.frame, v.x, v.y, static_cast<uint8_t>( t.owner < 8 ? PAL_PLAYER + t.owner : PAL_NEUTRAL ), -oy );
+            }
             for ( int y = std::max( 0, y0 ); some && y <= std::min( y1, theMap.size - 1 ); ++y )
                 for ( int x = std::max( 0, x0 ); x <= std::min( x1, theMap.size - 1 ); ++x ) {
                     const int e = edge[y - y0][x - x0];
