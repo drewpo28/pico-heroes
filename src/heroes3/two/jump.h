@@ -7,6 +7,7 @@
 
 constexpr int TWO_SCRATCH = 3;            /* murr-sdk keeps 0, 5 and 6, its launcher 2; the boot ROM 4 to 7 */
 constexpr uint32_t TWO_GO = 0x324F4D48;   /* "HMO2" */
+constexpr uint32_t FOUR_GO = 0x344F4D48;  /* "HMO4" */
 
 /* a vector table: the stack in the SRAM, the reset handler near the table and in Thumb */
 static inline bool twoLooksGood( const uint32_t * table )

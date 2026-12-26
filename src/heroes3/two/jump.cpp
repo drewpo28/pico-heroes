@@ -1,5 +1,5 @@
 /*
- * pico-heroes - the jump to HoMM2's image, only in the first image: before the clocks, the
+ * pico-heroes - the jump to HoMM2's or HoMM4's image, only in the first image: before the clocks, the
  * voltage, the PSRAM and the boot guard, so that the other one finds the chip as after a reset.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -11,10 +11,11 @@
 
 extern "C" void twoJump()
 {
-    if ( watchdog_hw->scratch[TWO_SCRATCH] != TWO_GO )
+    const uint32_t go = watchdog_hw->scratch[TWO_SCRATCH];
+    if ( go != TWO_GO && go != FOUR_GO )
         return;
     watchdog_hw->scratch[TWO_SCRATCH] = 0;
-    const uint32_t * table = reinterpret_cast<const uint32_t *>( XIP_BASE + HEROES2_AT );
+    const uint32_t * table = reinterpret_cast<const uint32_t *>( XIP_BASE + ( go == TWO_GO ? HEROES2_AT : HEROES4_AT ) );
     if ( !twoLooksGood( table ) )
         return;
     scb_hw->vtor = reinterpret_cast<uintptr_t>( table );

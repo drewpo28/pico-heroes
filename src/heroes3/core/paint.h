@@ -122,19 +122,21 @@ namespace h3::paint
     public:
         uint8_t pal[768];
 
-        bool open( const char * name )
+        /* Heroes I's is the same but for the list: 14 bytes an entry, and no offsets there: the files follow one another */
+        bool open( const char * name, const bool first = false )
         {
+            _entry = first ? 14 : 12;
             _file = fileOpen( name, false );
             uint8_t n[2];
             if ( !_file || !fileRead( _file, 0, n, 2 ) )
                 return false;
             _count = le2( n );
-            _dir = static_cast<uint8_t *>( bigAlloc( _count * 27 ) );
-            if ( !_dir || fileSize( _file ) < _count * 27 || !fileRead( _file, 2, _dir, _count * 12 )
-                 || !fileRead( _file, fileSize( _file ) - _count * 15, _dir + _count * 12, _count * 15 ) )
+            _dir = static_cast<uint8_t *>( bigAlloc( _count * ( _entry + 15 ) ) );
+            if ( !_dir || fileSize( _file ) < _count * ( _entry + 15 ) || !fileRead( _file, 2, _dir, _count * _entry )
+                 || !fileRead( _file, fileSize( _file ) - _count * 15, _dir + _count * _entry, _count * 15 ) )
                 return false;
             uint32_t size;
-            uint8_t * p = load( "KB.PAL", size );
+            uint8_t * p = load( first ? "kb.pal" : "KB.PAL", size );
             const bool good = p && size >= 768;
             for ( int i = 0; good && i < 768; ++i )
                 pal[i] = static_cast<uint8_t>( p[i] << 2 | p[i] >> 4 );
@@ -151,17 +153,34 @@ namespace h3::paint
         }
         uint8_t * load( const char * name, uint32_t & size ) const
         {
-            for ( uint32_t i = 0; i < _count; ++i )
-                if ( !strncmp( reinterpret_cast<const char *>( _dir + _count * 12 + i * 15 ), name, 15 ) ) {
-                    const uint8_t * e = _dir + i * 12;
-                    size = le( e + 8 );
+            uint32_t at = 2 + _count * _entry;
+            for ( uint32_t i = 0; i < _count; ++i ) {
+                const uint8_t * e = _dir + i * _entry;
+                if ( !strncmp( reinterpret_cast<const char *>( _dir + _count * _entry + i * 15 ), name, 13 ) ) {
+                    size = le( e + _entry - 4 );
                     uint8_t * p = size < 4u << 20 ? static_cast<uint8_t *>( bigAlloc( size ) ) : nullptr;
-                    if ( p && fileRead( _file, le( e + 4 ), p, size ) )
+                    if ( p && fileRead( _file, _entry == 14 ? at : le( e + 4 ), p, size ) )
                         return p;
                     bigFree( p );
                     break;
                 }
+                at += le( e + _entry - 4 );
+            }
             return nullptr;
+        }
+        /* Heroes I's: a head of 6 bytes, then the pixels */
+        bool bitmap( const char * name, Picture & to ) const
+        {
+            uint32_t size = 0;
+            to.raw = load( name, size );
+            to.w = to.raw && size > 6 ? static_cast<int>( le2( to.raw + 2 ) ) : 0;
+            to.h = to.w ? static_cast<int>( le2( to.raw + 4 ) ) : 0;
+            to.px = to.raw + 6;
+            to.pal = pal;
+            if ( to.h && size >= 6 + static_cast<uint32_t>( to.w * to.h ) )
+                return true;
+            to.drop();
+            return false;
         }
         /* the ICN's first sprite */
         bool picture( const char * name, Picture & to ) const
@@ -227,7 +246,7 @@ namespace h3::paint
     private:
         File * _file = nullptr;
         uint8_t * _dir = nullptr;
-        uint32_t _count = 0;
+        uint32_t _count = 0, _entry = 12;
     };
 
     constexpr int SKIN_YELLOW[3] = { 229, 215, 123 };

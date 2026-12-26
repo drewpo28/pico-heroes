@@ -52,7 +52,7 @@ namespace h4
         }
         /* in 800 x 600 */
         constexpr Box MINI_AT{ 552, 25, 700, 172 }, ARMIES_AT{ 538, 183, 622, 424 }, TOWNS_AT{ 623, 197, 761, 428 }, SLOTS_AT{ 522, 414, 757, 540 }, DAY_AT{ 515, 553, 715, 601 }, END_AT{ 726, 502, 794, 592 },
-            LEVEL_AT{ 739, 101, 782, 138 };
+            LEVEL_AT{ 739, 101, 782, 138 }, SYSTEM_AT{ 740, 21, 782, 64 };
         constexpr int ARMY_BY = 77, TOWN_BY = 72, BAR_A = 502, BAR_T = 752, BAR_Y = 183, BAR_T_Y = 201, BAR_END = 415;
         constexpr int FULL = 1500;
     }
@@ -540,7 +540,7 @@ namespace h4
         }
         /* the buttons: there is nothing yet behind those that are grey */
         const auto button = [&]( const char * const group, const char * const state, const int bx, const int by ) { put( picture( group, hashed( state ) ), hashed( state, hashed( group ) ), to( bx ), to( by ) ); };
-        button( SYSTEM, "disabled", 739, 20 );
+        button( SYSTEM, _over.hit == LEAVE ? "highlighted" : "released", 739, 20 );
         button( GAME, "disabled", 741, 58 );
         button( level ? OVER : UNDER, _map->levels < 2 ? "disabled" : _over.hit == LEVEL ? "highlighted" : "released", 739, 101 );
         button( SPELL, "disabled", 738, 135 );
@@ -613,6 +613,8 @@ namespace h4
             return { MINI, -1 };
         if ( in( to( END_AT ), x, y ) )
             return { END_TURN, -1 };
+        if ( in( to( SYSTEM_AT ), x, y ) )
+            return { LEAVE, -1 };
         if ( in( to( LEVEL_AT ), x, y ) )
             return _map->levels > 1 ? Point{ LEVEL, -1 } : Point{};
         const auto bar = [&]( const int bx, const int by, const int n, const Hit up ) {
@@ -639,6 +641,17 @@ namespace h4
     void Panel::point( const int x, const int y )
     {
         _over = at( x, y );
+    }
+    void Panel::leaving( Say & s, const int x, const int y ) const
+    {
+        memset( static_cast<void *>( &s ), 0, sizeof s );
+        s.kind = Say::ASKS;
+        s.x = static_cast<int16_t>( x );
+        s.y = static_cast<int16_t>( y );
+        snprintf( s.text, sizeof s.text, "Do you really want to quit?" );
+        for ( Table t( _pack->store(), "strings.text" ); t.row(); )
+            if ( t.cell( 0 ).is( "confirm_exit.adventure_frame" ) )
+                snprintf( s.text, sizeof s.text, "%.*s", static_cast<int>( t.cell( 1 ).n ), t.cell( 1 ).s );
     }
     void Panel::scroll( const Hit way )
     {

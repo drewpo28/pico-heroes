@@ -1130,7 +1130,7 @@ namespace h4
     class Panel
     {
     public:
-        enum Hit : uint8_t { NOTHING, THE_MAP, MINI, ARMY, TOWN, SLOT, END_TURN, LEVEL, UP_ARMIES, DOWN_ARMIES, UP_TOWNS, DOWN_TOWNS };
+        enum Hit : uint8_t { NOTHING, THE_MAP, MINI, ARMY, TOWN, SLOT, END_TURN, LEVEL, LEAVE, UP_ARMIES, DOWN_ARMIES, UP_TOWNS, DOWN_TOWNS };
         struct Point
         {
             Hit hit = NOTHING;
@@ -1158,6 +1158,7 @@ namespace h4
         void scroll( Hit way );
         void reveal( int army ); /* the list is scrolled to it */
         void middle( int x, int y, int & mapX, int & mapY ) const; /* what the small map shows there */
+        void leaving( Say & s, int x, int y ) const; /* the game's own question before the main menu, for a Notice in the middle there */
 
     private:
         static constexpr int STATICS = 40, PICTURES = 40, ITEMS = 110, DIRTY = 40, LISTED = 64, ROWS = 3;

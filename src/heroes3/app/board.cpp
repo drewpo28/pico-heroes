@@ -41,7 +41,7 @@ namespace
                      { "card icon", &settings.icon, 0, 1 },
                      { "brightness", &settings.brightness, 1, 9 },
                      { "mouse speed", &settings.mouse, 1, 9 },
-                     { "last game", &settings.game, 0, 3 },
+                     { "last game", &settings.game, 0, 4 },
                      { "last map", &settings.map, -1, 9999 },
                      { "difficulty", &settings.difficulty, 0, 4 },
                       { "music level", &h3::prefs.music, 0, h3::SOUND_LEVELS },

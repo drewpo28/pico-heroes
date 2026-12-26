@@ -1,16 +1,19 @@
 # pico-heroes
 
-Heroes of Might and Magic II and III in one firmware for RP2350 boards with 8 MB of PSRAM, a microSD card
+Heroes of Might and Magic II, III and the beginnings of IV in one firmware for RP2350 boards with 8 MB of PSRAM, a microSD card
 and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start screen asks which one to play.
 
 - **Heroes III** is an engine of our own: scenarios, campaigns, random maps, the tutorial; against the computer or
   several persons by turns at one board; towns, battles with spells and sieges, the sea, saved games, high scores.
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
+- **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, the
+  towns' screens. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
+- **Heroes I** has its place on the start screen and is not playable yet.
 
 Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
-[Heroes III](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
+[Heroes III and IV](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
 
-**The original games' files are needed** (tried with GOG's editions: Heroes III Complete, Heroes II Gold). They are not in this
+**The original games' files are needed** (tried with GOG's editions: Heroes III Complete, Heroes II Gold, Heroes IV Complete). They are not in this
 repository and must not be added to it. [Which ones, and where they go](#files-on-the-sd-card).
 
 ## Boards and firmware
@@ -27,14 +30,15 @@ The games were played on `DV`; for the other boards the firmware is built.
 
 To put it on a board: hold BOOTSEL while it is plugged in and copy the `.uf2` to the drive that appears, or `./flash.sh DV`.
 
-The module on the board may have 4 MB of flash or 16: the firmware asks the chip. It needs 4; with 16 Heroes II keeps its unpacked pictures in the
-rest, so it waits for the card less, and the clocks chosen in the board's settings are kept.
+The module on the board may have 4 MB of flash or 16. For **16 MB** take the file in the table. For **4 MB** take the one beside it that ends in
+`-4mb.uf2`: it is the same without Heroes IV, which has no room there. With 16 MB Heroes II also keeps its unpacked pictures in the flash, so it waits
+for the card less, and the clocks chosen in the board's settings are kept.
 
 The USB port takes a mouse and a keyboard (a hub too).
 
 ## Files on the SD card
 
-The card is FAT32 or exFAT. Each game needs only its own files; with one of them the other is not to be chosen. Capital and
+The card is FAT32 or exFAT. Each game needs only its own files; the others are then not to be chosen. Capital and
 small letters in names are the same. Leave some 200 MB free: each game makes a swap file of 96 MB on the card.
 
 ```
@@ -47,6 +51,9 @@ small letters in names are the same. Leave some 200 MB free: each game makes a s
     data/                 H3sprite.lod, H3bitmap.lod, H3ab_bmp.lod, Heroes3.snd, H3ab_ahd.snd, VIDEO.VID
     maps/                 *.h3m, Tutorial.tut
     mp3/                  *.mp3
+/heroes4/
+    data/                 *.h4r
+    maps/                 *.h4c
 ```
 
 ### Heroes II
@@ -77,6 +84,15 @@ The music is the MIDI in `HEROES2.AGG`; the `MUSIC/*.ogg` of GOG's edition are n
 Without the files that are not marked as needed the game goes on, only without what they give. Instead of the whole `VIDEO.VID` three films out of it
 will do for the end of a game: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` (11 MB). `H3ab_spr.lod` and `H3ab_ahd.vid` are not used.
 
+### Heroes IV
+
+| | From the game's folder | To the card | |
+|---|---|---|---|
+| **needed** | `Data/*.h4r` but `music.h4r` and `movies.h4r` (806 MB) | `/heroes4/data/` | pictures, texts |
+| **needed** | `Maps/*.h4c` | `/heroes4/maps/` | the maps |
+
+The first start unpacks the towns' pictures, which takes about a minute.
+
 ### What the games write
 
 | | |
@@ -86,6 +102,8 @@ will do for the end of a game: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` (11 MB
 | `/pico-heroes/campaigns/` | how far each campaign has come |
 | `/pico-heroes/scores.bin`, `triumphs.bin` | high scores, those of campaigns |
 | `/heroes3/maps/random/` | random maps |
+| `/pico-heroes/heroes4.bin` | the unpacked pictures of Heroes IV, 96 MB; made again if deleted |
+| `/pico-heroes/start.page` | the start screen as it was the last time, 1 MB; made again if deleted |
 | `/heroes2/swap.bin`, `/pico-heroes/swap.bin` | the swap files, 96 MB each; made again if deleted |
 
 ## Playing Heroes III
@@ -125,6 +143,12 @@ Codes, the original's and VCMI's (all of them: `src/heroes3/core/cheats.inc`). A
   Campaigns by other authors are not played yet.
 - **Random maps**: "Random Map" where a scenario is chosen, then BEGIN. "Show Random Maps" has those made before; games saved on
   a map that is deleted are lost with it.
+
+## Playing Heroes IV
+
+The first map of the card is opened. A click chooses an army, another shows its way, a second one there sends it; the hourglass ends the day; a click on a
+town in the panel goes to it, one more into it, Esc comes back. The panel's top button, or Esc with no army chosen, asks and leads back to the start screen.
+`N` and `P` are the next map and the one before, Tab shows the map on the whole screen, `V` lifts the fog.
 
 ## Build
 

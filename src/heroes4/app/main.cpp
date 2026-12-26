@@ -7,8 +7,8 @@
  *   a click on one's own army chooses it; then a click shows the way, a second one there sends it
  *   what it comes to is taken or visited: a window of the game's tells about it (Enter, Esc or its buttons)
  *   Tab: the map on the whole screen and back; V: without the fog and back
- *   in the panel: an army or a town is chosen there, the hourglass ends the day, the small map goes to a place
- *   H, space: the next army that can go; E: the end of the day; Esc: no army; a click on a town then: into it, Esc: back
+ *   in the panel: the button at the top leads back to the start page; an army or a town is chosen there, the hourglass ends the day, the small map goes to a place
+ *   H, space: the next army that can go; E: the end of the day; Esc: no army, then back to the start page; a click on a town then: into it, Esc: back
  *   N, P the next map and the one before, U the level under, 1-6 the towns, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -16,18 +16,27 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 #include "../../heroes3/app/input.h"
 #include "../../heroes3/board/receive.h"
 #include "../../heroes3/board/screen.h"
+#include "../../heroes3/two/two.h"
 #include "../core/h4.h"
 #include "frank/input.h"
 #include "frank/platform.h"
 #include "frank/psram.h"
 #include "frank/storage.h"
 #include "frank/video.h"
+#include "h2shared.h"
+#include "h2speed.h"
 #include "hardware/clocks.h"
 #include "pico/stdlib.h"
+
+/* for flash.cpp: core 1 reads neither the flash nor the PSRAM here, there is no sound yet */
+void h2displayHold( bool )
+{
+}
 
 namespace
 {
@@ -53,6 +62,8 @@ namespace
     uint32_t noteTill, purseTill;
     h4::Notice notice;
     h4::Panel panel;
+    h4::Say question H3_COLD; /* before the start page */
+    bool leaving;
     bool bare; /* the panel is away */
     h4::Font font;
 
@@ -207,17 +218,32 @@ namespace
         }
     }
 
+    /* the panel's first button: back to the start page, when it is so meant */
+    void leave()
+    {
+        panel.leaving( question, mapX( SCREEN_W / 2 ), mapY( SCREEN_H / 2 ) );
+        if ( !notice.open( pack, font, question, mapX( 0 ), mapY( 0 ) ) )
+            return tell( "%s", h4::lastError );
+        leaving = true;
+        show.over( &notice );
+        paintOver( notice.box() );
+    }
+
     void answer( const int choice )
     {
         if ( choice < 0 )
             return;
+        if ( leaving && choice )
+            startPageStart();
         const bool asked = world.say->kind >= h4::Say::ASKS;
         const h4::Box b = notice.box();
         notice.close();
         show.over( nullptr );
         paintOver( b );
-        if ( !asked )
+        if ( leaving || !asked ) {
+            leaving = false;
             return;
+        }
         world.answer( choice );
         hear();
     }
@@ -461,6 +487,9 @@ namespace
         case h4::Panel::LEVEL:
             otherLevel();
             break;
+        case h4::Panel::LEAVE:
+            leave();
+            break;
         case h4::Panel::UP_ARMIES:
         case h4::Panel::DOWN_ARMIES:
         case h4::Panel::UP_TOWNS:
@@ -482,8 +511,11 @@ namespace
         }
         if ( ( k == KEY_N || k == KEY_P ) && !world.walking() )
             nextMap( k == KEY_N ? 1 : -1 );
-        else if ( !ready )
+        else if ( !ready ) {
+            if ( k == KEY_ESC )
+                startPageStart();
             return;
+        }
         else if ( k >= KEY_1 && k < KEY_1 + h4::TOWNS )
             townShow( k - KEY_1 );
         else if ( k == KEY_ESC && inTown )
@@ -507,6 +539,8 @@ namespace
             world.lift( !world.fog().lifted );
             show.all();
         }
+        else if ( k == KEY_ESC && world.chosen < 0 )
+            leave();
         else if ( k == KEY_ESC )
             choose( -1 );
         else if ( k == KEY_U )
@@ -522,6 +556,7 @@ namespace
 int main()
 {
     frank_init( FW_NAME, FW_VERSION );
+    h2speedStart(); /* the clocks chosen on the start page; before the picture and the card take theirs */
     screenStart();
     frank_input_init();
     plain();
@@ -531,6 +566,12 @@ int main()
         say( "no card" );
     else {
         f_mkdir( OWN );
+        int icon = 1, brightness = 5, mouse = 5; /* as they are set on the start page */
+        const h2sharedLine options[] = { { "card icon", &icon, 0, 1 }, { "brightness", &brightness, 1, 9 }, { "mouse speed", &mouse, 1, 9 } };
+        h2sharedRead( options, std::size( options ) );
+        screenIcon( icon );
+        screenBrightness( brightness );
+        inputMouseSpeed( mouse );
         const uint64_t t = time_us_64();
         char file[40];
         snprintf( file, sizeof file, "%s/heroes4.bin", OWN );
@@ -577,8 +618,8 @@ int main()
         const int ms = static_cast<int>( std::min<uint64_t>( ( now - last ) / 1000, 60 ) );
         last = now;
         inputPoll( false );
-        if ( playable )
-            for ( int i = 0; i < input.keyCount; ++i )
+        for ( int i = 0; i < input.keyCount; ++i )
+            if ( playable || input.keys[i] == KEY_ESC )
                 key( input.keys[i] );
         const int px = input.x * 4 / 5, py = input.y * 4 / 5;
         if ( !ready ) {

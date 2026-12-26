@@ -1,5 +1,5 @@
 /*
- * pico-heroes - the first screen and the windows on the PC. h3start HEROES2.AGG H3-DATA-DIR OUT-DIR
+ * pico-heroes - the first screen and the windows on the PC. h3start HEROES2.AGG H3-DATA-DIR OUT-DIR [HEROES1.AGG HEROES4.H4R]
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <cstdio>
@@ -37,13 +37,52 @@ int main( int argc, char ** argv )
         h3::fileClose( two );
     if ( !h3::paint::skinLoad( three ? &lod : nullptr, argv[1], all ? &sprites : nullptr ) )
         return printf( "no letters\n" ), 1;
-    if ( !h3::startLoad( { argv[1], three ? &lod : nullptr, two ? nullptr : "/heroes2/data/HEROES2.AGG", three ? nullptr : "/heroes3/data/H3bitmap.lod", 142, 157, "0.01" } ) )
+    h3::StartFacts facts = { argv[1], three ? &lod : nullptr, two ? nullptr : "/heroes2/data/HEROES2.AGG", three ? nullptr : "/heroes3/data/H3bitmap.lod", 142, 157, "0.01", argc > 4 ? argv[4] : nullptr, argc > 5 ? argv[5] : nullptr, 36, 105, nullptr };
+    if ( !h3::startLoad( facts ) )
         return printf( "%s\n", h3::lastError ), 1;
     printf( "memory %zu KB at most, palette %.1f dB\n", memoryPeak / 1024, h3::palettePsnr() );
     for ( int i = 0; i < h3::START_ITEMS; ++i ) {
         h3::startDraw( out, static_cast<h3::StartItem>( i ) );
         save( dir + "/start" + std::to_string( i ) );
     }
+    /* kept and read back it is the same; with other facts it is made anew, and so when the file is cut short */
+    static std::string pageFile;
+    static size_t pageFrom;
+    static uint8_t pageOut[sizeof out];
+    const auto read = []( void * const to, const uint32_t n ) {
+        if ( pageFrom + n > pageFile.size() )
+            return false;
+        memcpy( to, pageFile.data() + pageFrom, n );
+        pageFrom += n;
+        return true;
+    };
+    h3::startDraw( out, h3::START_HEROES3 );
+    memcpy( pageOut, out, sizeof out );
+    bool has[h3::START_ITEMS];
+    for ( int i = 0; i < h3::START_ITEMS; ++i )
+        has[i] = h3::startHas( static_cast<h3::StartItem>( i ) );
+    const uint8_t dark = h3::shade[1][77];
+    if ( !h3::startNew() || !h3::startKeep( []( const void * const p, const uint32_t n ) { return pageFile.append( static_cast<const char *>( p ), n ), true; } ) )
+        return printf( "WRONG: the page is not kept\n" ), 1;
+    facts.read = read;
+    for ( int way = 0; way < 4; ++way ) { /* the same; cut short; another number of maps; the same again */
+        const std::string whole = pageFile;
+        if ( way == 1 )
+            pageFile.resize( pageFile.size() - 1 );
+        facts.maps4 += way == 2 ? 1 : way == 3 ? -1 : 0;
+        pageFrom = 0;
+        memset( h3::palette, 0, sizeof h3::palette );
+        if ( !h3::startLoad( facts ) || h3::startNew() != ( way == 1 || way == 2 ) )
+            return printf( "WRONG: the kept page, %d\n", way ), 1;
+        pageFile = whole;
+        h3::startDraw( out, h3::START_HEROES3 );
+        for ( int i = 0; i < h3::START_ITEMS; ++i )
+            if ( has[i] != h3::startHas( static_cast<h3::StartItem>( i ) ) )
+                return printf( "WRONG: the kept page has other games\n" ), 1;
+        if ( ( way != 2 || !facts.heroes4 ) && ( memcmp( pageOut, out, sizeof out ) || dark != h3::shade[1][77] ) )
+            return printf( "WRONG: the kept page is another, %d\n", way ), 1;
+    }
+    printf( "the page is kept in %zu KB\n", pageFile.size() / 1024 );
 
     h3::DialogLook board;
     board.title = "Board settings";

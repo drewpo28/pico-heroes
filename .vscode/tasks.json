@@ -17,7 +17,7 @@
             "problemMatcher": "$gcc"
         },
         {
-            "label": "Flash both games",
+            "label": "Flash all the games",
             "type": "shell",
             "command": "tools/run.sh ${input:flashBoard} both",
             "options": { "cwd": "${workspaceFolder}" },

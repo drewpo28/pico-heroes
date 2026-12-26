@@ -16,3 +16,20 @@ void heroes2Start()
     watchdog_hw->scratch[TWO_SCRATCH] = TWO_GO;
     frank_reboot_clean( false );
 }
+
+bool heroes4There()
+{
+    return twoLooksGood( reinterpret_cast<const uint32_t *>( XIP_BASE + HEROES4_AT ) );
+}
+
+void heroes4Start()
+{
+    watchdog_hw->scratch[TWO_SCRATCH] = FOUR_GO;
+    frank_reboot_clean( false );
+}
+
+void startPageStart()
+{
+    watchdog_hw->scratch[TWO_SCRATCH] = 0;
+    frank_reboot_clean( false );
+}

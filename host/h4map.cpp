@@ -265,6 +265,32 @@ int main( int argc, char ** argv )
         framed( show );
         world.lift( number( 4, 1 ) % 2 ); /* with the fog and without it */
         srand( number( 4, 1 ) );
+        show.go( 0, 0, 0 );
+        static h4::Say question; /* the panel's first button */
+        panel.leaving( question, show.x() - show.window().x0 + 320, show.y() - show.window().y0 + 240 );
+        const h4::Box system{ 592, 17, 625, 51 };
+        h4::Notice leave;
+        if ( panel.at( ( system.x0 + system.x1 ) / 2, ( system.y0 + system.y1 ) / 2 ).hit != h4::Panel::LEAVE )
+            printf( "WRONG: no way out in the panel\n" ), ++wrong;
+        if ( question.kind != h4::Say::ASKS || !strstr( question.text, "Main Menu" ) || !leave.open( pack, prose, question, show.x() - show.window().x0, show.y() - show.window().y0 ) || leave.key( true ) != 1 || leave.key( false ) != 0 )
+            printf( "WRONG: the question before the main menu: %s\n", question.text ), ++wrong;
+        else {
+            panel.point( ( system.x0 + system.x1 ) / 2, ( system.y0 + system.y1 ) / 2 );
+            show.over( &leave );
+            show.all();
+            if ( argc > 5 )
+                picture( ( std::string( argv[5] ) + "/leave.ppm" ).c_str() );
+            const h4::Box b = leave.box();
+            leave.close();
+            panel.point( -1, -1 );
+            show.over( nullptr );
+            show.screen( b );
+            tell( show );
+            memcpy( again, screen, sizeof screen );
+            show.all();
+            if ( memcmp( again, screen, sizeof screen ) )
+                printf( "WRONG: after the question\n" ), ++wrong;
+        }
         int been = 0, away = 0;
         for ( int round = 0; round < 2; ++round ) /* the second time most are empty: every third is enough */
             for ( uint32_t i = round; i < m.places; i += 1 + 2 * round ) {
