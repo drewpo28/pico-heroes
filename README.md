@@ -90,7 +90,7 @@ will do for the end of a game: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` (11 MB
 
 ## Playing Heroes III
 
-The right mouse button (a pad's West), held, tells what is under the pointer. Esc on the map opens System Options: speeds, sound, save, load.
+The right mouse button (a pad's West), held, tells what is under the pointer. Esc on the map opens System Options: speeds, sound, save, load. Short messages of places are shown in the box at the lower right for some seconds, a click on it ends one; "Messages in the corner" there brings their windows back.
 
 | Key | |
 |---|---|

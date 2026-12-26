@@ -32,7 +32,7 @@ namespace h3
         {
             Sprite *button[PANEL_BUTTONS], *up, *wake; /* the last two: out of the underground, awake */
             Sprite *points, *mana, *towns, *town, *halls, *forts, *army;
-            Image none, boxHero, boxTown;
+            Image none, boxHero, boxTown, boxNews;
             struct Face
             {
                 Image small, large;
@@ -44,6 +44,74 @@ namespace h3
             uint32_t buttons, lists, box; /* what is in the picture */
         };
         State p H3_COLD;
+
+        /* ---- what is told in the box ---- */
+        constexpr int NEWS = 4, NEWS_MS = 4500, NEWS_GAP = 8;
+        struct News
+        {
+            uint8_t * px; /* the box with the pictures; nullptr: without any */
+            char text[400], under[2][24];
+            int pictures, underX[2], underY, textH;
+        };
+        News news[NEWS] H3_COLD;
+        int told;
+        uint32_t newsTill; /* 0: its time does not run yet */
+
+        void newsDrop()
+        {
+            bigFree( news[0].px );
+            memmove( news, news + 1, ( NEWS - 1 ) * sizeof news[0] );
+            memset( &news[NEWS - 1], 0, sizeof news[0] );
+            --told;
+            newsTill = 0;
+        }
+        /* its pictures, large or small, into its px; false: there is no room for the text then, or no memory */
+        bool newsPictures( const Archives & a, const Ask & q, News & n, const bool small )
+        {
+            static const char * const SETS[2][ASK_HALL] = { { "resour82.def", "pskill.def", "twcrport.def", "artifact.def", "imrl82.def", "ilck82.def", "secsk82.def", "spellscr.def" },
+                                                            { "resource.def", "pskil42.def", "cprsmall.def", "artifact.def", "imrl42.def", "ilck42.def", "secskill.def", "spellscr.def" } };
+            const int mark = spritesMark();
+            Sprite * s[2] = {};
+            int wide = NEWS_GAP * ( n.pictures - 1 ), high = 0;
+            bool ok = true;
+            for ( int i = 0; i < n.pictures && ok; ++i ) {
+                ok = q.picture[i].set < ASK_HALL && ( s[i] = spriteLoad( a.sprites, SETS[small][q.picture[i].set] ) ) && q.picture[i].frame < s[i]->frames;
+                if ( ok ) {
+                    wide += std::max<int>( s[i]->fullW, textWidth( n.under[i] ) );
+                    high = std::max<int>( high, s[i]->fullH );
+                }
+            }
+            const int line = textHeight( SMALL ), room = BOX_H - 3 * NEWS_GAP - high - line - 2;
+            ok = ok && wide <= BOX_W && textLines( Band{}, 0, 0, BOX_W - 2 * NEWS_GAP, 0, n.text, 0, SMALL, 0 ) * line <= room && swapSync()
+                 && ( n.px = static_cast<uint8_t *>( bigAlloc( BOX_W * BOX_H ) ) );
+            if ( ok ) {
+                const Band b = { n.px, BOX_W, BOX_X, BOX_Y, BOX_W, BOX_H };
+                p.boxNews.draw( b, BOX_X, BOX_Y );
+                n.textH = room;
+                n.underY = BOX_Y + BOX_H - NEWS_GAP - line;
+                int x = BOX_X + ( BOX_W - wide ) / 2;
+                for ( int i = 0; i < n.pictures; ++i ) {
+                    const int w = std::max<int>( s[i]->fullW, textWidth( n.under[i] ) );
+                    draw( b, *s[i], q.picture[i].frame, x + ( w - s[i]->fullW ) / 2, n.underY - 2 - s[i]->fullH );
+                    n.underX[i] = x + w / 2;
+                    x += w + NEWS_GAP;
+                }
+            }
+            spritesRelease( mark );
+            return ok;
+        }
+        void newsDraw( const Band & b )
+        {
+            const News & n = news[0];
+            if ( n.px )
+                for ( int y = 0; y < b.h; ++y )
+                    memcpy( b.px + y * b.stride, n.px + ( b.y + y - BOX_Y ) * BOX_W + b.x - BOX_X, b.w );
+            else
+                p.boxNews.draw( b, BOX_X, BOX_Y );
+            textBox( b, BOX_X + NEWS_GAP, BOX_Y + NEWS_GAP, BOX_W - 2 * NEWS_GAP, n.textH, n.text, PAL_WHITE );
+            for ( int i = 0; i < n.pictures; ++i )
+                textMiddle( b, n.underX[i], n.underY, n.under[i], PAL_WHITE );
+        }
 
         int mine( int * to )
         {
@@ -112,6 +180,8 @@ namespace h3
             const Band b = all.cut( BOX_X, BOX_Y, BOX_W, BOX_H );
             if ( !b.w || !b.h || !worldPlays() )
                 return;
+            if ( told )
+                return newsDraw( b );
             char s[16];
             if ( p.chosen >= 0 ) {
                 const Town & t = worldTown( p.chosen );
@@ -218,12 +288,13 @@ namespace h3
         loadFaces();
         p.boxHero.load( a.pictures, "adstathr.pcx" );
         p.boxTown.load( a.pictures, "adstatcs.pcx" );
+        p.boxNews.load( a.pictures, "adstatot.pcx" );
         return true;
     }
 
     void panelRemap()
     {
-        for ( Image * i : { &p.none, &p.boxHero, &p.boxTown } )
+        for ( Image * i : { &p.none, &p.boxHero, &p.boxTown, &p.boxNews } )
             i->remap();
         for ( State::Face & f : p.face ) {
             f.small.remap();
@@ -231,9 +302,65 @@ namespace h3
         }
     }
 
+    bool panelNews( const Archives & a, const Ask & q )
+    {
+        if ( !worldPlays() || !p.boxNews.px || told == NEWS || q.options > 2 || q.title[0] )
+            return false;
+        News & n = news[told];
+        memset( &n, 0, sizeof n );
+        size_t k = 0;
+        for ( const char * s = q.text; *s; ++s ) { /* no empty lines */
+            if ( *s == '\n' && ( !k || n.text[k - 1] == '\n' ) )
+                continue;
+            if ( k + 1 == sizeof n.text )
+                return false;
+            n.text[k++] = *s;
+        }
+        while ( k && n.text[k - 1] == '\n' )
+            n.text[--k] = 0;
+        if ( !k )
+            return false;
+        n.pictures = q.options;
+        for ( int i = 0; i < q.options; ++i )
+            snprintf( n.under[i], sizeof n.under[i], "%.23s", q.option[i] );
+        if ( !n.pictures ) {
+            n.textH = BOX_H - 2 * NEWS_GAP;
+            if ( textLines( Band{}, 0, 0, BOX_W - 2 * NEWS_GAP, 0, n.text, 0, SMALL, 0 ) * textHeight( SMALL ) > n.textH )
+                return false;
+        }
+        else {
+            if ( n.pictures == 2 && textWidth( n.under[0] ) + textWidth( n.under[1] ) + NEWS_GAP > BOX_W )
+                return false;
+            const char * const was = lastError;
+            lastError = nullptr;
+            bool ok = newsPictures( a, q, n, false ) || newsPictures( a, q, n, true );
+            if ( !ok && lastError ) { /* no memory, it may be */
+                const uint32_t cache = cacheLend( 512 * 1024 );
+                ok = newsPictures( a, q, n, false ) || newsPictures( a, q, n, true );
+                cacheGive( cache );
+            }
+            lastError = was;
+            if ( !ok )
+                return false;
+        }
+        if ( !told++ )
+            newsTill = 0;
+        return true;
+    }
+
+    bool panelNewsEnd()
+    {
+        if ( !told )
+            return false;
+        newsDrop();
+        return true;
+    }
+
     void panelDrop()
     {
-        for ( Image * i : { &p.none, &p.boxHero, &p.boxTown } )
+        while ( told )
+            newsDrop();
+        for ( Image * i : { &p.none, &p.boxHero, &p.boxTown, &p.boxNews } )
             i->drop();
         for ( State::Face & f : p.face ) {
             f.small.drop();
@@ -243,8 +370,16 @@ namespace h3
         p.chosen = p.pressed = -1;
     }
 
-    void panelStep( const int level )
+    void panelStep( const int level, const uint32_t clock )
     {
+        if ( told && !newsTill ) {
+            newsTill = clock + NEWS_MS;
+            p.box = 0;
+        }
+        else if ( told && static_cast<int32_t>( clock - newsTill ) >= 0 ) {
+            newsDrop();
+            newsTill = told ? clock + NEWS_MS : 0;
+        }
         const World & w = world();
         int own[MOST_TOWNS];
         const int n = mine( own );
@@ -274,6 +409,7 @@ namespace h3
             l.add( own[i] << 8 | townFrame( worldTown( own[i] ) ) );
         changed( p.lists, l, 603, 194, 194, 196 );
 
+        t.add( told ? newsTill : 0 );
         t.add( p.chosen );
         if ( p.chosen >= 0 ) {
             const Town & town = worldTown( p.chosen );

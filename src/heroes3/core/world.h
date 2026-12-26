@@ -292,8 +292,10 @@ namespace h3
         bool refusal; /* the last option is one */
         bool all;     /* nothing to choose from: these he gets */
         bool plain;   /* yes or no, without pictures: two options */
+        bool news;    /* a place says it and that is all: panelNews() may have it */
     };
     bool worldAsks( const Lod & texts, Ask & to ); /* once */
+    bool worldFound( Ask & to ); /* what he picked up, for panelNews(); once, and only with prefs.corner */
     void askShow( Ask & to, AskSet set, int frame, const char * under ); /* one more picture of what it is about: nothing to choose */
     void askOr( Ask & to ); /* yes or no: the refusal too */
     void worldAnswer( int option );

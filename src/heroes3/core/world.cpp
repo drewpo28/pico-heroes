@@ -285,6 +285,10 @@ namespace h3
         Said queue[QUEUE] H3_COLD; /* what is said before it, and wants no answer */
         int queued;
         bool deaf; /* what was shown last is of the queue */
+        struct
+        {
+            int what[2], many[2], count;
+        } found; /* on the ground, not told yet */
         struct Been /* a hero learnt here all he can */
         {
             uint16_t thing;
@@ -1078,6 +1082,17 @@ namespace h3
             resources.cell( what, 0, s, sizeof s );
             w->have[what] += n;
             tell( "+%d %s", n, s );
+        }
+
+        void finds( const int what, const int n ) /* the same, and it is told in the corner */
+        {
+            gain( what, n );
+            if ( w != &person || !prefs.corner )
+                return;
+            w->messageMs = 0;
+            found.count %= 2;
+            found.what[found.count] = what;
+            found.many[found.count++] = n;
         }
 
         /* the other end of a gate: the nearest one of the other level; of a monolith: the next of its kind */
@@ -2578,7 +2593,8 @@ namespace h3
                 int n = t.amount;
                 if ( !n )
                     n = what == GOLD || what == WOOD || what == ORE ? 5 + random( 6 ) : 3 + random( 3 );
-                gain( what, what == GOLD ? n * 100 : n );
+                found.count = 0;
+                text ? gain( what, what == GOLD ? n * 100 : n ) : finds( what, what == GOLD ? n * 100 : n );
                 if ( text ) {
                     says( i, 0 );
                     option( ASK_RESOURCE, what, "%d", what == GOLD ? n * 100 : n );
@@ -4836,8 +4852,9 @@ namespace h3
                 break;
             case CAMPFIRE: {
                 const int n = 4 + random( 3 );
-                w->have[GOLD] += n * 100;
-                gain( random( GOLD ), n );
+                found.count = 0;
+                finds( GOLD, n * 100 );
+                finds( random( GOLD ), n );
                 remove( i );
                 break;
             }
@@ -5114,6 +5131,7 @@ namespace h3
         memset( grail, 0, sizeof grail );
         spare.thing = NO_EXTRA;
         plays = false;
+        found.count = 0;
         cheated = 0;
         ended = wished = GOES_ON;
         m = nullptr;
@@ -6134,6 +6152,8 @@ namespace h3
             place.tells = false;
         const Said & place = deaf ? first : h3::place;
         to = place.ask;
+        const uint8_t of = place.thing >= 0 ? m->kind[m->thing[place.thing].kind].id : 0;
+        to.news = !place.kind && place.thing >= 0 && ( !place.text || of == SIGN || of == BOTTLE ) && !place.days && !to.plain && ( !to.options || to.all );
         char word[32] = "";
         static char s[sizeof to.text] H3_COLD, full[sizeof to.text] H3_COLD;
         if ( place.text )
@@ -6183,6 +6203,24 @@ namespace h3
         }
         if ( place.more )
             snprintf( to.text + strlen( to.text ), sizeof to.text - strlen( to.text ), "\n%s", place.more );
+        return true;
+    }
+
+    bool worldFound( Ask & to )
+    {
+        if ( turning || !found.count )
+            return false;
+        memset( &to, 0, sizeof to );
+        char name[24];
+        resources.cell( found.what[0], 0, name, sizeof name );
+        said( to.text, sizeof to.text, "advevent.txt", found.count > 1 ? 23 : 113, 0, { name } );
+        for ( int i = 0; i < found.count; ++i ) {
+            char many[16];
+            snprintf( many, sizeof many, "%d", found.many[i] );
+            askShow( to, ASK_RESOURCE, found.what[i], many );
+        }
+        to.news = true;
+        found.count = 0;
         return true;
     }
 

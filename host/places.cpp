@@ -12,6 +12,7 @@
 
 #include "../src/heroes3/core/ask.h"
 #include "../src/heroes3/core/doll.h"
+#include "../src/heroes3/core/panel.h"
 #include "../src/heroes3/core/stall.h"
 #include "hear.h"
 #include "hold.h"
@@ -114,6 +115,114 @@ namespace
 
     std::map<int, int> asked, opened;
     static Ask q;
+
+    /* the same in the box below the panel */
+    int inCorner, tooLong;
+    std::map<int, int> shot;
+    void corner( const Archives & a, const int id )
+    {
+        if ( !q.news )
+            return;
+        screenStep( 0 );
+        touchAll();
+        show();
+        const size_t memory = wordless();
+        memcpy( map0, out, sizeof out );
+        if ( !panelNews( a, q ) ) {
+            ++tooLong;
+            return check( wordless() == memory, "nothing is left of what found no room", id );
+        }
+        ++inCorner;
+        check( panelNews( a, q ), "one more waits", id );
+        screenStep( 0 );
+        same( "it is told in the corner", id );
+        check( memcmp( map0, out, sizeof out ), "it is seen", id );
+        if ( !shot[id * 4 + q.options]++ )
+            save( "corner" + std::to_string( id ) + "_" + std::to_string( q.options ) );
+        const auto left = [&] { /* only the box counts: the map moves */
+            screenStep( 0 );
+            show();
+            int n = 0;
+            for ( int y = 392 * OUT_H / GAME_H + 2; y < 558 * OUT_H / GAME_H - 2; ++y )
+                for ( int x = 612 * OUT_W / GAME_W + 2; x < 788 * OUT_W / GAME_W - 2; ++x )
+                    n += map0[y * OUT_W + x] != out[y * OUT_W + x];
+            return n;
+        };
+        const auto wait = [&]( const int ms ) { /* the time goes with the pictures */
+            show();
+            for ( int k = 0; k < 4; ++k )
+                screenStep( static_cast<uint32_t>( ms / 4 ) ), show();
+        };
+        wait( 4400 );
+        check( left(), "it stays for a while", id );
+        wait( 200 );
+        check( left(), "the second one comes", id );
+        check( panelNewsEnd() && !panelNewsEnd(), "a click ends it", id );
+        check( !left(), "the box is as it was", id );
+        check( panelNews( a, q ), "again", id );
+        wait( 4800 );
+        check( !left() && !panelNewsEnd(), "it goes by itself", id );
+        check( wordless() == memory, "the memory after it", id, static_cast<int>( wordless() - memory ) );
+    }
+
+    /* what lies on the ground */
+    void finds( const Archives & a )
+    {
+        const Map & m = map();
+        int met[2] = {};
+        for ( int i = 0; i < m.things; ++i ) {
+            const Thing t = m.thing[i];
+            const Kind k = m.kind[t.kind];
+            if ( t.z == NOWHERE || ( k.id != 79 && k.id != 12 ) || met[k.id == 12] >= 8 )
+                continue;
+            hearAll( a.pictures );
+            const Hero kept = me();
+            Hero & h = me();
+            int x = -1, y = -1;
+            for ( int row = 0; row < 6; ++row )
+                for ( int c = 0; c < 8; ++c )
+                    if ( k.visit[row] >> c & 1 )
+                        x = t.x - c, y = t.y - row;
+            if ( x < 0 || y < 0 || y + 1 >= m.size )
+                continue;
+            h.x = static_cast<uint8_t>( x );
+            h.y = static_cast<uint8_t>( y + 1 );
+            h.z = t.z;
+            h.points = h.most = 2000;
+            h.steps = h.at = 0;
+            worldSleep( false );
+            worldLookAround();
+            int had[RESOURCES];
+            memcpy( had, world().have, sizeof had );
+            worldClick( x, y, t.z );
+            if ( me().steps == 1 ) {
+                worldGo();
+                for ( int s = 0; s < 60 && me().walking; ++s )
+                    worldStep( 50 );
+                int got = 0;
+                for ( int r = 0; r < RESOURCES; ++r )
+                    got += world().have[r] != had[r];
+                if ( got && !worldBattle() && !worldAsks( a.pictures, q ) ) {
+                    check( worldFound( q ) && q.news && q.options == got && got == ( k.id == 12 ? 2 : 1 ) && strlen( q.text ) > 5 && !strchr( q.text, '%' ), "what he found", k.id, got );
+                    check( !worldFound( q ) || q.options, "once", k.id );
+                    corner( a, k.id );
+                    ++met[k.id == 12];
+                }
+                static Ask other;
+                while ( worldFound( other ) )
+                    ;
+            }
+            while ( worldBattle() ) {
+                Force none[ARMY], left[ARMY];
+                for ( Force & f : none )
+                    f = { NOBODY, 0 };
+                memcpy( left, me().army, sizeof left );
+                worldFought( BATTLE_WON, left, none, 0 );
+            }
+            me() = kept;
+        }
+        printf( "found: %d resources, %d fires; %d told in the corner, %d too long for it\n", met[0], met[1], inCorner, tooLong );
+    }
 
     void window( const Archives & a, const int id )
     {
@@ -316,7 +425,7 @@ namespace
                     if ( asked[id] < 3 )
                         printf( "  %d: %s: %.300s [%s|%s|%s]\n", id, q.title, q.text, q.options > 0 ? q.option[0] : "", q.options > 1 ? q.option[1] : "", q.options > 2 ? q.option[2] : "" );
                     if ( asked[id] < 4 )
-                        window( a, id );
+                        corner( a, id ), window( a, id );
                     ++asked[id];
                     worldAnswer( 0 );
                     while ( const Battle * const b = worldBattle() ) { /* the guards of a dwelling */
@@ -462,6 +571,7 @@ int main( int argc, char ** argv )
         return printf( "nobody to play for\n0 wrong\n" ), 0;
     prices();
     places( a );
+    finds( a );
     printf( "%d wrong\n", bad );
     return bad != 0;
 }

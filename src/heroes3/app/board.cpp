@@ -37,7 +37,7 @@ void h2displayHold( const bool on )
 
 namespace
 {
-    const h2sharedLine options[16] = { { "fps line", &settings.figures, 0, 1 },
+    const h2sharedLine options[17] = { { "fps line", &settings.figures, 0, 1 },
                      { "card icon", &settings.icon, 0, 1 },
                      { "brightness", &settings.brightness, 1, 9 },
                      { "mouse speed", &settings.mouse, 1, 9 },
@@ -52,7 +52,8 @@ namespace
                       { "scroll speed", &h3::prefs.scroll, 0, 2 },
                       { "reminder", &h3::prefs.reminder, 0, 1 },
                       { "outlines", &h3::prefs.outlines, 0, 1 },
-                      { "quick combat", &h3::prefs.quick, 0, 1 } };
+                      { "quick combat", &h3::prefs.quick, 0, 1 },
+                      { "messages in the corner", &h3::prefs.corner, 0, 1 } };
 
     enum Item
     {

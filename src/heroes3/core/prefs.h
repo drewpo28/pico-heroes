@@ -14,6 +14,7 @@ namespace h3
         int hero = 1, enemy = 1, scroll = 1;  /* 0 walk, canter, gallop, 3 jump; 0 canter, gallop, jump, 3 not seen; 0 slow .. 2 fast */
         int reminder = 1, outlines = 1;       /* heroes may still move; the buildings in a town */
         int quick = 0;                        /* the computer fights the battles, their result is told */
+        int corner = 1;                       /* what places say goes into the box below the panel, if it has room there */
         int hdmi = 0;                         /* the sound goes over the HDMI cable, */
         bool hdmiThere = false;               /* if it can: the platform says so */
 

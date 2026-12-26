@@ -34,7 +34,7 @@ namespace h3
     bool panelLoad( const Archives & a );
     void panelRemap();
     void panelDrop();
-    void panelStep( int level ); /* touches what changed */
+    void panelStep( int level, uint32_t clock ); /* touches what changed */
     void panelDraw( const Band & b );
 
     int panelAt( int x, int y ); /* a PanelItem; -1: nothing */
@@ -43,6 +43,9 @@ namespace h3
     void panelHint( int item, char * to, uint32_t size );
     void panelChoose( int town ); /* what the box tells of; -1: the chosen hero */
     int panelChosen();
+    struct Ask;
+    bool panelNews( const Archives & a, const Ask & q ); /* it is told in the box for some seconds, after what is told there already; false: no room for it */
+    bool panelNewsEnd();                                 /* he has read it; false: there was none */
     void panelScroll( int by, bool heroes ); /* the list of towns, or the other one */
 
     /* what a town looks like in itpt.def, itmtls.def and itmcls.def; an army in cprsmall.def as the box below has it,

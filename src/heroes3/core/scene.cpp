@@ -903,7 +903,7 @@ namespace h3
             flowStep();
             miniStep();
             touchGame();
-            panelStep( camZ );
+            panelStep( camZ, clockMs );
         }
 
         void drawMap( const Band & all )
@@ -1907,6 +1907,14 @@ namespace h3
         return !later.on || l == TINY ? nullptr : font[smaller( l )];
     }
 
+    /* the font that stands for another may be higher than its place (the Russian files' are): then its letters stand out of it,
+     * and a piece beside the place has a part of them too */
+    static bool beside( const Band & b, const int y, const int h )
+    {
+        const int out = later.on ? 5 : 0;
+        return y >= b.y + b.h + out || y + h + out <= b.y;
+    }
+
     int textWidth( const char * s, const Letters l )
     {
         const uint8_t * const own = instead( l ), * const f = own ? own : font[l];
@@ -1936,7 +1944,7 @@ namespace h3
     static void drawLetters( const Band & b, const int x, const int y, const char * s, const int n, const uint8_t colour, const Letters l )
     {
         const uint8_t * const f = font[l];
-        if ( !f || y >= b.y + b.h || y + f[5] <= b.y )
+        if ( !f || beside( b, y, f[5] ) )
             return;
         if ( const uint8_t * const own = instead( l ) ) {
             /* a piece beside a window has only its own: there is not room for all of them in each */
@@ -2022,7 +2030,7 @@ namespace h3
 
     void textMiddle( const Band & b, const int x, const int y, const char * s, const uint8_t colour, const Letters l )
     {
-        if ( y < b.y + b.h && y + textHeight( l ) > b.y )
+        if ( !beside( b, y, textHeight( l ) ) )
             textDraw( b, x - textWidth( s, l ) / 2, y, s, colour, l );
     }
 
@@ -2061,7 +2069,7 @@ namespace h3
 
     void textBox( const Band & b, const int x, const int y, const int w, const int h, const char * s, const uint8_t colour, const Letters l )
     {
-        if ( !font[l] || y >= b.y + b.h || y + h <= b.y )
+        if ( !font[l] || beside( b, y, h ) )
             return;
         const uint8_t * const own = instead( l ), * const f = own ? own : font[l];
         const int room = own ? w * 4 / 5 : w, step = font[l][5];

@@ -29,6 +29,7 @@ namespace h3
             REMINDER,
             OUTLINES,
             QUICK,
+            CORNER,
             ROWS
         };
         struct Line
@@ -40,7 +41,7 @@ namespace h3
         const Line LINE[ROWS] = { { 28, 77, 46, 32, 48, 4, &prefs.hero, 570, 349 },    { 28, 144, 46, 32, 48, 4, &prefs.enemy, 571, 353 }, { 28, 210, 62, 32, 64, 3, &prefs.scroll, 572, 357 },
                                   { 28, 276, 94, 32, 96, 2, &prefs.hdmi, 0, 0 },         { 29, 359, 18, 36, 19, 10, &prefs.music, 395, 326 }, { 29, 425, 18, 36, 19, 10, &prefs.sounds, 396, 336 },
                                   { 246, 55, 32, 24, 0, 1, &prefs.reminder, 574, 361 }, { 246, 87, 32, 24, 0, 1, &prefs.outlines, 577, 366 },
-                                  { 246, 119, 32, 24, 0, 1, &prefs.quick, 575, 362 } };
+                                  { 246, 119, 32, 24, 0, 1, &prefs.quick, 575, 362 },   { 246, 151, 32, 24, 0, 1, &prefs.corner, 0, 0 } };
         constexpr int PICTURES = 11; /* of the first three rows */
 
         struct State
@@ -66,7 +67,7 @@ namespace h3
         Place place( const int i )
         {
             if ( i == OPTION_BOARD )
-                return { t.box.x + 247, t.box.y + 178, 209, 28 };
+                return { t.box.x + 247, t.box.y + 193, 209, 28 };
             return { t.box.x + 246 + i % 2 * 111, t.box.y + ( i < 2 ? 298 : i < 4 ? 357 : 415 ), 100, 48 };
         }
         Place field( const int row, const int i )
@@ -178,7 +179,7 @@ namespace h3
             if ( row )
                 worldLine( a.pictures, &row, 1, t.text[r], sizeof t.text[r] );
             else
-                strcpy( t.text[r], "Sound Output" );
+                strcpy( t.text[r], r == OUTPUT ? "Sound Output" : "Messages in the corner" );
         }
         bool ok = t.box.begin( a ) && t.back.load( a.pictures, "sysopbck.pcx" );
         for ( int i = 0; i < OPTION_BOARD; ++i )
@@ -195,8 +196,8 @@ namespace h3
             return false;
         }
         t.back.remap();
-        /* three of the check boxes are for what is not here: the leather beside them goes over them */
-        for ( int y = 150; y < 243 && y < t.back.h; ++y )
+        /* two of the check boxes are for what is not here: the leather beside them goes over them */
+        for ( int y = 181; y < 243 && y < t.back.h; ++y )
             memcpy( t.back.px + y * t.back.w + 244, t.back.px + y * t.back.w + 288, 38 );
         return true;
     }

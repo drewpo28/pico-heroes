@@ -557,6 +557,13 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       quotes; a row ends with CR LF only now, an LF alone is of the text, as VCMI reads it. `h3host` reads the game's texts also without quotes, with odd ones, and with LF only. The file itself was not seen; NOT hw-tested.
     - The small map (2026-12-26): where nobody can go is darker, and towns, mines and heroes have the colour of their owner, as in the original; before it was the ground alone. Made anew before a picture when
       something of it changed, while the others play four times a second at most. NOT hw-tested: what it takes on a big map.
+    - What a place says goes into the box at the lower right (2026-12-26, `panelNews`): as VCMI's info panel does with its setting on, and the original with what one picks up. Only what wants no answer, has two pictures
+      at most and finds room there; the rest has its window as before. 4.5 s, up to four one after another, a click on the box ends one. Resources and campfires are told there with their pictures. "Messages in the
+      corner" in System Options, on at first, `messages in the corner` in the settings. `h3places` tries it. NOT hw-tested: how long the first picture of a kind takes to load.
+    - The Russian files themselves (2026-12-26, tests on the PC): bare LFs stand inside the cells of their texts (121 in `genrltxt.txt`), as was supposed above. Found with them and mended: the window that divides a
+      stack said "no memory" (`splitOpen` now takes the cache of the pages when it must, as `tipOpen` does); their medium font is as high as the small one that stands for it at 640x480, so letters stand out of
+      their line and lost a row where two pieces of the picture meet (`beside` in `scene.cpp`). `h3heroes` and `h3town` have 0 wrong with them; `h3fog` and `h3magic` find one each, seemingly for their English words.
+      Still English there: what is written in our code ("has gained a level", "Month"). NOT hw-tested.
     - Codes (2026-12-26, `cheats.inc`): Tab, a line instead of the one under the map, Enter; the list is in the README. The game is marked (`cheated`, saved from stage 13 on; `Crusade::spare` for a campaign) and
       its result is not among the high scores; none with several persons at the board. `h3cheats` tries them, 0 wrong on all maps of the original. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.

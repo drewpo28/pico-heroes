@@ -1956,6 +1956,8 @@ namespace
             return;
         }
         const int item = h3::panelAt( input.x, input.y );
+        if ( item == h3::PANEL_BOX && h3::panelNewsEnd() )
+            return;
         if ( item < 0 || ( h3::world().hero().walking && item != h3::PANEL_SYSTEM ) )
             return;
         if ( item < h3::PANEL_BUTTONS )
@@ -2477,8 +2479,13 @@ namespace
                 else if ( h3::worldAsks( archives.pictures, q ) ) {
                     if ( !q.text[0] && !q.options )
                         printf( "h3: a window without its text, the last trouble: %s\n", h3::lastError );
-                    placeAsks( q );
+                    if ( q.news && h3::prefs.corner && h3::panelNews( archives, q ) )
+                        h3::worldAnswer( 0 );
+                    else
+                        placeAsks( q );
                 }
+                else if ( h3::worldFound( q ) )
+                    h3::panelNews( archives, q );
                 else if ( h3::worldStall( s ) )
                     placeOpens( s );
                 else if ( const h3::Rise * const n = h3::worldRise() )

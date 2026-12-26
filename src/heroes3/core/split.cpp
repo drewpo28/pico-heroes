@@ -191,7 +191,7 @@ namespace h3
         touchAll();
     }
 
-    bool splitOpen( const Archives & a )
+    static bool splitTry( const Archives & a )
     {
         const int who = t.from->who;
         t.cache = cacheLend( 900 * 1024 );
@@ -222,6 +222,19 @@ namespace h3
         t.y = ( GAME_H - t.h ) / 2;
         t.before = sceneOver( drawSplit, t.x, t.y, t.w, t.h );
         return true;
+    }
+
+    bool splitOpen( const Archives & a )
+    {
+        const uint32_t cache = cacheSize();
+        if ( splitTry( a ) )
+            return true;
+        if ( !cacheSize() )
+            return false;
+        cacheSize( 0 ); /* as with the tips: a large creature read for the first time needs more than was lent */
+        const bool ok = splitTry( a );
+        cacheGive( cache );
+        return ok;
     }
 
     void splitClose()
