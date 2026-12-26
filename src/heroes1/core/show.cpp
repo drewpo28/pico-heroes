@@ -17,22 +17,30 @@ namespace h1
     {
         constexpr int BUTTON_W = 48, BUTTON_H = 36, ACROSS = 3, BUTTONS_X = 480, BUTTONS_Y = 320;
         constexpr int DOT = 2; /* a cell on the small map */
-        constexpr uint8_t RADAR = 191, NOBODYS = 10;
+        constexpr uint8_t RADAR = 191, NOBODYS = 10, CHOSEN = 226;
+        constexpr uint8_t OWNERS[PLAYERS] = { 79, 105, 200, 129 }; /* blue, green, red, yellow */
+        /* the two lists: four lines of 48 x 24 each, in frames of 56 x 32 */
+        constexpr int HEROES_X = 484, TOWNS_X = 556, LINES_Y = 180, LINE = 32, LINES = 4, LINE_W = 48, LINE_H = 24;
+        constexpr int SHELF_X = 480, SHELF_Y = 176, SHELF_W = 144, SHELF_H = 128;
         /* the small map's colours: water, grass, snow, swamp, rock, desert, dirt; 20 tiles each. Under a mountain or a tree the one 3 further */
         constexpr uint8_t GROUND[7] = { 82, 99, 7, 180, 26, 123, 55 };
         constexpr int SHADE = 3;
     }
 
-    bool Show::open( const Agg & a, const View & v, const Map & m, uint8_t * const screen, uint8_t * const band )
+    bool Show::open( const Agg & a, const View & v, const Map & m, const World & w, uint8_t * const screen, uint8_t * const band )
     {
         close();
         _agg = &a;
         _view = &v;
         _map = &m;
+        _world = &w;
         _screen = screen;
         _band = band;
         _small = static_cast<uint8_t *>( bigAlloc( SIZE * SIZE ) );
-        const bool ok = _small && _buttons.load( a, "advbtns.icn" ) && _buttons.count() >= 2 * BUTTONS && _radar.load( a, "radar.icn" ) && _radar.count() > 1 && _stone.load( a, "stonback.icn" )
+        _shelf = static_cast<uint8_t *>( bigAlloc( SHELF_W * SHELF_H ) );
+        const bool ok = _shelf && _faces.load( a, "miniport.icn" ) && _faces.count() >= HEROES && _plate.load( a, "portxtra.icn" ) && _steps.load( a, "mobility.icn" ) && _steps.count() > 25
+                        && _places.load( a, "locators.icn" ) && _places.count() >= 20 && _crests.load( a, "smcrest.icn" ) && _crests.count() >= PLAYERS * ANY_SIDE && _bodies.load( a, "mons32.icn" )
+                        && _bodies.count() >= CREATURES && _all.load( a, "ressmall.icn" ) && _piles.load( a, "resource.icn" ) && _piles.count() >= STUFFS && _small && _buttons.load( a, "advbtns.icn" ) && _buttons.count() >= 2 * BUTTONS && _radar.load( a, "radar.icn" ) && _radar.count() > 1 && _stone.load( a, "stonback.icn" )
                         && _sun.load( a, "sunmoon.icn" ) && _sun.count() > 4 && _font.load( a, "font.icn" ) && _little.load( a, "smalfont.icn" );
         if ( !ok ) {
             close();
@@ -40,16 +48,17 @@ namespace h1
         }
         _x = _y = 0;
         _tick = 0;
-        _day = 1;
         _pressed = NONE;
+        _status = AUTO;
         smallMake();
         return true;
     }
     void Show::close()
     {
         bigFree( _small );
-        _small = nullptr;
-        for ( Icn * const i : { &_buttons, &_radar, &_stone, &_sun } )
+        bigFree( _shelf );
+        _small = _shelf = nullptr;
+        for ( Icn * const i : { &_buttons, &_radar, &_stone, &_sun, &_faces, &_plate, &_steps, &_places, &_crests, &_bodies, &_all, &_piles } )
             i->drop();
         _font.drop();
         _little.drop();
@@ -100,6 +109,11 @@ namespace h1
         small();
     }
 
+    void Show::repaint( const Box & b )
+    {
+        part( Box{ b.x0 - _x, b.y0 - _y, b.x1 - _x, b.y1 - _y }.cut( { 0, 0, VIEW, VIEW } ) );
+    }
+
     void H3_FAST( Show::step )( uint32_t tick )
     {
         if ( tick == _tick )
@@ -131,15 +145,23 @@ namespace h1
                 const bool under = c.sprite1 != NO_SPRITE && ( group == MOUNTAINS || group == TREES );
                 _small[y * SIZE + x] = static_cast<uint8_t>( GROUND[std::min( c.ground / 20, 6 )] + ( under ? SHADE : 0 ) );
             }
-        const auto block = [this]( const int x, const int y, const int w, const int h ) {
+        const auto block = [this]( const int x, const int y, const int w, const int h, const int owner ) {
             for ( int j = std::max( y, 0 ); j < std::min( y + h, SIZE ); ++j )
                 for ( int i = std::max( x, 0 ); i < std::min( x + w, SIZE ); ++i )
-                    _small[j * SIZE + i] = NOBODYS;
+                    _small[j * SIZE + i] = owner < 0 ? NOBODYS : OWNERS[owner];
         };
         for ( int i = 0; i < _map->towns; ++i )
-            block( _map->town[i].x - 2, _map->town[i].y - 1, 4, 2 );
+            block( _map->town[i].x - 2, _map->town[i].y - 1, 4, 2, _world->ownerOf( _map->town[i] ) );
         for ( int i = 0; i < _map->mines; ++i )
-            block( _map->mine[i].x, _map->mine[i].y, 2, 1 );
+            block( _map->mine[i].x, _map->mine[i].y, 2, 1, _world->mineOwner( i ) );
+        for ( int i = 0; i < _world->heroes(); ++i ) /* one's own is where the dashes are */
+            if ( const Hero & h = _world->hero( i ); h.owner != _world->me )
+                block( h.x, h.y, 1, 1, -1 );
+        if ( _view->scene.seen )
+            for ( int y = 0; y < SIZE; ++y )
+                for ( int x = 0; x < SIZE; ++x )
+                    if ( _view->scene.dark( x, y ) )
+                        _small[y * SIZE + x] = 0;
     }
 
     void Show::small()
@@ -188,22 +210,145 @@ namespace h1
         if ( i != NONE )
             button( i );
     }
-    void Show::day( const int n )
+    /* ---- the lists ---- */
+    int Show::heroAt( const int x, const int y )
     {
-        _day = std::max( n, 1 );
-        status();
+        return x >= HEROES_X && x < HEROES_X + LINE_W && y >= SHELF_Y && y < SHELF_Y + LINES * LINE ? ( y - SHELF_Y ) / LINE : -1;
     }
-    void Show::status()
+    int Show::townAt( const int x, const int y )
     {
-        const Canvas c = { _screen, W, { 0, 0, W, H } };
-        const int n = _day - 1, of = n % 7, week = n / 7 % 4, middle = ( STATUS.x0 + STATUS.x1 ) / 2 - 3;
+        return x >= TOWNS_X && x < TOWNS_X + LINE_W && y >= SHELF_Y && y < SHELF_Y + LINES * LINE ? ( y - SHELF_Y ) / LINE : -1;
+    }
+    int Show::heroOf( int line ) const
+    {
+        for ( int i = 0; i < _world->heroes() && line >= 0; ++i )
+            if ( _world->hero( i ).owner == _world->me && !line-- )
+                return i;
+        return -1;
+    }
+    int Show::townOf( int line ) const
+    {
+        for ( int i = 0; i < _map->towns && line >= 0; ++i )
+            if ( _world->ownerOf( _map->town[i] ) == _world->me && !line-- )
+                return i;
+        return -1;
+    }
+    void Show::lists()
+    {
+        for ( int y = 0; y < SHELF_H; ++y )
+            memcpy( _screen + ( SHELF_Y + y ) * W + SHELF_X, _shelf + y * SHELF_W, SHELF_W );
+        const Canvas all = { _screen, W, { 0, 0, W, H } };
+        for ( int i = 0; i < LINES; ++i ) {
+            const int y = LINES_Y + i * LINE;
+            if ( const int n = heroOf( i ); n >= 0 ) {
+                const Hero & h = _world->hero( n );
+                drawMirror( all, _plate.frame( 0 ), HEROES_X + 1 + 45, y + 1 );
+                const int steps = std::max( h.left * 22 / 60, 0 );
+                h1::draw( all, _steps.frame( !_world->canGo( h ) ? 0 : steps > 30 ? 25 : steps > 26 ? 24 : std::min( steps, 23 ) ), HEROES_X + 1, y + 1 );
+                h1::draw( all, _faces.frame( h.id ), HEROES_X + 8, y + 1 );
+                if ( n == _world->chosen )
+                    for ( int k = 0; k < LINE + 24; ++k ) {
+                        uint8_t * const corner = _screen + ( y - 4 ) * W + HEROES_X - 4;
+                        corner[k] = corner[( LINE - 1 ) * W + k] = CHOSEN;
+                        if ( k < LINE )
+                            corner[k * W] = corner[k * W + LINE + 23] = CHOSEN;
+                    }
+            }
+            if ( const int n = townOf( i ); n >= 0 ) {
+                const Town & t = _map->town[n];
+                const Box b = { TOWNS_X, y, TOWNS_X + LINE_W, y + LINE_H };
+                h1::draw( { _screen + b.y0 * W + b.x0, W, b }, _places.frame( ( t.castle ? 16 : 12 ) + t.side ), b.x0 - 3, b.y0 - 3 );
+            }
+        }
+    }
+
+    /* ---- the window at the lower right ---- */
+    void Show::status( const Status s, const int what, const int much, const char * const note )
+    {
+        _status = s;
+        _what = what;
+        _much = much;
+        snprintf( _note, sizeof _note, "%s", note ? note : "" );
+        statusDraw();
+    }
+    void Show::statusDraw()
+    {
+        static const char * const STUFF[STUFFS] = { "wood", "mercury", "ore", "sulfur", "crystal", "gems", "gold" };
+        static const uint8_t CREST[ANY_SIDE] = { 0, 2, 1, 3 };
+        const Canvas c = { _screen + STATUS.y0 * W + STATUS.x0, W, STATUS };
+        const int middle = ( STATUS.x0 + STATUS.x1 ) / 2;
         h1::draw( c, _stone.frame( 0 ), STATUS.x0, STATUS.y0 );
-        h1::draw( c, _sun.frame( of ? 0 : week + 1 ), STATUS.x0, STATUS.y0 ); /* the sun, or the moon a week begins with */
-        char s[40];
-        snprintf( s, sizeof s, "Month: %d  Week: %d", n / 28 + 1, week + 1 );
-        _little.middle( c, middle, STATUS.y0 + 36, s );
-        snprintf( s, sizeof s, "Day: %d", of + 1 );
-        _font.middle( c, middle - 1, STATUS.y0 + 55, s );
+        const Hero * const h = _world->chosen >= 0 ? &_world->hero( _world->chosen ) : nullptr;
+        const Status s = _status != AUTO ? _status : h ? ARMY : FUNDS;
+        char t[64];
+        if ( s == ARMY && h ) {
+            h1::draw( c, _crests.frame( h->owner * ANY_SIDE + CREST[h->side] ), STATUS.x0 + 16, STATUS.y0 + 4 );
+            _little.text( c, STATUS.x0 + 6, STATUS.y0 + 35, HERO_NAMES[h->id] );
+            int n = 0, k = 0;
+            for ( const Stack & a : h->army )
+                n += a.many > 0;
+            const int above = std::max( n - 3, 0 ), below = n - above; /* two beside the crest, three under it */
+            for ( const Stack & a : h->army ) {
+                if ( a.many <= 0 )
+                    continue;
+                const bool up = k < above;
+                const int i = up ? k : k - above, of = up ? above : below, x = STATUS.x0 + ( up ? 94 : 68 ) + ( 2 * i - of + 1 ) * ( up ? 42 : 50 ) / 2, bottom = STATUS.y0 + ( up ? 35 : 70 );
+                const Frame f = _bodies.frame( a.kind );
+                h1::draw( c, f, x - f.w / 2 - f.x, bottom - f.h - f.y );
+                snprintf( t, sizeof t, "%d", a.many );
+                _little.text( c, std::min( x + 14, STATUS.x1 - _little.width( t ) - 2 ), bottom, t );
+                ++k;
+            }
+        }
+        else if ( s == DATE ) {
+            const int n = _world->day - 1, of = n % 7, week = n / 7 % 4;
+            h1::draw( c, _sun.frame( of ? 0 : week + 1 ), STATUS.x0, STATUS.y0 ); /* the sun, or the moon a week begins with */
+            snprintf( t, sizeof t, "Month: %d  Week: %d", n / 28 + 1, week + 1 );
+            _little.middle( c, middle - 3, STATUS.y0 + 36, t );
+            snprintf( t, sizeof t, "Day: %d", of + 1 );
+            _font.middle( c, middle - 4, STATUS.y0 + 55, t );
+        }
+        else if ( s == FIND ) {
+            _little.middle( c, middle, STATUS.y0 + 13, "You find a small" );
+            snprintf( t, sizeof t, "quantity of %s.", STUFF[std::clamp( _what, 0, STUFFS - 1 )] );
+            _little.middle( c, middle, STATUS.y0 + 23, t );
+            const Frame f = _piles.frame( std::clamp( _what, 0, STUFFS - 1 ) );
+            h1::draw( c, f, middle - f.w / 2 - f.x, STATUS.y0 + 43 - f.h / 2 - f.y );
+            snprintf( t, sizeof t, "%d", _much );
+            _little.middle( c, middle, STATUS.y0 + 67, t );
+        }
+        else if ( s == NOTE ) {
+            const char * const second = strchr( _note, '\n' );
+            snprintf( t, sizeof t, "%.*s", second ? static_cast<int>( second - _note ) : 63, _note );
+            _little.middle( c, middle, STATUS.y0 + ( second ? 34 : 40 ), t );
+            if ( second )
+                _little.middle( c, middle, STATUS.y0 + 46, second + 1 );
+        }
+        else {
+            const Kingdom & k = _world->kingdom( _world->me );
+            h1::draw( c, _all.frame( 0 ), STATUS.x0, STATUS.y0 );
+            int castles = 0, towns = 0;
+            for ( int i = 0; i < _map->towns; ++i )
+                if ( _world->ownerOf( _map->town[i] ) == _world->me )
+                    ++( _map->town[i].castle ? castles : towns );
+            const struct
+            {
+                int x, y, n;
+            } numbers[] = { { 25, 38, castles }, { 80, 38, towns }, { 121, 38, k.funds[GOLD] }, { 14, 67, k.funds[WOOD] }, { 37, 67, k.funds[MERCURY] }, { 60, 67, k.funds[ORE] }, { 83, 67, k.funds[SULFUR] },
+                            { 107, 67, k.funds[CRYSTAL] }, { 130, 67, k.funds[GEMS] } };
+            for ( const auto & i : numbers ) {
+                snprintf( t, sizeof t, "%d", i.n );
+                _little.middle( c, STATUS.x0 + i.x, STATUS.y0 + i.y, t );
+            }
+        }
+    }
+
+    void Show::tell()
+    {
+        smallMake();
+        small();
+        lists();
+        statusDraw();
     }
 
     void Show::all()
@@ -215,10 +360,11 @@ namespace h1
         else
             memset( _screen, 0, W * H );
         bigFree( frame );
+        for ( int y = 0; y < SHELF_H; ++y )
+            memcpy( _shelf + y * SHELF_W, _screen + ( SHELF_Y + y ) * W + SHELF_X, SHELF_W );
         part( { 0, 0, VIEW, VIEW } );
-        small();
         for ( int i = 0; i < BUTTONS; ++i )
             button( i );
-        status();
+        tell();
     }
 }

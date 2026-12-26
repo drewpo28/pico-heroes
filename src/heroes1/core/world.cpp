@@ -1,0 +1,689 @@
+/*
+ * pico-heroes - see h1.h: the rules of the map: who begins where, ways, movement, days, what is seen.
+ *
+ * The steps, their prices, the order in which ways are looked for, what a day brings, the first armies and the names are those of the
+ * original as OpenHeroes1 (github.com/sonchau-dev/openheroes1) found and wrote them down: Copyright (c) 2026 OpenHeroes1 contributors,
+ * MIT licence, ../LICENSE.openheroes1.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "h1.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+#include <iterator>
+
+namespace h1
+{
+    const char * const HERO_NAMES[HEROES] = { "Kilburn", "Haart",   "Gallant", "Arturius", "Tyro",  "Maximus", "Ector",  "Dimitri", "Ambrose", "Thundax", "Ergon",   "Kelzen",
+                                              "Tsabu",   "Crag",    "Jojosh",  "Atlas",    "Yog",   "Antoine", "Ariel",  "Vatawna", "Carlawn", "Rebecca", "Luna",    "Astra",
+                                              "Natasha", "Gem",     "Troyan",  "Agar",     "Crodo", "Falagar", "Barok",  "Arie",    "Kastore", "Sandro",  "Wrath",   "Vesper" };
+    constexpr int World::DX[8], World::DY[8];
+
+    namespace
+    {
+        constexpr int EACH = 9; /* heroes of a side; their pictures go knight, barbarian, sorceress, warlock */
+        constexpr uint8_t FACES[ANY_SIDE] = { 0, 2, 1, 3 };
+        /* how fast a creature is, 1 to 3 */
+        constexpr uint8_t SPEED[CREATURES] = { 1, 1, 2, 2, 3, 3, 2, 1, 3, 1, 2, 2, 2, 1, 2, 3, 2, 3, 2, 3, 2, 2, 1, 2, 3, 3, 2, 3 };
+        struct
+        {
+            uint8_t kind, least, most, other, least2, most2;
+        } constexpr FIRST[ANY_SIDE] = { { 0, 30, 50, 1, 3, 5 }, { 12, 10, 20, 13, 2, 4 }, { 6, 15, 25, 7, 3, 5 }, { 18, 6, 10, 19, 2, 4 } };
+        constexpr int32_t PURSE[STUFFS] = { 20, 5, 20, 5, 5, 5, 7500 }; /* the second of the four difficulties */
+        constexpr int32_t YIELD[STUFFS] = { 2, 1, 2, 1, 1, 1, 1000 };
+        constexpr int CASTLE_PAYS = 1000, TOWN_PAYS = 250;
+        constexpr uint8_t THE_LIGHTHOUSE = 23, THE_DRAGONS = 22; /* among the mines */
+        constexpr int HERO_SEES = 4, WARLOCK_SEES = 6, TOWN_SEES = 5;
+        constexpr int TOWN_RECORD = 70, HERO_RECORD = 75;
+        constexpr int32_t FAR = 1 << 30;
+
+        /* kinds over 128 that are only looked at */
+        bool scenery( const uint8_t k )
+        {
+            return k < 128 || k == 158 || k == 159 || k == 165 || k == 166 || k == 174 || k == 175 || ( k >= 177 && k <= 186 );
+        }
+        /* and those one may step on from above */
+        bool flatKind( const uint8_t k )
+        {
+            static const uint8_t is[] = { 0x1a, 0x1d, 6, 8, 0xb, 0x30, 2, 3, 4, 9, 0x1b, 0x24, 0x2c, 0x2b };
+            return k >= 128 && std::find( std::begin( is ), std::end( is ), k - 128 ) != std::end( is );
+        }
+        bool stands( const Cell & c )
+        {
+            return c.sprite1 != NO_SPRITE && !( c.flags & FLAT );
+        }
+        /* what a hero takes from the cell beside it */
+        bool lies( const uint8_t k )
+        {
+            return k == A_RESOURCE || k == A_CHEST || k == A_CAMPFIRE || k == AN_ARTIFACT || k == A_MONSTER;
+        }
+        bool gate( const uint8_t k )
+        {
+            return k == A_TOWN || k == A_CASTLE || k == A_TOWN_GATE;
+        }
+        Box cellBox( const int x, const int y )
+        {
+            return { x * TILE, y * TILE, x * TILE + TILE, y * TILE + TILE };
+        }
+    }
+
+    /* ---- the beginning ---- */
+    void World::create( const int player, const int side, const int x, const int y )
+    {
+        if ( _heroes >= MOST_HEROES )
+            return;
+        Hero & h = _hero[_heroes];
+        h = {};
+        h.side = static_cast<uint8_t>( side );
+        h.owner = static_cast<uint8_t>( player );
+        bool taken;
+        do {
+            h.id = static_cast<uint8_t>( FACES[side] * EACH + _map->chance( EACH ) );
+            taken = false;
+            for ( int i = 0; i < _heroes; ++i )
+                taken = taken || _hero[i].id == h.id;
+        } while ( taken );
+        h.x = static_cast<uint8_t>( x );
+        h.y = static_cast<uint8_t>( y );
+        h.dir = 2;
+        h.experience = static_cast<int32_t>( 40 + _map->chance( 51 ) );
+        const auto & a = FIRST[side];
+        h.army[0] = { a.kind, static_cast<int16_t>( ( a.least * 10 + _map->chance( ( a.most - a.least ) * 10 + 10 ) ) / 10 ) };
+        const bool one = _map->chance( 100 ) < 50, two = _map->chance( 100 ) >= 25;
+        if ( one || two )
+            h.army[1] = { a.other, static_cast<int16_t>( ( a.least2 * 10 + _map->chance( ( a.most2 - a.least2 ) * 10 + 10 ) ) / 10 ) };
+        h.left = static_cast<int16_t>( mostOf( h ) );
+        ++_heroes;
+    }
+
+    bool World::open( Map & m, const uint32_t )
+    {
+        close();
+        _map = &m;
+        _seen = static_cast<uint8_t *>( bigAlloc( SIZE * SIZE ) );
+        _flag = static_cast<uint8_t *>( bigAlloc( SIZE * SIZE ) );
+        _route = static_cast<uint16_t *>( bigAlloc( SIZE * SIZE * sizeof( uint16_t ) ) );
+        _arrow = static_cast<Arrow *>( bigAlloc( SIZE * SIZE * sizeof( Arrow ) ) );
+        if ( !_seen || !_flag || !_route || !_arrow ) {
+            close();
+            lastError = "no memory for the game";
+            return false;
+        }
+        memset( _seen, 0, SIZE * SIZE );
+        memset( _flag, 0, SIZE * SIZE );
+        memset( _mineOwner, -1, sizeof _mineOwner );
+        memset( _townOwner, -1, sizeof _townOwner );
+        day = 1;
+        me = 0;
+        lifted = false;
+
+        /* whose the towns are: as the author says, or each player gets one of the four castles to start in */
+        bool said = false;
+        const auto record = [&]( const Town & t ) -> const uint8_t * {
+            uint32_t size = 0;
+            const uint8_t * const p = m.at( t.x, t.y ).amount ? m.note( m.at( t.x, t.y ).amount, size ) : nullptr;
+            return p && size == TOWN_RECORD && p[0] && static_cast<int8_t>( p[1] ) != -2 ? p : nullptr;
+        };
+        for ( int i = 0; i < m.towns; ++i )
+            if ( const uint8_t * const p = record( m.town[i] ) ) {
+                said = true;
+                if ( const int o = static_cast<int8_t>( p[1] ); o >= 0 )
+                    _townOwner[i] = static_cast<int8_t>( std::min( o, PLAYERS - 1 ) );
+            }
+        if ( !said ) {
+            int castles[PLAYERS], n = 0;
+            for ( int i = 0; i < m.towns && n < PLAYERS; ++i )
+                if ( m.town[i].start )
+                    castles[n++] = i;
+            for ( int p = 0; n; ++p ) {
+                const int k = static_cast<int>( m.chance( n ) );
+                _townOwner[castles[k]] = static_cast<int8_t>( p );
+                castles[k] = castles[--n];
+            }
+        }
+        for ( int p = 0; p < PLAYERS; ++p ) {
+            Kingdom & k = _kingdom[p];
+            k = {};
+            memcpy( k.funds, PURSE, sizeof k.funds );
+            k.home = -1;
+            for ( int i = 0; i < m.towns; ++i )
+                if ( _townOwner[i] == p ) {
+                    if ( k.home < 0 )
+                        k.home = static_cast<int16_t>( i );
+                    look( p, m.town[i].x, m.town[i].y, TOWN_SEES );
+                }
+            k.plays = k.home >= 0;
+        }
+
+        /* heroes the author has placed; the others stand in their castles */
+        bool has[PLAYERS] = {};
+        for ( int i = 0; i < SIZE * SIZE; ++i ) {
+            const int x = i / SIZE, y = i % SIZE;
+            const Cell & c = m.at( x, y );
+            if ( c.kind != A_HERO )
+                continue;
+            uint32_t size = 0;
+            const uint8_t * const p = m.note( c.amount, size );
+            m.take( x, y );
+            if ( !p || size != HERO_RECORD || p[0] >= PLAYERS || p[16] >= HEROES )
+                continue;
+            const int before = _heroes, side = std::find( FACES, FACES + ANY_SIDE, p[16] / EACH ) - FACES;
+            create( p[0], side, x, y && gate( m.at( x, y - 1 ).kind ) ? y - 1 : y );
+            if ( _heroes == before )
+                continue;
+            Hero & h = _hero[before];
+            h.id = p[16];
+            h.experience = static_cast<int32_t>( le4( p + 21 ) );
+            bool any = false;
+            for ( int k = 0; k < STACKS; ++k )
+                any = any || static_cast<int16_t>( le2( p + 6 + k * 2 ) ) > 0;
+            for ( int k = 0; k < STACKS && any; ++k ) {
+                const int many = static_cast<int16_t>( le2( p + 6 + k * 2 ) );
+                h.army[k] = { static_cast<uint8_t>( p[1 + k] % CREATURES ), static_cast<int16_t>( std::max( many, 0 ) ) };
+            }
+            h.left = static_cast<int16_t>( mostOf( h ) );
+            has[p[0]] = _kingdom[p[0]].plays = true;
+        }
+        for ( int p = 0; p < PLAYERS; ++p )
+            if ( _kingdom[p].home >= 0 && !has[p] ) {
+                const Town & t = m.town[_kingdom[p].home];
+                create( p, t.side, t.x, t.y );
+            }
+        for ( int i = 0; i < _heroes; ++i )
+            look( _hero[i].owner, _hero[i].x, _hero[i].y, _hero[i].side == WARLOCK ? WARLOCK_SEES : HERO_SEES );
+        flags();
+        choose( nextHero( -1 ) );
+        touch( { 0, 0, WHOLE, WHOLE } );
+        return true;
+    }
+    void World::close()
+    {
+        for ( void * const p : { static_cast<void *>( _seen ), static_cast<void *>( _flag ), static_cast<void *>( _route ), static_cast<void *>( _arrow ) } )
+            bigFree( p );
+        _seen = _flag = nullptr;
+        _route = nullptr;
+        _arrow = nullptr;
+        _map = nullptr;
+        _heroes = _steps = _at = _dirts = _progress = 0;
+        _walking = _halt = _west = false;
+        chosen = -1;
+    }
+
+    /* ---- days ---- */
+    int World::mostOf( const Hero & h ) const
+    {
+        int slowest = 3;
+        for ( const Stack & s : h.army )
+            if ( s.many > 0 )
+                slowest = std::min<int>( slowest, SPEED[s.kind % CREATURES] );
+        return 30 + slowest * 10;
+    }
+    void World::incomeOf( const int player, int32_t to[STUFFS] ) const
+    {
+        std::fill( to, to + STUFFS, 0 );
+        for ( int i = 0; i < _map->towns; ++i )
+            if ( _townOwner[i] == player )
+                to[GOLD] += _map->town[i].castle ? CASTLE_PAYS : TOWN_PAYS;
+        for ( int i = 0; i < _map->mines; ++i )
+            if ( _mineOwner[i] == player && _map->mine[i].kind < STUFFS )
+                to[_map->mine[i].kind] += YIELD[_map->mine[i].kind];
+    }
+    void World::endDay()
+    {
+        if ( _walking )
+            return;
+        ++day;
+        for ( int p = 0; p < PLAYERS; ++p ) {
+            int32_t gain[STUFFS];
+            incomeOf( p, gain );
+            for ( int i = 0; i < STUFFS && _kingdom[p].plays; ++i )
+                _kingdom[p].funds[i] += gain[i];
+        }
+        for ( int i = 0; i < _heroes; ++i )
+            _hero[i].left = static_cast<int16_t>( mostOf( _hero[i] ) );
+        if ( _steps ) /* the same goal, from the new day on */
+            plan( _route[_steps - 1] / SIZE, _route[_steps - 1] % SIZE );
+    }
+
+    void World::choose( const int hero )
+    {
+        if ( _walking || hero == chosen )
+            return;
+        forget();
+        chosen = hero;
+    }
+    int World::nextHero( const int after ) const
+    {
+        for ( int k = 1; k <= _heroes; ++k ) {
+            const int i = ( after + k + _heroes ) % _heroes;
+            if ( _hero[i].owner == me && canGo( _hero[i] ) )
+                return i;
+        }
+        return -1;
+    }
+    int World::heroAt( const int x, const int y ) const
+    {
+        for ( int i = 0; i < _heroes; ++i )
+            if ( _hero[i].x == x && _hero[i].y == y )
+                return i;
+        return -1;
+    }
+
+    /* ---- steps ---- */
+    bool World::open( const int x, const int y, const int dir, const bool ship ) const
+    {
+        const int tx = x + DX[dir], ty = y + DY[dir];
+        if ( !Map::in( x, y ) || !Map::in( tx, ty ) )
+            return false;
+        const Cell & from = _map->at( x, y ), & to = _map->at( tx, ty );
+        if ( to.second & BLOCKED )
+            return false;
+        if ( DY[dir] < 0 && stands( from ) )
+            return false;
+        if ( DY[dir] > 0 && stands( to ) && !flatKind( to.kind ) )
+            return false;
+        return ship || _map->ground( tx, ty ) != WATERY || to.kind == A_WRECK; /* a wreck is searched from the shore */
+    }
+
+    /* of two monsters the one further west, then north */
+    int World::guard( const int x, const int y ) const
+    {
+        for ( int mx = x - 1; mx <= x + 1; ++mx )
+            for ( int my = y - 1; my <= y + 1; ++my ) {
+                if ( !Map::in( mx, my ) || ( mx == x && my == y ) || _map->at( mx, my ).kind != A_MONSTER )
+                    continue;
+                if ( y > my && stands( _map->at( x, y ) ) )
+                    continue;
+                if ( ( _map->ground( x, y ) == WATERY ) == ( _map->ground( mx, my ) == WATERY ) )
+                    return mx * SIZE + my;
+            }
+        return -1;
+    }
+    bool World::stops( const int x, const int y ) const
+    {
+        return !scenery( _map->at( x, y ).kind ) || heroAt( x, y ) >= 0 || guard( x, y ) >= 0;
+    }
+
+    int World::straight( const Hero & h, const int x, const int y ) const
+    {
+        const int g = _map->ground( x, y );
+        return h.side == BARBARIAN ? 4 : g == SNOW || g == SWAMP ? 6 : g == DESERT ? 8 : 4;
+    }
+    /* the last step of a day may be an aslant one for the price of a straight one */
+    int World::price( const Hero & h, const int x, const int y, const int dir, const int left ) const
+    {
+        const int cost = straight( h, x, y ), aslant = cost + cost / 2;
+        return !( dir & 1 ) || ( left >= cost && left < aslant ) ? cost : aslant;
+    }
+
+    /* the cheapest first, and of the same price the one found first; so the way is the original's among equals */
+    bool World::plan( const int tx, const int ty )
+    {
+        if ( _walking || chosen < 0 )
+            return false;
+        forget();
+        const Hero & h = _hero[chosen];
+        const int start = h.x * SIZE + h.y, goal = tx * SIZE + ty;
+        if ( !Map::in( tx, ty ) || goal == start || _map->at( tx, ty ).second & BLOCKED )
+            return false;
+        constexpr int LABELS = 8192, COSTS = 13; /* a step costs 12 at most */
+        struct Label
+        {
+            int32_t cost;
+            uint16_t cell;
+            int16_t next;
+        };
+        int32_t * const cost = static_cast<int32_t *>( bigAlloc( SIZE * SIZE * sizeof( int32_t ) ) );
+        uint8_t * const from = static_cast<uint8_t *>( bigAlloc( SIZE * SIZE ) );
+        Label * const label = static_cast<Label *>( bigAlloc( LABELS * sizeof( Label ) ) );
+        bool found = false;
+        looked = 0;
+        if ( cost && from && label ) {
+            std::fill( cost, cost + SIZE * SIZE, FAR );
+            int16_t first[COSTS], last[COSTS], unused = -1;
+            std::fill( first, first + COSTS, -1 );
+            std::fill( last, last + COSTS, -1 );
+            int labels = 0, waiting = 0;
+            const auto put = [&]( const int cell, const int c ) {
+                const int i = unused >= 0 ? unused : labels < LABELS ? labels++ : -1;
+                if ( i < 0 )
+                    return;
+                if ( unused >= 0 )
+                    unused = label[i].next;
+                label[i] = { c, static_cast<uint16_t>( cell ), -1 };
+                const int b = c % COSTS;
+                ( first[b] < 0 ? first[b] : label[last[b]].next ) = static_cast<int16_t>( i );
+                last[b] = static_cast<int16_t>( i );
+                ++waiting;
+            };
+            cost[start] = 0;
+            put( start, 0 );
+            const uint8_t eyes = lifted ? 0 : static_cast<uint8_t>( 1 << h.owner );
+            for ( int now = 0; waiting; ++now )
+                while ( first[now % COSTS] >= 0 ) {
+                    const int16_t i = first[now % COSTS];
+                    const int cell = label[i].cell, x = cell / SIZE, y = cell % SIZE;
+                    first[now % COSTS] = label[i].next;
+                    label[i].next = unused;
+                    unused = i;
+                    --waiting;
+                    if ( cell == goal ) {
+                        found = true;
+                        waiting = 0;
+                        break;
+                    }
+                    if ( cell != start && stops( x, y ) )
+                        continue;
+                    ++looked;
+                    for ( int d = 0; d < 8; ++d ) {
+                        if ( !open( x, y, d ) )
+                            continue;
+                        const int next = cell + DX[d] * SIZE + DY[d], c = now + price( h, x, y, d, h.left - now );
+                        if ( ( eyes && !( _seen[next] & eyes ) ) || c >= cost[next] )
+                            continue;
+                        cost[next] = c;
+                        from[next] = static_cast<uint8_t>( d );
+                        put( next, c );
+                    }
+                }
+            found = found || cost[goal] < FAR;
+            if ( found ) {
+                for ( int c = goal; c != start && _steps < SIZE * SIZE; c -= DX[from[c]] * SIZE + DY[from[c]] )
+                    _route[_steps++] = static_cast<uint16_t>( c );
+                std::reverse( _route, _route + _steps );
+            }
+        }
+        bigFree( cost );
+        bigFree( from );
+        bigFree( label );
+        if ( found )
+            arrows();
+        return found;
+    }
+
+    void World::forget()
+    {
+        for ( int i = _at; i < _steps; ++i )
+            touchCell( _arrow[i].x, _arrow[i].y );
+        _steps = _at = 0;
+    }
+
+    /* the arrows of route.icn: 14 red ones, then the green of what is reached today */
+    void World::arrows()
+    {
+        struct Look
+        {
+            uint8_t frame;
+            bool mirror;
+        };
+        static const Look STRAIGHT[8] = { { 0, false }, { 1, false }, { 2, false }, { 3, false }, { 4, false }, { 3, true }, { 2, true }, { 1, true } };
+        static const int8_t BEND[8][8] = { /* [in][out]: the frame, + 20 mirrored; -1: a straight one */
+                                           { -1, 11, 8, -1, -1, -1, 28, 31 },
+                                           { 5, -1, 8, 9, -1, -1, -1, 31 },
+                                           { 5, 6, -1, 9, 10, -1, -1, -1 },
+                                           { -1, 6, 7, -1, 10, 32, -1, -1 },
+                                           { -1, -1, 7, 12, -1, 32, 27, -1 },
+                                           { -1, -1, -1, 12, 30, -1, 27, 26 },
+                                           { 25, -1, -1, -1, 30, 29, -1, 26 },
+                                           { 25, 11, -1, -1, -1, 29, 28, -1 } };
+        constexpr int GREEN = 14, THERE = 13;
+        const Hero & h = _hero[chosen];
+        int x = h.x, y = h.y, left = h.left;
+        const auto dirOf = []( const int a, const int b ) {
+            for ( int d = 0; d < 8; ++d )
+                if ( b - a == DX[d] * SIZE + DY[d] )
+                    return d;
+            return 0;
+        };
+        for ( int i = 0; i < _steps; ++i ) {
+            const int c = _route[i], in = dirOf( x * SIZE + y, c ), cost = price( h, x, y, in, left );
+            const bool today = left >= cost;
+            left = today ? left - cost : 0;
+            x = c / SIZE;
+            y = c % SIZE;
+            if ( left < straight( h, x, y ) )
+                left = 0;
+            Look l = { THERE, false };
+            if ( i + 1 < _steps ) {
+                const int out = dirOf( c, _route[i + 1] ), b = BEND[in][out];
+                l = b < 0 ? STRAIGHT[out] : Look{ static_cast<uint8_t>( b % 20 ), b >= 20 };
+            }
+            _arrow[i] = { static_cast<uint8_t>( x ), static_cast<uint8_t>( y ), static_cast<uint8_t>( l.frame + ( today ? GREEN : 0 ) ), l.mirror };
+            touchCell( x, y );
+        }
+    }
+
+    /* ---- walking ---- */
+    bool World::go( const uint32_t ms )
+    {
+        if ( _walking || chosen < 0 || _at >= _steps )
+            return false;
+        Hero & h = _hero[chosen];
+        const int d = _route[_at] - ( h.x * SIZE + h.y );
+        int dir = 0;
+        while ( dir < 7 && d != DX[dir] * SIZE + DY[dir] )
+            ++dir;
+        if ( h.left < price( h, h.x, h.y, dir, h.left ) )
+            return false;
+        _walking = true;
+        _halt = false;
+        _since = ms;
+        _progress = -1; /* the first step is not begun */
+        return true;
+    }
+
+    World::Event World::walk( const uint32_t ms )
+    {
+        if ( !_walking )
+            return NOTHING;
+        Hero & h = _hero[chosen];
+        what = much = 0;
+        who = -1;
+        const auto stop = [&]( const Event e ) {
+            _walking = false;
+            _progress = 0;
+            touch( View::boxOf( _actor[chosen] ) );
+            if ( _at >= _steps )
+                _steps = _at = 0;
+            else if ( _at ) { /* the way goes on from here */
+                std::copy( _route + _at, _route + _steps, _route );
+                std::copy( _arrow + _at, _arrow + _steps, _arrow );
+                _steps -= _at;
+                _at = 0;
+            }
+            return e;
+        };
+        if ( _progress < 0 ) { /* a step begins: there he looks, and there he goes, if nothing lies there */
+            const int c = _route[_at], x = c / SIZE, y = c % SIZE;
+            for ( int d = 0; d < 8; ++d )
+                if ( h.x + DX[d] == x && h.y + DY[d] == y )
+                    h.dir = static_cast<uint8_t>( d );
+            const int cost = price( h, h.x, h.y, h.dir, h.left );
+            if ( _halt || h.left < cost )
+                return stop( STOPPED );
+            const int other = heroAt( x, y );
+            if ( lies( _map->at( x, y ).kind ) || other >= 0 ) {
+                forget();
+                if ( other >= 0 ) {
+                    who = other;
+                    return stop( MET_HERO );
+                }
+                const Event e = visit( h, x, y );
+                if ( e == TOOK ) {
+                    h.left = static_cast<int16_t>( h.left - cost );
+                    if ( h.left < straight( h, x, y ) )
+                        h.left = 0;
+                }
+                return stop( e );
+            }
+            _progress = 0;
+        }
+        const uint32_t gone = ms - _since;
+        if ( gone < STEP_MS ) {
+            _progress = static_cast<int>( gone * 256 / STEP_MS );
+            return NOTHING;
+        }
+        _since += gone < 2 * STEP_MS ? STEP_MS : gone; /* a long picture between does not make him run */
+        const int cost = price( h, h.x, h.y, h.dir, h.left );
+        h.x = static_cast<uint8_t>( h.x + DX[h.dir] );
+        h.y = static_cast<uint8_t>( h.y + DY[h.dir] );
+        h.left = static_cast<int16_t>( h.left - cost );
+        if ( h.left < straight( h, h.x, h.y ) )
+            h.left = 0;
+        touchCell( h.x, h.y ); /* the arrow */
+        ++_at;
+        _progress = -1;
+        look( h.owner, h.x, h.y, h.side == WARLOCK ? WARLOCK_SEES : HERO_SEES );
+        if ( !scenery( _map->at( h.x, h.y ).kind ) ) {
+            forget();
+            return stop( visit( h, h.x, h.y ) );
+        }
+        if ( const int m = guard( h.x, h.y ); m >= 0 ) {
+            forget();
+            what = _map->at( m / SIZE, m % SIZE ).sprite1;
+            return stop( MET_MONSTER );
+        }
+        return _at >= _steps ? stop( STOPPED ) : STEPPED;
+    }
+
+    World::Event World::visit( Hero & h, const int x, const int y )
+    {
+        Cell & c = _map->at( x, y );
+        what = c.kind;
+        if ( c.kind == A_RESOURCE ) {
+            what = std::clamp( c.sprite1 - PILE, 0, STUFFS - 1 );
+            much = what == GOLD ? 500 + 100 * static_cast<int>( _map->chance( 6 ) ) : what == WOOD || what == ORE ? 8 + static_cast<int>( _map->chance( 9 ) ) : 3 + static_cast<int>( _map->chance( 5 ) );
+            _kingdom[h.owner].funds[what] += much;
+            _map->take( x, y );
+            touchCell( x, y, 1 );
+            return TOOK;
+        }
+        if ( c.kind == A_MONSTER ) {
+            what = c.sprite1;
+            return MET_MONSTER;
+        }
+        for ( int i = 0; i < _map->mines; ++i )
+            if ( Mine & m = _map->mine[i]; m.x == x && m.y == y && m.kind != THE_DRAGONS ) {
+                if ( _mineOwner[i] == static_cast<int8_t>( h.owner ) )
+                    return STOPPED;
+                _mineOwner[i] = static_cast<int8_t>( h.owner );
+                flags();
+                touchCell( x, y, 3 );
+                what = m.kind;
+                return OWNED;
+            }
+        for ( int i = 0; i < _map->towns; ++i )
+            if ( _map->town[i].x == x && _map->town[i].y == y ) {
+                what = i;
+                return CAME;
+            }
+        return FOUND;
+    }
+
+    /* ---- what is seen ---- */
+    void World::look( const int player, const int x, const int y, const int far )
+    {
+        const int limit = far < 6 ? ( far + 1 ) * ( far + 1 ) - far : far == 7 ? 66 : far == 8 ? 90 : ( far + 1 ) * ( far + 1 );
+        const uint8_t eye = static_cast<uint8_t>( 1 << player );
+        bool more = false;
+        for ( int i = std::max( x - far, 0 ); i <= std::min( x + far, SIZE - 1 ); ++i )
+            for ( int j = std::max( y - far, 0 ); j <= std::min( y + far, SIZE - 1 ); ++j )
+                if ( ( i - x ) * ( i - x ) + ( j - y ) * ( j - y ) < limit && !( _seen[i * SIZE + j] & eye ) ) {
+                    _seen[i * SIZE + j] |= eye;
+                    more = true;
+                }
+        if ( more && player == me )
+            touchCell( x, y, far + 1 );
+    }
+
+    void World::flags()
+    {
+        memset( _flag, 0, SIZE * SIZE );
+        const auto put = [this]( const int x, const int y, const int frame ) {
+            if ( Map::in( x, y ) )
+                _flag[x * SIZE + y] = static_cast<uint8_t>( frame + 1 );
+        };
+        for ( int i = 0; i < _map->towns; ++i )
+            if ( const int o = _townOwner[i]; o >= 0 ) {
+                put( _map->town[i].x - 1, _map->town[i].y, o * 2 );
+                put( _map->town[i].x + 1, _map->town[i].y, o * 2 + 1 );
+            }
+        for ( int i = 0; i < _map->mines; ++i )
+            if ( const int o = _mineOwner[i]; o >= 0 ) {
+                const Mine & m = _map->mine[i];
+                if ( m.kind == THE_DRAGONS )
+                    put( m.x - 1, m.y - 3, 20 + o );
+                else if ( m.kind == THE_LIGHTHOUSE )
+                    put( m.x - 2, m.y, 24 + o );
+                else
+                    put( m.x, m.y - ( m.kind == MERCURY ? 2 : 1 ), ( m.kind == WOOD ? 16 : m.kind == MERCURY ? 12 : 8 ) + o );
+            }
+    }
+
+    void World::touch( const Box & b )
+    {
+        for ( int i = 0; i < _dirts; ++i )
+            if ( const Box c = b.cut( _dirt[i] ); c.x0 == b.x0 && c.y0 == b.y0 && c.x1 == b.x1 && c.y1 == b.y1 )
+                return;
+        if ( _dirts == PIECES ) { /* too many: one around them all */
+            for ( int i = 1; i < _dirts; ++i )
+                _dirt[0] = { std::min( _dirt[0].x0, _dirt[i].x0 ), std::min( _dirt[0].y0, _dirt[i].y0 ), std::max( _dirt[0].x1, _dirt[i].x1 ), std::max( _dirt[0].y1, _dirt[i].y1 ) };
+            _dirts = 1;
+        }
+        _dirt[_dirts++] = b;
+    }
+    void World::touchCell( const int x, const int y, const int around )
+    {
+        const Box a = cellBox( x - around, y - around ), b = cellBox( x + around, y + around );
+        touch( { a.x0, a.y0, b.x1, b.y1 } );
+    }
+
+    void World::place( const int i, Actor & a ) const
+    {
+        static const struct
+        {
+            uint8_t first;
+            bool mirror;
+        } ROW[8] = { { 0, false }, { 9, false }, { 18, false }, { 27, false }, { 36, false }, { 27, true }, { 18, true }, { 9, true } };
+        const Hero & h = _hero[i];
+        const int p = i == chosen && _walking && _progress > 0 ? _progress : 0;
+        a.x = static_cast<int16_t>( h.x * TILE + DX[h.dir] * p * TILE / 256 );
+        a.y = static_cast<int16_t>( h.y * TILE + DY[h.dir] * p * TILE / 256 );
+        const bool there = p >= 128 && DY[h.dir]; /* from the half on he is of the next cell; along a row he stays */
+        a.cx = static_cast<uint8_t>( h.x + ( there ? DX[h.dir] : 0 ) );
+        a.cy = static_cast<uint8_t>( h.y + ( there ? DY[h.dir] : 0 ) );
+        a.look = h.side;
+        a.colour = h.owner;
+        a.frame = static_cast<uint8_t>( ROW[h.dir].first + p * 9 / 256 );
+        a.mirror = ROW[h.dir].mirror;
+    }
+
+    void World::tell( Scene & s )
+    {
+        for ( int i = 0; i < _heroes; ++i ) {
+            Actor a = {};
+            place( i, a );
+            Actor & was = _actor[i];
+            if ( a.x == was.x && a.y == was.y && a.frame == was.frame && a.mirror == was.mirror && a.cx == was.cx && a.cy == was.cy && s.actors )
+                continue;
+            if ( s.actors )
+                touch( View::boxOf( was ) );
+            touch( View::boxOf( a ) );
+            was = a;
+        }
+        const bool west = chosen >= 0 && _hero[chosen].dir > 4;
+        const uint8_t eyes = static_cast<uint8_t>( 1 << me );
+        const uint8_t * const seen = lifted ? nullptr : _seen;
+        if ( west != s.west || eyes != s.eyes || seen != s.seen )
+            touch( { 0, 0, WHOLE, WHOLE } );
+        s = { _actor, _arrow + _at, _heroes, _steps - _at, _flag, seen, eyes, west };
+    }
+    bool World::dirty( Box & b )
+    {
+        if ( !_dirts )
+            return false;
+        b = _dirt[--_dirts];
+        return true;
+    }
+}

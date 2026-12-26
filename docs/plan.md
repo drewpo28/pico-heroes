@@ -789,7 +789,7 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
 
 ### Stage 2: the game's screen and the fourth image
 
-- `show.cpp`: the frame (`bord.bmp`), a window of 448 x 448 on the map, the small map (2 points a cell, flat colours by ground, darker under trees and mountains, towns and mines grey: nobody owns any yet), the six
+- `show.cpp`: the frame (`bord.bmp`), a window of 448 x 448 on the map, the small map (2 points a cell, flat colours by ground, darker under trees and mountains), the six
   buttons, the day in the status window. The map is drawn in a band of 21 KB in SRAM and copied out; scrolled, what stays is moved.
 - The disk and Esc lead to the start page, the hourglass counts the day; the other buttons and the lists have nothing behind them yet.
 - The image is at 0x500000. `heroes1` starts by itself, for work on it.
@@ -799,4 +799,20 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   PSRAM are free. Scrolling 1.0 to 1.4 ms a frame, a jump 4, what moves 0.1 to 0.25 a step. NOT hw-tested: the disk by a click, the other boards.
 - SRAM of HoMM1's image: 83 % on OL and M2, 87 on M1 and DV, 89 on Z0; the fullest image of all is still HoMM3's on Z0, 99.7.
 
-Next: heroes and their ways, days and income, the fog, places, towns, battles, magic, the computer's players, campaigns, sound, saved games.
+### Stage 3: heroes, ways, days, the fog
+
+- `world.cpp`: who owns which castle (as the author says, else by chance), the author's heroes or one in each castle with his first army, ways, movement, days with the income of towns and mines, piles, mines,
+  what each player has seen. The prices of steps, the order in which ways are looked for, the first armies and the income are OpenHeroes1's.
+- A step takes 200 ms; the window goes with the hero. Only what has changed is drawn: `World::dirty` gives the pieces, `Show::repaint` draws them.
+- Simplified so far: the other players only get their income and stand still; a monster stops the hero beside it and says so, there are no battles; chests, campfires, artifacts, dwellings and towns only say that
+  nothing happens yet; no boats. The difficulty is always the second of four. The author's other notes are not read.
+- With the monsters in the way a hero reaches 30 to 500 cells on most maps; without them nearly all of the land he is on (counted over the 30 maps): so battles come next.
+- Checks: `h1map MAP -army`, 28 days of all four players on 30 maps: each step allowed, no way through what stops one or through the dark, piles, mines, income, and the screen compared with one drawn anew:
+  0 wrong, also with the address and undefined sanitizers (fewer days). It found the horse's tail a point outside of the hero's box.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26: a way shown and walked, a pile of wood, a sawmill captured with its flag, the next day, the fog and lifting it, the disk by a click.
+  Walking costs 2.8 ms a frame, 16 at worst, 120 frames a second; standing 0.1. A map is there after 0.5 s, 6.5 MB of PSRAM are free. NOT hw-tested: meeting a monster or a hero, several heroes, the
+  other boards.
+- The two lists show their first four lines, their sliders do nothing yet.
+- SRAM of HoMM1's image: 84 % on OL and M2, 88 on M1 and DV, 90 on Z0; the new tables are in PSRAM.
+
+Next: battles, then places, towns, magic, boats, the computer's players, campaigns, sound, saved games.

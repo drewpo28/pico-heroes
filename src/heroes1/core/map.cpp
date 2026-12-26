@@ -115,6 +115,38 @@ namespace h1
         return p + 4;
     }
 
+    /* a slope alone: it shuts the cell, or it is a lower picture after all */
+    void Map::slope( const int x, const int y )
+    {
+        Cell & c = at( x, y );
+        const int k = c.kind - ( PEAKS + 1 );
+        if ( c.sprite1 != NO_SPRITE || c.sprite2 == NO_SPRITE || k < 0 || k > 6 || k & 1 || x + 1 >= SIZE )
+            return;
+        const bool same = range( at( x + 1, y ).kind ) == range( c.kind );
+        if ( ( k & 2 ) ? !same : same )
+            c.second |= BLOCKED;
+        else {
+            c.group1 = c.group2;
+            c.sprite1 = c.sprite2;
+            c.group2 = 0;
+            c.sprite2 = NO_SPRITE;
+        }
+    }
+
+    void Map::take( const int x, const int y )
+    {
+        Cell & c = at( x, y );
+        const uint8_t behind = c.second & ~BLOCKED;
+        c.kind = c.amount = c.group1 = 0;
+        c.sprite1 = NO_SPRITE;
+        c.flags &= ~( MOVES1 | LOADED | FLAT );
+        if ( behind && behind != 127 ) {
+            c.kind = behind;
+            c.second &= BLOCKED;
+            slope( x, y );
+        }
+    }
+
     void Map::settle()
     {
         for ( int y = 0; y < SIZE; ++y )
@@ -123,18 +155,7 @@ namespace h1
                 const auto wall = []( const uint8_t group ) { return group % 16 == MOUNTAINS || group % 16 == TREES; };
                 if ( c.sprite1 != NO_SPRITE && c.sprite2 != NO_SPRITE && wall( c.group1 ) && wall( c.group2 ) )
                     c.second |= BLOCKED;
-                /* a slope alone: it shuts the cell, or it is a lower picture after all */
-                if ( const int k = c.kind - ( PEAKS + 1 ); c.sprite1 == NO_SPRITE && c.sprite2 != NO_SPRITE && k >= 0 && k <= 6 && !( k & 1 ) && x + 1 < SIZE ) {
-                    const bool same = range( at( x + 1, y ).kind ) == range( c.kind );
-                    if ( ( k & 2 ) ? !same : same )
-                        c.second |= BLOCKED;
-                    else {
-                        c.group1 = c.group2;
-                        c.sprite1 = c.sprite2;
-                        c.group2 = 0;
-                        c.sprite2 = NO_SPRITE;
-                    }
-                }
+                slope( x, y );
                 if ( ( !x || !y || x == SIZE - 1 || y == SIZE - 1 ) && c.kind >= PEAKS && c.kind <= WOODS_END )
                     c.second |= BLOCKED;
                 if ( c.kind == FLOWERS )

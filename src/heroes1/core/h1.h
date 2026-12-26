@@ -116,6 +116,7 @@ namespace h1
         int _count = 0;
     };
     void draw( const Canvas & c, const Frame & f, int x, int y ); /* its corner is x + f.x, y + f.y */
+    void drawMirror( const Canvas & c, const Frame & f, int x, int y ); /* its first column is x - f.x, the others go to the left of it */
     void drawPlain( const Canvas & c, const Frame & f, int x, int y, uint8_t colour ); /* what has only a shape: letters, shadows */
 
     class Font /* font.icn, smalfont.icn: from the space on */
@@ -156,11 +157,12 @@ namespace h1
     };
     constexpr uint8_t NO_SPRITE = 255, BLOCKED = 0x80;
     enum Flags : uint8_t { FLIP_Y = 1, FLIP_X = 2, MOVES1 = 4, MOVES2 = 8, LOADED = 16, FLAT = 128 };
+    enum Ground : uint8_t { WATERY, GRASS, SNOW, SWAMP, LAVA, DESERT, DIRT }; /* 20 tiles each */
     enum Group : uint8_t { OBJECTS = 0, MOUNTAINS = 8, TREES, TOWNS_, THINGS, MONSTERS, ARTIFACTS, FLAGS_, GROUPS };
-    enum Kind : uint8_t { A_MINE = 129, A_SAWMILL = 160, A_CAVE = 153, A_MONSTER = 154, A_RESOURCE = 157, A_TOWN_GATE = 168, AN_ARTIFACT = 176, ANY_ARTIFACT = 189, ANY_RESOURCE = 190, ANY_MONSTER = 191,
+    enum Kind : uint8_t { A_CHEST = 134, A_CAMPFIRE = 136, A_LIGHTHOUSE = 151, A_WRECK = 163, A_MINE = 129, A_SAWMILL = 160, A_CAVE = 153, A_MONSTER = 154, A_RESOURCE = 157, A_TOWN_GATE = 168, AN_ARTIFACT = 176, ANY_ARTIFACT = 189, ANY_RESOURCE = 190, ANY_MONSTER = 191,
                           A_TOWN = 192, A_CASTLE = 193, MONSTER_1 = 195, MONSTER_4 = 198, A_HERO = 199 };
     enum Side : uint8_t { KNIGHT, SORCERESS, BARBARIAN, WARLOCK, ANY_SIDE }; /* as the pictures go */
-    constexpr int CREATURES = 28, TOWNS = 36, MINES = 46, PILE = 61;
+    constexpr int PLAYERS = 4, CREATURES = 28, TOWNS = 36, MINES = 46, PILE = 61;
     constexpr uint8_t JOINS = 0x80; /* with a monster's amount */
 
     struct Town
@@ -196,6 +198,13 @@ namespace h1
         {
             return x >= 0 && y >= 0 && x < SIZE && y < SIZE;
         }
+        int ground( const int x, const int y ) const
+        {
+            const int g = at( x, y ).ground / 20;
+            return g < DIRT ? g : DIRT;
+        }
+        void take( int x, int y ); /* what lies there is taken away; what is behind it stays */
+        uint32_t chance( uint32_t n ); /* 0 to n - 1 */
         const uint8_t * note( int i, uint32_t & size ) const; /* what the author said of a town or a hero; nullptr: nothing */
         int notes() const
         {
@@ -210,12 +219,40 @@ namespace h1
 
     private:
         void settle(); /* the pass over the cells the game makes before the first day */
-        uint32_t chance( uint32_t n );
+        void slope( int x, int y );
         uint8_t * _raw = nullptr;
         Cell * _cell = nullptr;
         const uint8_t * _tail = nullptr;
         uint32_t _tailSize = 0, _seed = 1;
         int _notes = 0;
+    };
+
+    /* ---- what is in the picture beside the map ---- */
+    struct Actor /* a hero */
+    {
+        int16_t x, y; /* the cell's corner, on the way between two of them */
+        uint8_t cx, cy; /* the cell it is painted with */
+        uint8_t look, colour, frame;
+        bool mirror;
+    };
+    struct Arrow
+    {
+        uint8_t x, y, frame;
+        bool mirror;
+    };
+    struct Scene
+    {
+        const Actor * actor = nullptr;
+        const Arrow * arrow = nullptr;
+        int actors = 0, arrows = 0;
+        const uint8_t * flag = nullptr; /* a frame of flag32 + 1 for each cell, as at() counts them */
+        const uint8_t * seen = nullptr; /* a bit for each player; nullptr: there is no fog */
+        uint8_t eyes = 0; /* whose */
+        bool west = false; /* the cells of a row are painted from the right, as the game does when its hero looks there */
+        bool dark( const int x, const int y ) const
+        {
+            return seen && !( Map::in( x, y ) && seen[x * SIZE + y] & eyes );
+        }
     };
 
     /* ---- the picture of it, WHOLE x WHOLE ---- */
@@ -232,15 +269,150 @@ namespace h1
         /* what moves in this cell has another picture at this tick than at the one before */
         bool moves( int x, int y, uint32_t tick, Box & b ) const;
         static constexpr int TICK = 128; /* ms */
+        static Box boxOf( const Actor & a ); /* all it may cover */
+        Scene scene;
         mutable uint32_t missing = 0;
 
     private:
         void layer( const Canvas & c, int x, int y, int which, uint32_t tick ) const;
         void sprite( const Canvas & c, const Icn & i, int n, int x, int y ) const;
+        void flag( const Canvas & c, int x, int y, bool upper ) const;
+        void hero( const Canvas & c, const Actor & a ) const;
+        void fog( const Canvas & c, int x, int y ) const;
         const Map * _map = nullptr;
-        Icn _icn[GROUPS], _monster;
-        uint8_t * _ground = nullptr;
+        Icn _icn[GROUPS], _monster, _hero[ANY_SIDE], _colours[PLAYERS], _route, _edge;
+        uint8_t * _ground = nullptr, * _stars = nullptr;
         int _grounds = 0;
+    };
+
+    /* ---- the rules: heroes, their ways, days ---- */
+    enum Stuff : uint8_t { WOOD, MERCURY, ORE, SULFUR, CRYSTAL, GEMS, GOLD, STUFFS };
+    struct Stack
+    {
+        uint8_t kind;
+        int16_t many; /* 0: nobody */
+    };
+    constexpr int STACKS = 5, HEROES = 36, MOST_HEROES = 8;
+    struct Hero
+    {
+        uint8_t id; /* his picture; names[] */
+        uint8_t side, owner, x, y, dir; /* dir: from north on with the clock */
+        int16_t left; /* the movement of today */
+        int32_t experience;
+        Stack army[STACKS];
+    };
+    struct Kingdom
+    {
+        bool plays;
+        int32_t funds[STUFFS];
+        int16_t home; /* a town */
+    };
+    extern const char * const HERO_NAMES[HEROES];
+
+    class World
+    {
+    public:
+        enum Event { NOTHING, STEPPED, STOPPED, TOOK, OWNED, CAME, MET_MONSTER, MET_HERO, FOUND };
+        bool open( Map & m, uint32_t seed );
+        void close();
+        ~World()
+        {
+            close();
+        }
+        int heroes() const
+        {
+            return _heroes;
+        }
+        const Hero & hero( const int i ) const
+        {
+            return _hero[i];
+        }
+        int heroAt( int x, int y ) const; /* -1: none */
+        int mostOf( const Hero & h ) const; /* movement a day */
+        bool canGo( const Hero & h ) const /* one step at least */
+        {
+            return h.left >= straight( h, h.x, h.y );
+        }
+        const Kingdom & kingdom( const int i ) const
+        {
+            return _kingdom[i];
+        }
+        int ownerOf( const Town & t ) const
+        {
+            return _townOwner[&t - _map->town];
+        }
+        int mineOwner( const int i ) const
+        {
+            return _mineOwner[i];
+        }
+        void incomeOf( int player, int32_t to[STUFFS] ) const;
+        void endDay();
+        int day = 1, me = 0, chosen = -1; /* chosen: one of my heroes */
+        void choose( int hero );
+        int nextHero( int after ) const; /* one of mine that can go; -1: none */
+
+        /* the way of the chosen one */
+        bool plan( int x, int y ); /* false: there is none, and no way is shown */
+        bool planned( int x, int y ) const
+        {
+            return _route && _steps && _route[_steps - 1] == x * SIZE + y;
+        }
+        void forget();
+        int steps() const
+        {
+            return _steps;
+        }
+        bool go( uint32_t ms ); /* along the way */
+        void halt()
+        {
+            _halt = true;
+        }
+        bool walking() const
+        {
+            return _walking;
+        }
+        Event walk( uint32_t ms ); /* to be asked all the time; what a step has led to */
+        int what = 0, much = 0, who = -1; /* of the last event: a Stuff or a Kind and how much of it, whom he met */
+
+        /* may one go from here to the cell in this direction; whoever stands there */
+        bool open( int x, int y, int dir, bool ship = false ) const;
+        bool stops( int x, int y ) const; /* a way ends here */
+        int guard( int x, int y ) const; /* the cell of the monster that holds this one; -1 */
+        void look( int player, int x, int y, int far );
+        bool lifted = false; /* no fog; tell() */
+        uint32_t looked = 0; /* cells, by the last plan() */
+
+        void tell( Scene & s ); /* what is to be seen of all this */
+        bool dirty( Box & b ); /* what in the picture is another than at the last tell(), piece by piece */
+        static constexpr int DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+        static constexpr int STEP_MS = 200;
+
+    private:
+        int straight( const Hero & h, int x, int y ) const;
+        int price( const Hero & h, int x, int y, int dir, int left ) const;
+        Event visit( Hero & h, int x, int y );
+        void arrows();
+        void flags();
+        void touch( const Box & b );
+        void touchCell( int x, int y, int around = 0 );
+        void place( int i, Actor & a ) const;
+        void create( int player, int side, int x, int y );
+        Map * _map = nullptr;
+        Hero _hero[MOST_HEROES];
+        int _heroes = 0;
+        Kingdom _kingdom[PLAYERS];
+        int8_t _townOwner[TOWNS], _mineOwner[MINES];
+        uint8_t * _seen = nullptr, * _flag = nullptr;
+        uint16_t * _route = nullptr;
+        Arrow * _arrow = nullptr;
+        Actor _actor[MOST_HEROES];
+        int _steps = 0, _at = 0; /* of the way: how many, and where he is on it */
+        bool _walking = false, _halt = false, _west = false;
+        uint32_t _since = 0;
+        int _progress = 0; /* of 256 */
+        static constexpr int PIECES = 24;
+        Box _dirt[PIECES];
+        int _dirts = 0;
     };
 
     /* ---- the game's screen, 640 x 480: its frame, a window on the map, the small map, the buttons and what day it is ---- */
@@ -252,7 +424,7 @@ namespace h1
         static constexpr int VIEW = 448, BAND = 48; /* VIEW * BAND bytes are what is drawn in, fast memory */
         enum Button { NEXT_HERO, MOVE, KINGDOM, END_TURN, OPTIONS, SYSTEM, BUTTONS, NONE = -1 };
 
-        bool open( const Agg & a, const View & v, const Map & m, uint8_t * screen, uint8_t * band );
+        bool open( const Agg & a, const View & v, const Map & m, const World & w, uint8_t * screen, uint8_t * band );
         void close();
         ~Show()
         {
@@ -261,8 +433,19 @@ namespace h1
         void all(); /* everything anew */
         void go( int x, int y ); /* the corner of the window in the map's picture; what is still on the screen is moved */
         void step( uint32_t tick ); /* what moves by itself */
+        void repaint( const Box & b ); /* a part of the map's picture, where it is seen */
+        void tell(); /* the lists, the small map and the status anew, as the world is */
+        enum Status { AUTO, ARMY, FUNDS, DATE, FIND, NOTE };
+        void status( Status s, int what = 0, int much = 0, const char * note = nullptr ); /* AUTO: the chosen hero's army, or what there is */
+        Status shows() const
+        {
+            return _status;
+        }
+        static int heroAt( int x, int y ); /* the line of the list under a point; -1 */
+        static int townAt( int x, int y );
+        int heroOf( int line ) const; /* -1: that line is empty */
+        int townOf( int line ) const;
         void press( int button ); /* it looks pressed, the others do not */
-        void day( int n ); /* from 1 on */
         int x() const
         {
             return _x;
@@ -284,15 +467,19 @@ namespace h1
         void small();
         void smallMake(); /* the ground, the towns and the mines */
         void button( int i );
-        void status();
+        void statusDraw();
+        void lists();
         const Agg * _agg = nullptr;
         const View * _view = nullptr;
         const Map * _map = nullptr;
-        uint8_t * _screen = nullptr, * _band = nullptr;
+        const World * _world = nullptr;
+        uint8_t * _screen = nullptr, * _band = nullptr, * _shelf = nullptr;
         uint8_t * _small = nullptr; /* a colour for each cell */
-        Icn _buttons, _radar, _stone, _sun;
+        Icn _buttons, _radar, _stone, _sun, _faces, _plate, _steps, _places, _crests, _bodies, _all, _piles;
         Font _font, _little;
-        int _x = 0, _y = 0, _pressed = NONE, _day = 1;
+        int _x = 0, _y = 0, _pressed = NONE, _what = 0, _much = 0;
+        Status _status = AUTO;
+        char _note[64];
         uint32_t _tick = 0;
     };
 }

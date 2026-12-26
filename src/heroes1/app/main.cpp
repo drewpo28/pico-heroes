@@ -1,9 +1,11 @@
 /*
- * pico-heroes - Heroes I on the board, as far as it is: its maps in the game's own screen.
+ * pico-heroes - Heroes I on the board, as far as it is: its maps in the game's own screen, heroes that walk there, days.
  *
  * From the card: /heroes1/data/HEROES.AGG and /heroes1/maps/ *.map of the original game.
  *   the mouse at the sides, the arrows or a pad: scroll; a click on the small map goes there
- *   the hourglass or E: the next day; the disk or Esc: back to the start page
+ *   a click on the map: the way there, a second one: go; while he walks: stop
+ *   the lists: a hero, a town; the head or H: the next hero that can go; the horse or Space: he goes on; the status: army, funds, date
+ *   the hourglass or E: the next day; the disk or Esc: back to the start page; V: the fog off and on
  *   N, P the next map and the one before, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -37,16 +39,18 @@ namespace
 {
     constexpr const char * AGG = "/heroes1/data/HEROES.AGG";
     constexpr const char * MAPS = "/heroes1/maps";
-    constexpr int ROWS = SCREEN_H / 16, WATER_MS = 171;
+    constexpr int ROWS = SCREEN_H / 16, WATER_MS = 171, SAYS_MS = 5000, DATE_MS = 3000;
 
     uint8_t band[h1::Show::VIEW * h1::Show::BAND];
     uint8_t rgb[256][3];
     h1::Agg agg;
     h1::Map map;
+    h1::World world;
     h1::View view;
     h1::Show show;
     bool ready, figures;
-    int mapNumber = -1, mapCount, row, day = 1, waterAt;
+    int mapNumber = -1, mapCount, row, waterAt;
+    uint32_t noteUntil; /* what the status says goes then; 0: it stays */
     char mapFile[300], figure[54];
 
     /* ---- plain text: while something is loaded, and what was measured ---- */
@@ -115,12 +119,102 @@ namespace
         water( waterAt );
     }
 
+    void centre( const int x, const int y )
+    {
+        show.go( x * h1::TILE + h1::TILE / 2 - h1::Show::VIEW / 2, y * h1::TILE + h1::TILE / 2 - h1::Show::VIEW / 2 );
+    }
+
+    /* what is another in the world is drawn */
+    void update()
+    {
+        world.tell( view.scene );
+        if ( world.walking() ) { /* the window goes with him */
+            const h1::Actor & a = view.scene.actor[world.chosen];
+            show.go( a.x + h1::TILE / 2 - h1::Show::VIEW / 2, a.y + h1::TILE / 2 - h1::Show::VIEW / 2 );
+        }
+        h1::Box b;
+        while ( world.dirty( b ) )
+            show.repaint( b );
+    }
+
+    void status( const h1::Show::Status s, const int ms = 0, const int what = 0, const int much = 0, const char * const text = nullptr )
+    {
+        show.status( s, what, much, text );
+        noteUntil = ms ? static_cast<uint32_t>( time_us_64() / 1000 ) + ms : 0;
+    }
+
+    void choose( const int hero )
+    {
+        if ( hero < 0 || world.walking() )
+            return;
+        world.choose( hero );
+        update();
+        centre( world.hero( hero ).x, world.hero( hero ).y );
+        show.tell();
+        status( h1::Show::AUTO );
+    }
+
+    void go()
+    {
+        if ( world.chosen >= 0 && world.steps() && !world.go( static_cast<uint32_t>( time_us_64() / 1000 ) ) )
+            status( h1::Show::NOTE, SAYS_MS, 0, 0, "No movement left today." );
+    }
+
+    /* what a step has led to */
+    void came( const h1::World::Event e )
+    {
+        using h1::World;
+        const h1::Hero & h = world.hero( world.chosen );
+        show.tell();
+        switch ( e ) {
+        case World::TOOK:
+            status( h1::Show::FIND, SAYS_MS, world.what, world.much );
+            break;
+        case World::OWNED:
+            status( h1::Show::FUNDS, SAYS_MS );
+            break;
+        case World::MET_MONSTER:
+            status( h1::Show::NOTE, SAYS_MS, 0, 0, "Monsters!\nNo battles yet." );
+            break;
+        case World::MET_HERO:
+            status( h1::Show::NOTE, SAYS_MS, 0, 0, world.hero( world.who ).owner == h.owner ? "Another hero.\nNo meeting yet." : "An enemy hero!\nNo battles yet." );
+            break;
+        case World::CAME:
+            status( h1::Show::NOTE, SAYS_MS, 0, 0, world.ownerOf( map.town[world.what] ) == world.me ? "Your town.\nNot entered yet." : "A town.\nNot entered yet." );
+            break;
+        case World::FOUND:
+            status( h1::Show::NOTE, SAYS_MS, 0, 0, "Nothing happens\nhere yet." );
+            break;
+        default:
+            break;
+        }
+    }
+
+    /* a cell of the map was clicked */
+    void cellAt( const int x, const int y )
+    {
+        if ( !h1::Map::in( x, y ) )
+            return;
+        const int who = view.scene.dark( x, y ) ? -1 : world.heroAt( x, y );
+        if ( who >= 0 && who != world.chosen && world.hero( who ).owner == world.me && !world.planned( x, y ) ) {
+            choose( who );
+            return;
+        }
+        if ( world.chosen < 0 )
+            return;
+        if ( world.planned( x, y ) )
+            go();
+        else
+            world.plan( x, y );
+    }
+
     void mapLoad( const int by )
     {
         mapNumber = ( std::max( mapNumber, by < 0 ? 0 : -1 ) + by + mapCount ) % mapCount;
         maps( mapNumber );
         show.close();
         view.close();
+        world.close();
         map.close();
         ready = false;
         plain();
@@ -132,19 +226,21 @@ namespace
         map.begin( time_us_32() );
         const uint32_t read = since( t );
         t = time_us_64();
-        if ( !view.open( agg, map ) || !show.open( agg, view, map, h3screen, band ) ) {
+        if ( !world.open( map, time_us_32() ) || !view.open( agg, map ) || !show.open( agg, view, map, world, h3screen, band ) ) {
             say( "%s", h3::lastError );
             return;
         }
         const uint32_t loaded = since( t );
         ready = true;
-        day = 1;
-        if ( map.towns ) /* in the middle, one to start in */
-            for ( int i = 0; i < map.towns; ++i )
-                if ( map.town[i].start ) {
-                    show.go( map.town[i].x * h1::TILE + h1::TILE / 2 - h1::Show::VIEW / 2, map.town[i].y * h1::TILE - h1::Show::VIEW / 2 );
-                    break;
-                }
+        noteUntil = 0;
+        world.tell( view.scene );
+        h1::Box b;
+        while ( world.dirty( b ) ) /* all of it is drawn below */
+            ;
+        if ( world.chosen >= 0 )
+            centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
+        else if ( map.towns )
+            centre( map.town[0].x, map.town[0].y );
         t = time_us_64();
         mapShow();
         printf( "h1: %s, %s: map %lu ms, pictures %lu ms, the screen %lu ms, PSRAM free %u KB, SRAM free %u KB, missing %lu\n", mapFile, map.name, read, loaded, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ),
@@ -211,8 +307,20 @@ namespace
     {
         if ( button == h1::Show::SYSTEM )
             startPageStart();
-        if ( button == h1::Show::END_TURN )
-            show.day( ++day );
+        if ( world.walking() )
+            return;
+        if ( button == h1::Show::END_TURN ) {
+            world.endDay();
+            if ( world.chosen < 0 )
+                world.choose( world.nextHero( -1 ) );
+            update();
+            show.tell();
+            status( h1::Show::DATE, DATE_MS );
+        }
+        if ( button == h1::Show::NEXT_HERO )
+            choose( world.nextHero( world.chosen ) );
+        if ( button == h1::Show::MOVE )
+            go();
     }
 
     void key( const uint8_t k )
@@ -227,6 +335,15 @@ namespace
             return;
         else if ( k == KEY_E )
             act( h1::Show::END_TURN );
+        else if ( k == KEY_H )
+            act( h1::Show::NEXT_HERO );
+        else if ( k == KEY_SPACE )
+            act( h1::Show::MOVE );
+        else if ( k == KEY_V ) {
+            world.lifted = !world.lifted;
+            update();
+            show.tell();
+        }
         else if ( k == KEY_F ) {
             figures = !figures;
             if ( !figures )
@@ -299,12 +416,35 @@ int main()
         show.step( clock / h1::View::TICK );
         if ( const int at = static_cast<int>( clock / WATER_MS % h1::WATERS ); at != waterAt )
             water( at );
+        if ( world.walking() ) {
+            const h1::World::Event e = world.walk( clock );
+            update();
+            if ( e != h1::World::NOTHING )
+                came( e );
+        }
+        else
+            update();
+        if ( noteUntil && static_cast<int32_t>( clock - noteUntil ) >= 0 )
+            status( h1::Show::AUTO );
         int x, y;
         if ( ( input.click || input.held ) && pressed == h1::Show::NONE && h1::Show::smallAt( px, py, x, y ) )
             show.go( x, y );
         const int under = h1::Show::buttonAt( px, py );
-        if ( input.click )
+        if ( input.click ) {
             pressed = under;
+            if ( world.walking() )
+                world.halt();
+            else if ( h1::Show::inWindow( px, py ) )
+                cellAt( ( px - h1::Show::WINDOW.x0 + show.x() ) / h1::TILE, ( py - h1::Show::WINDOW.y0 + show.y() ) / h1::TILE );
+            else if ( const int line = h1::Show::heroAt( px, py ); line >= 0 )
+                choose( show.heroOf( line ) );
+            else if ( const int at = h1::Show::townAt( px, py ); at >= 0 && show.townOf( at ) >= 0 )
+                centre( map.town[show.townOf( at )].x, map.town[show.townOf( at )].y );
+            else if ( const h1::Box & b = h1::Show::STATUS; px >= b.x0 && py >= b.y0 && px < b.x1 && py < b.y1 ) {
+                const h1::Show::Status s = show.shows();
+                status( s == h1::Show::AUTO || s == h1::Show::ARMY ? h1::Show::FUNDS : s == h1::Show::FUNDS ? h1::Show::DATE : h1::Show::AUTO );
+            }
+        }
         show.press( pressed == under ? pressed : h1::Show::NONE ); /* moved away it is let go */
         if ( pressed != h1::Show::NONE && !input.held ) {
             const int button = pressed == under ? pressed : h1::Show::NONE;
@@ -321,8 +461,10 @@ int main()
                       static_cast<unsigned>( frank_psram_free() / 1024 ) );
             frames = busy = worst = 0;
             second = now;
-            if ( figures )
+            if ( figures ) {
                 screenText( 0, 0, figure, h1::Font::WHITE );
+                printf( "h1: %s\n", figure );
+            }
         }
         if ( us < 8000 )
             sleep_us( 8000 - us );

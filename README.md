@@ -8,7 +8,8 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, the
   towns' screens. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
-- **Heroes I**, our own engine as well, has only begun: its maps in the game's own screen, nobody walks there yet. It needs 16 MB of flash too.
+- **Heroes I**, our own engine as well, has only begun: heroes walk its maps, take what lies there and capture mines, day by day; no battles, no towns and no
+  opponents that move yet. It needs 16 MB of flash too.
 
 Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
 [Heroes I, III and IV](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
@@ -162,8 +163,14 @@ town in the panel goes to it, one more into it, Esc comes back. The panel's top 
 
 ## Heroes I, as far as it is
 
-The first map of the card is opened. The mouse at the sides or the arrows scroll it, a click on the small map goes there; the hourglass is the next day.
-`N` and `P` are the next map and the one before; the disk or Esc leads back to the start screen.
+The first map of the card is opened. The mouse at the sides or the arrows scroll it, a click on the small map goes there.
+
+- A click on the map shows the way there, green as far as today's movement goes; a second click on the same place sends the hero. A click while he walks stops him.
+- The lists on the right choose a hero or show a town. The button with the head, or `H`: the next hero that can go; the horse, or Space: the hero goes on.
+- The hourglass, or `E`: the next day. A click on the window below: the army, the resources, the date.
+- `V` lifts the fog. `N` and `P` are the next map and the one before; the disk or Esc leads back to the start screen.
+
+Monsters bar the ways and cannot be fought yet, so most of a map stays closed.
 
 ## Build
 
@@ -241,7 +248,7 @@ several persons at one board: `build-host/h3seats DATA-DIR MAPS-DIR FILE.h3m OUT
 the campaigns' screens: `build-host/h3camp DATA-DIR OUT-DIR`, and one campaign (0..19) from its beginning to its end, films too: `build-host/h3camp DATA-DIR OUT-DIR NUMBER [WAY]`;
 sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`;
 random maps: `build-host/h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]`, each with a picture from above;
-Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen.
+Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` its heroes at large.
 
 ## Licence
 

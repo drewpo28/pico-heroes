@@ -1,6 +1,7 @@
 /*
  * pico-heroes - see h1.h: the picture of a map. In the game's own order: the ground of all cells with what lies flat on it, the lower
- * pictures of the first row; then row by row its monsters with the upper pictures, and the lower pictures of the row after it.
+ * pictures of the first row; then row by row its monsters and heroes with the upper pictures, and the lower pictures of the row after
+ * it; the way of the hero and the fog over all.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "h1.h"
@@ -12,9 +13,11 @@ namespace h1
 {
     namespace
     {
+        constexpr int STARS = 4; /* tiles of the dark */
         const char * const NAMES[GROUPS] = { "obj32-00.icn", "obj32-01.icn", "obj32-02.icn", "obj32-03.icn", "obj32-04.icn", "obj32-05.icn", "obj32-06.icn", "obj32-07.icn",
                                              "mtn32.icn", "tree32.icn", "town32.icn", "rsrc32.icn", "mons32.icn", "art32.icn", "flag32.icn" };
         constexpr int POSES = 7, STEPS = 6; /* a monster's last pose is for its attack */
+        constexpr int FEET = 31, AXIS = 33; /* where a hero stands in his cell, and about what he is mirrored */
         constexpr int RISE = 5, REACH = 1;  /* a monster stands so many points higher, and may reach into the next cell */
 
         /* the violet plates of the editor, for what is left to chance */
@@ -29,6 +32,9 @@ namespace h1
         close();
         _map = &m;
         uint32_t size = 0;
+        static const char * const HEROES_[ANY_SIDE] = { "kngt32.icn", "sorc32.icn", "barb32.icn", "wrlk32.icn" };
+        static const char * const COLOURS[PLAYERS] = { "b-flag32.icn", "g-flag32.icn", "r-flag32.icn", "y-flag32.icn" };
+        constexpr int WALKS = 45, ARROWS = 28, EDGES = 34;
         _ground = a.load( "ground32.til", size );
         _grounds = _ground && size >= 6 ? static_cast<int>( le2( _ground ) ) : 0;
         bool ok = _grounds && le2( _ground + 2 ) == TILE && le2( _ground + 4 ) == TILE && size >= 6u + _grounds * TILE * TILE;
@@ -37,6 +43,15 @@ namespace h1
             alive();
         }
         ok = ok && _monster.load( a, "minimon.icn" ) && _monster.count() >= CREATURES * POSES;
+        for ( int i = 0; i < ANY_SIDE && ok; ++i )
+            ok = _hero[i].load( a, HEROES_[i] ) && _hero[i].count() >= WALKS;
+        for ( int i = 0; i < PLAYERS && ok; ++i )
+            ok = _colours[i].load( a, COLOURS[i] ) && _colours[i].count() >= WALKS;
+        ok = ok && _route.load( a, "route.icn" ) && _route.count() >= ARROWS && _edge.load( a, "clop32.icn" ) && _edge.count() >= EDGES;
+        if ( ok ) {
+            _stars = a.load( "clof32.til", size );
+            ok = _stars && size >= 6u + STARS * TILE * TILE && le2( _stars ) == STARS;
+        }
         if ( !ok )
             close();
         return ok;
@@ -45,9 +60,16 @@ namespace h1
     {
         for ( Icn & i : _icn )
             i.drop();
-        _monster.drop();
+        for ( Icn & i : _hero )
+            i.drop();
+        for ( Icn & i : _colours )
+            i.drop();
+        for ( Icn * const i : { &_monster, &_route, &_edge } )
+            i->drop();
         bigFree( _ground );
-        _ground = nullptr;
+        bigFree( _stars );
+        _ground = _stars = nullptr;
+        scene = {};
         _grounds = 0;
         _map = nullptr;
     }
@@ -72,6 +94,100 @@ namespace h1
         }
         if ( which == 1 && e.flags & LOADED )
             sprite( c, _icn[THINGS], e.load_, x, y );
+    }
+
+    /* the flags of towns are of the lower pictures, those of mines of the upper ones */
+    void H3_FAST( View::flag )( const Canvas & c, const int x, const int y, const bool upper ) const
+    {
+        const int f = scene.flag ? scene.flag[x * SIZE + y] : 0;
+        if ( f && ( f > 2 * PLAYERS ) == upper )
+            sprite( c, _icn[FLAGS_], f - 1, x, y );
+    }
+
+    Box View::boxOf( const Actor & a )
+    {
+        return { a.x - 10, a.y - 22, a.x + 44, a.y + 38 }; /* -9 to 42, -18 to 36 over all the frames */
+    }
+    void H3_FAST( View::hero )( const Canvas & c, const Actor & a ) const
+    {
+        const Frame body = _hero[a.look].frame( a.frame ), colours = _colours[a.colour].frame( a.frame );
+        if ( a.mirror ) {
+            drawMirror( c, body, a.x + AXIS - 1, a.y + FEET );
+            drawMirror( c, colours, a.x + AXIS - 1, a.y + FEET );
+        }
+        else {
+            h1::draw( c, body, a.x, a.y + FEET );
+            h1::draw( c, colours, a.x, a.y + FEET );
+        }
+    }
+
+    /* the dark: stars, or its edge where one of the neighbours is known */
+    void H3_FAST( View::fog )( const Canvas & c, const int x, const int y ) const
+    {
+        if ( !scene.dark( x, y ) )
+            return;
+        const auto known = [&]( const int dx, const int dy ) { return !scene.dark( x + dx, y + dy ); };
+        const bool n = known( 0, -1 ), e = known( 1, 0 ), s = known( 0, 1 ), w = known( -1, 0 );
+        const bool ne = known( 1, -1 ), se = known( 1, 1 ), sw = known( -1, 1 ), nw = known( -1, -1 );
+        const int sides = n + e + s + w;
+        const uint32_t some = static_cast<uint32_t>( x ) * 73856093u ^ static_cast<uint32_t>( y ) * 19349663u;
+        int f = -1; /* of clop32 */
+        bool mirror = false, corner = false;
+        switch ( sides ) {
+        case 1:
+            f = s ? 4 : n ? 0 : 2;
+            f += some & 1;
+            mirror = w;
+            break;
+        case 2:
+            if ( n && s )
+                f = 29;
+            else if ( e && w )
+                f = 9;
+            else {
+                f = ( s ? 12 : 11 ) + ( some & 1 ) * 2;
+                mirror = w;
+            }
+            break;
+        case 3:
+            f = !n ? 6 : !s ? 8 : 7;
+            mirror = !w;
+            if ( !n || !s )
+                mirror = false;
+            break;
+        case 4:
+            f = 10;
+            break;
+        default: { /* only corners: a whole tile with notches */
+            static const struct
+            {
+                uint8_t frame;
+                bool mirror;
+            } NOTCH[16] = { /* north-west 1, north-east 2, south-west 4, south-east 8 */
+                            { 0, false },  { 15, true },  { 15, false }, { 18, false }, { 22, true },  { 16, true },  { 17, false }, { 20, true },
+                            { 22, false }, { 17, true },  { 16, false }, { 20, false }, { 23, false }, { 19, true }, { 19, false }, { 21, false } };
+            const int k = nw + ne * 2 + sw * 4 + se * 8;
+            if ( k ) {
+                f = NOTCH[k].frame;
+                mirror = NOTCH[k].mirror;
+                corner = k == 1 || k == 2 || k == 4 || k == 8;
+            }
+        }
+        }
+        if ( f < 0 ) {
+            const uint8_t * const tile = _stars + 6 + some % STARS * TILE * TILE;
+            const Box b = Box{ x * TILE, y * TILE, x * TILE + TILE, y * TILE + TILE }.cut( c.box );
+            for ( int j = b.y0; j < b.y1; ++j )
+                memcpy( c.px + ( j - c.box.y0 ) * c.stride + b.x0 - c.box.x0, tile + ( j - y * TILE ) * TILE + b.x0 - x * TILE, b.x1 - b.x0 );
+            return;
+        }
+        Frame p = _edge.frame( f );
+        if ( corner )
+            p.x = p.y = 0;
+        if ( mirror )
+            drawMirror( c, p, x * TILE + TILE - 1, y * TILE );
+        else
+            h1::draw( c, p, x * TILE, y * TILE );
     }
 
     void H3_FAST( View::draw )( const Canvas & c, const uint32_t tick ) const
@@ -100,19 +216,49 @@ namespace h1
                 if ( e.flags & FLAT && e.sprite1 != NO_SPRITE && e.group1 % 16 < GROUPS && !plate( e.group1 % 16, e.sprite1 ) )
                     sprite( c, _icn[e.group1 % 16], e.sprite1, x, y );
             }
-        for ( int x = fx; x <= x1; ++x )
-            layer( c, x, fy, 1, tick );
-        for ( int y = fy; y <= std::min( y1 + 1, SIZE - 1 ); ++y ) {
-            for ( int x = std::max( fx - REACH, 0 ); x <= x1; ++x ) {
-                const Cell & e = _map->at( x, y );
-                if ( e.kind == A_MONSTER && e.sprite1 < CREATURES )
-                    h1::draw( c, _monster.frame( e.sprite1 * POSES + static_cast<int>( tick / 2 % STEPS ) ), x * TILE, y * TILE - RISE );
-                layer( c, x, y, 2, tick );
-            }
-            if ( y < y1 + 1 && y + 1 < SIZE )
-                for ( int x = fx; x <= x1; ++x )
+
+        /* the heroes that reach into this piece; their cells may be beyond it */
+        const Actor * near[MOST_HEROES];
+        int nears = 0;
+        for ( int i = 0; i < scene.actors && nears < MOST_HEROES; ++i )
+            if ( !boxOf( scene.actor[i] ).cut( c.box ).empty() )
+                near[nears++] = &scene.actor[i];
+        const int ax = std::max( fx - ( nears ? 2 : REACH ), 0 ), bx = std::min( x1 + ( nears ? 2 : 0 ), SIZE - 1 );
+        for ( int y = nears ? fy - 2 : fy - 1; y <= std::min( y1 + ( nears ? 2 : 1 ), SIZE - 1 ); ++y ) {
+            if ( y >= 0 )
+                for ( int k = ax; k <= bx; ++k ) {
+                    const int x = scene.west ? ax + bx - k : k;
+                    const bool in = x >= fx && x <= x1 && y >= fy && y <= y1;
+                    const Cell & e = _map->at( x, y );
+                    if ( e.kind == A_MONSTER && e.sprite1 < CREATURES )
+                        h1::draw( c, _monster.frame( e.sprite1 * POSES + static_cast<int>( tick / 2 % STEPS ) ), x * TILE, y * TILE - RISE );
+                    for ( int i = 0; i < nears; ++i )
+                        if ( near[i]->cx == x && near[i]->cy == y )
+                            hero( c, *near[i] );
+                    if ( in ) {
+                        layer( c, x, y, 2, tick );
+                        flag( c, x, y, true );
+                    }
+                }
+            if ( y + 1 >= fy && y + 1 <= y1 )
+                for ( int x = fx; x <= x1; ++x ) {
                     layer( c, x, y + 1, 1, tick );
+                    flag( c, x, y + 1, false );
+                }
         }
+        for ( int i = 0; i < scene.arrows; ++i ) {
+            const Arrow & a = scene.arrow[i];
+            if ( a.x < fx || a.x > x1 || a.y < fy || a.y > y1 )
+                continue;
+            if ( a.mirror )
+                drawMirror( c, _route.frame( a.frame ), a.x * TILE + TILE - 1, a.y * TILE );
+            else
+                sprite( c, _route, a.frame, a.x, a.y );
+        }
+        if ( scene.seen )
+            for ( int y = fy; y <= y1; ++y )
+                for ( int x = fx; x <= x1; ++x )
+                    fog( c, x, y );
     }
 
     bool View::moves( const int x, const int y, const uint32_t tick, Box & b ) const

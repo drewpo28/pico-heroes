@@ -189,6 +189,39 @@ namespace h1
         }
     }
 
+    void H3_FAST( drawMirror )( const Canvas & c, const Frame & f, int right, int top )
+    {
+        right -= f.x;
+        top += f.y;
+        const Box & b = c.box;
+        if ( right < b.x0 || top >= b.y1 || right - f.w >= b.x1 || top + f.h <= b.y0 )
+            return;
+        const uint8_t * p = f.code;
+        int x = right, y = top;
+        for ( ;; ) {
+            const int n = *p++;
+            if ( !n ) {
+                if ( ++y >= b.y1 )
+                    return;
+                x = right;
+            }
+            else if ( n == 0x80 )
+                return;
+            else if ( n > 0x80 )
+                x -= n - 0x80;
+            else {
+                if ( y >= b.y0 ) {
+                    uint8_t * const line = c.px + ( y - b.y0 ) * c.stride - b.x0;
+                    for ( int i = 0; i < n; ++i )
+                        if ( x - i >= b.x0 && x - i < b.x1 )
+                            line[x - i] = p[i];
+                }
+                p += n;
+                x -= n;
+            }
+        }
+    }
+
     void drawPlain( const Canvas & c, const Frame & f, int left, int top, const uint8_t colour )
     {
         left += f.x;
