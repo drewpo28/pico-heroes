@@ -253,21 +253,22 @@ namespace h1
     {
         const Unit & u = _unit[who];
         const Hero * const h = _army[u.side].hero;
-        return u.breed().can & DEAD ? 0 : std::clamp( _mixed[u.side] + ( h && h->side == KNIGHT ), -3, 3 );
+        return u.breed().can & DEAD ? 0 : std::clamp( _mixed[u.side] + ( h ? h->morale() : 0 ), -3, 3 );
     }
-    int Battle::luckOf( int ) const
+    int Battle::luckOf( const int who ) const
     {
-        return 0; /* until there are artifacts and places that give it */
+        const Hero * const h = _army[_unit[who].side].hero;
+        return h ? h->luck() : 0;
     }
     int Battle::attackOf( const int who ) const
     {
         const Hero * const h = _army[_unit[who].side].hero;
-        return _unit[who].breed().attack + ( h ? h->skill[0] : 0 );
+        return _unit[who].breed().attack + ( h ? h->skillOf( 0 ) : 0 );
     }
     int Battle::defenseOf( const int who ) const
     {
         const Hero * const h = _army[_unit[who].side].hero;
-        return _unit[who].breed().defense + ( h ? h->skill[1] : 0 );
+        return _unit[who].breed().defense + ( h ? h->skillOf( 1 ) : 0 );
     }
 
     /* ---- the field ---- */

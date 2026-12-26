@@ -149,6 +149,26 @@ namespace h1
     void darken( const Canvas & c, const Box & b, const uint8_t dark[256] );
     void drawShade( const Canvas & c, const Frame & f, int x, int y, bool mirror, const uint8_t dark[256] ); /* a plain one; the corner as draw() and drawMirror() have it */
 
+    uint8_t * pictureLoad( const Agg & a, const char * name, int w, int h ); /* a .bmp of it: six bytes, then its points; bigFree() it */
+
+    /* ---- what a window says, with a picture or two under it ---- */
+    struct Tale
+    {
+        enum Icon : uint8_t { STUFF = 0, RELIC = 7, SPELL = 8, GOOD_LUCK = 10, BAD_LUCK, GOOD_MORALE, BAD_MORALE, LEARNT, PORTRAIT }; /* STUFF and up: how much of a Stuff, below 0: so much a day */
+        char text[400];
+        bool asks, either; /* either: "or" between the two */
+        bool held;         /* no buttons: it is there as long as the mouse is held */
+        uint8_t icons;
+        uint8_t icon[2];
+        int32_t value[2];
+        __attribute__( ( format( printf, 3, 4 ) ) ) void say( bool question, const char * fmt, ... );
+        void show( const int kind, const int32_t much )
+        {
+            icon[icons & 1] = static_cast<uint8_t>( kind );
+            value[icons++ & 1] = much;
+        }
+    };
+
     /* ---- the game's window with a text and a button or two ---- */
     class Message
     {
@@ -158,7 +178,7 @@ namespace h1
         {
             close();
         }
-        bool open( const Agg & a, const char * text, bool asks, int x, int y = -1, int portrait = -1 ); /* asks: yes and no; y -1: where it always is */
+        bool open( const Agg & a, const Tale & t, int x, int y = -1 ); /* y -1: where it always is */
         void close();
         bool isOpen() const
         {
@@ -168,15 +188,60 @@ namespace h1
         Box box() const; /* with its shadow */
         int buttonAt( int x, int y ) const; /* 0: okay or yes, 1: no, -1 */
         Box buttonBox( int i ) const;
+        int buttonLast() const
+        {
+            return buttons() - 1;
+        }
         int pressed = -1;
 
     private:
-        bool _open = false, _asks = false;
-        int _x = 0, _y = 0, _strips = 0, _height = 0;
-        char _text[256];
+        int buttons() const
+        {
+            return _tale.held ? 0 : _tale.asks ? 2 : 1;
+        }
+        void captionOf( int i, char to[24] ) const;
+        bool _open = false;
+        int _x = 0, _y = 0, _strips = 0, _height = 0, _tallest = 0;
+        Tale _tale;
         uint8_t _dark[256];
-        Icn _frame, _buttons, _plate, _face;
-        Font _font;
+        Icn _frame, _buttons, _plate, _icon[2];
+        Font _font, _little;
+    };
+
+    /* ---- the window where creatures are hired ---- */
+    class Hire
+    {
+    public:
+        static constexpr int X = 160, Y = 16, W = 320, H = 294;
+        enum Button { MORE, LESS, MOST, OKAY, CANCEL, BUTTONS, NONE = -1 };
+        ~Hire()
+        {
+            close();
+        }
+        bool open( const Agg & a, int kind, int available, const int32_t cost[7], int most );
+        void close();
+        bool isOpen() const
+        {
+            return _back;
+        }
+        void draw( const Canvas & c ) const; /* the shadow is another matter: once */
+        void shade( const Canvas & c ) const;
+        static Box box()
+        {
+            return { X, Y, X + W + 16, Y + H + 16 };
+        }
+        int buttonAt( int x, int y ) const;
+        bool press( int button ); /* true: it is over; many: so many */
+        int pressed = NONE, many = 0;
+
+    private:
+        Box buttonBox( int i ) const;
+        uint8_t * _back = nullptr;
+        uint8_t _dark[256];
+        int _kind = 0, _available = 0, _most = 0, _rare = -1;
+        int32_t _cost[7];
+        Icn _buttons, _bodies, _piles, _plates;
+        Font _font, _little;
     };
 
     /* ---- a map: always 72 x 72 ---- */
@@ -196,7 +261,9 @@ namespace h1
     enum Flags : uint8_t { FLIP_Y = 1, FLIP_X = 2, MOVES1 = 4, MOVES2 = 8, LOADED = 16, FLAT = 128 };
     enum Ground : uint8_t { WATERY, GRASS, SNOW, SWAMP, LAVA, DESERT, DIRT }; /* 20 tiles each */
     enum Group : uint8_t { OBJECTS = 0, MOUNTAINS = 8, TREES, TOWNS_, THINGS, MONSTERS, ARTIFACTS, FLAGS_, GROUPS };
-    enum Kind : uint8_t { A_CHEST = 134, A_CAMPFIRE = 136, A_LIGHTHOUSE = 151, A_WRECK = 163, A_MINE = 129, A_SAWMILL = 160, A_CAVE = 153, A_MONSTER = 154, A_RESOURCE = 157, A_TOWN_GATE = 168, AN_ARTIFACT = 176, ANY_ARTIFACT = 189, ANY_RESOURCE = 190, ANY_MONSTER = 191,
+    enum Kind : uint8_t { A_SIGN = 130, A_BUOY, A_SKELETON, A_DEMON, A_CHEST, A_RING, A_CAMPFIRE, A_FOUNTAIN, A_GAZEBO, A_LAMP, A_GRAVEYARD, A_HUT, A_HOUSE, A_CABIN, A_LOG_CABIN, A_SNOW_CABIN,
+                          DRAGON_CITY = 150, A_LIGHTHOUSE = 151, A_WATERMILL, AN_OBELISK = 155, AN_OASIS, AN_ORACLE = 161, A_SHRINE, A_WRECK = 163, A_STATUE, A_TENT = 167, LITHS = 169, A_WAGON, A_WHIRLPOOL = 172, A_WINDMILL,
+                          A_MINE = 129, A_SAWMILL = 160, A_CAVE = 153, A_MONSTER = 154, A_RESOURCE = 157, A_TOWN_GATE = 168, AN_ARTIFACT = 176, ANY_ARTIFACT = 189, ANY_RESOURCE = 190, ANY_MONSTER = 191,
                           A_TOWN = 192, A_CASTLE = 193, MONSTER_1 = 195, MONSTER_4 = 198, A_HERO = 199 };
     enum Side : uint8_t { KNIGHT, SORCERESS, BARBARIAN, WARLOCK, ANY_SIDE }; /* as the pictures go */
     constexpr int PLAYERS = 4, CREATURES = 28, TOWNS = 36, MINES = 46, PILE = 61;
@@ -342,7 +409,24 @@ namespace h1
         uint8_t kind;
         int16_t many; /* 0: nobody */
     };
-    constexpr int STACKS = 5, HEROES = 36, MOST_HEROES = 8;
+    constexpr int STACKS = 5, HEROES = 36, MOST_HEROES = 8, BAG = 14;
+    enum Effect : uint8_t { STRIKES, SHIELDS, CASTS, KNOWS, CHEERS, LUCKY, PAYS, WALKS, TRAVELS, SAILS, FIRES, IS_BOOK }; /* the first four go as Hero::skill */
+    constexpr int RELICS = 37, ULTIMATES = 4;
+    struct Relic
+    {
+        const char *name, *story;
+        uint8_t effect;
+        int16_t value;
+    };
+    struct Charm
+    {
+        const char * name;
+        uint8_t level, icon, weight;
+    };
+    constexpr int SPELLS = 29;
+    extern const Relic RELIC[RELICS];
+    extern const Charm SPELL[SPELLS];
+    enum Blessing : uint8_t { BY_STATUE = 1, BY_FOUNTAIN = 2, BY_RING = 4, BY_OASIS = 8, BY_BUOY = 16, OF_GRAVES = 32, OF_WRECKS = 64 }; /* until the next battle */
     struct Hero
     {
         uint8_t id; /* his picture; names[] */
@@ -352,6 +436,21 @@ namespace h1
         Stack army[STACKS];
         uint8_t skill[4]; /* attack, defence, power, knowledge */
         uint8_t level;
+        uint8_t relics;   /* so many are in the bag */
+        uint8_t bag[BAG];
+        uint8_t blessed;  /* Blessings */
+        bool book;
+        uint32_t spells;  /* a bit for each he knows */
+        int gives( int effect ) const; /* what his artifacts add */
+        int skillOf( const int i ) const
+        {
+            return skill[i] + gives( i );
+        }
+        int morale() const; /* without his army */
+        int luck() const;
+        bool takes( int relic ); /* false: the bag is full */
+        bool room( int kind ) const; /* for creatures */
+        void joins( int kind, int many );
     };
     struct Kingdom
     {
@@ -365,7 +464,22 @@ namespace h1
     class World
     {
     public:
-        enum Event { NOTHING, STEPPED, STOPPED, TOOK, OWNED, CAME, MET_MONSTER, MET_HERO, FOUND };
+        /* after each but the first three, when all is shown and done: next(), until that says STOPPED.
+           TOOK: a pile; OWNED, TOLD: tale is to be shown, then answer(); GREW: levels, more; HIRE: what, much, hire(); MET_*: a battle, then
+           fought(); MOVED: he is somewhere else at once; LOST: the chosen one is gone */
+        enum Event { NOTHING, STEPPED, STOPPED, TOOK, OWNED, CAME, MET_MONSTER, MET_HERO, MET_GUARD, TOLD, GREW, HIRE, MOVED, LOST, EVENTS };
+        Event next();
+        Tale tale;
+        void answer( bool yes );
+        void costOf( int kind, int32_t to[STUFFS] ) const; /* of one of those that are hired out on the map */
+        int mostToHire() const;
+        void hire( int many );
+        const char * nameOf( const Town & t ) const
+        {
+            return TOWN_NAMES[_townName[&t - _map->town]];
+        }
+        void nameAt( int x, int y, char to[48] ) const; /* what the right button says of a cell */
+        static const char * const TOWN_NAMES[TOWNS];
         bool open( Map & m, uint32_t seed );
         void close();
         ~World()
@@ -430,10 +544,10 @@ namespace h1
         /* after MET_MONSTER: what are so many, their cell is there */
         int foeX = 0, foeY = 0;
         bool offers() const; /* they would rather come along */
-        Event join(); /* he takes them */
+        void join(); /* he takes them */
         /* how a battle of the chosen one has ended. left: what is alive of his army, theirs: of the other hero's, or [0] the monsters.
            The loser is gone. Afterwards it is as at a step: he has come to something, perhaps */
-        Event fought( bool won, const Stack left[STACKS], const Stack theirs[STACKS], int32_t gain );
+        void fought( bool won, const Stack left[STACKS], const Stack theirs[STACKS], int32_t gain );
         int levels = 0; /* so many by the last battle, and of what more */
         uint8_t more[4] = {};
 
@@ -458,6 +572,28 @@ namespace h1
         void met( Hero & h, int cell );
         void remove( int hero );
         void grow( Hero & h );
+        void learn( Hero & h, int32_t experience );
+        struct Site /* a place that remembers something */
+        {
+            uint8_t x, y, kind;
+            uint8_t what;    /* a creature, an artifact, a Stuff, a spell */
+            int16_t many;    /* so many of them; which of the fates waits there */
+            int8_t week;     /* the last one it gave something */
+            uint8_t eyes;    /* the players who were there */
+            uint64_t heroes; /* and the heroes */
+            bool spent;
+        };
+        bool settle(); /* the places, before the first day */
+        void week();
+        Site * siteAt( int x, int y );
+        Event place( Hero & h, int x, int y );
+        void enter( Hero & h, Site & s ); /* he has said yes, or was not asked */
+        void loot( Hero & h, Site & s );  /* its guards are beaten */
+        void vanish( int x, int y );
+        void rob( Hero & from, Hero & to );
+        int townNear( const Hero & h ) const; /* -1 */
+        int freeRelic(); /* one that is nowhere yet; NO_RELIC */
+        static constexpr uint8_t NO_RELIC = 255;
         void arrows();
         void flags();
         void touch( const Box & b );
@@ -475,6 +611,12 @@ namespace h1
         Actor _actor[MOST_HEROES];
         int _steps = 0, _at = 0; /* of the way: how many, and where he is on it */
         bool _walking = false, _halt = false, _west = false, _arrives = false; /* arrives: there is something in his cell, after the battle */
+        enum Question : uint8_t { NO_QUESTION, KEEP_GOLD, ENTER, PAY_RANSOM, BUY, JOIN_ME, HIRE_THEM } _question = NO_QUESTION;
+        bool _told = false, _grown = false, _hires = false, _dies = false, _guarded = false, _fighting = false;
+        Site * _site = nullptr, * _here = nullptr;
+        int _sites = 0;
+        uint64_t _relics = 0; /* those that are somewhere */
+        uint8_t _townName[TOWNS] = {};
         uint32_t _since = 0;
         int _progress = 0; /* of 256 */
         static constexpr int PIECES = 24;

@@ -8,6 +8,7 @@
  *   the hourglass or E: the next day; the disk or Esc: back to the start page; V: the fog off and on
  *   a battle: a click goes, strikes or shoots; the tent or H: the general, who can retreat; the right button or T: a creature;
  *   AUTO or A: the computer plays on; SKIP, S or Space: this one waits
+ *   the right button held on the map or on a button: what it is; a window: Enter or Y, Esc or N
  *   N, P the next map and the one before, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -55,11 +56,18 @@ namespace
     h1::Battle battle;
     h1::Arena arena;
     h1::Message message;
-    enum { NOTHING_ASKED, JOIN, REFUSED, GROWN } asked = NOTHING_ASKED;
+    h1::Hire hiring;
+    enum Asked { NOTHING_ASKED, JOIN, REFUSED, GROWN, TALE, END_DAY } asked = NOTHING_ASKED;
     bool fighting;
-    h1::World::Event then; /* what comes after the message */
+    struct /* what a window covers */
+    {
+        uint8_t * px;
+        h1::Box box;
+    } under;
+    bool looking; /* the right button is held: a window without buttons */
     int button = -1; /* of the message, that is held */
     h1::Icn pointers, swords;
+    h1::Font letters; /* the small ones */
     uint32_t steps, stepUs, stepWorst; /* what a battle costs */
     uint32_t noteUntil; /* what the status says goes then; 0: it stays */
     char mapFile[300], figure[54];
@@ -201,62 +209,154 @@ namespace
     const h1::Canvas WHOLE_SCREEN = { h3screen, SCREEN_W, { 0, 0, SCREEN_W, SCREEN_H } };
     void came( h1::World::Event e );
     void fight();
+    void act( int button );
 
-    void ask( const int what, const char * const text, const bool asks, const int portrait = -1 )
+    /* what is under a window is kept, and is back at once when it goes */
+    void cover( const h1::Box & b )
     {
-        asked = static_cast<decltype( asked )>( what );
+        const h1::Box on = b.cut( WHOLE_SCREEN.box );
+        h1::bigFree( under.px );
+        under.box = on;
+        under.px = static_cast<uint8_t *>( h1::bigAlloc( ( on.x1 - on.x0 ) * ( on.y1 - on.y0 ) ) );
+        for ( int y = on.y0; y < on.y1 && under.px; ++y )
+            memcpy( under.px + ( y - on.y0 ) * ( on.x1 - on.x0 ), h3screen + y * SCREEN_W + on.x0, on.x1 - on.x0 );
+    }
+    void uncover()
+    {
+        const h1::Box & b = under.box;
+        for ( int y = b.y0; y < b.y1 && under.px; ++y )
+            memcpy( h3screen + y * SCREEN_W + b.x0, under.px + ( y - b.y0 ) * ( b.x1 - b.x0 ), b.x1 - b.x0 );
+        if ( !under.px && !b.empty() )
+            show.all();
+        h1::bigFree( under.px );
+        under.px = nullptr;
+        under.box = {};
+    }
+
+    bool ask( const Asked what, const h1::Tale & tale )
+    {
         button = -1;
-        if ( message.open( agg, text, asks, h1::Message::ON_MAP, -1, portrait ) )
-            message.draw( WHOLE_SCREEN );
-        else
+        if ( !message.open( agg, tale, h1::Message::ON_MAP ) ) {
             printf( "h1: %s\n", h3::lastError );
+            return false;
+        }
+        asked = what;
+        cover( message.box() );
+        message.draw( WHOLE_SCREEN );
+        return true;
     }
     void answered( const bool yes )
     {
         const auto was = asked;
         message.close();
         asked = NOTHING_ASKED;
-        show.all();
+        uncover();
+        if ( was == TALE )
+            world.answer( yes );
         if ( was == JOIN && yes ) {
-            const h1::World::Event e = world.join();
+            world.join();
             update();
-            show.tell();
             status( h1::Show::ARMY, SAYS_MS );
-            if ( e != h1::World::STOPPED )
-                came( e );
         }
-        else if ( was == JOIN )
-            ask( REFUSED, "Followers\n\nInsulted by your refusal of their offer, the monsters attack!", false );
+        if ( was == JOIN && !yes ) {
+            h1::Tale t;
+            t.say( false, "Followers\n\nInsulted by your refusal of their offer, the monsters attack!" );
+            if ( !ask( REFUSED, t ) )
+                fight();
+        }
         else if ( was == REFUSED )
             fight();
-        else if ( was == GROWN )
-            came( then );
+        else if ( was == END_DAY ) {
+            if ( yes )
+                act( -h1::Show::BUTTONS );
+        }
+        else
+            came( world.next() );
+    }
+
+    /* the window to hire in is done with */
+    void hired()
+    {
+        const int many = hiring.many;
+        hiring.close();
+        uncover();
+        world.hire( many );
+        came( world.next() );
+    }
+
+    /* what the right button says, as long as it is held */
+    void look( const int px, const int py )
+    {
+        h1::Tale t;
+        t.say( false, "%s", "" );
+        t.held = true;
+        static const char * const BUTTONS[h1::Show::BUTTONS] = { "Next Hero\n\nSelect the next Hero.",
+                                                                 "Continue Movement\n\nContinue the Hero's movement along his current path.",
+                                                                 "Kingdom Summary\n\nView a summary of your kingdom.",
+                                                                 "End Turn\n\nEnd your turn and let the computer take its turn.",
+                                                                 "Adventure Options\n\nBring up the adventure options menu.",
+                                                                 "Game Options\n\nBring up the game options menu." };
+        const auto in = [px, py]( const h1::Box & b ) { return px >= b.x0 && py >= b.y0 && px < b.x1 && py < b.y1; };
+        if ( const int b = h1::Show::buttonAt( px, py ); b != h1::Show::NONE )
+            t.say( false, "%s", BUTTONS[b] );
+        else if ( in( h1::Show::SMALL ) )
+            t.say( false, "World Map (Left click to move viewing area)." );
+        else if ( in( h1::Show::STATUS ) )
+            t.say( false, "Status Window\n\nThis window provides information on the status of your hero or kingdom, and shows the date.  Left click here to cycle through these windows." );
+        t.held = true;
+        if ( *t.text ) {
+            if ( message.open( agg, t, h1::Message::ON_MAP ) ) {
+                cover( message.box() );
+                message.draw( WHOLE_SCREEN );
+                message.close();
+                looking = true;
+            }
+            return;
+        }
+        char name[48];
+        if ( h1::Show::inWindow( px, py ) )
+            world.nameAt( ( px - h1::Show::WINDOW.x0 + show.x() ) / h1::TILE, ( py - h1::Show::WINDOW.y0 + show.y() ) / h1::TILE, name );
+        else if ( const int line = h1::Show::heroAt( px, py ); line >= 0 && show.heroOf( line ) >= 0 )
+            snprintf( name, sizeof name, "%s", h1::HERO_NAMES[world.hero( show.heroOf( line ) ).id] );
+        else if ( const int at = h1::Show::townAt( px, py ); at >= 0 && show.townOf( at ) >= 0 )
+            snprintf( name, sizeof name, "%s", world.nameOf( map.town[show.townOf( at )] ) );
+        else
+            return;
+        constexpr int INFO_W = 146, INFO_H = 82;
+        uint8_t * const plate = h1::pictureLoad( agg, "qwikinfo.bmp", INFO_W, INFO_H );
+        if ( !plate )
+            return;
+        const h1::Box & w = h1::Show::WINDOW;
+        const bool on = px < w.x1;
+        const int x = std::clamp( px - INFO_W / 2, w.x0, ( on ? w.x1 : 624 ) - INFO_W ), y = std::clamp( py - INFO_H / 2, w.y0, w.y1 - INFO_H );
+        cover( { x, y, x + INFO_W, y + INFO_H } );
+        for ( int r = 0; r < INFO_H; ++r )
+            for ( int c = 0; c < INFO_W; ++c )
+                if ( const uint8_t p = plate[6 + r * INFO_W + c] )
+                    h3screen[( y + r ) * SCREEN_W + x + c] = p;
+        h1::bigFree( plate );
+        letters.middle( WHOLE_SCREEN, x + INFO_W / 2, y + INFO_H / 2 + 4, name );
+        looking = true;
     }
 
     /* ---- battles ---- */
     void meet()
     {
-        char text[160];
-        if ( world.who >= 0 || !world.offers() ) {
+        h1::Tale t;
+        t.say( true, "Followers\n\nA group of %s with a desire for greater glory wish to join you. Do you accept?", h1::BREED[world.what].names );
+        if ( world.who >= 0 || !world.offers() || !ask( JOIN, t ) )
             fight();
-            return;
-        }
-        snprintf( text, sizeof text, "Followers\n\nA group of %s with a desire for greater glory wish to join you. Do you accept?", h1::BREED[world.what].names );
-        ask( JOIN, text, true );
-        if ( !message.isOpen() )
-            answered( true );
     }
 
     void fought()
     {
         fighting = false;
         const bool won = battle.winner() == 0;
-        const h1::Hero before = world.hero( world.chosen );
         h1::Stack left[h1::STACKS], theirs[h1::STACKS];
         battle.survivors( 0, left );
         battle.survivors( 1, theirs );
         arena.close();
-        const h1::World::Event e = world.fought( won, left, theirs, won ? battle.experienceFor( 0 ) : 0 );
+        world.fought( won, left, theirs, won ? battle.experienceFor( 0 ) : 0 );
         printf( "h1: the battle is %s after %d rounds, %d levels more; %lu steps, %.2f ms each, the worst %.1f\n", won ? "won" : battle.fled() ? "fled" : "lost", battle.rounds(), world.levels, steps,
                 stepUs / 1000.0 / std::max<uint32_t>( steps, 1 ), stepWorst / 1000.0 );
         steps = stepUs = stepWorst = 0;
@@ -269,20 +369,7 @@ namespace
         mapShow();
         show.tell();
         status( h1::Show::AUTO );
-        then = e;
-        if ( won && world.levels ) {
-            static const char * const SKILLS[4] = { "Attack Skill", "Defense Skill", "Spell Power", "Knowledge" };
-            char text[200];
-            int n = world.levels == 1 ? snprintf( text, sizeof text, "%s has gained a level.\n", h1::HERO_NAMES[before.id] ) : snprintf( text, sizeof text, "%s has gained %d levels.\n", h1::HERO_NAMES[before.id], world.levels );
-            for ( int i = 0; i < 4; ++i )
-                if ( world.more[i] )
-                    n += snprintf( text + n, sizeof text - n, "\n%s +%d", SKILLS[i], world.more[i] );
-            ask( GROWN, text, false, before.id );
-        }
-        if ( !message.isOpen() ) {
-            asked = NOTHING_ASKED;
-            came( e );
-        }
+        came( world.next() );
     }
 
     void fight()
@@ -317,39 +404,82 @@ namespace
         fought();
     }
 
-    /* what a step has led to */
-    void came( const h1::World::Event e )
+    /* what a step has led to, one after another: a window lets go on when it is closed */
+    void came( h1::World::Event e )
     {
-        if ( world.chosen < 0 )
-            return;
         using h1::World;
-        const h1::Hero & h = world.hero( world.chosen );
-        show.tell();
-        switch ( e ) {
-        case World::TOOK:
-            status( h1::Show::FIND, SAYS_MS, world.what, world.much );
-            break;
-        case World::OWNED:
-            status( h1::Show::FUNDS, SAYS_MS );
-            break;
-        case World::MET_MONSTER:
-            meet();
-            break;
-        case World::MET_HERO:
-            if ( world.hero( world.who ).owner != h.owner )
+        for ( int i = 0; e != World::STOPPED && e != World::NOTHING && i < 20; ++i, e = world.next() ) {
+            update();
+            show.tell();
+            h1::Tale t;
+            switch ( e ) {
+            case World::TOOK:
+                status( h1::Show::FIND, SAYS_MS, world.what, world.much );
+                break;
+            case World::OWNED:
+            case World::TOLD:
+                if ( ask( TALE, world.tale ) )
+                    return;
+                world.answer( true );
+                break;
+            case World::GREW: {
+                static const char * const SKILLS[4] = { "Attack Skill", "Defense Skill", "Spell Power", "Knowledge" };
+                const h1::Hero & h = world.hero( world.chosen );
+                char text[200];
+                int n = world.levels == 1 ? snprintf( text, sizeof text, "%s has gained a level.\n", h1::HERO_NAMES[h.id] ) : snprintf( text, sizeof text, "%s has gained %d levels.\n", h1::HERO_NAMES[h.id], world.levels );
+                for ( int k = 0; k < 4; ++k )
+                    if ( world.more[k] )
+                        n += snprintf( text + n, sizeof text - n, "\n%s +%d", SKILLS[k], world.more[k] );
+                t.say( false, "%s", text );
+                t.show( h1::Tale::PORTRAIT, h.id );
+                if ( ask( GROWN, t ) )
+                    return;
+                break;
+            }
+            case World::HIRE: {
+                int32_t cost[h1::STUFFS];
+                world.costOf( world.what, cost );
+                if ( !hiring.open( agg, world.what, world.much, cost, world.mostToHire() ) )
+                    break;
+                button = -1;
+                cover( h1::Hire::box() );
+                hiring.shade( WHOLE_SCREEN );
+                hiring.draw( WHOLE_SCREEN );
+                return;
+            }
+            case World::MET_MONSTER:
                 meet();
-            else
+                return;
+            case World::MET_GUARD:
+                fight();
+                return;
+            case World::MET_HERO:
+                if ( world.hero( world.who ).owner != world.hero( world.chosen ).owner ) {
+                    fight();
+                    return;
+                }
                 status( h1::Show::NOTE, SAYS_MS, 0, 0, "Another hero.\nNo meeting yet." );
-            break;
-        case World::CAME:
-            status( h1::Show::NOTE, SAYS_MS, 0, 0, world.ownerOf( map.town[world.what] ) == world.me ? "Your town.\nNot entered yet." : "A town.\nNot entered yet." );
-            break;
-        case World::FOUND:
-            status( h1::Show::NOTE, SAYS_MS, 0, 0, "Nothing happens\nhere yet." );
-            break;
-        default:
-            break;
+                break;
+            case World::CAME: {
+                char text[64];
+                snprintf( text, sizeof text, "%s.\nNot entered yet.", world.nameOf( map.town[world.what] ) );
+                status( h1::Show::NOTE, SAYS_MS, 0, 0, text );
+                break;
+            }
+            case World::MOVED:
+                centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
+                break;
+            case World::LOST:
+                status( h1::Show::AUTO );
+                if ( world.chosen >= 0 )
+                    centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
+                break;
+            default:
+                break;
+            }
         }
+        update();
+        show.tell();
     }
 
     /* a cell of the map was clicked */
@@ -375,6 +505,10 @@ namespace
         mapNumber = ( std::max( mapNumber, by < 0 ? 0 : -1 ) + by + mapCount ) % mapCount;
         maps( mapNumber );
         message.close();
+        hiring.close();
+        h1::bigFree( under.px );
+        under = {};
+        looking = false;
         asked = NOTHING_ASKED;
         show.close();
         view.close();
@@ -473,7 +607,13 @@ namespace
             startPageStart();
         if ( world.walking() )
             return;
-        if ( button == h1::Show::END_TURN ) {
+        if ( button == h1::Show::END_TURN && world.nextHero( -1 ) >= 0 ) {
+            h1::Tale t;
+            t.say( true, "One or more Heroes may still move, are you sure you want to end your turn?" );
+            if ( ask( END_DAY, t ) )
+                return;
+        }
+        if ( button == h1::Show::END_TURN || button == -h1::Show::BUTTONS ) { /* the other one: he is sure */
             world.endDay();
             if ( world.chosen < 0 )
                 world.choose( world.nextHero( -1 ) );
@@ -493,6 +633,16 @@ namespace
             const char c = k == KEY_ENTER ? 13 : k == KEY_ESC ? 27 : k == KEY_SPACE ? ' ' : k >= KEY_A && k <= KEY_Z ? static_cast<char>( 'A' + k - KEY_A ) : 0;
             if ( c )
                 arena.key( static_cast<uint8_t>( c ) );
+            return;
+        }
+        if ( looking )
+            return;
+        if ( hiring.isOpen() ) {
+            const int b = k == KEY_UP ? h1::Hire::MORE : k == KEY_DOWN ? h1::Hire::LESS : k == KEY_ENTER ? h1::Hire::OKAY : k == KEY_ESC ? h1::Hire::CANCEL : h1::Hire::NONE;
+            if ( b != h1::Hire::NONE && hiring.press( b ) )
+                hired();
+            else
+                hiring.draw( WHOLE_SCREEN );
             return;
         }
         if ( message.isOpen() ) {
@@ -548,7 +698,7 @@ int main()
         screenIcon( icon );
         screenBrightness( brightness );
         inputMouseSpeed( mouse );
-        if ( !agg.open( AGG ) || !h1::paletteRead( agg, rgb ) || !pointers.load( agg, "advmice.icn" ) || !swords.load( agg, "cmbtmous.icn" ) )
+        if ( !agg.open( AGG ) || !h1::paletteRead( agg, rgb ) || !pointers.load( agg, "advmice.icn" ) || !swords.load( agg, "cmbtmous.icn" ) || !letters.load( agg, "smalfont.icn" ) )
             say( "%s: %s", AGG, h3::lastError );
         else if ( mapCount = maps( -1 ); !mapCount )
             say( "no maps in %s", MAPS );
@@ -573,8 +723,12 @@ int main()
         screenAlive();
         if ( receive() && ready ) {
             fighting ? arena.all() : mapShow();
-            if ( message.isOpen() )
+            if ( message.isOpen() && !fighting )
                 message.draw( WHOLE_SCREEN );
+            if ( hiring.isOpen() ) {
+                hiring.shade( WHOLE_SCREEN );
+                hiring.draw( WHOLE_SCREEN );
+            }
         }
         const uint64_t now = time_us_64();
         const int ms = static_cast<int>( std::min<uint64_t>( ( now - last ) / 1000, 60 ) );
@@ -627,6 +781,32 @@ int main()
             continue;
         }
         pointer( 0 );
+        if ( looking ) {
+            if ( !input.asks ) {
+                looking = false;
+                uncover();
+            }
+            spent();
+            continue;
+        }
+        if ( hiring.isOpen() ) {
+            const int under_ = hiring.buttonAt( px, py );
+            if ( input.click )
+                button = under_;
+            const int looks = input.held && under_ == button ? button : -1;
+            const bool let = button >= 0 && !input.held, in = let && under_ == button;
+            const bool over = in && hiring.press( button );
+            if ( let )
+                button = -1;
+            if ( over )
+                hired();
+            else if ( looks != hiring.pressed || in ) {
+                hiring.pressed = looks;
+                hiring.draw( WHOLE_SCREEN );
+            }
+            spent();
+            continue;
+        }
         if ( message.isOpen() ) {
             const int under = message.buttonAt( px, py );
             if ( input.click )
@@ -636,7 +816,7 @@ int main()
             if ( looks != message.pressed ) {
                 message.pressed = looks;
                 for ( int i = 0; i < 2; ++i ) /* only the buttons: the shadow would grow darker */
-                    if ( const h1::Box b = message.buttonBox( i ); i == 0 || asked == JOIN )
+                    if ( const h1::Box b = message.buttonBox( i ); i <= message.buttonLast() )
                         message.draw( { h3screen + b.y0 * SCREEN_W + b.x0, SCREEN_W, b } );
             }
             if ( let ) {
@@ -665,6 +845,12 @@ int main()
             update();
         if ( noteUntil && static_cast<int32_t>( clock - noteUntil ) >= 0 )
             status( h1::Show::AUTO );
+        if ( input.ask && !world.walking() && pressed == h1::Show::NONE )
+            look( px, py );
+        if ( looking ) {
+            spent();
+            continue;
+        }
         int x, y;
         if ( ( input.click || input.held ) && pressed == h1::Show::NONE && h1::Show::smallAt( px, py, x, y ) )
             show.go( x, y );

@@ -831,4 +831,19 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   with another hero, the retreat, the pointer's shapes (the dumps do not show it), the other boards.
 - SRAM of HoMM1's image: 85.6 % on OL, 85.7 on M2, 89.1 on M1 and DV, 91.3 on Z0; HoMM3's on Z0 stays at 99.7.
 
-Next: places, then towns, magic, boats, the computer's players, campaigns, sound, saved games.
+### Stage 5: the places on the map
+
+- `places.cpp`: what each kind of place says and does: chests (gold or experience), campfires, lamps, artifacts lying free, guarded or for sale, dwellings and their weekly growth, mills, graves, ruins,
+  shrines, wells, fountains, statues, stone liths, the daemon's cave, Dragon City. The artifacts work: skills, movement, morale, luck, gold. The tables of artifacts and spells are OpenHeroes1's (`relics.inc`).
+- The world tells one event after another (`World::next`, `answer`, `hire`); the screen shows each in the original's window or in the status window, and asks where the original asks.
+- The window for hiring is the original's. The right button tells the name of a place, a hero or a town, and what a button is for. Ending the turn asks first while a hero can still move.
+- Simplified so far: the oracle has only his greeting, no table of the players; an obelisk only its text, no puzzle map and no ultimate artifact; a spell learnt is remembered, but there is no magic yet;
+  buoys and whirlpools wait for boats; no news of the week; who comes out of a stone lith beside a monster is not attacked; the right button tells only the name of heroes and towns; an artifact is seen only
+  when it is found, there is no hero's screen yet.
+- Checks: `-army - 28 40 SEED`, 28 days on 30 maps with five seeds: 186 battles with guards, 3176 creatures hired, 116 jumps through liths, 385 artifacts carried, 4 heroes lost to the daemon, about 20000
+  windows, all inside the screen, each kind of place visited. The checks of the earlier stages again. 0 wrong everywhere; `-army - 6 15` on 30 maps also with the address and undefined sanitizers.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26: a chest and its question, a windmill, an artifact, a kettle with mercury, the names by the right button, the question before
+  the turn ends, a battle after it. 6.6 MB of PSRAM are free on the map. NOT hw-tested: mines' texts, dwellings and hiring, guards, levels, joining, stone liths, the other boards.
+- SRAM of HoMM1's image: 85.9 % on OL, 86.0 on M2, 89.4 on M1 and DV, 91.6 on Z0.
+
+Next: the hero's screen, the meeting of two heroes, towns, magic, boats, the computer's players, campaigns, sound, saved games.

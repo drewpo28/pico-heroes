@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace h1
@@ -95,36 +96,82 @@ namespace h1
         return lines;
     }
 
-    namespace
+    uint8_t * pictureLoad( const Agg & a, const char * const name, const int w, const int h )
     {
-        constexpr int TOP = 77, STRIP = 45, BOTTOM = 48, HALF = 151, LINE = 16, TEXT_X = HALF, TEXT_Y = 54, TEXT_W = 240, ASCENT = 12;
-        constexpr int PORTRAIT_W = 111, PORTRAIT_H = 105, PORTRAIT_ROOM = 111 + 12, BUTTONS_ROOM = 39, OKAY_X = 102, YES_X = 31, NO_X = 173, BUTTON_W = 96, BUTTON_H = 25;
+        uint32_t size = 0;
+        uint8_t * const p = a.load( name, size );
+        if ( p && size >= static_cast<uint32_t>( 6 + w * h ) && static_cast<int>( le2( p + 2 ) ) == w )
+            return p;
+        if ( p )
+            lastError = "a picture of HEROES.AGG is not one";
+        bigFree( p );
+        return nullptr;
     }
 
-    bool Message::open( const Agg & a, const char * const text, const bool asks, const int x, const int y, const int portrait )
+    namespace
+    {
+        constexpr int TOP = 77, STRIP = 45, BOTTOM = 48, HALF = 151, LINE = 16, TEXT_X = HALF, TEXT_Y = 54, TEXT_W = 240, ASCENT = 12, SMALL_ASCENT = 9;
+        constexpr int BUTTONS_ROOM = 39, OKAY_X = 102, YES_X = 31, NO_X = 173, BUTTON_W = 96, BUTTON_H = 25, CAPTION = 12;
+        /* for each picture how high the window is made for it, and the box it is drawn in */
+        struct
+        {
+            uint8_t room, w, h;
+        } constexpr BOXES[16] = { { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 26, 76, 26 }, { 76, 76, 76 },
+                                  { 52, 38, 40 }, { 55, 50, 55 }, { 28, 64, 28 }, { 57, 64, 57 }, { 62, 64, 62 }, { 59, 64, 59 }, { 76, 64, 64 }, { 111, 111, 105 } };
+        constexpr int RELIC_PLATE = 7, FACE_PLATE = 4;
+    }
+
+    void Message::captionOf( const int i, char to[24] ) const
+    {
+        const int kind = _tale.icon[i], n = static_cast<int>( _tale.value[i] );
+        *to = 0;
+        if ( kind < STUFFS && n )
+            snprintf( to, 24, n > 0 ? "%d" : "%d/day", std::abs( n ) );
+        else if ( kind == Tale::LEARNT )
+            snprintf( to, 24, "%d", n );
+        else if ( kind == Tale::SPELL )
+            snprintf( to, 24, "%s", SPELL[n].name );
+    }
+    bool Message::open( const Agg & a, const Tale & t, const int x, const int y )
     {
         close();
-        char name[16];
-        snprintf( name, sizeof name, "port%04d.icn", portrait );
-        snprintf( _text, sizeof _text, "%s", text );
-        if ( !darkMake( a, _dark ) || !_font.load( a, "font.icn" ) || !_frame.load( a, "buybuild.icn" ) || !_buttons.load( a, asks ? "system.icn" : "newgame.icn" )
-             || ( portrait >= 0 && ( !_plate.load( a, "surrendr.icn" ) || !_face.load( a, name ) ) ) ) {
+        _tale = t;
+        bool ok = darkMake( a, _dark ) && _font.load( a, "font.icn" ) && _little.load( a, "smalfont.icn" ) && _frame.load( a, "buybuild.icn" ) && _buttons.load( a, t.asks ? "system.icn" : "newgame.icn" );
+        _tallest = 0;
+        for ( int i = 0; i < t.icons && ok; ++i ) {
+            const int kind = t.icon[i];
+            char name[16] = "resource.icn";
+            if ( kind == Tale::PORTRAIT ) {
+                ok = _plate.load( a, "surrendr.icn" );
+                snprintf( name, sizeof name, "port%04d.icn", static_cast<int>( t.value[i] ) );
+            }
+            else if ( kind == Tale::RELIC ) {
+                ok = _plate.load( a, name );
+                snprintf( name, sizeof name, "artifact.icn" );
+            }
+            else if ( kind >= Tale::SPELL )
+                snprintf( name, sizeof name, kind == Tale::SPELL ? "spells.icn" : "expmrl.icn" );
+            ok = ok && _icon[i].load( a, name );
+            _tallest = std::max<int>( _tallest, BOXES[kind].room );
+        }
+        if ( !ok ) {
             close();
             return false;
         }
-        _strips = std::clamp( ( _font.block( nullptr, 0, 0, TEXT_W, LINE, _text ) * LINE + BUTTONS_ROOM + ( portrait >= 0 ? PORTRAIT_ROOM : 0 ) - 12 ) / STRIP, 1, 7 );
+        const int all = _font.block( nullptr, 0, 0, TEXT_W, LINE, _tale.text ) * LINE + ( t.held ? 0 : BUTTONS_ROOM ) + ( _tallest ? _tallest + 12 : 0 );
+        _strips = std::clamp( ( all - 12 ) / STRIP, t.held ? 0 : 1, 7 );
         _height = TOP + _strips * STRIP + BOTTOM;
         _x = x - 8;
         _y = ( y >= 0 ? y : std::min( ( 480 - _height ) / 2, 28 ) ) + 1;
-        _asks = asks;
         _open = true;
         return true;
     }
     void Message::close()
     {
-        for ( Icn * const i : { &_frame, &_buttons, &_plate, &_face } )
+        for ( Icn * const i : { &_frame, &_buttons, &_plate, &_icon[0], &_icon[1] } )
             i->drop();
         _font.drop();
+        _little.drop();
         _open = false;
         pressed = -1;
     }
@@ -134,12 +181,12 @@ namespace h1
     }
     Box Message::buttonBox( const int i ) const
     {
-        const int x = _x + ( !_asks ? OKAY_X : i ? NO_X : YES_X ), y = _y + _height - BOTTOM;
+        const int x = _x + ( !_tale.asks ? OKAY_X : i ? NO_X : YES_X ), y = _y + _height - BOTTOM;
         return { x, y, x + BUTTON_W, y + BUTTON_H };
     }
     int Message::buttonAt( const int x, const int y ) const
     {
-        for ( int i = 0; i < ( _asks ? 2 : 1 ); ++i )
+        for ( int i = 0; i < buttons(); ++i )
             if ( const Box b = buttonBox( i ); x >= b.x0 && y >= b.y0 && x < b.x1 && y < b.y1 )
                 return i;
         return -1;
@@ -156,15 +203,125 @@ namespace h1
         for ( int i = 0; i < _strips; ++i )
             piece( 1, TOP + i * STRIP );
         piece( 2, TOP + _strips * STRIP );
-        _font.block( &c, _x + TEXT_X, _y + TEXT_Y + ASCENT, TEXT_W, LINE, _text );
-        if ( _face.count() ) {
-            const int x = _x + HALF - PORTRAIT_W / 2, y = _y + _height + 4 - PORTRAIT_H - 27 - BUTTONS_ROOM - 1;
-            h1::draw( c, _plate.frame( 4 ), x, y );
-            h1::draw( c, _face.frame( 0 ), x + 5, y + 5 );
+        _font.block( &c, _x + TEXT_X, _y + TEXT_Y + ASCENT, TEXT_W, LINE, _tale.text );
+        /* the pictures stand on one line, a lower one in the middle of the higher */
+        for ( int i = 0; i < _tale.icons; ++i ) {
+            const int kind = _tale.icon[i], value = static_cast<int>( _tale.value[i] );
+            char caption[24];
+            captionOf( i, caption );
+            const int high = BOXES[kind].h + ( *caption ? CAPTION : 0 ), middle = _x + 8 + ( _tale.icons < 2 ? 143 : i ? 190 : 95 ), x = middle - BOXES[kind].w / 2;
+            const int y = _y + _height + 4 - high - 27 - ( _tale.held ? 0 : BUTTONS_ROOM ) - 1 - ( _tallest > high ? ( _tallest - high ) / 2 : 0 );
+            if ( kind == Tale::PORTRAIT ) {
+                h1::draw( c, _plate.frame( FACE_PLATE ), x, y );
+                h1::draw( c, _icon[i].frame( 0 ), x + 5, y + 5 );
+            }
+            else if ( kind == Tale::RELIC ) {
+                h1::draw( c, _plate.frame( RELIC_PLATE ), x, y );
+                h1::draw( c, _icon[i].frame( value ), x + 6, y + 6 );
+            }
+            else
+                h1::draw( c, _icon[i].frame( kind < STUFFS ? kind : kind == Tale::SPELL ? SPELL[value].icon : kind - Tale::GOOD_LUCK ), x, y );
+            if ( *caption )
+                _little.middle( c, middle, y + high - 10 + SMALL_ASCENT, caption );
+            if ( i && _tale.either )
+                _little.middle( c, _x + 8 + 143, y + 30 + SMALL_ASCENT, "or" );
         }
-        for ( int i = 0; i < ( _asks ? 2 : 1 ); ++i ) {
+        for ( int i = 0; i < buttons(); ++i ) {
             const Box b = buttonBox( i );
-            h1::draw( c, _buttons.frame( ( _asks ? 5 + 2 * i : 23 ) + ( pressed == i ) ), b.x0, b.y0 );
+            h1::draw( c, _buttons.frame( ( _tale.asks ? 5 + 2 * i : 23 ) + ( pressed == i ) ), b.x0, b.y0 );
+        }
+    }
+
+    /* ---- hiring: the places of recruit0.bin, and of recruit1.bin when it costs more than gold ---- */
+    bool Hire::open( const Agg & a, const int kind, const int available, const int32_t cost[STUFFS], const int most )
+    {
+        close();
+        _kind = kind;
+        _available = available;
+        _most = most;
+        _rare = -1;
+        many = 0;
+        std::copy( cost, cost + STUFFS, _cost );
+        for ( int i = 0; i < GOLD; ++i )
+            if ( cost[i] )
+                _rare = i;
+        const bool ok = darkMake( a, _dark ) && _buttons.load( a, "recruit.icn" ) && _bodies.load( a, "monsters.icn" ) && _piles.load( a, "resource.icn" ) && _plates.load( a, "townwind.icn" ) && _font.load( a, "font.icn" )
+                        && _little.load( a, "smalfont.icn" );
+        _back = ok ? pictureLoad( a, "recruit.bmp", W, H ) : nullptr;
+        if ( !_back )
+            close();
+        return _back;
+    }
+    void Hire::close()
+    {
+        for ( Icn * const i : { &_buttons, &_bodies, &_piles, &_plates } )
+            i->drop();
+        _font.drop();
+        _little.drop();
+        bigFree( _back );
+        _back = nullptr;
+        pressed = NONE;
+    }
+    Box Hire::buttonBox( const int i ) const
+    {
+        static const uint8_t AT[BUTTONS][2] = { { 207, 140 }, { 207, 155 }, { 236, 142 }, { 36, 245 }, { 189, 245 } };
+        static const uint8_t FRAMES[BUTTONS] = { 0, 2, 4, 8, 6 };
+        const Frame f = _buttons.frame( FRAMES[i] );
+        const int x = X + AT[i][0] + f.x, y = Y + AT[i][1] + f.y;
+        return { x, y, x + f.w, y + f.h };
+    }
+    int Hire::buttonAt( const int x, const int y ) const
+    {
+        for ( int i = 0; i < BUTTONS; ++i )
+            if ( const Box b = buttonBox( i ); x >= b.x0 && y >= b.y0 && x < b.x1 && y < b.y1 )
+                return i;
+        return NONE;
+    }
+    bool Hire::press( const int button )
+    {
+        many = button == MORE ? std::min( many + 1, _most ) : button == LESS ? std::max( many - 1, 0 ) : button == MOST ? _most : button == CANCEL ? 0 : many;
+        return button == OKAY || button == CANCEL;
+    }
+    void Hire::shade( const Canvas & c ) const
+    {
+        darken( c, { X + 16, Y + H, X + W + 16, Y + H + 16 }, _dark );
+        darken( c, { X + W, Y + 16, X + W + 16, Y + H }, _dark );
+    }
+    void Hire::draw( const Canvas & c ) const
+    {
+        const Box on = Box{ X, Y, X + W, Y + H }.cut( c.box );
+        for ( int y = on.y0; y < on.y1; ++y )
+            memcpy( c.px + ( y - c.box.y0 ) * c.stride + on.x0 - c.box.x0, _back + 6 + ( y - Y ) * W + on.x0 - X, on.x1 - on.x0 );
+        char t[40];
+        snprintf( t, sizeof t, "Recruit %s", BREED[_kind].name );
+        t[8] = static_cast<char>( t[8] - 'a' + 'A' );
+        _font.middle( c, X + W / 2, Y + 20 + ASCENT, t );
+        _font.middle( c, X + W / 2, Y + 180 + ASCENT, "Total resource cost:" );
+        h1::draw( c, _bodies.frame( _kind ), X + 47, Y + 46 );
+        snprintf( t, sizeof t, "Available: %d", _available );
+        _little.middle( c, X + 37 + 45, Y + 121 + SMALL_ASCENT, t );
+        h1::draw( c, _plates.frame( 3 ), X + 140, Y + 49 );
+        const auto price = [&]( const int stuff, const int x, const int y, const int middle, const int base, const int32_t n ) {
+            h1::draw( c, _piles.frame( stuff ), X + x, Y + y );
+            snprintf( t, sizeof t, "%d", static_cast<int>( n ) );
+            _little.middle( c, X + middle, Y + base + SMALL_ASCENT, t );
+        };
+        const int side = _rare < 0 ? 0 : 20, down = _rare < 0 ? 0 : 5;
+        price( GOLD, 166 - side, 74, 206 - side, 99, _cost[GOLD] );
+        price( GOLD, 123 - side, 198 + down, 163 - side, 223 + down, _cost[GOLD] * many );
+        if ( _rare >= 0 ) {
+            price( _rare, 226, 67, 246, 99, _cost[_rare] );
+            price( _rare, 183, 196, 203, 228, _cost[_rare] * many );
+        }
+        _little.text( c, X + 125 - _little.width( "Number to buy:" ), Y + 148 + SMALL_ASCENT, "Number to buy:" );
+        h1::draw( c, _plates.frame( 4 ), X + 136, Y + 145 );
+        snprintf( t, sizeof t, "%d", many );
+        _font.middle( c, X + 136 + 34, Y + 145 + ASCENT, t );
+        static const uint8_t FRAMES[BUTTONS] = { 0, 2, 4, 8, 6 };
+        for ( int i = 0; i < BUTTONS; ++i ) {
+            const Box b = buttonBox( i );
+            const Frame f = _buttons.frame( FRAMES[i] + ( pressed == i ) );
+            h1::draw( c, f, b.x0 - _buttons.frame( FRAMES[i] ).x, b.y0 - _buttons.frame( FRAMES[i] ).y );
         }
     }
 }

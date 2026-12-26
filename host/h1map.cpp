@@ -3,8 +3,8 @@
  *   h1map HEROES.AGG MAP...                   every map is read, and what is in it is looked at
  *   h1map HEROES.AGG MAP -all OUT.ppm [SEED]  the whole map
  *   h1map HEROES.AGG MAP -walk [OUT.ppm]      the screen, scrolled here and there: always as if drawn anew
- *   h1map HEROES.AGG MAP -army [OUT.ppm] [DAYS] [TIMES]  the heroes of all the players, their armies so many times as large, walk about:
- *                                             their ways, what they take, days, the fog, battles
+ *   h1map HEROES.AGG MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED]  the heroes of all the players, their armies so many times as large, walk about:
+ *                                             their ways, what they take, days, the fog, places, battles
  *   h1map HEROES.AGG - -sprites               every sprite of the archive is one
  *   h1map HEROES.AGG - -battle OUT.ppm MS [SEED] [X Y] [KEYS]  a battle on the screen, as it is so many milliseconds later
  *   h1map HEROES.AGG - -arena [HOW MANY] [FIRST]  battles on the screen: always as if drawn anew
@@ -190,7 +190,7 @@ namespace
     }
 
     /* the heroes of all the players go for what they can reach */
-    void army( const h1::Agg & a, const char * const name, const char * const out, const int days, const int times )
+    void army( const h1::Agg & a, const char * const name, const char * const out, const int days, const int times, const uint32_t chance )
     {
         using namespace h1;
         const size_t before = memoryNow;
@@ -204,10 +204,10 @@ namespace
             memset( band, 0xA5, sizeof band );
             if ( !m.open( name ) )
                 return printf( "WRONG: %s: %s\n", name, h3::lastError ), void( ++wrong );
-            m.begin( 11 );
-            if ( !w.open( m, 11 ) || !v.open( a, m ) || !s.open( a, v, m, w, screen, band ) || !other.open( a, v, m, w, anew, band ) )
+            m.begin( chance );
+            if ( !w.open( m, chance ) || !v.open( a, m ) || !s.open( a, v, m, w, screen, band ) || !other.open( a, v, m, w, anew, band ) )
                 return printf( "WRONG: %s: %s\n", name, h3::lastError ), void( ++wrong );
-            uint32_t seed = 3, ms = 1000;
+            uint32_t seed = chance - 8, ms = 1000;
             const auto any = [&seed]( const int n ) {
                 seed = seed * 1103515245 + 12345;
                 return static_cast<int>( ( seed >> 16 ) % static_cast<uint32_t>( n ) );
@@ -217,7 +217,7 @@ namespace
                     printf( "WRONG: %s, day %d: %s, %d %d\n", name, w.day, what, x, y );
             };
             double told = 0, planned = 0;
-            int tells = 0, plans = 0, compared = 0, count[World::FOUND + 1] = {}, none = 0, far = 0;
+            int tells = 0, plans = 0, compared = 0, count[World::EVENTS] = {}, none = 0, far = 0;
             uint32_t looked = 0;
             const auto update = [&] {
                 const double t = now();
@@ -254,7 +254,10 @@ namespace
             for ( int i = 0; i < w.heroes(); ++i ) /* so they come further */
                 for ( Stack & k : const_cast<Hero &>( w.hero( i ) ).army )
                     k.many = static_cast<int16_t>( k.many * times );
-            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, grown = 0;
+            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, grown = 0, hired = 0, places[128] = {};
+            size_t longest = 0;
+            Message window;
+            Hire hire;
             for ( int i = 0; i < w.heroes(); ++i ) { /* everyone can leave the place he begins at */
                 const Hero & h = w.hero( i );
                 ++starts;
@@ -296,7 +299,7 @@ namespace
                                 if ( !Map::in( x, y ) || ( x == h.x && y == h.y ) )
                                     continue;
                                 const int kind = m.at( x, y ).kind;
-                                bool want = kind == A_RESOURCE || ( kind == A_MONSTER && k % 3 ) || ( r > 10 && k > r * 3 );
+                                bool want = kind == A_RESOURCE || ( kind == A_MONSTER && k % 3 ) || ( kind > 128 && kind != A_TOWN && kind != A_CASTLE && w.stops( x, y ) && k % 2 ) || ( r > 10 && k > r * 3 );
                                 for ( int i = 0; i < m.mines; ++i )
                                     want = want || ( m.mine[i].x == x && m.mine[i].y == y && w.mineOwner( i ) != p );
                                 if ( want )
@@ -358,9 +361,9 @@ namespace
                             ++count[e];
                             if ( e == World::MET_MONSTER && ( m.at( w.foeX, w.foeY ).kind != A_MONSTER || std::max( abs( w.foeX - h.x ), abs( w.foeY - h.y ) ) != 1 || w.much <= 0 ) )
                                 bad( "monsters that are not there", w.foeX, w.foeY );
-                            if ( ( h.x != bx || h.y != by ) && ( h.left >= left || std::max( abs( h.x - bx ), abs( h.y - by ) ) != 1 ) )
+                            if ( ( h.x != bx || h.y != by ) && e != World::MOVED && ( h.left >= left || std::max( abs( h.x - bx ), abs( h.y - by ) ) != 1 ) )
                                 bad( "a step for nothing", h.x, h.y );
-                            if ( h.left < 0 || m.at( h.x, h.y ).second & BLOCKED || ( w.heroAt( h.x, h.y ) != w.chosen ) )
+                            if ( h.left < 0 || m.at( h.x, h.y ).second & BLOCKED || ( w.chosen >= 0 && w.heroAt( h.x, h.y ) != w.chosen ) )
                                 bad( "he is where he cannot be", h.x, h.y );
                             if ( e == World::STEPPED && !any( 40 ) )
                                 w.halt();
@@ -380,33 +383,83 @@ namespace
                         }
                         if ( w.walking() )
                             return bad( "he walks for ever", h.x, h.y );
-                        if ( e == World::TOOK ) {
-                            if ( w.kingdom( p ).funds[w.what] != had[w.what] + w.much || w.much <= 0 || m.at( gx, gy ).kind == A_RESOURCE )
-                                bad( "a pile not taken", gx, gy );
-                            status( Show::FIND, w.what, w.much );
-                        }
-                        else if ( e == World::OWNED ) {
-                            bool mine = false;
-                            for ( int i = 0; i < m.mines; ++i )
-                                mine = mine || ( m.mine[i].x == h.x && m.mine[i].y == h.y && w.mineOwner( i ) == p );
-                            if ( !mine )
-                                bad( "a mine not taken", h.x, h.y );
-                            status( Show::FUNDS );
-                        }
-                        else if ( e == World::MET_MONSTER || ( e == World::MET_HERO && w.hero( w.who ).owner != p ) ) {
-                            if ( e == World::MET_MONSTER && w.offers() && any( 3 ) ) {
-                                int before = 0, after = 0;
-                                for ( const Stack & k : h.army )
-                                    before += k.kind == w.what ? std::max<int>( k.many, 0 ) : 0;
-                                const int what = w.what, much = w.much;
-                                w.join();
-                                for ( const Stack & k : h.army )
-                                    after += k.kind == what ? std::max<int>( k.many, 0 ) : 0;
-                                ++joined;
-                                if ( after != before + much || m.at( w.foeX, w.foeY ).kind == A_MONSTER )
-                                    bad( "they have not joined", w.foeX, w.foeY );
+                        /* what comes of it, one after another */
+                        const int id = h.id;
+                        const auto open_ = [&]( const Tale & tale ) {
+                            const bool whole = memchr( tale.text, 0, sizeof tale.text ) && strlen( tale.text ) + 1 < sizeof tale.text;
+                            longest = std::max( longest, strlen( tale.text ) );
+                            if ( !whole || !*tale.text || tale.icons > 2 || !window.open( a, tale, Message::ON_MAP ) )
+                                return bad( "a window that cannot be", tale.icons, 0 );
+                            const Box b = window.box();
+                            if ( b.y1 > 480 || b.y0 < 0 )
+                                bad( "a window over the edge", b.y0, b.y1 );
+                            static uint8_t over[Show::W * Show::H];
+                            window.draw( { over, Show::W, { 0, 0, Show::W, Show::H } } );
+                            window.close();
+                        };
+                        int things = 0;
+                        for ( ; e != World::STOPPED && e != World::NOTHING; e = w.next() ) {
+                            if ( things )
+                                ++count[e];
+                            if ( ++things > 12 )
+                                return bad( "it never ends", e, 0 );
+                            if ( e != World::LOST && ( w.chosen < 0 || w.hero( w.chosen ).id != id ) ) {
+                                bad( "he is gone and it goes on", e, 0 );
+                                break;
                             }
-                            else {
+                            const Hero & h = w.hero( std::max( w.chosen, 0 ) );
+                            if ( e == World::TOOK ) {
+                                if ( w.kingdom( p ).funds[w.what] != had[w.what] + w.much || w.much <= 0 || m.at( gx, gy ).kind == A_RESOURCE )
+                                    bad( "a pile not taken", gx, gy );
+                                status( Show::FIND, w.what, w.much );
+                            }
+                            else if ( e == World::OWNED || e == World::TOLD ) {
+                                bool mine = e == World::TOLD;
+                                for ( int i = 0; i < m.mines; ++i )
+                                    mine = mine || ( m.mine[i].x == h.x && m.mine[i].y == h.y && w.mineOwner( i ) == p );
+                                if ( !mine )
+                                    bad( "a mine not taken", h.x, h.y );
+                                ++places[m.at( gx, gy ).kind & 127];
+                                open_( w.tale );
+                                w.answer( any( 4 ) );
+                                status( Show::FUNDS );
+                            }
+                            else if ( e == World::HIRE ) {
+                                int32_t cost[STUFFS], before_[STUFFS];
+                                w.costOf( w.what, cost );
+                                memcpy( before_, w.kingdom( p ).funds, sizeof before_ );
+                                const int most = w.mostToHire(), many = most ? any( most + 1 ) : 0;
+                                if ( !hire.open( a, w.what, w.much, cost, most ) )
+                                    bad( "no window to hire", w.what, 0 );
+                                hire.close();
+                                w.hire( many );
+                                hired += many;
+                                for ( int i = 0; i < STUFFS; ++i )
+                                    if ( w.kingdom( p ).funds[i] != before_[i] - many * cost[i] || w.kingdom( p ).funds[i] < 0 )
+                                        bad( "the price", i, many );
+                            }
+                            else if ( e == World::GREW ) {
+                                int more = 0;
+                                for ( int k = 0; k < 4; ++k )
+                                    more += w.more[k];
+                                if ( more != w.levels || !more || w.hero( w.chosen ).level != levelOf( w.hero( w.chosen ).experience ) )
+                                    bad( "levels", more, w.levels );
+                            }
+                            else if ( e == World::MET_GUARD || e == World::MET_MONSTER || ( e == World::MET_HERO && w.hero( w.who ).owner != p ) ) {
+                                if ( e == World::MET_MONSTER && w.offers() && any( 3 ) ) {
+                                    int before = 0, after = 0;
+                                    for ( const Stack & k : h.army )
+                                        before += k.kind == w.what ? std::max<int>( k.many, 0 ) : 0;
+                                    const int what = w.what, much = w.much;
+                                    w.join();
+                                    for ( const Stack & k : h.army )
+                                        after += k.kind == what ? std::max<int>( k.many, 0 ) : 0;
+                                    ++joined;
+                                    if ( after != before + much || m.at( w.foeX, w.foeY ).kind == A_MONSTER )
+                                        bad( "they have not joined", w.foeX, w.foeY );
+                                    continue;
+                                }
+                                const bool guards = e == World::MET_GUARD;
                                 Script none_;
                                 Battle b;
                                 Battle::Army one, two;
@@ -427,14 +480,17 @@ namespace
                                 const int heroes = w.heroes(), kind = w.what, met = w.who, fx = w.foeX, fy = w.foeY;
                                 const int32_t gain = won ? b.experienceFor( 0 ) : 0;
                                 ( won ? victories : defeats )++;
+                                const int relics = h.relics;
                                 w.fought( won, left, theirs, gain );
                                 if ( w.heroes() != heroes - ( !won || met >= 0 ) )
                                     bad( "so many heroes cannot be", w.heroes(), heroes );
-                                if ( met < 0 && ( m.at( fx, fy ).kind == A_MONSTER ) == won )
+                                if ( met < 0 && !guards && ( m.at( fx, fy ).kind == A_MONSTER ) == won )
                                     bad( "the monsters are there after a victory, or not after a defeat", fx, fy );
-                                if ( met < 0 && !won && m.at( fx, fy ).sprite1 != kind )
+                                if ( met < 0 && !guards && !won && m.at( fx, fy ).sprite1 != kind )
                                     bad( "other monsters", fx, fy );
                                 if ( won ) {
+                                    if ( w.hero( w.chosen ).blessed || w.hero( w.chosen ).relics < relics )
+                                        bad( "blessings after a battle", w.hero( w.chosen ).blessed, relics );
                                     const Hero & now_ = w.hero( w.chosen );
                                     int more = 0;
                                     for ( int k = 0; k < 4; ++k )
@@ -451,9 +507,10 @@ namespace
                                         bad( "a hero without an army", w.hero( i ).x, w.hero( i ).y );
                                 }
                             }
+                            else if ( e == World::CAME )
+                                status( any( 2 ) ? Show::NOTE : Show::DATE, 0, 0, "Nothing happens\nhere yet" );
+                            update();
                         }
-                        else
-                            status( any( 2 ) ? Show::NOTE : Show::DATE, 0, 0, "Nothing happens\nhere yet" );
                         w.lifted = was = false;
                         update();
                         s.tell();
@@ -474,6 +531,11 @@ namespace
                     for ( int i = 0; i < m.mines; ++i )
                         if ( w.mineOwner( i ) == p && m.mine[i].kind < STUFFS )
                             want[p][m.mine[i].kind] += m.mine[i].kind == GOLD ? 1000 : m.mine[i].kind == WOOD || m.mine[i].kind == ORE ? 2 : 1;
+                        else if ( w.mineOwner( i ) == p && m.mine[i].kind == 22 )
+                            want[p][GOLD] += 1000;
+                    for ( int i = 0; i < w.heroes(); ++i )
+                        for ( int k = 0; k < w.hero( i ).relics && w.hero( i ).owner == p; ++k )
+                            want[p][GOLD] += w.hero( i ).bag[k] == 26 ? 1000 : w.hero( i ).bag[k] == 27 ? 750 : w.hero( i ).bag[k] == 28 ? 500 : 0;
                 }
                 w.endDay();
                 for ( int p = 0; p < PLAYERS; ++p )
@@ -483,6 +545,9 @@ namespace
                     if ( w.hero( i ).left != w.mostOf( w.hero( i ) ) )
                         bad( "a day's movement", i, w.hero( i ).left );
             }
+            int carried = 0;
+            for ( int i = 0; i < w.heroes(); ++i )
+                carried += w.hero( i ).relics;
             int owned = 0;
             for ( int i = 0; i < m.mines; ++i )
                 owned += w.mineOwner( i ) >= 0;
@@ -490,9 +555,14 @@ namespace
                 wrong += *p != 0xA5;
             for ( const uint8_t * p = band + Show::VIEW * Show::BAND; p < band + sizeof band; ++p )
                 wrong += *p != 0xA5;
-            printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d, other %d; %d joined, %d won, %d lost, %d levels; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
+            printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d, told %d, guards %d, hired %d, moved %d, lost %d, artifacts %d; %d joined, %d won, %d lost, %d levels; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, starts, days, count[World::STEPPED], count[World::TOOK], count[World::OWNED], owned, m.mines, count[World::CAME], count[World::MET_MONSTER],
-                    count[World::MET_HERO], count[World::FOUND], joined, victories, defeats, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
+                    count[World::MET_HERO], count[World::TOLD], count[World::MET_GUARD], hired, count[World::MOVED], count[World::LOST], carried, joined, victories, defeats, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
+            printf( "places, text %zu:", longest );
+            for ( int i = 0; i < 128; ++i )
+                if ( places[i] )
+                    printf( " %d:%d", i + 128, places[i] );
+            printf( "\n" );
         }
         if ( memoryNow != before )
             printf( "WRONG: %s: %zu bytes are left\n", name, memoryNow - before ), ++wrong;
@@ -776,7 +846,7 @@ namespace
 int main( int argc, char ** argv )
 {
     if ( argc < 3 )
-        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
+        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
     h1::Agg agg;
     if ( !agg.open( argv[1] ) || !h1::paletteRead( agg, palette ) )
         return printf( "%s\n", h3::lastError ), 1;
@@ -791,7 +861,7 @@ int main( int argc, char ** argv )
     else if ( argc > 3 && !strcmp( argv[3], "-walk" ) )
         walk( agg, argv[2], argc > 4 ? argv[4] : nullptr );
     else if ( argc > 3 && !strcmp( argv[3], "-army" ) )
-        army( agg, argv[2], argc > 4 && argv[4][0] != '-' ? argv[4] : nullptr, argc > 5 ? atoi( argv[5] ) : 21, argc > 6 ? atoi( argv[6] ) : 1 );
+        army( agg, argv[2], argc > 4 && argv[4][0] != '-' ? argv[4] : nullptr, argc > 5 ? atoi( argv[5] ) : 21, argc > 6 ? atoi( argv[6] ) : 1, argc > 7 ? static_cast<uint32_t>( atoi( argv[7] ) ) : 11 );
     else if ( argc > 4 && !strcmp( argv[3], "-all" ) ) {
         h1::Map m;
         if ( !m.open( argv[2] ) )

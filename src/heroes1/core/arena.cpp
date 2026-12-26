@@ -75,17 +75,6 @@ namespace h1
             return feetX( cell ) + ( u.wide() ? ( u.side ? -95 : 75 ) : ( u.side ? -39 : 8 ) );
         }
         /* a picture as it lies in the archive: two bytes, its width and height, the points */
-        uint8_t * picture( const Agg & a, const char * const name, const int w, const int h )
-        {
-            uint32_t size = 0;
-            uint8_t * const p = a.load( name, size );
-            if ( p && size >= static_cast<uint32_t>( 6 + w * h ) && static_cast<int>( le2( p + 2 ) ) == w )
-                return p;
-            if ( p )
-                lastError = "a picture of HEROES.AGG is not one";
-            bigFree( p );
-            return nullptr;
-        }
     }
 
     /* more trees than mountains around */
@@ -155,7 +144,7 @@ namespace h1
 
         /* the ground, once for all */
         snprintf( name, sizeof name, "%s.bkg", SKIES[ground][f.woods] );
-        uint8_t * const sky = ok ? picture( a, name, W, SKY ) : nullptr;
+        uint8_t * const sky = ok ? pictureLoad( a, name, W, SKY ) : nullptr;
         Icn tiles;
         snprintf( name, sizeof name, "%s.xtl", GROUNDS[ground] );
         ok = sky && tiles.load( a, name );
@@ -1051,13 +1040,15 @@ namespace h1
             _paneBox = { GEN_X, GEN_Y, GEN_X + GEN_W, GEN_Y + GEN_H };
         }
         else if ( pane == ASK ) {
-            ok = _message.open( *_agg, "Are you sure you want to retreat?", true, 195, 60 );
+            Tale t;
+            t.say( true, "Are you sure you want to retreat?" );
+            ok = _message.open( *_agg, t, 195, 60 );
             _paneBox = _message.box();
         }
         else if ( pane == RESULT ) {
             const bool won = _battle->winner() == _mine;
-            _picture = picture( *_agg, "winlose.bmp", 324, 459 );
-            _panorama = won ? nullptr : picture( *_agg, "losecmbt.bmp", STRIP, SCENE_H );
+            _picture = pictureLoad( *_agg, "winlose.bmp", 324, 459 );
+            _panorama = won ? nullptr : pictureLoad( *_agg, "losecmbt.bmp", STRIP, SCENE_H );
             ok = _picture && ( won || _panorama ) && _pane1.load( *_agg, won ? "wincmbt.icn" : "losecmbt.icn" ) && ( won || _pane2.load( *_agg, "losewalk.icn" ) ) && _pane3.load( *_agg, "mons32.icn" );
             _paneBox = { END_X, END_Y, END_X + END_W, END_Y + END_H };
         }
@@ -1172,10 +1163,10 @@ namespace h1
             for ( int i = 0; i < _battle->units(); ++i ) /* the dead ones of an army do not count */
                 if ( _battle->unit( i ).side == _paneWho && !( _battle->unit( i ).breed().can & DEAD ) )
                     morale = _battle->moraleOf( i );
-            row( "Attack: %d", h.skill[0] );
-            row( "Defense: %d", h.skill[1] );
-            row( "Spell Power: %d", h.skill[2] );
-            row( "Knowledge: %d", h.skill[3] );
+            row( "Attack: %d", h.skillOf( 0 ) );
+            row( "Defense: %d", h.skillOf( 1 ) );
+            row( "Spell Power: %d", h.skillOf( 2 ) );
+            row( "Knowledge: %d", h.skillOf( 3 ) );
             row( "Morale: %s", MORALE[morale + 3] );
             row( "Luck: %s", LUCK[3] );
             for ( int i = 0; i < 4; ++i ) {

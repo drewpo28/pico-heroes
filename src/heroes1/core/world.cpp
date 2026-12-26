@@ -52,10 +52,11 @@ namespace h1
         {
             return c.sprite1 != NO_SPRITE && !( c.flags & FLAT );
         }
-        /* what a hero takes from the cell beside it */
+        /* what a hero takes or looks at from the cell beside it */
         bool lies( const uint8_t k )
         {
-            return k == A_RESOURCE || k == A_CHEST || k == A_CAMPFIRE || k == AN_ARTIFACT || k == A_MONSTER;
+            static const uint8_t is[] = { A_RESOURCE, A_CHEST, A_CAMPFIRE, AN_ARTIFACT, A_MONSTER, A_SIGN, A_BUOY, A_SKELETON, A_FOUNTAIN, A_LAMP, AN_OBELISK, AN_OASIS, A_STATUE };
+            return std::find( std::begin( is ), std::end( is ), k ) != std::end( is );
         }
         bool gate( const uint8_t k )
         {
@@ -115,6 +116,7 @@ namespace h1
         h.experience = static_cast<int32_t>( 40 + _map->chance( 51 ) );
         static const uint8_t SKILLS[ANY_SIDE][4] = { { 1, 2, 1, 1 }, { 0, 0, 2, 3 }, { 2, 1, 1, 1 }, { 0, 0, 3, 2 } };
         memcpy( h.skill, SKILLS[side], sizeof h.skill );
+        h.book = side == SORCERESS || side == WARLOCK;
         h.level = 1;
         const auto & a = FIRST[side];
         h.army[0] = { a.kind, static_cast<int16_t>( ( a.least * 10 + _map->chance( ( a.most - a.least ) * 10 + 10 ) ) / 10 ) };
@@ -221,6 +223,11 @@ namespace h1
             }
         for ( int i = 0; i < _heroes; ++i )
             look( _hero[i].owner, _hero[i].x, _hero[i].y, _hero[i].side == WARLOCK ? WARLOCK_SEES : HERO_SEES );
+        if ( !settle() ) {
+            close();
+            lastError = "no memory for the places";
+            return false;
+        }
         flags();
         choose( nextHero( -1 ) );
         touch( { 0, 0, WHOLE, WHOLE } );
@@ -228,7 +235,7 @@ namespace h1
     }
     void World::close()
     {
-        for ( void * const p : { static_cast<void *>( _seen ), static_cast<void *>( _flag ), static_cast<void *>( _route ), static_cast<void *>( _arrow ) } )
+        for ( void * const p : { static_cast<void *>( _seen ), static_cast<void *>( _flag ), static_cast<void *>( _route ), static_cast<void *>( _arrow ), static_cast<void *>( _site ) } )
             bigFree( p );
         _seen = _flag = nullptr;
         _route = nullptr;
@@ -236,6 +243,10 @@ namespace h1
         _map = nullptr;
         _heroes = _steps = _at = _dirts = _progress = 0;
         _walking = _halt = _west = _arrives = false;
+        _site = _here = nullptr;
+        _sites = levels = 0;
+        _question = NO_QUESTION;
+        _told = _grown = _hires = _dies = _guarded = _fighting = false;
         chosen = -1;
     }
 
@@ -246,7 +257,7 @@ namespace h1
         for ( const Stack & s : h.army )
             if ( s.many > 0 )
                 slowest = std::min<int>( slowest, BREED[s.kind % CREATURES].speed );
-        return 30 + slowest * 10;
+        return 30 + slowest * 10 + h.gives( WALKS ) + h.gives( TRAVELS );
     }
     void World::incomeOf( const int player, int32_t to[STUFFS] ) const
     {
@@ -257,12 +268,18 @@ namespace h1
         for ( int i = 0; i < _map->mines; ++i )
             if ( _mineOwner[i] == player && _map->mine[i].kind < STUFFS )
                 to[_map->mine[i].kind] += YIELD[_map->mine[i].kind];
+            else if ( _mineOwner[i] == player && _map->mine[i].kind == THE_DRAGONS )
+                to[GOLD] += YIELD[GOLD];
+        for ( int i = 0; i < _heroes; ++i )
+            if ( _hero[i].owner == player )
+                to[GOLD] += _hero[i].gives( PAYS );
     }
     void World::endDay()
     {
         if ( _walking )
             return;
-        ++day;
+        if ( day++ % 7 == 0 )
+            week();
         for ( int p = 0; p < PLAYERS; ++p ) {
             int32_t gain[STUFFS];
             incomeOf( p, gain );
@@ -536,13 +553,13 @@ namespace h1
             if ( lies( _map->at( x, y ).kind ) || other >= 0 ) {
                 forget();
                 who = other;
-                const Event e = other >= 0 ? MET_HERO : visit( h, x, y );
-                if ( e == TOOK || e == MET_MONSTER || ( other >= 0 && _hero[other].owner != h.owner ) ) {
+                _arrives = false;
+                if ( other < 0 || _hero[other].owner != h.owner ) {
                     h.left = static_cast<int16_t>( h.left - cost );
                     if ( h.left < straight( h, x, y ) )
                         h.left = 0;
                 }
-                return stop( e );
+                return stop( other >= 0 ? MET_HERO : visit( h, x, y ) );
             }
             _progress = 0;
         }
@@ -597,34 +614,17 @@ namespace h1
     bool World::offers() const
     {
         constexpr int GHOST = 26;
-        if ( chosen < 0 || !( _map->at( foeX, foeY ).amount & JOINS ) || what == GHOST )
+        if ( chosen < 0 || _fighting || !( _map->at( foeX, foeY ).amount & JOINS ) || what == GHOST )
             return false;
         int64_t army = 0;
-        bool room = false;
-        for ( const Stack & s : _hero[chosen].army ) {
-            room = room || s.many <= 0 || s.kind == what;
+        for ( const Stack & s : _hero[chosen].army )
             army += s.many > 0 ? static_cast<int64_t>( s.many ) * worthOf( s.kind ) : 0;
-        }
-        return room && army * 4 > static_cast<int64_t>( much ) * worthOf( what ) * 7; /* 1.75 times as strong */
+        return _hero[chosen].room( what ) && army * 4 > static_cast<int64_t>( much ) * worthOf( what ) * 7; /* 1.75 times as strong */
     }
-    World::Event World::join()
+    void World::join()
     {
-        Hero & h = _hero[chosen];
-        Stack * to = nullptr;
-        for ( Stack & s : h.army )
-            if ( s.many > 0 && s.kind == what )
-                to = &s;
-        for ( Stack & s : h.army )
-            if ( !to && s.many <= 0 ) {
-                to = &s;
-                s = { static_cast<uint8_t>( what ), 0 };
-            }
-        if ( to ) {
-            to->many = static_cast<int16_t>( std::min( to->many + much, 32000 ) );
-            _map->take( foeX, foeY );
-            touchCell( foeX, foeY, 1 );
-        }
-        return arrive( h );
+        _hero[chosen].joins( what, much );
+        vanish( foeX, foeY );
     }
     void World::remove( const int i )
     {
@@ -636,36 +636,41 @@ namespace h1
         --_heroes;
         chosen = chosen == i ? -1 : chosen - ( chosen > i );
     }
-    World::Event World::fought( const bool won, const Stack left[STACKS], const Stack theirs[STACKS], const int32_t gain )
+    void World::fought( const bool won, const Stack left[STACKS], const Stack theirs[STACKS], const int32_t gain )
     {
         forget();
         levels = 0;
         std::fill( more, more + 4, 0 );
+        const bool guards = _fighting;
+        _fighting = false;
         if ( chosen < 0 )
-            return NOTHING;
+            return;
         if ( !won ) {
-            if ( who >= 0 )
+            if ( who >= 0 ) {
                 std::copy( theirs, theirs + STACKS, _hero[who].army );
-            else
+                rob( _hero[chosen], _hero[who] );
+                _hero[who].blessed = 0;
+            }
+            else if ( !guards )
                 _map->at( foeX, foeY ).amount = static_cast<uint8_t>( std::clamp<int>( theirs[0].many, 1, JOINS - 1 ) );
             _arrives = false;
             remove( chosen );
             chosen = nextHero( -1 );
-            return NOTHING;
+            return;
         }
         std::copy( left, left + STACKS, _hero[chosen].army );
         if ( who >= 0 ) {
+            rob( _hero[who], _hero[chosen] );
             remove( who );
             who = -1;
         }
-        else {
-            _map->take( foeX, foeY );
-            touchCell( foeX, foeY, 1 );
-        }
+        else if ( !guards )
+            vanish( foeX, foeY );
         Hero & h = _hero[chosen];
-        h.experience += gain;
-        grow( h );
-        return arrive( h );
+        h.blessed = 0;
+        learn( h, gain );
+        if ( guards )
+            loot( h, *_here );
     }
 
     World::Event World::visit( Hero & h, const int x, const int y )
@@ -693,6 +698,16 @@ namespace h1
                 flags();
                 touchCell( x, y, 3 );
                 what = m.kind;
+                static const char * const TEXT[STUFFS] = { "Sawmill\n\nYou gain control of a sawmill. It will provide you with two units of wood per day.",
+                                                           "Alchemist\n\nYou have taken control of the local Alchemist shop. It will provide you with one unit of Mercury per day.",
+                                                           "Ore Mine\n\nYou gain control of an ore mine. It will provide you with two units of ore per day.",
+                                                           "Sulfur Mine\n\nYou gain control of a sulfur mine. It will provide you with one unit of sulfur per day.",
+                                                           "Crystal Mine\n\nYou gain control of a crystal mine. It will provide you with one unit of crystal per day.",
+                                                           "Gem Mine\n\nYou gain control of a gem mine. It will provide you with one unit of gems per day.",
+                                                           "Gold Mine\n\nYou gain control of a gold mine. It will provide you with 1000 gold per day." };
+                tale.say( false, "%s", m.kind < STUFFS ? TEXT[m.kind] : "The lighthouse is now under your control, and all of your ships will now move further each turn." );
+                if ( m.kind < STUFFS )
+                    tale.show( m.kind, -YIELD[m.kind] );
                 return OWNED;
             }
         for ( int i = 0; i < _map->towns; ++i )
@@ -700,7 +715,7 @@ namespace h1
                 what = i;
                 return CAME;
             }
-        return FOUND;
+        return place( h, x, y );
     }
 
     /* ---- what is seen ---- */
