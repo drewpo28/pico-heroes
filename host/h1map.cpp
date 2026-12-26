@@ -256,7 +256,7 @@ namespace
             for ( int i = 0; i < w.heroes(); ++i ) /* so they come further */
                 for ( Stack & k : const_cast<Hero &>( w.hero( i ) ).army )
                     k.many = static_cast<int16_t>( k.many * times );
-            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, sieges = 0, built = 0, recruits = 0, proclaimed = 0, grown = 0, hired = 0, friends = 0, places[128] = {};
+            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, bothDead = 0, sieges = 0, built = 0, recruits = 0, proclaimed = 0, grown = 0, hired = 0, friends = 0, places[128] = {};
             size_t longest = 0;
             Message window;
             Hire hire;
@@ -471,9 +471,9 @@ namespace
                                 Battle b;
                                 Battle::Army one, two;
                                 const Hero was_ = h;
-                                one.hero = &h;
+                                one.hero = &w.papers( w.chosen );
                                 one.computer = two.computer = true;
-                                two.hero = w.who >= 0 ? &w.hero( w.who ) : nullptr;
+                                two.hero = w.who >= 0 ? &w.papers( w.who ) : nullptr;
                                 two.kind = static_cast<uint8_t>( w.what );
                                 two.many = w.much;
                                 if ( siege >= 0 )
@@ -481,24 +481,25 @@ namespace
                                 b.open( one, two, 1 + static_cast<uint32_t>( any( 30000 ) ) );
                                 for ( int who; ( who = b.next( none_ ) ) != Battle::OVER && b.rounds() < 300; )
                                     if ( who >= 0 )
-                                        b.act( who, b.choose( who ), none_ );
+                                        b.play( who, none_ );
                                 Stack left[STACKS], theirs[STACKS];
                                 b.survivors( 0, left );
                                 b.survivors( 1, theirs );
-                                const bool won = b.winner() == 0;
+                                const bool won = b.winner() == 0, both = b.winner() == Battle::NOBODY_WINS; /* nobody is left on either side */
+                                bothDead += both;
                                 const int heroes = w.heroes(), kind = w.what, met = w.who, fx = w.foeX, fy = w.foeY;
                                 const int32_t gain = won ? b.experienceFor( 0 ) : 0;
                                 ( won ? victories : defeats )++;
                                 const int relics = h.relics;
-                                w.fought( won, left, theirs, gain, !won && any( 2 ) );
+                                w.fought( won, left, theirs, gain, !won && !both && any( 2 ) );
                                 sieges += siege >= 0;
-                                if ( siege >= 0 && ( ( w.ownerOf( m.town[siege] ) == p ) != won || w.guard( siege ).stacks() == 0 ) != won )
+                                if ( siege >= 0 && ( ( w.ownerOf( m.town[siege] ) == p ) != won || w.guard( siege ).stacks() == 0 ) != ( won || both ) )
                                     bad( "a town after a battle", siege, won );
-                                if ( w.heroes() != heroes - ( !won || met >= 0 ) )
+                                if ( w.heroes() != heroes - ( !won || met >= 0 ) - ( both && met >= 0 ) )
                                     bad( "so many heroes cannot be", w.heroes(), heroes );
-                                if ( met < 0 && !guards && ( m.at( fx, fy ).kind == A_MONSTER ) == won )
+                                if ( met < 0 && !guards && ( m.at( fx, fy ).kind == A_MONSTER ) == ( won || both ) )
                                     bad( "the monsters are there after a victory, or not after a defeat", fx, fy );
-                                if ( met < 0 && !guards && !won && m.at( fx, fy ).sprite1 != kind )
+                                if ( met < 0 && !guards && !won && !both && m.at( fx, fy ).sprite1 != kind )
                                     bad( "other monsters", fx, fy );
                                 if ( won ) {
                                     if ( w.hero( w.chosen ).blessed || w.hero( w.chosen ).relics < relics )
@@ -635,9 +636,9 @@ namespace
                 wrong += *p != 0xA5;
             for ( const uint8_t * p = band + Show::VIEW * Show::BAND; p < band + sizeof band; ++p )
                 wrong += *p != 0xA5;
-            printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d (%d friends), told %d, guards %d, hired %d, moved %d, lost %d, artifacts %d; %d joined, %d won, %d lost, %d levels; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
+            printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d (%d friends), told %d, guards %d, hired %d, moved %d, lost %d, artifacts %d; %d joined, %d won, %d lost, %d with nobody left, %d levels; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, starts, days, count[World::STEPPED], count[World::TOOK], count[World::OWNED], owned, m.mines, count[World::CAME], count[World::MET_MONSTER],
-                    count[World::MET_HERO], friends, count[World::TOLD], count[World::MET_GUARD], hired, count[World::MOVED], count[World::LOST], carried, joined, victories, defeats, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
+                    count[World::MET_HERO], friends, count[World::TOLD], count[World::MET_GUARD], hired, count[World::MOVED], count[World::LOST], carried, joined, victories, defeats, bothDead, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
             printf( "towns: %d built, %d stand; %d heroes hired, %d garrisons fought, %d weeks told\n", built, builds, recruits, sieges, proclaimed );
             printf( "places, text %zu:", longest );
             for ( int i = 0; i < 128; ++i )
@@ -661,13 +662,18 @@ namespace
             seed = seed * 1103515245u + 12345u;
             return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
         };
-        int wins[2] = {}, longest = 0, rounds = 0, strikes = 0, shots = 0, morale = 0, frozen = 0, spells = 0, grown = 0, seconds = 0, fled = 0, stuck = 0, kinds[CREATURES] = {};
+        int wins[2] = {}, longest = 0, rounds = 0, strikes = 0, shots = 0, morale = 0, frozen = 0, spells = 0, grown = 0, seconds = 0, fled = 0, stuck = 0, nobody = 0, rages = 0, cast[SPELLS] = {}, kinds[CREATURES] = {};
         for ( int n = 0; n < battles; ++n ) {
             Hero h[2] = {};
             for ( Hero & a : h ) {
                 a.side = static_cast<uint8_t>( roll( 4 ) );
                 a.skill[0] = static_cast<uint8_t>( roll( 6 ) );
                 a.skill[1] = static_cast<uint8_t>( roll( 6 ) );
+                a.skill[2] = static_cast<uint8_t>( roll( 8 ) );
+                a.skill[3] = static_cast<uint8_t>( roll( 5 ) );
+                a.book = roll( 3 );
+                for ( int k = a.book ? roll( 20 ) : 0; k > 0; --k )
+                    a.learn( roll( SPELLS ) );
                 const int alone = roll( STACKS ); /* somebody is there always */
                 for ( int i = 0; i < STACKS; ++i )
                     if ( i == alone || roll( 3 ) ) {
@@ -689,10 +695,11 @@ namespace
             b.open( one, two, 1 + static_cast<uint32_t>( n ) );
             for ( int i = roll( 4 ); i > 0; --i )
                 b.block( roll( ROWS ) * COLS + 2 + roll( 3 ) );
-            int many[MOST_UNITS], cell[MOST_UNITS], start[2] = {};
+            int many[MOST_UNITS], cell[MOST_UNITS], spell[MOST_UNITS], start[2] = {};
             for ( int i = 0; i < b.units(); ++i ) {
                 many[i] = b.unit( i ).many;
                 cell[i] = b.unit( i ).cell;
+                spell[i] = NO_SPELL;
                 start[b.unit( i ).side] += many[i];
                 ++kinds[b.unit( i ).kind];
             }
@@ -720,10 +727,38 @@ namespace
                 }
                 if ( !b.unit( who ).able() )
                     bad( "acts though he cannot", who );
-                Action a = b.choose( who );
-                if ( !b.can( who, a ) )
+                for ( int i = 0; i < b.units(); ++i ) { /* a round may have ended some of them */
+                    if ( b.unit( i ).spell != spell[i] && b.unit( i ).spell != NO_SPELL && b.unit( i ).many > 0 )
+                        bad( "a spell out of nowhere", i );
+                    spell[i] = b.unit( i ).spell;
+                }
+                const int side = b.unit( who ).side;
+                Action a;
+                const bool plays = wild && !b.computer( side );
+                bool raging = b.rages( who, plays, a );
+                if ( !raging ) {
+                    Cast c = b.wish( side );
+                    if ( c.spell != NO_SPELL && !b.canCast( side, c ) )
+                        bad( SPELL[c.spell].name, c.at );
+                    for ( int k = 0; plays && k < 40; ++k )
+                        if ( const Cast w = { static_cast<uint8_t>( roll( SPELLS ) ), static_cast<int8_t>( roll( b.units() ) ), static_cast<int8_t>( roll( FIELD ) ) }; b.canAim( side, w ) )
+                            c = w;
+                    const int times = c.spell == NO_SPELL ? 0 : h[side].timesOf( c.spell ), known = h[side].spells;
+                    if ( b.cast( side, c, s ) ) {
+                        ++cast[c.spell];
+                        if ( h[side].timesOf( c.spell ) != times - 1 || h[side].spells != known - ( times == 1 ) || !b.castDone( side ) || b.cast( side, c, s ) )
+                            bad( "a spell not spent", who );
+                        if ( b.winner() < 0 && b.unit( who ).many > 0 )
+                            raging = b.rages( who, plays, a );
+                    }
+                }
+                rages += raging;
+                const bool alive = b.winner() < 0 && b.unit( who ).many > 0;
+                if ( !raging && alive )
+                    a = b.choose( who );
+                if ( alive && !b.can( who, a ) )
                     bad( "the computer wants what is not allowed", who );
-                if ( wild && !b.computer( b.unit( who ).side ) ) {
+                if ( plays && !raging && alive ) {
                     const Action w = { static_cast<Action::What>( roll( 200 ) ? roll( 4 ) : 4 ), static_cast<int8_t>( roll( 3 ) ? roll( FIELD ) : -1 ), static_cast<int8_t>( roll( b.units() ) ) };
                     if ( b.can( who, w ) )
                         a = w;
@@ -734,6 +769,13 @@ namespace
                     bad( "the script is full", who );
                 for ( int i = 0; i < s.n; ++i ) {
                     const Beat & t = beats[i];
+                    if ( t.what == Beat::MAGIC )
+                        for ( int k = 0; k < t.n; ++k )
+                            spell[t.hit[k].who] = t.hit[k].many;
+                    else if ( t.what == Beat::CALM )
+                        spell[t.who] = NO_SPELL;
+                    else if ( t.what == Beat::JUMP )
+                        cell[t.who] = t.at;
                     if ( t.what == Beat::HURT ) {
                         if ( !t.n )
                             bad( "a blow that hits nobody", who );
@@ -741,6 +783,8 @@ namespace
                             if ( t.hit[k].fell != ( t.hit[k].many < many[t.hit[k].who] ) )
                                 bad( "the dead do not agree", t.hit[k].who );
                             many[t.hit[k].who] = t.hit[k].many;
+                            if ( spell[t.hit[k].who] == BLIND || spell[t.hit[k].who] == PARALYZE )
+                                spell[t.hit[k].who] = NO_SPELL;
                         }
                         seconds += t.n > 1;
                     }
@@ -757,16 +801,16 @@ namespace
                                 bad( "a step too long", t.who );
                             cell[t.who] = t.path[k];
                         }
-                        if ( !t.n || ( t.what == Beat::WALK && t.n > b.unit( t.who ).breed().speed ) )
+                        if ( !t.n || ( t.what == Beat::WALK && t.n > ( spell[t.who] == HASTE ? 4 : spell[t.who] == SLOW ? 1 : b.unit( t.who ).breed().speed ) ) )
                             bad( "a way too long, or none", t.who );
                     }
                     else if ( t.what == Beat::SWING && b.dirOf( t.who, t.at ) < 0 )
                         bad( "strikes from afar", t.who );
-                    else if ( t.what == Beat::SAY && ( strlen( t.text ) < 5 || strlen( t.text ) > 95 ) )
+                    else if ( t.what == Beat::SAY && ( ( *t.text && strlen( t.text ) < 5 ) || strlen( t.text ) > 95 ) )
                         bad( "a line that is too short or too long", t.who );
                     strikes += t.what == Beat::SWING;
                     shots += t.what == Beat::SHOT;
-                    spells += t.what == Beat::SPELL;
+                    spells += t.what == Beat::MAGIC && t.good;
                     morale += t.what == Beat::MORALE;
                 }
                 uint64_t held = 0;
@@ -776,13 +820,17 @@ namespace
                         bad( "the script tells another thing", i );
                     if ( u.many <= 0 )
                         continue;
+                    if ( u.spell != spell[i] )
+                        bad( "the script tells of another spell", i );
                     const uint64_t mine = uint64_t( 1 ) << u.cell | uint64_t( 1 ) << u.front();
                     if ( held & mine || u.front() / COLS != u.cell / COLS || u.top <= 0 || u.top > u.breed().health )
                         bad( "stands on another, or beyond the field", i );
                     held |= mine;
                 }
             }
-            if ( const int w = b.winner(); w >= 0 ) {
+            if ( b.winner() == Battle::NOBODY_WINS )
+                ++nobody;
+            else if ( const int w = b.winner(); w >= 0 ) {
                 ++wins[w];
                 if ( b.experienceFor( w ) < 0 )
                     bad( "less than no experience", -1 );
@@ -793,6 +841,14 @@ namespace
         int never = 0;
         for ( const int k : kinds )
             never += !k;
+        printf( "spells:" );
+        for ( int i = 0; i < SPELLS; ++i ) {
+            if ( SPELL[i].fight )
+                printf( " %s %d", SPELL[i].name, cast[i] );
+            if ( SPELL[i].fight != ( cast[i] > 0 ) )
+                printf( " (WRONG)" ), ++wrong;
+        }
+        printf( "\n%d times berserk, %d times all are dead\n", rages, nobody );
         printf( "%d battles, %d won by who attacks and %d by the other, %d without an end; at most %d rounds and %d beats\n"
                 "%d strikes, %d of more than one, %d shots, %d spells, %d times ghosts grew, courage %d, panic %d, %d fled; %d creatures never came; %d wrong\n",
                 battles, wins[0], wins[1], stuck, rounds, longest, strikes, seconds, shots, spells, grown, morale, frozen, fled, never, wrong );
@@ -829,7 +885,10 @@ namespace
                 h.id = static_cast<uint8_t>( i + roll( HEROES / 2 ) * 2 );
                 h.side = static_cast<uint8_t>( roll( 4 ) );
                 h.book = roll( 2 );
-                h.spells = h.book ? static_cast<uint32_t>( roll( 1 << 23 ) ) << 6 : 0;
+                h.spells = 0;
+                h.skill[KNOWS] = static_cast<uint8_t>( 1 + roll( 9 ) );
+                for ( int k = h.book ? roll( 30 ) : 0; k > 0; --k )
+                    h.learn( roll( SPELLS ) );
                 h.blessed = static_cast<uint8_t>( roll( 128 ) );
                 h.experience = roll( 1500000 ) >> roll( 12 );
                 h.relics = 0;
@@ -954,6 +1013,169 @@ namespace
                 ++never;
             }
         printf( "%s: %d screens, %d meetings, %.1f ms at worst; compared %d, %d heroes and %d stacks dismissed, %d never; %d wrong\n", name, opened, met, slowest, compared, gone, left, never, wrong );
+    }
+
+    /* magic on the map: as papers() above */
+    void magic( const h1::Agg & a, const char * const name, const int turns, const uint32_t from, const char * const shots )
+    {
+        using namespace h1;
+        Map m;
+        World w;
+        View v;
+        Show s;
+        static uint8_t screen[Show::W * Show::H], band[Show::VIEW * Show::BAND], was[sizeof screen];
+        if ( !m.open( name ) ) {
+            printf( "WRONG: %s: %s\n", name, h3::lastError ), ++wrong;
+            return;
+        }
+        uint32_t seed = from * 7919 + 17;
+        const auto roll = [&seed]( const int n ) {
+            seed = seed * 1103515245u + 12345u;
+            return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
+        };
+        m.begin( from );
+        if ( !w.open( m, from ) || !v.open( a, m ) || !s.open( a, v, m, w, screen, band ) || w.chosen < 0 )
+            return static_cast<void>( printf( "%s: no hero\n", name ) );
+        int opened = 0, compared = 0, cast[SPELLS] = {}, gates = 0, doors = 0, tired = 0, failed = 0, items[64] = {};
+        double slowest = 0;
+        size_t before = 0;
+        const auto bad = [&]( const char * const what, const int x, const int y ) {
+            if ( ++wrong < 20 )
+                printf( "WRONG: %s: %s, %d, %d\n", name, what, x, y );
+        };
+        for ( int turn = 0; turn < turns; ++turn ) {
+            Hero & h = w.papers( w.chosen );
+            h.book = roll( 9 );
+            h.skill[KNOWS] = static_cast<uint8_t>( 1 + roll( 4 ) );
+            for ( int k = roll( 2 ) * 20; k > 0; --k )
+                h.learn( roll( SPELLS ) );
+            h.left = static_cast<int16_t>( roll( 4 ) ? 5 + roll( 60 ) : 0 );
+            w.lifted = !roll( 3 );
+            w.tell( v.scene );
+            Box d;
+            while ( w.dirty( d ) )
+                ;
+            s.go( h.x * TILE - Show::VIEW / 2, h.y * TILE - Show::VIEW / 2 );
+            s.all();
+            memcpy( was, screen, sizeof was );
+            before = turn ? before : memoryNow;
+            Sorcery p;
+            const double t = now();
+            if ( !p.open( a, w, m, v.scene, static_cast<Sorcery::Way>( roll( 3 ) ), screen, band, sizeof band ) ) {
+                bad( "no window", turn, 0 );
+                return;
+            }
+            slowest = std::max( slowest, now() - t );
+            ++opened;
+            bool open = true, held = false, asks = false, jumps = false;
+            int x = 300, y = 200;
+            uint32_t ms = 0;
+            for ( int step = 0; step < 300 && open; ++step ) {
+                const int sx = h.x, sy = h.y, left = h.left, known = h.spells;
+                int times[SPELLS], now_[SPELLS];
+                for ( int i = 0; i < SPELLS; ++i )
+                    times[i] = h.timesOf( i );
+                int target = 0;
+                for ( int k = 0; k < 60; ++k ) {
+                    target = roll( 39 );
+                    if ( const Box b = p.boxOf( target ); !b.empty() && p.at( ( b.x0 + b.x1 ) / 2, ( b.y0 + b.y1 ) / 2 ) == target )
+                        break;
+                }
+                if ( const Box b = p.boxOf( target ); !held && !asks && roll( 8 ) && !b.empty() && ( target < 20 || target > 30 || !roll( 4 ) ) ) {
+                    x = ( b.x0 + b.x1 ) / 2;
+                    y = ( b.y0 + b.y1 ) / 2;
+                }
+                else if ( !roll( 6 ) ) {
+                    x = roll( 640 );
+                    y = roll( 480 );
+                }
+                const bool click = !held && !asks && roll( 3 ), ask = !click && !held && !asks && !roll( p.choosing() ? 40 : 6 );
+                held = click || ( held && !roll( 2 ) );
+                asks = ask || ( asks && roll( 2 ) );
+                if ( const int i = click ? p.at( x, y ) : -1; i >= 0 )
+                    ++items[i];
+                if ( p.choosing() && roll( 2 ) ) {
+                    const int cx = roll( SIZE ), cy = roll( SIZE );
+                    const bool may = !( m.at( cx, cy ).second & BLOCKED ) && m.at( cx, cy ).kind < 128 && w.heroAt( cx, cy ) < 0, land = m.ground( cx, cy ) != WATERY;
+                    open = p.door( cx, cy );
+                    jumps = may && land;
+                    if ( may != ( h.timesOf( DIMENSION_DOOR ) != times[DIMENSION_DOOR] ) || open == jumps || ( jumps && ( h.x != cx || h.y != cy ) ) )
+                        bad( "the door", cx, cy );
+                    doors += jumps;
+                }
+                else
+                    open = p.mouse( x, y, click, held, ask, asks );
+                if ( open && !roll( 12 ) && !held && !asks )
+                    open = p.key( static_cast<uint8_t>( "\x03\x04 CM\r\x1b"[roll( 7 )] ) );
+                p.step( ms += 40 );
+                int spent = 0, which = -1;
+                for ( int i = 0; i < SPELLS; ++i )
+                    if ( now_[i] = h.timesOf( i ); now_[i] != times[i] && ( which < 0 || i == TOWN_GATE || i == DIMENSION_DOOR ) )
+                        which = i;
+                if ( which == TOWN_GATE || ( which < 0 && ( h.x != sx || h.y != sy ) ) ) { /* the guild may give it back */
+                    const int at = w.heroAt( h.x, h.y );
+                    bool mine = false;
+                    for ( int i = 0; i < m.towns; ++i )
+                        mine = mine || ( m.town[i].x == h.x && m.town[i].y == h.y && w.ownerOf( m.town[i] ) == h.owner );
+                    if ( !mine || at != w.chosen || ( h.x == sx && h.y == sy ) )
+                        bad( "the gate", h.x, h.y );
+                    ++gates;
+                    jumps = true;
+                    which = TOWN_GATE;
+                }
+                else
+                    for ( int i = 0; i < SPELLS; ++i )
+                        spent += times[i] - now_[i];
+                if ( spent > 1 || ( which >= 0 && SPELL[which].fight && which != TOWN_GATE && !jumps ) || known - h.spells > 1 )
+                    bad( "too much is spent", spent, which );
+                if ( which >= 0 )
+                    ++cast[which];
+                if ( h.left != left ) {
+                    if ( h.left != std::max( left - 12, 0 ) )
+                        bad( "his movement", left, h.left );
+                    ++tired;
+                }
+                if ( which != TOWN_GATE && which != DIMENSION_DOOR && ( h.x != sx || h.y != sy ) )
+                    bad( "he is elsewhere", which, turn );
+                failed += *w.tale.text && which < 0 && h.left != left;
+                if ( open && !roll( 10 ) ) {
+                    static uint8_t seen[sizeof screen];
+                    memcpy( seen, screen, sizeof seen );
+                    p.all();
+                    ++compared;
+                    if ( memcmp( seen, screen, sizeof seen ) ) {
+                        size_t i = 0;
+                        while ( seen[i] == screen[i] )
+                            ++i;
+                        bad( "another picture", static_cast<int>( i % 640 ), static_cast<int>( i / 640 ) );
+                    }
+                }
+                if ( shots && open && !roll( 10 ) ) {
+                    char file[200];
+                    snprintf( file, sizeof file, "%s%03d.ppm", shots, turn * 10 + step / 30 );
+                    save( file, screen, Show::W, Show::H );
+                }
+            }
+            p.close();
+            if ( memcmp( screen, was, sizeof was ) )
+                bad( "what was on the screen is not back", turn, 0 );
+            const World::Event e = w.next();
+            if ( ( e == World::MOVED ) != jumps )
+                bad( "he has moved, or not", e, jumps );
+            if ( !turn )
+                before = memoryNow;
+            else if ( memoryNow != before )
+                bad( "bytes are left", static_cast<int>( memoryNow - before ), turn ), before = memoryNow;
+        }
+        printf( "%s: %d windows, %.1f ms at worst; compared %d; %d gates, %d doors, %d times tired, %d failed; cast:", strrchr( name, '/' ) + 1, opened, slowest, compared, gates, doors, tired, failed );
+        for ( int i = 0; i < SPELLS; ++i )
+            if ( cast[i] )
+                printf( " %s %d", SPELL[i].name, cast[i] );
+        printf( "; clicked:" );
+        for ( int i = 0; i < 64; ++i )
+            if ( items[i] )
+                printf( " %d", i );
+        printf( "\n" );
     }
 
     /* towns: as papers() above */
@@ -1217,6 +1439,10 @@ namespace
                 h.owner = static_cast<uint8_t>( roll( 4 ) );
                 for ( uint8_t & k : h.skill )
                     k = static_cast<uint8_t>( roll( 5 ) );
+                h.spells = 0;
+                h.book = roll( 4 );
+                for ( int k = h.book ? roll( 25 ) : 0; k > 0; --k )
+                    h.learn( roll( SPELLS ) );
                 const int alone = roll( STACKS );
                 for ( int i = 0; i < STACKS; ++i )
                     if ( i == alone || roll( 3 ) ) {
@@ -1285,15 +1511,16 @@ namespace
                 ++steps;
                 if ( !f.roll( 6 ) ) {
                     const int x = f.roll( 640 ), y = f.roll( 480 );
-                    if ( const int p = f.arena.pointer( x, y ); p < -1 || p > 14 )
+                    if ( const int p = f.arena.pointer( x, y ); p < -1 || ( p > 14 && p < Arena::CHARM ) || p >= Arena::CHARM + SPELLS + 1 )
                         printf( "WRONG: battle %d: pointer %d\n", n, p ), ++wrong;
                     f.arena.click( x, y, !f.roll( 9 ) );
                     if ( f.roll( 2 ) )
                         f.arena.hold( f.roll( 640 ), f.roll( 480 ) );
+                    f.arena.asks( f.roll( 2 ) );
                     f.arena.let( f.roll( 3 ) ? x : f.roll( 640 ), f.roll( 3 ) ? y : f.roll( 480 ) );
                 }
                 if ( !f.roll( 40 ) )
-                    f.arena.key( static_cast<uint8_t>( "AST H\r\x1b N"[f.roll( 9 )] ) );
+                    f.arena.key( static_cast<uint8_t>( "AST H\r\x1b NCC\x03\x04"[f.roll( 13 )] ) );
                 if ( !f.roll( 25 ) && !f.arena.over() ) {
                     f.arena.step( t ); /* what a click has changed */
                     const std::vector<uint8_t> was = f.screen;
@@ -1323,7 +1550,7 @@ namespace
 int main( int argc, char ** argv )
 {
     if ( argc < 3 )
-        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | MAP -papers [TURNS] [SEED] [SHOTS] | MAP -town [TURNS] [SEED] [SHOTS] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
+        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | MAP -papers [TURNS] [SEED] [SHOTS] | MAP -magic [TURNS] [SEED] [SHOTS] | MAP -town [TURNS] [SEED] [SHOTS] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
     h1::Agg agg;
     if ( !agg.open( argv[1] ) || !h1::paletteRead( agg, palette ) )
         return printf( "%s\n", h3::lastError ), 1;
@@ -1339,6 +1566,8 @@ int main( int argc, char ** argv )
         walk( agg, argv[2], argc > 4 ? argv[4] : nullptr );
     else if ( argc > 3 && !strcmp( argv[3], "-papers" ) )
         papers( agg, argv[2], argc > 4 ? atoi( argv[4] ) : 40, argc > 5 ? static_cast<uint32_t>( atoi( argv[5] ) ) : 1, argc > 6 ? argv[6] : nullptr );
+    else if ( argc > 3 && !strcmp( argv[3], "-magic" ) )
+        magic( agg, argv[2], argc > 4 ? atoi( argv[4] ) : 60, argc > 5 ? static_cast<uint32_t>( atoi( argv[5] ) ) : 1, argc > 6 ? argv[6] : nullptr );
     else if ( argc > 3 && !strcmp( argv[3], "-town" ) )
         town( agg, argv[2], argc > 4 ? atoi( argv[4] ) : 20, argc > 5 ? static_cast<uint32_t>( atoi( argv[5] ) ) : 1, argc > 6 ? argv[6] : nullptr );
     else if ( argc > 3 && !strcmp( argv[3], "-army" ) )

@@ -50,9 +50,9 @@ namespace h1
     namespace
     {
         constexpr int TROLL = 10, CYCLOPS = 11, DWARF = 13, ELF = 14, UNICORN = 16, GHOST = 26, GENIE = 27;
-        constexpr int FASTEST = 4, HOLDS = 3 /* rounds */, MOST_DAMAGE = 32000, MOST_MANY = 32000;
+        constexpr int FASTEST = 4, SLOWEST = 1, HOLDS = 3 /* rounds of what a blow does */, MOST_DAMAGE = 32000, MOST_MANY = 32000;
         constexpr int ABOVE = 6, BELOW = 7; /* directions of a wide one */
-        constexpr int HERO_COUNTS = 500;
+        constexpr int HERO_COUNTS = 500, PROTECTS = 3;
         /* attack less defence, from -16 to 17; hundredths */
         constexpr uint16_t FORCE[34] = { 20,  21,  23,  25,  28,  31,  35,  39,  43,  48,  53,  59,  66,  73,  81,  90,  100,
                                          110, 121, 133, 146, 161, 177, 195, 214, 236, 259, 285, 314, 345, 380, 418, 459, 500 };
@@ -124,6 +124,7 @@ namespace h1
                 return;
             Unit & u = _unit[_units++];
             u = {};
+            u.spell = NO_SPELL;
             u.kind = static_cast<uint8_t>( kind % CREATURES );
             u.side = static_cast<uint8_t>( side );
             u.slot = static_cast<int8_t>( slot );
@@ -160,12 +161,13 @@ namespace h1
     {
         ++_round;
         _speed = FASTEST;
+        _cast[0] = _cast[1] = false;
         for ( int i = 0; i < _units; ++i ) {
             Unit & u = _unit[i];
             u.answered = u.spent = u.acted = u.again = false;
             if ( u.breed().can & REGROWS && u.many > 0 )
                 u.top = u.breed().health;
-            if ( u.spell && --u.rounds <= 0 )
+            if ( u.spell != NO_SPELL && !--u.rounds )
                 clear( u );
         }
     }
@@ -173,9 +175,16 @@ namespace h1
     /* the least damage of a paralysed one stays with him; the original does it so */
     void Battle::clear( Unit & u )
     {
-        if ( u.spell == BLIND )
+        if ( u.spell == HASTE || u.spell == SLOW || u.spell == BLIND || u.spell == BLESS || u.spell == CURSE )
             u.roll = 0;
         u.spell = NO_SPELL;
+    }
+    void Battle::enchant( Unit & u, const int spell, const int rounds )
+    {
+        clear( u );
+        u.spell = static_cast<uint8_t>( spell );
+        u.rounds = static_cast<uint8_t>( std::clamp( rounds, 1, 255 ) );
+        u.roll = static_cast<int8_t>( spell == BLESS ? 1 : spell == CURSE || u.asleep() ? -1 : u.roll );
     }
 
     int Battle::winner() const
@@ -185,7 +194,7 @@ namespace h1
         bool alive[2] = {};
         for ( int i = 0; i < _units; ++i )
             alive[_unit[i].side] = alive[_unit[i].side] || _unit[i].many > 0;
-        return alive[0] == alive[1] ? ( alive[0] ? -1 : 1 ) : alive[0] ? 0 : 1;
+        return alive[0] == alive[1] ? ( alive[0] ? -1 : NOBODY_WINS ) : alive[0] ? 0 : 1;
     }
 
     int32_t Battle::experienceFor( const int side ) const
@@ -227,7 +236,7 @@ namespace h1
             for ( int k = 0; k < FASTEST && _now < 0; ++k ) {
                 const int speed = ( _speed - 1 - k + FASTEST ) % FASTEST + 1;
                 for ( int j = 0; j < 2 * _units && _now < 0; ++j )
-                    if ( const Unit & u = _unit[j % _units]; u.side == ( j < _units ? 1 - _last : _last ) && u.able() && u.breed().speed == speed )
+                    if ( const Unit & u = _unit[j % _units]; u.side == ( j < _units ? 1 - _last : _last ) && u.able() && u.speed() == speed )
                         _now = j % _units;
             }
             if ( _now < 0 )
@@ -236,7 +245,7 @@ namespace h1
         if ( _now < 0 )
             return OVER;
         Unit & u = _unit[_now];
-        _speed = u.breed().speed;
+        _speed = u.speed();
         const bool first = _first;
         _first = false;
         const int morale = moraleOf( _now );
@@ -268,7 +277,7 @@ namespace h1
     int Battle::defenseOf( const int who ) const
     {
         const Hero * const h = _army[_unit[who].side].hero;
-        return _unit[who].breed().defense + ( h ? h->skillOf( 1 ) : 0 );
+        return _unit[who].breed().defense + ( h ? h->skillOf( 1 ) : 0 ) + ( _unit[who].spell == PROTECTION ? PROTECTS : 0 );
     }
 
     /* ---- the field ---- */
@@ -341,7 +350,7 @@ namespace h1
     {
         const Unit & u = _unit[who];
         uint64_t r = 0;
-        if ( u.breed().can & FLIES ) {
+        if ( u.flies() ) {
             const uint64_t held = taken( who );
             for ( int c = 0; c < FIELD; ++c )
                 if ( c != u.cell && fits( u, c, held ) )
@@ -351,13 +360,13 @@ namespace h1
         Search s;
         search( who, s );
         for ( int i = 1; i < s.n; ++i )
-            if ( s.dist[s.order[i]] <= u.breed().speed )
+            if ( s.dist[s.order[i]] <= u.speed() )
                 r |= bit( s.order[i] );
         return r;
     }
     int Battle::wayOf( const int who, const int to, int8_t path[FIELD] ) const
     {
-        if ( _unit[who].breed().can & FLIES ) {
+        if ( _unit[who].flies() ) {
             path[0] = static_cast<int8_t>( to );
             return 1;
         }
@@ -373,7 +382,7 @@ namespace h1
     {
         const Unit & u = _unit[who];
         const bool goes = a.to < 0 || ( a.to < FIELD && reach( who ) & bit( a.to ) );
-        const bool foe = a.at >= 0 && a.at < _units && _unit[a.at].many > 0 && _unit[a.at].side != u.side;
+        const bool foe = a.at >= 0 && a.at < _units && _unit[a.at].many > 0 && ( _unit[a.at].side != u.side || ( u.spell == BERSERK && a.what == Action::STRIKE && a.at != who ) );
         switch ( a.what ) {
         case Action::PASS:
             return true;
@@ -395,9 +404,9 @@ namespace h1
         const int before = u.many, health = u.breed().health, left = ( u.many - 1 ) * health + u.top - damage;
         u.many = static_cast<int16_t>( left <= 0 ? 0 : ( left + health - 1 ) / health );
         u.top = static_cast<int16_t>( left <= 0 ? 0 : left - ( u.many - 1 ) * health );
-        if ( u.many && u.spell ) { /* it wakes him, and that is his turn */
+        if ( u.many && damage > 0 && u.asleep() ) { /* it wakes him, and that is his turn */
             u.spent = true;
-            u.answered = u.answered || u.spell == PARALYZED;
+            u.answered = u.answered || u.spell == PARALYZE;
             clear( u );
         }
         return before - u.many;
@@ -416,8 +425,8 @@ namespace h1
         Unit & t = _unit[at];
         const Breed & b = u.breed();
         int64_t sum = 0;
-        if ( u.roll < 0 || b.least == b.most )
-            sum = u.many * b.least;
+        if ( u.roll || b.least == b.most )
+            sum = u.many * ( u.roll > 0 ? b.most : b.least );
         else
             for ( int i = 0; i < u.many; ++i )
                 sum += b.least + chance( b.most - b.least + 1 );
@@ -436,19 +445,16 @@ namespace h1
         r.killed = hurt( t, r.damage );
         if ( b.can & RAISES )
             u.many = static_cast<int16_t>( std::min( u.many + r.killed, MOST_MANY ) );
-        const int spell = u.kind == UNICORN ? BLIND : u.kind == CYCLOPS ? PARALYZED : NO_SPELL;
-        if ( t.many > 0 && spell && ( spells || spell == BLIND ) && !chance( 5 ) ) {
+        const int spell = u.kind == UNICORN ? BLIND : u.kind == CYCLOPS ? PARALYZE : NO_SPELL;
+        if ( t.many > 0 && spell != NO_SPELL && ( spells || spell == BLIND ) && !chance( 5 ) ) {
             r.tried = true;
-            if ( t.breed().can & IMMUNE || ( t.kind == DWARF && !chance( spell == BLIND ? 4 : 5 ) ) )
+            if ( t.closed() || ( t.kind == DWARF && !chance( spell == BLIND ? 4 : 5 ) ) )
                 return r;
             r.worked = true;
-            if ( t.kind == DWARF && spell == PARALYZED && !chance( 5 ) )
+            if ( t.kind == DWARF && spell == PARALYZE && !chance( 5 ) )
                 return r;
             r.cast = true;
-            clear( t );
-            t.spell = static_cast<uint8_t>( spell );
-            t.rounds = HOLDS;
-            t.roll = -1;
+            enchant( t, spell, HOLDS );
         }
         return r;
     }
@@ -491,7 +497,7 @@ namespace h1
             victims = 0;
             for ( int d = 0; d < 8; ++d ) {
                 const int c = strikeTo( u, d ), v = c < 0 ? -1 : unitAt( c );
-                if ( v >= 0 && _unit[v].side != u.side && std::find( victim, victim + victims, v ) == victim + victims )
+                if ( v >= 0 && v != who && ( v == at || _unit[v].side != u.side || u.spell == BERSERK ) && std::find( victim, victim + victims, v ) == victim + victims )
                     victim[victims++] = v;
             }
         }
@@ -509,6 +515,8 @@ namespace h1
         const int line = s.n;
         s.say( " " );
         Beat * const hit = s.add( Beat::HURT, who, at );
+        if ( hit )
+            hit->many = u.breed().fire;
         Blow all[8];
         bool worked = false, spells = true;
         int damage = 0, killed = 0, first = 0;
@@ -547,8 +555,11 @@ namespace h1
                 b->many = u.many;
         for ( int i = 0; i < victims; ++i )
             if ( const int k = ( first + i ) % victims; all[k].cast )
-                if ( Beat * const b = s.add( Beat::SPELL, victim[k] ) )
+                if ( Beat * const b = s.add( Beat::MAGIC ) ) {
                     b->many = _unit[victim[k]].spell;
+                    b->good = true;
+                    b->hit[b->n++] = { static_cast<int8_t>( victim[k] ), false, b->many };
+                }
         s.add( Beat::REST, who );
         return worked;
     }
@@ -564,7 +575,7 @@ namespace h1
         Unit & t = _unit[at];
         const int dir = strikeDir( u, t );
         const bool worked = swing( who, at, u.breed().can & REACHES ? behind( u, dir ) : -1, s );
-        if ( t.many > 0 && !worked && !( u.breed().can & NO_ANSWER ) && ( t.breed().can & ALWAYS || !t.answered ) && t.spell != PARALYZED ) {
+        if ( t.many > 0 && !worked && !( u.breed().can & NO_ANSWER ) && ( t.breed().can & ALWAYS || !t.answered ) && t.spell != PARALYZE ) {
             t.answered = true;
             int back = dir < ABOVE ? ( dir + 3 ) % 6 : ABOVE + BELOW - dir;
             if ( t.wide() )
@@ -572,7 +583,7 @@ namespace h1
             pause();
             swing( at, who, t.breed().can & REACHES ? behind( t, back ) : -1, s );
         }
-        if ( u.breed().can & TWICE && u.many > 0 && t.many > 0 && u.spell != PARALYZED ) {
+        if ( u.breed().can & TWICE && u.many > 0 && t.many > 0 && u.spell != PARALYZE ) {
             pause();
             swing( who, at, -1, s );
         }
@@ -597,8 +608,10 @@ namespace h1
             s.say( "%s %s %d Damage.  %d %s %s.", name, u.many == 1 ? "does" : "do", r.damage, r.killed, called( _unit[at], r.killed ), r.killed == 1 ? "perishes" : "perish" );
         else
             s.say( "%s %s %d Damage.", name, u.many == 1 ? "does" : "do", r.damage );
-        if ( Beat * const b = s.add( Beat::HURT, who, at ) )
+        if ( Beat * const b = s.add( Beat::HURT, who, at ) ) {
+            b->many = u.breed().fire;
             b->hit[b->n++] = { static_cast<int8_t>( at ), r.killed > 0, _unit[at].many };
+        }
         s.add( Beat::REST, who );
     }
 
@@ -609,7 +622,7 @@ namespace h1
             a.to = -1;
         Unit & u = _unit[who];
         if ( a.to >= 0 ) {
-            if ( Beat * const b = s.add( u.breed().can & FLIES ? Beat::FLY : Beat::WALK, who ) )
+            if ( Beat * const b = s.add( u.flies() ? Beat::FLY : Beat::WALK, who ) )
                 b->n = static_cast<uint8_t>( wayOf( who, a.to, b->path ) );
             u.cell = a.to;
         }
@@ -622,6 +635,10 @@ namespace h1
         }
         else if ( a.what == Action::FLEE )
             _fled = u.side;
+        if ( u.spell == BERSERK && u.many > 0 && ( a.what == Action::STRIKE || a.what == Action::SHOOT ) ) {
+            clear( u );
+            s.add( Beat::CALM, who );
+        }
         _last = u.side;
         const int morale = moraleOf( who );
         if ( a.what == Action::PASS || u.again || u.many <= 0 || winner() >= 0 || morale <= 0 || static_cast<int>( chance( 24 ) ) >= morale )
@@ -633,6 +650,389 @@ namespace h1
         s.say( "High morale enables the %s to attack again.", called( u, u.many ) );
         if ( Beat * const b = s.add( Beat::MORALE, who ) )
             b->good = true;
+    }
+
+    /* ---- magic ---- */
+    namespace
+    {
+        constexpr int damageOf( const int spell ) /* of each point of power */
+        {
+            return spell == LIGHTNING || spell == STORM || spell == METEORS ? 25 : spell == FIREBALL ? 10 : spell == ARMAGEDDON ? 50 : 0;
+        }
+        constexpr int RAISED = 50; /* hit points for each point of power */
+        constexpr int DWARF_HOLDS = 5, DWARF_HOLDS_AREA = 4; /* one of so many */
+    }
+    Battle::Aim Battle::aimOf( const int spell )
+    {
+        switch ( spell ) {
+        case BLESS:
+        case PROTECTION:
+        case HASTE:
+        case ANTI_MAGIC:
+        case RESURRECT:
+            return ON_MINE;
+        case SLOW:
+        case CURSE:
+        case BLIND:
+        case BERSERK:
+        case PARALYZE:
+        case LIGHTNING:
+        case TURN_UNDEAD:
+            return ON_ENEMY;
+        case FIREBALL:
+        case METEORS:
+            return ON_CELL;
+        case TELEPORT:
+            return ON_JUMP;
+        default:
+            return NO_AIM;
+        }
+    }
+    int Battle::powerOf( const int side ) const
+    {
+        return std::max( _army[side].hero ? _army[side].hero->skillOf( CASTS ) : 0, 1 );
+    }
+    int Battle::jumpTo( const int who, const int cell ) const
+    {
+        const Unit & u = _unit[who];
+        const uint64_t held = taken( who );
+        const int back = u.side ? cell + 1 : cell - 1;
+        if ( cell < 0 || cell >= FIELD || unitAt( cell ) >= 0 )
+            return -1;
+        return fits( u, cell, held ) ? cell : u.wide() && back >= 0 && back / COLS == cell / COLS && fits( u, back, held ) ? back : -1;
+    }
+    bool Battle::canCast( const int side, const Cast & c ) const
+    {
+        const Hero * const h = _army[side].hero;
+        if ( !h || !h->book || _cast[side] || c.spell >= SPELLS || !SPELL[c.spell].fight || !h->timesOf( c.spell ) || winner() >= 0 )
+            return false;
+        const Aim aim = aimOf( c.spell );
+        if ( aim == NO_AIM )
+            return true;
+        if ( aim == ON_CELL )
+            return c.to >= 0 && c.to < FIELD;
+        if ( c.at < 0 || c.at >= _units || _unit[c.at].many <= 0 || ( _unit[c.at].side == side ) != ( aim != ON_ENEMY ) )
+            return false;
+        if ( c.spell == TURN_UNDEAD )
+            return _unit[c.at].breed().can & DEAD;
+        return aim != ON_JUMP || ( c.to >= 0 && c.to < FIELD && fits( _unit[c.at], c.to, taken( c.at ) ) );
+    }
+    bool Battle::canAim( const int side, const Cast & c ) const
+    {
+        return canCast( side, c ) && ( c.at < 0 || !_unit[c.at].closed() );
+    }
+    bool Battle::resists( const Unit & u, const int spell )
+    {
+        if ( u.breed().can & IMMUNE || ( u.spell == ANTI_MAGIC && spell != ANTI_MAGIC ) )
+            return true;
+        if ( u.kind != DWARF )
+            return false;
+        if ( spell == FIREBALL || spell == STORM || spell == METEORS || spell == ARMAGEDDON )
+            return !chance( DWARF_HOLDS_AREA );
+        return ( spell == LIGHTNING || spell == SLOW || spell == CURSE || spell == BERSERK || spell == PARALYZE ) && !chance( DWARF_HOLDS );
+    }
+
+    bool Battle::cast( const int side, const Cast & c, Script & s )
+    {
+        if ( !canCast( side, c ) )
+            return false;
+        _army[side].hero->cast( c.spell );
+        _cast[side] = true;
+        const int power = powerOf( side ), damage = damageOf( c.spell ) * power;
+        const Aim aim = aimOf( c.spell );
+        const auto quiet = [&] { /* the bar is empty after a spell of which there is nothing to tell; not after the computer's */
+            if ( !computer( side ) )
+                s.say( "%s", "" );
+        };
+        const auto magic = [&]( const int who, const int then ) {
+            if ( Beat * const b = s.add( Beat::MAGIC ) ) {
+                b->many = c.spell;
+                b->hit[b->n++] = { static_cast<int8_t>( who ), false, static_cast<int16_t>( then ) };
+            }
+        };
+        if ( aim == ON_MINE || aim == ON_ENEMY ) {
+            Unit & u = _unit[c.at];
+            if ( resists( u, c.spell ) ) {
+                const bool told = c.spell == LIGHTNING || c.spell == SLOW || c.spell == CURSE || c.spell == TURN_UNDEAD || c.spell == BERSERK || c.spell == PARALYZE;
+                if ( told && ( u.breed().can & IMMUNE || u.kind == DWARF ) )
+                    s.say( "%s", u.kind == DWARF ? "The Dwarves' magic resistance canceled the spell!" : "Dragons are not affected by magic!" );
+                else
+                    quiet();
+                return true;
+            }
+            const int many = u.many;
+            if ( c.spell == LIGHTNING || c.spell == TURN_UNDEAD ) {
+                if ( c.spell == LIGHTNING )
+                    s.say( "The lightning bolt does %d damage to the %s.", damage, called( u, many ) );
+                else
+                    quiet();
+                magic( c.at, u.spell );
+                const int killed = hurt( u, c.spell == LIGHTNING ? damage : ( many - 1 ) * u.breed().health + u.top );
+                if ( Beat * const b = s.add( Beat::HURT, -1, c.at ) ) {
+                    b->many = c.spell == LIGHTNING ? RED_FIRE : PHYSICAL;
+                    b->hit[b->n++] = { c.at, killed > 0, u.many };
+                }
+            }
+            else if ( c.spell == RESURRECT ) { /* ghosts may be more than they were */
+                u.many = static_cast<int16_t>( std::min<int>( std::max( u.first, u.many ), u.many + RAISED * power / u.breed().health ) );
+                const int more = u.many - many;
+                s.say( "%d %s %s from the dead!", more, called( u, std::max( more, 1 ) ), more > 1 ? "rise" : "rises" );
+                magic( c.at, u.spell );
+                if ( Beat * const b = s.add( Beat::GROW, c.at ) )
+                    b->many = u.many;
+            }
+            else {
+                enchant( u, c.spell, power );
+                if ( c.spell == HASTE ) /* he may be the next one */
+                    _speed = FASTEST;
+                quiet();
+                magic( c.at, c.spell );
+            }
+            return true;
+        }
+        if ( aim == ON_JUMP ) {
+            quiet();
+            s.add( Beat::JUMP, c.at, c.to );
+            _unit[c.at].cell = c.to;
+            return true;
+        }
+        if ( !damage ) { /* dispel, cure: over all of them at once */
+            quiet();
+            Beat * const b = s.add( Beat::MAGIC );
+            if ( b )
+                b->many = c.spell;
+            for ( int i = 0; i < _units; ++i )
+                if ( Unit & u = _unit[i]; u.many > 0 && ( c.spell == DISPEL ? u.spell != NO_SPELL && u.spell != ANTI_MAGIC : u.side == side && harms( u.spell ) ) ) {
+                    clear( u );
+                    if ( b )
+                        b->hit[b->n++] = { static_cast<int8_t>( i ), false, NO_SPELL };
+                }
+            return true;
+        }
+        uint64_t cells = aim == ON_CELL ? bit( c.to ) : ~uint64_t( 0 );
+        for ( int d = 0; d < 6 && aim == ON_CELL; ++d )
+            if ( const int n = beside( c.to, d ); n >= 0 )
+                cells |= bit( n );
+        Beat hits;
+        hits.n = 0;
+        for ( int i = 0; i < _units; ++i )
+            if ( Unit & u = _unit[i]; u.many > 0 && cells & ( bit( u.cell ) | bit( u.front() ) ) && !resists( u, c.spell ) ) {
+                const int killed = hurt( u, damage );
+                hits.hit[hits.n++] = { static_cast<int8_t>( i ), killed > 0, u.many };
+            }
+        if ( hits.n )
+            s.say( "The %s does %d damage.", c.spell == FIREBALL ? "fireball" : c.spell == METEORS ? "meteor shower" : c.spell == STORM ? "elemental storm" : "armaggedon", damage );
+        else
+            quiet();
+        if ( Beat * const b = s.add( Beat::AREA, -1, c.to ) )
+            b->many = c.spell;
+        if ( hits.n )
+            if ( Beat * const b = s.add( Beat::HURT ) ) {
+                b->many = c.spell == STORM ? ELECTRIC : c.spell == METEORS ? PHYSICAL : RED_FIRE;
+                b->n = hits.n;
+                std::copy( hits.hit, hits.hit + hits.n, b->hit );
+            }
+        return true;
+    }
+
+    /* ---- what the computer casts: the spell that is worth the most, and of two the one learnt first ---- */
+    int Battle::inOrder( const int side, uint8_t to[MOST_UNITS] ) const
+    {
+        int n = 0;
+        for ( int c = 0; c < FIELD; ++c )
+            for ( int i = 0; i < _units; ++i )
+                if ( const Unit & u = _unit[i]; u.side == side && u.many > 0 && std::min<int>( u.cell, u.front() ) == c )
+                    to[n++] = static_cast<uint8_t>( i );
+        return n;
+    }
+    /* the original counts in floats and cuts each product */
+    int32_t Battle::effectWorth( const Unit & u, const int spell ) const
+    {
+        if ( u.closed() )
+            return 0;
+        const double all = static_cast<double>( u.many ) * worthOf( u.kind );
+        const auto part = [all]( const float w, const double times = 1 ) { return static_cast<int32_t>( all * static_cast<double>( w ) * times ); };
+        const int speed = u.spell == BLIND ? 0 : u.speed();
+        const bool shooter = u.breed().shots;
+        int32_t v = 0;
+        switch ( spell ) {
+        case SLOW:
+            v = shooter ? 0 : part( -.11f, u.flies() ? 3 : speed - 1 );
+            break;
+        case HASTE:
+            v = u.flies() || shooter || speed > 2 ? 0 : part( .33f, speed < 2 ? 1 : .5 );
+            break;
+        case BLIND:
+        case BERSERK:
+            v = part( -.6f );
+            break;
+        case PARALYZE:
+            v = part( -.7f );
+            break;
+        case CURSE:
+            v = part( -.18f );
+            break;
+        case BLESS:
+            v = part( .18f );
+            break;
+        case PROTECTION:
+            v = part( .24f );
+            break;
+        case ANTI_MAGIC:
+            v = part( .15f );
+            break;
+        default:
+            break;
+        }
+        return v < 0 && u.kind == DWARF ? static_cast<int32_t>( v * .75 ) : v;
+    }
+    int32_t Battle::damageWorth( const int side, const int spell, const uint8_t * const hit, const int hits, const int damage ) const
+    {
+        constexpr int32_t THE_END = 100000000;
+        int64_t partly[2] = {}, whole[2] = {};
+        int gone[2] = {}, all[2] = {};
+        for ( int i = 0; i < _units; ++i )
+            ++all[_unit[i].side];
+        for ( int i = 0; i < hits; ++i ) {
+            const Unit & u = _unit[hit[i]];
+            if ( u.closed() )
+                continue;
+            const int d = u.kind == DWARF ? damage * 3 / 4 : damage, health = u.breed().health, wound = health - u.top;
+            int kills = d / health, rest = d % health;
+            if ( rest + wound >= health ) {
+                ++kills;
+                rest -= u.top;
+            }
+            if ( u.many <= kills ) {
+                kills = u.many;
+                rest = 0;
+                ++gone[u.side];
+            }
+            const int value = worthOf( u.kind );
+            partly[u.side] += static_cast<int64_t>( ( static_cast<double>( kills ) * health + rest * .75 ) * value / health );
+            whole[u.side] += static_cast<int64_t>( kills ) * value;
+        }
+        const int foe = 1 - side;
+        if ( gone[0] < all[0] && gone[1] < all[1] )
+            return static_cast<int32_t>( partly[foe] - partly[side] );
+        return whole[side] > 0 ? static_cast<int32_t>( whole[foe] - whole[side] ) : THE_END - ( spell == LIGHTNING ? 350 : spell == FIREBALL ? 500 : spell == METEORS ? 700 : spell == STORM ? 1700 : 2000 );
+    }
+    Cast Battle::wish( const int side ) const
+    {
+        const Hero * const h = _army[side].hero;
+        Cast best;
+        int32_t most = 0;
+        if ( !h || !h->book || _cast[side] )
+            return best;
+        const auto take = [&]( const int32_t v, const int spell, const int at, const int to ) {
+            if ( v <= most )
+                return;
+            most = v;
+            best = { static_cast<uint8_t>( spell ), static_cast<int8_t>( at ), static_cast<int8_t>( to ) };
+        };
+        const int power = powerOf( side ), shift = power < 3 ? 3 - power : 0, foe = 1 - side;
+        uint8_t who[2][MOST_UNITS];
+        const int n[2] = { inOrder( 0, who[0] ), inOrder( 1, who[1] ) };
+        for ( int p = 0; p < h->spells; ++p ) {
+            const int spell = h->page[p].spell, damage = damageOf( spell ) * power;
+            const Aim aim = aimOf( spell );
+            if ( !SPELL[spell].fight || aim == ON_JUMP )
+                continue;
+            if ( spell == DISPEL || spell == CURE ) {
+                int32_t v = 0;
+                for ( int i = 0; i < _units; ++i )
+                    if ( const Unit & u = _unit[i]; u.many > 0 && u.spell != NO_SPELL && ( spell == DISPEL || ( u.side == side && harms( u.spell ) ) ) )
+                        v += u.side == side ? -effectWorth( u, u.spell ) : effectWorth( u, u.spell );
+                take( v, spell, -1, -1 );
+            }
+            else if ( aim == NO_AIM ) {
+                uint8_t all[MOST_UNITS];
+                int k = 0;
+                for ( int i = 0; i < _units; ++i )
+                    if ( _unit[i].many > 0 )
+                        all[k++] = static_cast<uint8_t>( i );
+                take( damageWorth( side, spell, all, k, damage ), spell, -1, -1 );
+            }
+            else if ( aim == ON_CELL ) /* whom it would hit in the middle he does not count */
+                for ( int c = 0; c < FIELD; ++c ) {
+                    uint8_t hit[MOST_UNITS];
+                    int k = 0;
+                    for ( int d = 0; d < 6; ++d )
+                        if ( const int i = unitAt( beside( c, d ) ); i >= 0 && std::find( hit, hit + k, i ) == hit + k )
+                            hit[k++] = static_cast<uint8_t>( i );
+                    take( damageWorth( side, spell, hit, k, damage ), spell, -1, c );
+                }
+            else if ( spell != ANTI_MAGIC || _army[foe].hero )
+                for ( int k = 0, on = aim == ON_MINE ? side : foe; k < n[on]; ++k ) {
+                    const int i = who[on][k];
+                    const Unit & u = _unit[i];
+                    int32_t v = 0;
+                    if ( spell == LIGHTNING )
+                        v = damageWorth( side, spell, &who[on][k], 1, damage );
+                    else if ( spell == TURN_UNDEAD )
+                        v = u.breed().can & DEAD && u.spell != ANTI_MAGIC ? worth( i ) : 0;
+                    else if ( spell == RESURRECT )
+                        v = u.closed() ? 0 : std::max( std::min( RAISED * power / u.breed().health, u.first - u.many ), 0 ) * worthOf( u.kind );
+                    else {
+                        const int32_t then = effectWorth( u, spell ) >> shift, now = effectWorth( u, u.spell );
+                        v = aim == ON_MINE ? then - now : now - then;
+                    }
+                    take( v, spell, i, -1 );
+                }
+        }
+        return best;
+    }
+
+    /* ---- berserk: he strikes whoever stands beside him, or goes a step somewhere ---- */
+    bool Battle::rages( const int who, const bool commanded, Action & a )
+    {
+        const Unit & u = _unit[who];
+        a = {};
+        if ( u.spell != BERSERK )
+            return false;
+        int cell[2 * FIELD], n = 0;
+        for ( const int c : { static_cast<int>( u.cell ), u.front() } ) /* a cell counts once, one who has two of them twice */
+            for ( int d = 0; d < 6; ++d )
+                if ( const int b = beside( c, d ), i = unitAt( b ); i >= 0 && i != who && std::find( cell, cell + n, b ) == cell + n )
+                    cell[n++] = b;
+        if ( n ) {
+            a = { Action::STRIKE, -1, static_cast<int8_t>( unitAt( cell[chance( n )] ) ) };
+            return true;
+        }
+        if ( u.flies() ) {
+            for ( int c = 0; c < FIELD; ++c )
+                if ( const int i = unitAt( c ); i >= 0 && i != who && landing( who, i ) >= 0 )
+                    cell[n++] = c;
+            if ( n ) {
+                const int at = unitAt( cell[chance( n )] );
+                a = { Action::STRIKE, static_cast<int8_t>( landing( who, at ) ), static_cast<int8_t>( at ) };
+            }
+            return true;
+        }
+        const uint64_t r = reach( who );
+        for ( int d = 0; d < 6; ++d )
+            if ( const int c = beside( u.cell, d ); !commanded || ( c >= 0 && r & bit( c ) ) )
+                cell[n++] = c;
+        const int to = n ? cell[chance( n )] : -1;
+        if ( to < 0 || !( r & bit( to ) ) )
+            return false;
+        a = { Action::MOVE, static_cast<int8_t>( to ), -1 };
+        return true;
+    }
+    void Battle::play( const int who, Script & s )
+    {
+        Action a;
+        const int side = _unit[who].side;
+        if ( !rages( who, false, a ) ) {
+            a = {};
+            const Cast c = wish( side );
+            const bool done = c.spell != NO_SPELL && cast( side, c, s );
+            if ( done && ( winner() >= 0 || _unit[who].many <= 0 ) )
+                a = {};
+            else if ( !done || !rages( who, false, a ) )
+                a = choose( who );
+        }
+        act( who, a, s );
     }
 
     /* ---- the computer ---- */
@@ -672,7 +1072,7 @@ namespace h1
     }
     int Battle::along( const int who, int goal, const Search & s ) const
     {
-        while ( s.dist[goal] > _unit[who].breed().speed )
+        while ( s.dist[goal] > _unit[who].speed() )
             goal = s.from[goal];
         return goal;
     }
@@ -708,8 +1108,8 @@ namespace h1
             a = { Action::STRIKE, -1, static_cast<int8_t>( at ) };
             if ( touch( who, at ) )
                 return true;
-            const int to = u.breed().can & FLIES ? landing( who, at ) : besideAt( who, at, s );
-            if ( to < 0 || ( !( u.breed().can & FLIES ) && s.dist[to] > u.breed().speed ) )
+            const int to = u.flies() ? landing( who, at ) : besideAt( who, at, s );
+            if ( to < 0 || ( !u.flies() && s.dist[to] > u.speed() ) )
                 continue;
             a.to = static_cast<int8_t>( to );
             return true;
@@ -730,7 +1130,7 @@ namespace h1
             const int to = besideAt( who, at, s );
             if ( to < 0 )
                 return a;
-            if ( s.dist[to] > _unit[who].breed().speed )
+            if ( s.dist[to] > _unit[who].speed() )
                 return { Action::MOVE, static_cast<int8_t>( along( who, to, s ) ), -1 };
             return { Action::STRIKE, static_cast<int8_t>( to ), static_cast<int8_t>( at ) };
         }
@@ -790,13 +1190,13 @@ namespace h1
                     own.who[own.n++] = static_cast<int8_t>( i );
                 continue;
             }
-            Few & f = t.shots > 0 ? shooters : t.breed().can & FLIES ? flyers : others;
+            Few & f = t.shots > 0 ? shooters : t.flies() ? flyers : others;
             f.who[f.n++] = static_cast<int8_t>( i );
             if ( touch( who, i ) )
                 near.who[near.n++] = static_cast<int8_t>( i );
         }
         sort( near, ghost );
-        const bool flies = u.breed().can & FLIES;
+        const bool flies = u.flies();
         if ( near.n && !flies )
             return { Action::STRIKE, -1, near.who[0] };
         if ( u.shots > 0 ) {

@@ -24,7 +24,6 @@ namespace h1
         constexpr int ROW1 = 101, ROW2 = 200, CELL_W = 82, CELL_H = 93, FACE_X = 49, FACE_W = 101, STATES_X = 508, SKILL_X = 156, SKILL_STEP = 88; /* the hero's screen */
         constexpr int BAG_X = 51, BAG_Y = 308, BAG_STEP = 79, RELIC_W = 64, BAR_Y = 456;
         constexpr int MEET_X = 96, MEET_Y = 16, MEET_W = 448, MEET_H = 448, SLOT = 32, SLOT_STEP = 35; /* the meeting */
-        constexpr int BOOK_X = 146, BOOK_Y = 145, PAGE_W = 164, PAGE_H = 194, CHARM_H = 65, CORNER = 36, ON_PAGES = 4;
         constexpr int TROOP_X = 119, TROOP_Y = 20;
         constexpr int FIZBIN = 12, THE_BOOK = 37;
         constexpr uint8_t PICKED = 236;
@@ -191,17 +190,18 @@ namespace h1
         if ( _under && _screen )
             memcpy( _screen, _under, W * H );
         heroClose();
-        for ( Icn * const i : { &_swap, &_small, &_smallRelics, &_faces[0], &_faces[1], &_pages, &_charms, &_sheet, &_body } )
+        for ( Icn * const i : { &_swap, &_small, &_smallRelics, &_faces[0], &_faces[1], &_sheet, &_body } )
             i->drop();
         _font.drop();
         _little.drop();
         _message.close();
         _divide.close();
+        _book.close();
         bigFree( _under );
         bigFree( _table );
         _under = _table = nullptr;
         _agg = nullptr;
-        _meets = _bookOpen = _troopOpen = _held = false;
+        _meets = _troopOpen = _held = false;
         _pressed = _hot = NONE;
         _relicSide = _relic = -1;
         _then = 0;
@@ -213,10 +213,10 @@ namespace h1
         const auto small = []( const int side, const int x, const int y ) { return room( MEET_X + x + side, MEET_Y + y, SLOT, SLOT ); };
         if ( i == YES || i == NO )
             return _message.isOpen() && i <= _message.buttonLast() ? _message.buttonBox( i ) : Box{};
+        if ( i >= BOOKS && i < BOOKS + Book::ITEMS )
+            return _book.boxOf( i - BOOKS );
         if ( i == EXIT_TROOP || i == DISMISS_TROOP )
             return _troop.buttonBox( TROOP_X, TROOP_Y, i - EXIT_TROOP );
-        if ( i >= CHARMS && i < CHARMS + ON_PAGES )
-            return room( BOOK_X + ( i - CHARMS ) / 2 * PAGE_W + 8, BOOK_Y + 8 + ( i - CHARMS ) % 2 * CHARM_H, PAGE_W - 16, CHARM_H );
         if ( i >= SKILLS && i < SKILLS + 4 )
             return room( SKILL_X + ( i - SKILLS ) * SKILL_STEP, ROW1, CELL_W, CELL_H );
         if ( i >= ARMY && i < ARMY + STACKS )
@@ -235,16 +235,6 @@ namespace h1
         case OKAY:
         case CANCEL:
             return _divide.boxOf( i - MORE );
-        case EXIT_BOOK:
-            return room( 416, 317, 30, 63 );
-        case FIGHTS:
-            return room( 336, 312, 28, 58 );
-        case TRAVELS_:
-            return room( 364, 298, 31, 61 );
-        case BEFORE:
-            return room( BOOK_X, BOOK_Y, CORNER, CORNER );
-        case NEXT:
-            return room( BOOK_X + 2 * PAGE_W - CORNER, BOOK_Y, CORNER, CORNER );
         case EXIT_HERO:
             return room( 602, 318, 28, 121 );
         case DISMISS_HERO:
@@ -270,8 +260,8 @@ namespace h1
             from = MORE, to = CANCEL + 1;
         else if ( _troopOpen )
             from = EXIT_TROOP, to = DISMISS_TROOP + 1;
-        else if ( _bookOpen )
-            from = EXIT_BOOK, to = CHARMS + ON_PAGES;
+        else if ( _book.isOpen() )
+            from = BOOKS, to = BOOKS + Book::ITEMS;
         else if ( _view >= 0 )
             from = EXIT_HERO, to = BAGS + BAG;
         else
@@ -306,8 +296,8 @@ namespace h1
             drawHero( c );
         else
             drawMeeting( c );
-        if ( _bookOpen )
-            drawBook( c );
+        if ( _book.isOpen() )
+            _book.draw( c, _little );
         if ( _troopOpen )
             _troop.draw( c, _sheet, _body, _font, TROOP_X, TROOP_Y, _tick, _hot == EXIT_TROOP ? Troop::EXIT : _hot == DISMISS_TROOP ? Troop::DISMISS : -1 );
         if ( _divide.isOpen() )
@@ -419,25 +409,6 @@ namespace h1
         const Box b = boxOf( EXIT_MEETING );
         h1::draw( c, _swap.frame( _hot == EXIT_MEETING ), b.x0, b.y0 );
     }
-    void Papers::drawBook( const Canvas & c ) const
-    {
-        const Hero & h = of( 0 );
-        drawMirror( c, _pages.frame( 0 ), BOOK_X + PAGE_W - 1, BOOK_Y );
-        h1::draw( c, _pages.frame( 0 ), BOOK_X + PAGE_W, BOOK_Y );
-        int all[SPELLS];
-        const int n = charms( all );
-        for ( int i = 0; i < ON_PAGES && _page * ON_PAGES + i < n; ++i ) {
-            const Charm & k = SPELL[all[_page * ON_PAGES + i]];
-            const Box b = boxOf( CHARMS + i );
-            char s[40];
-            h1::draw( c, _charms.frame( k.icon ), b.x0 - 8 + ( PAGE_W - 44 ) / 2, b.y0 );
-            snprintf( s, sizeof s, "%s[%d]", k.name, h.skillOf( 3 ) );
-            _little.middle( c, b.x0 - 8 + PAGE_W / 2, b.y0 + 44 + SMALL, s );
-        }
-        h1::draw( c, _pages.frame( 4 ), 336, 312 );
-        h1::draw( c, _pages.frame( 3 ), 364, 298 );
-        h1::draw( c, _pages.frame( 5 ), 416, 317 );
-    }
     /* ---- what is said ---- */
     void Papers::tell( const Tale & t, const int then )
     {
@@ -525,15 +496,6 @@ namespace h1
                        "Bad luck sometimes falls on your armies in combat, causing their attacks to only do half damage." ),
                l.n ? l.text : "\nnone" );
     }
-    int Papers::charms( int to[SPELLS] ) const
-    {
-        int n = 0;
-        for ( int i = 0; i < SPELLS; ++i )
-            if ( of( 0 ).spells >> i & 1 && SPELL[i].fight == _fight )
-                to[n++] = i;
-        return n;
-    }
-
     /* the bar under the hero's screen: what a click does */
     void Papers::hint( const int x, const int y )
     {
@@ -543,8 +505,8 @@ namespace h1
         const int i = at( x, y ), slot = i - ARMY, relic = i - BAGS - h.book;
         char s[sizeof _hint];
         const auto say = [&s]( const char * const fmt, const auto... what ) { snprintf( s, sizeof s, fmt, what... ); };
-        if ( _bookOpen )
-            say( "%s", i == BEFORE ? "View previous page" : i == NEXT ? "View next page" : i == EXIT_BOOK ? "Close Spellbook" : i == TRAVELS_ ? "View adventure spells" : i == FIGHTS ? "View combat spells" : "View Spells" );
+        if ( _book.isOpen() )
+            say( "%s", _book.hint( i - BOOKS ) );
         else if ( i == OF_MORALE )
             say( "View %s Morale Info", spirit( moraleOf( h ), "Good", "Neutral", "Bad" ) );
         else if ( i == OF_LUCK )
@@ -663,11 +625,8 @@ namespace h1
         }
         _side = _slot = -1;
         if ( !meets ) {
-            if ( book && _pages.load( *_agg, "book.icn" ) && _charms.load( *_agg, "spells.icn" ) ) {
-                _bookOpen = true;
-                _fight = false; /* those of the journey first */
-                _page = 0;
-            }
+            if ( book )
+                _book.open( *_agg, h, Book::BOTH );
             else if ( there && !book )
                 tell( t );
             all();
@@ -707,21 +666,19 @@ namespace h1
             slot( ( i - ARMIES ) / STACKS, ( i - ARMIES ) % STACKS, right, shift );
         else if ( i >= BOTH_BAGS && i < ITEMS )
             relic( ( i - BOTH_BAGS ) / BAG, ( i - BOTH_BAGS ) % BAG, right );
-        else if ( i >= CHARMS && i < CHARMS + ON_PAGES ) {
-            int all[SPELLS];
-            const int n = charms( all ), k = _page * ON_PAGES + i - CHARMS;
-            if ( k < n ) {
-                t.say( false, "%s", SPELL[all[k]].about );
-                t.show( Tale::SPELL, all[k] );
-            }
+        else if ( const int spell = i >= BOOKS && _book.isOpen() && !_message.isOpen() ? _book.spellOf( i - BOOKS ) : Book::NONE; spell != Book::NONE ) {
+            t.say( false, "%s", SPELL[spell].about );
+            t.show( Tale::SPELL, spell );
         }
         else if ( i >= SKILLS && i < SKILLS + 4 ) {
             static const char * const ABOUT[4] = { "Your attack skill is a bonus added to each creature's attack skill.", "Your defense skill is a bonus added to each creature's defense skill.",
                                                    "Your spell power determines the length or power of a spell.", "Your Knowledge is the number of each spell you are able to memorize." };
             t.say( false, "%s\n\n%s", SKILL[i - SKILLS], ABOUT[i - SKILLS] );
         }
-        else if ( right && _bookOpen && !_message.isOpen() && ( i == BEFORE || i == NEXT || i == FIGHTS || i == TRAVELS_ ) )
-            t.say( false, "%s", i == BEFORE ? "View previous page" : i == NEXT ? "View next page" : i == TRAVELS_ ? "View adventure spells" : "View combat spells" );
+        else if ( right && i >= BOOKS && i < BOOKS + Book::ITEMS ) {
+            if ( const char * const name = Book::nameOf( i - BOOKS ) )
+                t.say( false, "%s", name );
+        }
         else if ( i == OF_MORALE )
             moraleTale( t );
         else if ( i == OF_LUCK )
@@ -778,24 +735,15 @@ namespace h1
                 _side = _slot = -1;
                 all();
                 break;
-            case FIGHTS:
-            case TRAVELS_:
-                _fight = i == FIGHTS;
-                _page = 0;
+            case BOOKS + Book::FIGHTS:
+            case BOOKS + Book::TRAVELS_:
+            case BOOKS + Book::BEFORE:
+            case BOOKS + Book::NEXT:
+                _book.turn( i - BOOKS );
                 all();
                 break;
-            case BEFORE:
-            case NEXT: {
-                int k[SPELLS];
-                const int last = std::max( charms( k ) - 1, 0 ) / ON_PAGES;
-                _page = std::clamp( _page + ( i == NEXT ? 1 : -1 ), 0, last );
-                all();
-                break;
-            }
-            case EXIT_BOOK:
-                _bookOpen = false;
-                _pages.drop();
-                _charms.drop();
+            case BOOKS + Book::EXIT:
+                _book.close();
                 all();
                 break;
             case FACES:
@@ -831,7 +779,7 @@ namespace h1
         _hot = i;
         _message.pressed = i == YES || i == NO ? i : -1;
         for ( const int k : { was, i } )
-            if ( k >= 0 && ( k < CHARMS || k == EXIT_HERO || k == DISMISS_HERO || k == EXIT_MEETING ) )
+            if ( k >= 0 && ( k < BOOKS || k == EXIT_HERO || k == DISMISS_HERO || k == EXIT_MEETING ) )
                 part( boxOf( k ) );
     }
     bool Papers::mouse( const int x, const int y, const bool click, const bool held, const bool ask, const bool asks, const bool shift )
@@ -879,8 +827,8 @@ namespace h1
         }
         else if ( _troopOpen )
             i = k == ENTER || k == ESC || k == ' ' ? EXIT_TROOP : NONE;
-        else if ( _bookOpen )
-            i = k == ESC || k == ENTER ? EXIT_BOOK : k == EARLIER ? BEFORE : k == LATER ? NEXT : NONE;
+        else if ( _book.isOpen() )
+            i = k == ESC || k == ENTER ? BOOKS + Book::EXIT : k == EARLIER ? BOOKS + Book::BEFORE : k == LATER ? BOOKS + Book::NEXT : NONE;
         else if ( k == ESC || k == ENTER || ( k == ' ' && _view < 0 ) )
             i = _view >= 0 ? EXIT_HERO : EXIT_MEETING;
         return i == NONE || act( i, false, false );

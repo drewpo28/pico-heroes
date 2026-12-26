@@ -883,4 +883,20 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   first hero and their meeting, the proclamation of the second week. NOT hw-tested: the other sides' streets, the well, the thieves' guild, the spell book, garrisons fought, the other boards.
 - SRAM of HoMM1's image: 87.0 % on OL, 87.1 on M2, 90.5 on M1 and DV, 92.8 on Z0.
 
-Next: magic, sieges, ships, the computer's players, campaigns, sound, saved games.
+### Stage 8: magic
+
+- The book holds each spell so many times as the hero's knowledge is when he learns it; the guild of a town of his fills it up again, and what he has cast is gone from it.
+- In a battle, one spell a round for each hero (`battle.cpp`, `arena.cpp`): a click on the tent, then "Cast Spell", or `C`; the book, a click on whom it is for with the spell's own pointer, the right button or
+  Esc: not now. The original's pictures: the bolt, the storm over the whole field, the meteors, and Armageddon, for which green and blue go out of the palette and come back. A unit gone berserk
+  goes for whoever is nearest, a blind or paralyzed one waits. The computer's heroes cast too. A spell can kill both sides: then the hero and whom he fought are both gone.
+- On the map (`magic.cpp`, class `Sorcery`): the button with the flag opens the options, `C` the book, `M` the world. The six views of the world, 6 points a cell, with the original's small pictures; Town Gate, Dimension Door
+  (it asks for a cell, the map lives on meanwhile), Identify Hero. Those two that jump, and what a tired hero may not, as in OpenHeroes1.
+- Simplified so far: Summon Boat always fails, for there are no ships; Identify Hero is remembered for the day, but there is no window yet that shows more for it; the puzzle and digging are dark in the options.
+- Checks: `h1map MAP -magic [TURNS] [SEED] [SHOTS]`, the options, the book, the views and the door at random, with the mouse and the keys: 100 turns on each of the 30 maps and 1500 on 8 of them; `-rules 20000`, where every spell
+  of a battle is cast and 19 battles leave nobody; `-arena`; the checks of the earlier stages again: 0 wrong. Also with the address and undefined sanitizers, on every fourth map.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26 (the hero's spells, armies and movement were written into the memory by the probe): the options, the book on the map (50 ms), the view of the world (90 ms), View All,
+  Dimension Door, Town Gate; in two battles the book, Lightning Bolt, Storm, Armageddon with its colours. A step of a battle takes 0.1 to 0.2 ms, the worst 71. NOT hw-tested: the other spells, a computer's hero who casts, the
+  other boards.
+- SRAM of HoMM1's image: 88.0 % on OL and M2, 91.5 on M1 and DV, 93.7 on Z0.
+
+Next: sieges, ships, the computer's players, campaigns, sound, saved games.

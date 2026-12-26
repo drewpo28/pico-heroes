@@ -24,11 +24,10 @@ namespace h1
     namespace
     {
         constexpr int CYCLOPS = 11, PHOENIX = 17, HYDRA = 22, DRAGON = 23;
-        constexpr int GLOW = 228, HARM = 224, GLOWS = 4, GLOW_MS = 160;
+        constexpr int GLOW = 228, HARM = 224, HELP = 247, GLOWS = 4, GLOW_MS = 160;
         constexpr int SWING_MS = 125, SHOT_MS = 83, HIT_MS = 83, WINCE_MS = 450, BIRD_MS = 189, LUCK_MS = 200, WALK_MS = 83, HOLD_MS = 100;
         constexpr int WALK_X = 160, WALK_Y = 215, FLY = 180, MISSILE = 2500; /* points in a second */
         constexpr int ROOT = 13; /* a walk's pictures go so far each */
-        constexpr int BLIND_ICON = 7, PARALYZED_ICON = 18;
         constexpr int SPLIT = 10; /* from this picture of .std on: shadows */
         constexpr Box AUTO_BUTTON = { 0, Arena::BAR, 48, Arena::H }, SKIP_BUTTON = { 592, Arena::BAR, 640, Arena::H };
         constexpr int INFO_X = 42, INFO_Y = 58;
@@ -71,7 +70,46 @@ namespace h1
         {
             return feetX( cell ) + ( u.wide() ? ( u.side ? -95 : 75 ) : ( u.side ? -39 : 8 ) );
         }
-        /* a picture as it lies in the archive: two bytes, its width and height, the points */
+        /* what is seen of a spell: which pictures, how often, and does he bend from the second time on */
+        const char * const SPIRIT[] = { "magic01", "magic02", "magic03", "magic04", "magic06", "magic07", "magic08", "elecfire", "fireball", "meteor", "storm" };
+        struct Looks
+        {
+            uint8_t which, times;
+            bool bends;
+        };
+        constexpr Looks looksOf( const int spell )
+        {
+            switch ( spell ) {
+            case SLOW:
+            case BLIND:
+            case HASTE:
+                return { 1, 2, false };
+            case PARALYZE:
+                return { 2, 2, true };
+            case TELEPORT:
+                return { 3, 1, false };
+            case CURSE:
+                return { 4, 2, true };
+            case BLESS:
+                return { 5, 2, false };
+            case ANTI_MAGIC:
+                return { 5, 1, false };
+            case TURN_UNDEAD:
+                return { 6, 1, false };
+            case LIGHTNING:
+                return { 7, 1, false };
+            case FIREBALL:
+                return { 8, 1, false };
+            case METEORS:
+                return { 9, 1, false };
+            case STORM:
+                return { 10, 5, false };
+            default:
+                return { 0, 2, spell == BERSERK };
+            }
+        }
+        constexpr int RAIN = 64, RAIN_COLS = 10, RAIN_ROWS = 7;
+        const char * const HITS[5] = { "physical.icn", "redfire.icn", "bluefire.icn", "electric.icn", "cloud.icn" };
     }
 
     /* more trees than mountains around */
@@ -113,13 +151,12 @@ namespace h1
             return false;
         }
         bool ok = darkMake( a, _dark ) && _font.load( a, "font.icn" ) && _little.load( a, "smalfont.icn" ) && _bar.load( a, "textbar.icn" ) && _tent.load( a, "tent.icn" ) && _spells.load( a, "spells.icn" );
-        static const char * const HITS[5] = { "physical.icn", "redfire.icn", "bluefire.icn", "electric.icn", "cloud.icn" };
         uint32_t fires = 0;
         for ( int i = 0; i < b.units(); ++i )
             fires |= 1u << b.unit( i ).breed().fire;
         for ( int i = 0; i < 5; ++i )
             ok = ok && ( !( fires >> i & 1 ) || _hits[i].load( a, HITS[i] ) );
-        ok = ok && _magic[0].load( a, "magic02.icn" ) && _magic[1].load( a, "magic03.icn" ) && _birds[0].load( a, "moraleb.icn" ) && _birds[1].load( a, "moraleg.icn" ) && _lucks[0].load( a, "cloudluk.icn" )
+        ok = ok && _birds[0].load( a, "moraleb.icn" ) && _birds[1].load( a, "moraleg.icn" ) && _lucks[0].load( a, "cloudluk.icn" )
              && _lucks[1].load( a, "rainbluk.icn" );
         int banks = 0;
         for ( int i = 0; i < b.units() && ok; ++i ) {
@@ -198,9 +235,11 @@ namespace h1
             for ( Icn & i : b.icn )
                 i.drop();
         }
-        for ( Icn * const i : { &_bar, &_tent, &_things, &_spells, &_magic[0], &_magic[1], &_birds[0], &_birds[1], &_lucks[0], &_lucks[1] } )
+        for ( Icn * const i : { &_bar, &_tent, &_things, &_spells, &_birds[0], &_birds[1], &_lucks[0], &_lucks[1] } )
             i->drop();
         for ( Icn & i : _hits )
+            i.drop();
+        for ( Icn & i : _magic )
             i.drop();
         _font.drop();
         _little.drop();
@@ -214,7 +253,10 @@ namespace h1
         _battle = nullptr;
         _acting = _glow = _barPressed = -1;
         _beat = _obstacles = _dirts = _tick = 0;
-        _playing = _over = _waiting = _begun = automatic = false;
+        _playing = _over = _waiting = _begun = _bare = _again = automatic = false;
+        _rain = _rainWas = -1;
+        _drain = 0;
+        _aim = {};
         _hold = 0;
         _text[0] = 0;
     }
@@ -239,7 +281,8 @@ namespace h1
         l.over = -1;
         l.shade = static_cast<int8_t>( u.kind == HYDRA ? 9 : reaching( u.kind ) ? 16 : SPLIT );
         l.mirror = left;
-        l.there = l.tag = _many[who] > 0;
+        l.there = _many[who] > 0;
+        l.tag = l.there && !_bare;
         l.row = static_cast<uint8_t>( cell / COLS );
         l.cell = static_cast<uint8_t>( cell );
         l.spell = _spell[who];
@@ -274,7 +317,7 @@ namespace h1
         if ( l.tag ) {
             const int x = tagX( _battle->unit( who ), l.cell ), y = feetY( l.cell );
             b = around( b, { x - 6, y - 12, x + 26, y + 2 } );
-            if ( l.spell )
+            if ( l.spell != NO_SPELL )
                 b = around( b, { x - 48, y - 45, x + 68, y } );
         }
         return b;
@@ -307,8 +350,8 @@ namespace h1
         snprintf( n, sizeof n, "%d", l.many );
         at( c, _bar.frame( 5 ), x, y );
         _little.middle( c, x + 10, y + 8, n );
-        if ( l.spell ) {
-            const Frame f = _spells.frame( l.spell == BLIND ? BLIND_ICON : PARALYZED_ICON );
+        if ( l.spell != NO_SPELL ) {
+            const Frame f = _spells.frame( SPELL[l.spell].icon );
             at( c, f, u.side ? x + 21 : x - f.w - 1, feetY( l.cell ) - f.h - 1 );
         }
     }
@@ -378,6 +421,11 @@ namespace h1
                 const Frame f = t.icn->frame( t.frame );
                 t.mirror ? drawMirror( c, f, t.x + f.w - 1 + f.x, t.y - f.y ) : at( c, f, t.x, t.y );
             }
+        if ( _rain >= 0 && _rain < _magic[looksOf( STORM ).which].count() ) {
+            const Frame f = _magic[looksOf( STORM ).which].frame( _rain );
+            for ( int i = 0; i < RAIN_COLS * RAIN_ROWS; ++i )
+                h1::draw( c, f, i % RAIN_COLS * RAIN, i / RAIN_COLS * RAIN );
+        }
         if ( _pane )
             paneDraw( c );
     }
@@ -432,6 +480,9 @@ namespace h1
             touch( boxOf( a ) );
             w = a;
         }
+        if ( _rain != _rainWas )
+            touch( { 0, 0, W, RAIN * RAIN_ROWS } );
+        _rainWas = _rain;
         for ( int i = 0; i < _dirts; ++i )
             part( _dirt[i] );
         _dirts = 0;
@@ -442,6 +493,7 @@ namespace h1
         for ( int i = 0; i < _battle->units(); ++i )
             _was[i] = _look[i];
         memcpy( _thingWas, _thing, sizeof _thing );
+        _rainWas = _rain;
         part( { 0, 0, W, BAR } );
         bar();
     }
@@ -483,7 +535,7 @@ namespace h1
         else if ( a.what == Action::STRIKE )
             hint( "Attack %s", whom );
         else if ( a.what == Action::MOVE )
-            hint( "%s %s here.", u.breed().can & FLIES ? "Fly" : "Move", u.breed().name );
+            hint( "%s %s here.", u.flies() ? "Fly" : "Move", u.breed().name );
     }
 
     /* ---- what happens is played ---- */
@@ -499,6 +551,49 @@ namespace h1
         const Frame f = icn.frame( frame );
         const int x = l.x + ( u.wide() ? ( _left[who] ? -STEP_X / 2 : STEP_X / 2 ) : 0 );
         t = { static_cast<int16_t>( std::max( x + f.x, 0 ) ), static_cast<int16_t>( std::max( l.y + f.y, 0 ) ), &icn, static_cast<int16_t>( frame ), 0 };
+    }
+
+    void Arena::effectAt( const int slot, const int cell, const Icn & icn, const int frame, const bool mirror )
+    {
+        Thing & t = _thing[slot];
+        if ( frame < 0 || frame >= icn.count() ) {
+            t = {};
+            return;
+        }
+        const Frame f = icn.frame( frame );
+        const Box b = frameBox( f, feetX( cell ), feetY( cell ), mirror );
+        t = { static_cast<int16_t>( b.x0 ), static_cast<int16_t>( b.y0 ), &icn, static_cast<int16_t>( frame ), mirror };
+    }
+    const Icn & Arena::spirit( const int spell )
+    {
+        const int i = looksOf( spell ).which;
+        char name[16];
+        snprintf( name, sizeof name, "%s.icn", SPIRIT[i] );
+        if ( !_magic[i].count() )
+            _magic[i].load( *_agg, name ); /* without it nothing is seen, that is all */
+        return _magic[i];
+    }
+    /* what comes down on a place, or on all of the field */
+    bool Arena::area( const Beat & b, const int t )
+    {
+        if ( b.many == ARMAGEDDON ) {
+            _drain = std::min( 1 + t * 12 / 1000, DRAINS );
+            return t >= DRAINS * 1000 / 12;
+        }
+        const Icn & icn = spirit( b.many );
+        const int k = t / HIT_MS;
+        const bool over = k >= looksOf( b.many ).times * icn.count();
+        if ( b.many == STORM )
+            _rain = over ? -1 : k % icn.count();
+        else if ( b.many == FIREBALL )
+            for ( int i = 0; i < 2; ++i )
+                effectAt( i, b.at, icn, over ? -1 : k, i );
+        else
+            for ( int d = -1; d < 6; ++d ) {
+                const int cell = d < 0 ? b.at : beside( b.at, d );
+                effectAt( d + 1, std::max( cell, 0 ), icn, over || cell < 0 ? -1 : k );
+            }
+        return over;
     }
 
     /* the way: on foot from cell to cell, a flyer straight there */
@@ -555,11 +650,19 @@ namespace h1
             _left[b.who] = to % COLS < a % COLS || ( to % COLS == a % COLS && ( a / COLS & 1 ) );
             break;
         }
+        case Beat::AREA:
+            _bare = b.many == ARMAGEDDON;
+            for ( int i = 0; i < _battle->units() && _bare; ++i )
+                rest( i );
+            break;
         case Beat::HURT:
+            if ( !_hits[b.many].count() )
+                _hits[b.many].load( *_agg, HITS[b.many] );
             for ( int i = 0; i < b.n; ++i ) {
                 const Beat::Hit & h = b.hit[i];
                 _many[h.who] = h.many;
-                _spell[h.who] = NO_SPELL;
+                if ( _spell[h.who] == BLIND || _spell[h.who] == PARALYZE )
+                    _spell[h.who] = NO_SPELL;
                 wince( h.who );
                 _look[h.who].there = 1; /* until the blood covers him */
             }
@@ -609,7 +712,7 @@ namespace h1
             l.body = 0;
             l.over = static_cast<int8_t>( 1 + k );
             l.shade = static_cast<int8_t>( 10 + k );
-            _thing[8] = {};
+            _thing[MISSILE_SLOT] = {};
             if ( fly < 0 )
                 return false;
             const Unit & at = _battle->unit( b.at );
@@ -626,11 +729,11 @@ namespace h1
                 return true;
             const Frame f = icn.frame( std::clamp( frame, 5, 9 ) );
             const int x = x0 + ( x1 - x0 ) * fly / ms, y = y0 + ( y1 - y0 ) * fly / ms;
-            _thing[8] = { static_cast<int16_t>( dc < 0 ? x - f.x - f.w + 1 : x + f.x ), static_cast<int16_t>( y + f.y ), &icn, static_cast<int16_t>( std::clamp( frame, 5, 9 ) ), dc < 0 };
+            _thing[MISSILE_SLOT] = { static_cast<int16_t>( dc < 0 ? x - f.x - f.w + 1 : x + f.x ), static_cast<int16_t>( y + f.y ), &icn, static_cast<int16_t>( std::clamp( frame, 5, 9 ) ), dc < 0 };
             return false;
         }
         case Beat::HURT: {
-            const int fire = _battle->unit( b.who ).breed().fire;
+            const int fire = b.many;
             const Icn & icn = _hits[fire];
             const int k = t / HIT_MS, covered = fire == PHYSICAL ? 5 : icn.count() - 1;
             bool blood = false;
@@ -650,19 +753,39 @@ namespace h1
             }
             return true;
         }
-        case Beat::SPELL: {
-            const bool stiff = b.many == PARALYZED;
-            const Icn & icn = _magic[stiff];
+        case Beat::MAGIC: {
+            const Looks looks = looksOf( b.many );
+            const Icn & icn = spirit( b.many );
             const int k = t / HIT_MS;
-            if ( stiff )
-                wince( b.who );
-            effect( 0, b.who, icn, k < 2 * icn.count() ? k % icn.count() : -1 );
-            if ( k < 2 * icn.count() )
-                return false;
-            _spell[b.who] = static_cast<uint8_t>( b.many );
+            const bool over = k >= looks.times * icn.count();
+            for ( int i = 0; i < b.n; ++i ) {
+                const int who = b.hit[i].who;
+                if ( looks.bends && ( b.good || k >= icn.count() ) )
+                    wince( who );
+                effect( i, who, icn, over ? -1 : k % icn.count() );
+                if ( !over )
+                    continue;
+                _spell[who] = static_cast<uint8_t>( b.hit[i].many );
+                rest( who );
+            }
+            return over || !b.n;
+        }
+        case Beat::AREA:
+            return area( b, t );
+        case Beat::JUMP: {
+            const Icn & icn = spirit( TELEPORT );
+            const int k = t / HIT_MS, n = icn.count();
+            if ( k >= n && _cell[b.who] != b.at ) {
+                _cell[b.who] = b.at;
+                rest( b.who );
+            }
+            effect( 0, b.who, icn, k < n ? k : k - n );
+            return k >= 2 * n;
+        }
+        case Beat::CALM:
+            _spell[b.who] = NO_SPELL;
             rest( b.who );
             return true;
-        }
         case Beat::MORALE:
         case Beat::LUCK: {
             const bool bird = b.what == Beat::MORALE;
@@ -686,29 +809,71 @@ namespace h1
         }
     }
 
-    void Arena::perform( const Action & a )
+    void Arena::begun()
     {
+        aimEnd();
         _waiting = false;
-        _script.n = 0;
-        _battle->act( _acting, a, _script );
         _playing = true;
         _begun = false;
         _beat = 0;
         _since = _ms;
     }
+    void Arena::perform( const Action & a )
+    {
+        _script.n = 0;
+        _battle->act( _acting, a, _script );
+        begun();
+    }
+    void Arena::conjure( const Cast & c )
+    {
+        _script.n = 0;
+        _again = _battle->cast( _battle->unit( _acting ).side, c, _script );
+        begun();
+    }
+
+    /* the turn of one who is not asked, or who is berserk */
+    void Arena::decide()
+    {
+        const int side = _battle->unit( _acting ).side;
+        const bool asked = !_battle->computer( side ) && !automatic;
+        Action a;
+        if ( !_battle->rages( _acting, asked, a ) ) {
+            if ( asked ) {
+                _waiting = true;
+                return;
+            }
+            if ( const Cast c = _battle->wish( side ); c.spell != NO_SPELL ) {
+                conjure( c );
+                return;
+            }
+            a = _battle->choose( _acting );
+        }
+        const Action walks = { Action::MOVE, a.to, -1 };
+        if ( a.what != Action::PASS )
+            hintOf( _acting, a.to >= 0 ? walks : a );
+        perform( a );
+    }
 
     /* whose turn it is; a computer waits a moment, so one sees who it is */
     void Arena::turn( const uint32_t ms )
     {
+        const auto ask = [&]( const int wait ) {
+            if ( _battle->computer( _battle->unit( _acting ).side ) || automatic || _battle->unit( _acting ).spell == BERSERK )
+                _hold = ms + wait / std::max( pace, 1 ) + 1;
+            else
+                _waiting = true;
+        };
+        const auto know = [&] { /* what a new round, or a spell, has changed */
+            for ( int i = 0; i < _battle->units(); ++i ) {
+                _spell[i] = _battle->unit( i ).spell;
+                rest( i );
+            }
+        };
         if ( _hold ) {
             if ( static_cast<int32_t>( ms - _hold ) < 0 )
                 return;
             _hold = 0;
-            const Action a = _battle->choose( _acting );
-            const Action walks = { Action::MOVE, a.to, -1 };
-            if ( a.what != Action::PASS )
-                hintOf( _acting, a.to >= 0 ? walks : a );
-            perform( a );
+            decide();
             return;
         }
         if ( _waiting ) {
@@ -716,12 +881,18 @@ namespace h1
                 _hold = ms + 1;
             return;
         }
+        if ( _again ) { /* the turn goes on after a spell, if he is still there */
+            _again = false;
+            know();
+            if ( _battle->winner() >= 0 || _battle->unit( _acting ).many <= 0 )
+                perform( {} );
+            else
+                ask( HOLD_MS );
+            return;
+        }
         _script.n = 0;
         const int who = _battle->next( _script );
-        for ( int i = 0; i < _battle->units(); ++i ) { /* what a new round has changed */
-            _spell[i] = _battle->unit( i ).spell;
-            rest( i );
-        }
+        know();
         if ( who == Battle::OVER ) {
             _glow = _acting = -1;
             paneOpen( RESULT );
@@ -736,10 +907,7 @@ namespace h1
             return;
         }
         _acting = _glow = who;
-        if ( _battle->computer( _battle->unit( who ).side ) || automatic )
-            _hold = ms + HOLD_MS / std::max( pace, 1 ) + 1;
-        else
-            _waiting = true;
+        ask( HOLD_MS );
     }
 
     void Arena::outlines()
@@ -748,7 +916,7 @@ namespace h1
         for ( int i = 0; i < _battle->units(); ++i ) {
             Look & l = _look[i];
             const bool still = l.there && l.bank == STAND && l.body == 1;
-            l.hue = static_cast<uint8_t>( !still ? 0 : i == _glow ? GLOW + k : l.spell ? HARM + k : 0 );
+            l.hue = static_cast<uint8_t>( !still ? 0 : i == _glow ? GLOW + k : l.spell == NO_SPELL ? 0 : ( harms( l.spell ) ? HARM : HELP ) + k );
         }
     }
 
@@ -773,6 +941,12 @@ namespace h1
                 }
                 if ( _beat >= _script.n ) {
                     _playing = false;
+                    _drain = 0;
+                    if ( _bare ) {
+                        _bare = false;
+                        for ( int i = 0; i < _battle->units(); ++i )
+                            rest( i );
+                    }
                     continue;
                 }
                 const Beat & b = _script.beat[_beat];
@@ -870,11 +1044,42 @@ namespace h1
         return best;
     }
 
+    bool Arena::target( const int x, const int y, Cast & c ) const
+    {
+        const int cell = cellAt( x, y ), at = _battle->unitAt( cell ), side = _battle->unit( _acting ).side;
+        c = _aim;
+        switch ( Battle::aimOf( c.spell ) ) {
+        case Battle::ON_CELL:
+            c.to = static_cast<int8_t>( cell );
+            break;
+        case Battle::ON_JUMP:
+            if ( c.at < 0 ) {
+                c.at = static_cast<int8_t>( at );
+                return at >= 0 && _battle->unit( at ).side == side && !_battle->unit( at ).closed();
+            }
+            c.to = static_cast<int8_t>( _battle->jumpTo( c.at, cell ) );
+            break;
+        default:
+            c.at = static_cast<int8_t>( at );
+            if ( at < 0 )
+                return false;
+        }
+        return _battle->canAim( side, c );
+    }
+    void Arena::aimEnd()
+    {
+        _aim = {};
+    }
+
     int Arena::pointer( const int x, const int y )
     {
         constexpr int ARROW = -1, NO = 0, GO = 1, SHOT = 3, GENERAL = 4, VIEW = 5;
-        if ( !_battle || _pane == INFO || _pane == ASK || _pane == RESULT )
+        if ( !_battle || _pane == INFO || _pane == ASK || _pane == RESULT || _pane == NOTE )
             return ARROW;
+        if ( _pane == BOOK ) {
+            say( _book.hint( _book.at( x, y ) ) );
+            return ARROW;
+        }
         if ( _pane == OPTIONS ) {
             static const char * const WHAT[4] = { "Cast Spell", "Retreat", "Surrender", "Cancel" };
             const int i = paneButtonAt( x, y );
@@ -888,6 +1093,20 @@ namespace h1
         }
         if ( !_waiting )
             return ARROW;
+        if ( _aim.spell != NO_SPELL ) {
+            Cast c;
+            const bool there = target( x, y, c ), jumps = _aim.at >= 0;
+            const Charm & k = SPELL[_aim.spell];
+            if ( jumps )
+                say( there ? "Teleport Here" : "Invalid Teleport Destination" );
+            else if ( !there )
+                say( "Select Spell Target" );
+            else if ( c.at >= 0 )
+                hint( "Cast %s on %s", k.name, _battle->unit( c.at ).breed().name );
+            else
+                hint( "Cast %s", k.name );
+            return CHARM + k.icon;
+        }
         if ( const int side = tentAt( x, y ); side >= 0 ) {
             say( side == _mine ? "General's Options" : "View Opposing General" );
             return GENERAL;
@@ -914,6 +1133,22 @@ namespace h1
             return;
         if ( _pane ) {
             const int b = paneButtonAt( x, y );
+            if ( _pane == BOOK && _message.isOpen() )
+                return;
+            if ( _pane == BOOK && right ) {
+                Tale t;
+                const int spell = _book.spellOf( b );
+                const char * const name = spell != Book::NONE ? SPELL[spell].about : Book::nameOf( b );
+                if ( !name )
+                    return;
+                t.say( false, "%s", name );
+                t.held = true;
+                if ( spell != Book::NONE )
+                    t.show( Tale::SPELL, spell );
+                if ( _message.open( *_agg, t, 195, 60 ) )
+                    touch( _message.box() );
+                return;
+            }
             if ( b >= 0 && !right ) {
                 _pressed = b;
                 _message.pressed = b;
@@ -936,6 +1171,20 @@ namespace h1
         }
         if ( !_waiting )
             return;
+        if ( _aim.spell != NO_SPELL ) {
+            Cast c;
+            if ( right )
+                aimEnd();
+            else if ( target( x, y, c ) ) {
+                if ( Battle::aimOf( c.spell ) == Battle::ON_JUMP && _aim.at < 0 ) {
+                    _aim.at = c.at;
+                    say( "Select teleport destination." );
+                }
+                else
+                    conjure( c );
+            }
+            return;
+        }
         const int at = _battle->unitAt( cellAt( x, y ) ), tents = tentAt( x, y );
         if ( right || ( tents < 0 && at >= 0 && _battle->unit( at ).side == _battle->unit( _acting ).side ) ) {
             if ( at >= 0 )
@@ -950,6 +1199,20 @@ namespace h1
         const Action a = aim( x, y, sword );
         if ( a.what != Action::PASS )
             perform( a );
+    }
+    void Arena::asks( const bool down )
+    {
+        if ( down || _pane != BOOK || !_message.isOpen() )
+            return;
+        touch( _message.box() );
+        _message.close();
+    }
+    void Arena::castAsk()
+    {
+        const int side = _battle->unit( _acting ).side;
+        const Hero * const h = _battle->army( side ).hero;
+        _note = !h ? "You have no hero to cast a spell." : _battle->castDone( side ) ? "You have already cast a spell this round." : !h->casts( true ) ? "No spells to cast." : "";
+        paneOpen( *_note ? NOTE : BOOK, side );
     }
     void Arena::hold( const int x, const int y )
     {
@@ -967,6 +1230,7 @@ namespace h1
             const int b = _barPressed;
             _barPressed = -1;
             if ( inside( b ? SKIP_BUTTON : AUTO_BUTTON, x, y ) ) {
+                aimEnd();
                 if ( !b )
                     automatic = true;
                 else if ( _waiting )
@@ -995,9 +1259,17 @@ namespace h1
             else if ( k == 'N' || k == ESC )
                 paneAct( 1 );
         }
+        else if ( _pane == BOOK ) {
+            if ( k == ESC || k == ENTER )
+                paneAct( Book::EXIT );
+            else if ( k == Papers::EARLIER || k == Papers::LATER )
+                paneAct( k == Papers::EARLIER ? Book::BEFORE : Book::NEXT );
+        }
         else if ( _pane == OPTIONS ) {
             if ( k == ESC )
                 paneAct( 3 );
+            else if ( k == 'C' )
+                paneAct( 0 );
             else if ( k == 'R' )
                 paneAct( 1 );
         }
@@ -1007,12 +1279,19 @@ namespace h1
         }
         else if ( automatic || k == 'A' ) {
             automatic = !automatic;
+            aimEnd();
             bar();
         }
         else if ( !_waiting )
             return;
         else if ( k == ' ' || k == 'S' )
             perform( {} );
+        else if ( _aim.spell != NO_SPELL ) {
+            if ( k == ESC )
+                aimEnd();
+        }
+        else if ( k == 'C' )
+            castAsk();
         else if ( k == 'H' && _battle->army( _mine ).hero )
             paneOpen( OPTIONS, _mine );
         else if ( k == 'T' )
@@ -1034,9 +1313,13 @@ namespace h1
             ok = _pane1.load( *_agg, "viewgen.icn" ) && _pane2.load( *_agg, name );
             _paneBox = { GEN_X, GEN_Y, GEN_X + GEN_W, GEN_Y + GEN_H };
         }
-        else if ( pane == ASK ) {
+        else if ( pane == BOOK ) {
+            ok = _book.open( *_agg, *_battle->army( who ).hero, Book::ONLY_FIGHTS );
+            _paneBox = Book::BOX;
+        }
+        else if ( pane == ASK || pane == NOTE ) {
             Tale t;
-            t.say( true, "Are you sure you want to retreat?" );
+            t.say( pane == ASK, "%s", pane == ASK ? "Are you sure you want to retreat?" : _note );
             ok = _message.open( *_agg, t, 195, 60 );
             _paneBox = _message.box();
         }
@@ -1065,9 +1348,12 @@ namespace h1
     {
         if ( _pane )
             touch( _paneBox );
+        if ( _message.isOpen() )
+            touch( _message.box() );
         _pane = NO_PANE;
         _pressed = -1;
         _message.close();
+        _book.close();
         for ( Icn * const i : { &_pane1, &_pane2, &_pane3 } )
             i->drop();
         bigFree( _picture );
@@ -1078,12 +1364,14 @@ namespace h1
     Box Arena::paneButtonBox( const int i ) const
     {
         const Box b = _pane == OPTIONS ? Box{ GEN_X + 15 + 59 * i, GEN_Y + 148, 43, 48 } : Box{ END_X + OKAY_X, END_Y + OKAY_Y, 80, 25 };
-        return _pane == ASK ? _message.buttonBox( i ) : _pane == INFO ? Troop().buttonBox( INFO_X, INFO_Y, i ) : Box{ b.x0, b.y0, b.x0 + b.x1, b.y0 + b.y1 };
+        return _pane == ASK || _pane == NOTE ? _message.buttonBox( i ) : _pane == BOOK ? _book.boxOf( i ) : _pane == INFO ? Troop().buttonBox( INFO_X, INFO_Y, i ) : Box{ b.x0, b.y0, b.x0 + b.x1, b.y0 + b.y1 };
     }
     int Arena::paneButtonAt( const int x, const int y ) const
     {
-        if ( _pane == ASK )
+        if ( _pane == ASK || _pane == NOTE )
             return _message.buttonAt( x, y );
+        if ( _pane == BOOK )
+            return _message.isOpen() ? -1 : _book.at( x, y );
         for ( int i = 0; i < ( _pane == OPTIONS ? 4 : 1 ); ++i )
             if ( inside( paneButtonBox( i ), x, y ) )
                 return i;
@@ -1092,11 +1380,28 @@ namespace h1
     void Arena::paneAct( const int button )
     {
         const int pane = _pane, who = _paneWho;
-        if ( pane == OPTIONS && button != 3 && ( button != 1 || who != _mine ) )
-            return; /* there are no spells yet, and nobody gives up for gold */
+        if ( pane == OPTIONS && button != 3 && ( button == 2 || who != _mine ) )
+            return; /* nobody gives up for gold yet */
+        if ( pane == BOOK && button != Book::EXIT ) {
+            const int spell = _book.spellOf( button );
+            _book.turn( button );
+            touch( _paneBox );
+            if ( spell == Book::NONE )
+                return;
+            paneClose();
+            if ( Battle::aimOf( spell ) == Battle::NO_AIM )
+                conjure( { static_cast<uint8_t>( spell ), -1, -1 } );
+            else {
+                _aim.spell = static_cast<uint8_t>( spell );
+                say( "Select Spell Target" );
+            }
+            return;
+        }
         paneClose();
         if ( pane == RESULT )
             _over = true;
+        else if ( pane == OPTIONS && button == 0 )
+            castAsk();
         else if ( pane == OPTIONS && button == 1 )
             paneOpen( ASK );
         else if ( pane == ASK && button == 0 )
@@ -1106,8 +1411,12 @@ namespace h1
     void Arena::paneDraw( const Canvas & c ) const
     {
         char s[64];
-        if ( _pane == ASK )
-            _message.draw( c );
+        if ( _pane == BOOK )
+            _book.draw( c, _little );
+        if ( _pane == ASK || _pane == NOTE || _pane == BOOK ) {
+            if ( _message.isOpen() )
+                _message.draw( c );
+        }
         else if ( _pane == INFO ) {
             Troop t;
             t.kind = _battle->unit( _paneWho ).kind;
@@ -1146,7 +1455,7 @@ namespace h1
             for ( int i = 0; i < 4; ++i ) {
                 const Box b = paneButtonBox( i );
                 at( c, _pane1.frame( 7 + 2 * i + ( _message.pressed == i ) ), b.x0, b.y0 );
-                if ( i != 3 && ( i != 1 || _paneWho != _mine ) )
+                if ( i != 3 && ( i == 2 || _paneWho != _mine ) )
                     darken( c, b, _dark );
             }
         }

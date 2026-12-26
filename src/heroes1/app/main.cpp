@@ -10,6 +10,8 @@
  *   a battle: a click goes, strikes or shoots; the tent or H: the general, who can retreat; the right button or T: a creature;
  *   AUTO or A: the computer plays on; SKIP, S or Space: this one waits
  *   the right button held on the map or on a button: what it is; a window: Enter or Y, Esc or N
+ *   the flag or O: the options, M: the whole world as it is known, C: the hero's book; a click on a spell casts it, Page Up and Page Down turn the pages
+ *   in a battle C is the book too; then a click on whom it is for, the right button or Esc: not now
  *   N, P the next map and the one before, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -60,6 +62,7 @@ namespace
     h1::Hire hiring;
     h1::Papers papers; /* a hero's screen, or two heroes meet */
     h1::Street street; /* a town */
+    h1::Sorcery sorcery; /* the options, the book on the map, the view of the world */
     int townChosen = -1; /* clicked in the list last */
     enum Asked { NOTHING_ASKED, JOIN, REFUSED, GROWN, TALE, END_DAY, NEWS } asked = NOTHING_ASKED;
     bool fighting;
@@ -70,7 +73,8 @@ namespace
     } under;
     bool looking; /* the right button is held: a window without buttons */
     int button = -1; /* of the message, that is held */
-    h1::Icn pointers, swords;
+    h1::Icn pointers, swords, charms;
+    int drained; /* what Armageddon has done to the colours */
     h1::Font letters; /* the small ones */
     uint32_t steps, stepUs, stepWorst; /* what a battle costs */
     uint32_t noteUntil; /* what the status says goes then; 0: it stays */
@@ -136,6 +140,18 @@ namespace
         screenPalette( now );
     }
 
+    /* green and blue go out of a battle, and come back */
+    void drain( const int n )
+    {
+        static uint8_t now[256][3];
+        drained = n;
+        memcpy( now, rgb, sizeof now );
+        for ( auto & c : now )
+            for ( int k = 1; k < 3; ++k )
+                c[k] = static_cast<uint8_t>( std::max( c[k] - 4 * n, 0 ) );
+        screenPalette( now );
+    }
+
     void mapShow()
     {
         static const uint8_t black[256][3] = {};
@@ -145,22 +161,24 @@ namespace
         water( waterAt );
     }
 
-    /* the game's own pointers: of advmice.icn on the map, from 100 on of cmbtmous.icn */
+    /* the game's own pointers: of advmice.icn on the map, from 100 on of cmbtmous.icn, from 100 + CHARM on a spell */
     void pointer( const int which )
     {
         static PointerShape shapes[2];
         static int now = -1, last;
         if ( which == last && now >= 0 )
             return;
-        const h1::Icn & icn = which < 100 ? pointers : swords;
-        if ( which % 100 >= icn.count() ) {
+        constexpr int SPELLS_FROM = 100 + h1::Arena::CHARM;
+        const h1::Icn & icn = which < 100 ? pointers : which < SPELLS_FROM ? swords : charms;
+        const int frame = which < 100 ? which : which < SPELLS_FROM ? which - 100 : which - SPELLS_FROM;
+        if ( frame >= icn.count() ) {
             screenPointerShape( nullptr );
             return;
         }
         now = now == 0; /* the other one, for this one may just be drawn */
         last = which;
         PointerShape & s = shapes[now];
-        h1::Frame f = icn.frame( which % 100 );
+        h1::Frame f = icn.frame( frame );
         memset( s.px, PointerShape::NONE, sizeof s.px );
         h1::draw( { s.px[0], PointerShape::W, { 0, 0, PointerShape::W, PointerShape::H } }, f, -f.x, -f.y );
         s.w = static_cast<uint8_t>( std::min<int>( f.w, PointerShape::W ) );
@@ -220,6 +238,18 @@ namespace
     {
         came( world.next() ); /* a hero may be gone, his army is another */
         status( h1::Show::AUTO );
+    }
+
+    /* the options, his book or the world; he is in the middle then, for the spells are his */
+    void sorceryOpen( const h1::Sorcery::Way way )
+    {
+        if ( world.walking() )
+            return;
+        choose( world.chosen );
+        const uint64_t t = time_us_64();
+        screenPointer( false );
+        const bool ok = sorcery.open( agg, world, map, view.scene, way, h3screen, band, sizeof band );
+        printf( "h1: %s in %lu ms, PSRAM free %u KB\n", ok ? "magic" : h3::lastError, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ) );
     }
 
     /* a town of mine; false: the map stays */
@@ -406,7 +436,7 @@ namespace
         battle.survivors( 1, theirs );
         arena.close();
         world.fought( won, left, theirs, won ? battle.experienceFor( 0 ) : 0, !won && battle.fled() );
-        printf( "h1: the battle is %s after %d rounds, %d levels more; %lu steps, %.2f ms each, the worst %.1f\n", won ? "won" : battle.fled() ? "fled" : "lost", battle.rounds(), world.levels, steps,
+        printf( "h1: the battle is %s after %d rounds, %d levels more; %lu steps, %.2f ms each, the worst %.1f\n", won ? "won" : battle.fled() ? "fled" : battle.winner() == h1::Battle::NOBODY_WINS ? "the end of both" : "lost", battle.rounds(), world.levels, steps,
                 stepUs / 1000.0 / std::max<uint32_t>( steps, 1 ), stepWorst / 1000.0 );
         steps = stepUs = stepWorst = 0;
         world.tell( view.scene );
@@ -423,11 +453,11 @@ namespace
 
     void fight( const bool townToo )
     {
-        const h1::Hero & h = world.hero( world.chosen );
+        h1::Hero & h = world.papers( world.chosen ); /* the spells he casts are gone from his book */
         h1::Battle::Army one, two;
         one.hero = &h;
         two.computer = true;
-        two.hero = world.who >= 0 ? &world.hero( world.who ) : nullptr;
+        two.hero = world.who >= 0 ? &world.papers( world.who ) : nullptr;
         two.kind = static_cast<uint8_t>( world.what );
         two.many = world.much;
         if ( townToo )
@@ -442,7 +472,7 @@ namespace
             screenPalette( black );
             const uint64_t t2 = time_us_64();
             arena.all();
-            water( 0 );
+            drain( 0 );
             printf( "h1: a battle, %d units: loaded in %lu ms, drawn in %lu, PSRAM free %u KB, SRAM free %u KB\n", battle.units(), loaded, since( t2 ), static_cast<unsigned>( frank_psram_free() / 1024 ),
                     static_cast<unsigned>( frank_sram_free() / 1024 ) );
             return;
@@ -451,7 +481,7 @@ namespace
         h1::Script nobody;
         for ( int who; ( who = battle.next( nobody ) ) != h1::Battle::OVER; )
             if ( who >= 0 )
-                battle.act( who, battle.choose( who ), nobody );
+                battle.play( who, nobody );
         fought();
     }
 
@@ -564,6 +594,7 @@ namespace
         maps( mapNumber );
         papers.close();
         street.close();
+        sorcery.close();
         townChosen = -1;
         message.close();
         hiring.close();
@@ -688,25 +719,32 @@ namespace
             choose( world.nextHero( world.chosen ) );
         if ( button == h1::Show::MOVE )
             go();
+        if ( button == h1::Show::OPTIONS )
+            sorceryOpen( h1::Sorcery::OPTIONS_FIRST );
     }
 
     void key( const uint8_t k )
     {
         if ( fighting ) {
-            const char c = k == KEY_ENTER ? 13 : k == KEY_ESC ? 27 : k == KEY_SPACE ? ' ' : k >= KEY_A && k <= KEY_Z ? static_cast<char>( 'A' + k - KEY_A ) : 0;
+            const char c = k == KEY_ENTER ? 13 : k == KEY_ESC ? 27 : k == KEY_SPACE ? ' ' : k == KEY_PAGE_UP ? h1::Papers::EARLIER : k == KEY_PAGE_DOWN ? h1::Papers::LATER
+                                                                                                       : k >= KEY_A && k <= KEY_Z ? static_cast<char>( 'A' + k - KEY_A ) : 0;
             if ( c )
                 arena.key( static_cast<uint8_t>( c ) );
             return;
         }
         if ( looking )
             return;
-        if ( papers.isOpen() || street.isOpen() ) {
+        if ( papers.isOpen() || street.isOpen() || sorcery.isOpen() ) {
             using h1::Papers;
             const uint8_t c = k == KEY_ENTER ? Papers::ENTER : k == KEY_ESC ? Papers::ESC : k == KEY_BACKSPACE ? Papers::BACK : k == KEY_UP ? Papers::UP : k == KEY_DOWN ? Papers::DOWN : k == KEY_PAGE_UP ? Papers::EARLIER : k == KEY_PAGE_DOWN ? Papers::LATER
                               : k == KEY_SPACE ? ' ' : k >= KEY_1 && k <= KEY_0 ? '0' + ( k - KEY_1 + 1 ) % 10 : k >= KEY_A && k <= KEY_Z ? 'A' + k - KEY_A : 0;
             if ( c && street.isOpen() ) {
                 if ( !street.key( c ) )
                     streetDone();
+            }
+            else if ( sorcery.isOpen() ) {
+                if ( c && !sorcery.key( c ) )
+                    papersDone();
             }
             else if ( c && !papers.key( c ) )
                 papersDone();
@@ -741,6 +779,12 @@ namespace
             act( h1::Show::NEXT_HERO );
         else if ( k == KEY_SPACE )
             act( h1::Show::MOVE );
+        else if ( k == KEY_O )
+            act( h1::Show::OPTIONS );
+        else if ( k == KEY_M )
+            sorceryOpen( h1::Sorcery::WORLD_FIRST );
+        else if ( k == KEY_C && world.chosen >= 0 )
+            sorceryOpen( h1::Sorcery::BOOK_FIRST );
         else if ( k == KEY_ENTER )
             papersOpen( world.chosen );
         else if ( k == KEY_V ) {
@@ -775,7 +819,7 @@ int main()
         screenIcon( icon );
         screenBrightness( brightness );
         inputMouseSpeed( mouse );
-        if ( !agg.open( AGG ) || !h1::paletteRead( agg, rgb ) || !pointers.load( agg, "advmice.icn" ) || !swords.load( agg, "cmbtmous.icn" ) || !letters.load( agg, "smalfont.icn" ) )
+        if ( !agg.open( AGG ) || !h1::paletteRead( agg, rgb ) || !pointers.load( agg, "advmice.icn" ) || !swords.load( agg, "cmbtmous.icn" ) || !charms.load( agg, "spells.icn" ) || !letters.load( agg, "smalfont.icn" ) )
             say( "%s: %s", AGG, h3::lastError );
         else if ( mapCount = maps( -1 ); !mapCount )
             say( "no maps in %s", MAPS );
@@ -799,7 +843,9 @@ int main()
         h3::alive();
         screenAlive();
         if ( receive() && ready ) {
-            fighting ? arena.all() : street.isOpen() ? street.all() : papers.isOpen() ? papers.all() : mapShow();
+            fighting ? arena.all() : street.isOpen() ? street.all() : papers.isOpen() ? papers.all() : sorcery.isOpen() && !sorcery.choosing() ? water( waterAt ) : mapShow();
+            if ( sorcery.isOpen() ) /* its map lies under the panel of the door */
+                sorcery.all();
             if ( message.isOpen() && !fighting && !papers.isOpen() && !street.isOpen() )
                 message.draw( WHOLE_SCREEN );
             if ( hiring.isOpen() ) {
@@ -840,6 +886,8 @@ int main()
         };
         if ( fighting ) {
             arena.step( static_cast<uint32_t>( now / 1000 ) );
+            if ( arena.drained() != drained )
+                drain( arena.drained() );
             const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
             ++steps;
             stepUs += us;
@@ -848,6 +896,7 @@ int main()
             pointer( p < 0 ? 0 : 100 + p );
             if ( input.click || input.ask )
                 arena.click( px, py, input.ask );
+            arena.asks( input.asks );
             if ( input.held )
                 arena.hold( px, py );
             else
@@ -871,6 +920,19 @@ int main()
         if ( papers.isOpen() ) {
             papers.step( static_cast<uint32_t>( now / 1000 ) );
             if ( !papers.mouse( px, py, input.click, input.held, input.ask, input.asks, input.shift ) )
+                papersDone();
+            spent();
+            continue;
+        }
+        if ( sorcery.isOpen() ) {
+            sorcery.step( clock );
+            if ( sorcery.choosing() ) { /* the map lives on, and a cell of it is chosen */
+                show.step( clock / h1::View::TICK );
+                update();
+            }
+            const bool there = sorcery.choosing() && input.click && h1::Show::inWindow( px, py );
+            if ( there ? !sorcery.door( ( px - h1::Show::WINDOW.x0 + show.x() ) / h1::TILE, ( py - h1::Show::WINDOW.y0 + show.y() ) / h1::TILE )
+                       : !sorcery.mouse( px, py, input.click, input.held, input.ask, input.asks ) )
                 papersDone();
             spent();
             continue;

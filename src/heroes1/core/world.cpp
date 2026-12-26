@@ -226,7 +226,7 @@ namespace h1
         _siege = -1;
         _sites = levels = 0;
         _question = NO_QUESTION;
-        _told = _grown = _hires = _dies = _guarded = _fighting = false;
+        _jumped = _told = _grown = _hires = _dies = _guarded = _fighting = false;
         chosen = -1;
     }
 
@@ -629,7 +629,16 @@ namespace h1
         if ( chosen < 0 )
             return;
         if ( !won ) {
-            if ( who >= 0 ) {
+            if ( std::none_of( theirs, theirs + STACKS, []( const Stack & s ) { return s.many > 0; } ) ) { /* a spell has killed them all: the others are gone too */
+                if ( who >= 0 )
+                    remove( who );
+                else if ( town >= 0 )
+                    std::copy( theirs, theirs + STACKS, _burg[town].guard.army );
+                else if ( !guards )
+                    vanish( foeX, foeY );
+                who = -1;
+            }
+            else if ( who >= 0 ) {
                 std::copy( theirs, theirs + STACKS, _hero[who].army );
                 if ( !fled )
                     rob( _hero[chosen], _hero[who] );

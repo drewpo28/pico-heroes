@@ -435,6 +435,8 @@ namespace h1
     constexpr int SPELLS = 29;
     extern const Relic RELIC[RELICS];
     extern const Charm SPELL[SPELLS];
+    enum Spell : uint8_t { BLESS, SLOW, PROTECTION, CURSE, DISPEL, VIEW_RESOURCES, VIEW_MINES, ANTI_MAGIC, CURE, LIGHTNING, BLIND, TURN_UNDEAD, HASTE, VIEW_ARTIFACTS, SUMMON_BOAT, BERSERK, FIREBALL, PARALYZE,
+                           TELEPORT, STORM, VIEW_HEROES, VIEW_TOWNS, IDENTIFY_HERO, ARMAGEDDON, RESURRECT, METEORS, TOWN_GATE, VIEW_ALL, DIMENSION_DOOR, NO_SPELL = 255 }; /* as SPELL has them */
     enum Blessing : uint8_t { BY_STATUE = 1, BY_FOUNTAIN = 2, BY_RING = 4, BY_OASIS = 8, BY_BUOY = 16, OF_GRAVES = 32, OF_WRECKS = 64 }; /* until the next battle */
     struct Hero
     {
@@ -450,7 +452,16 @@ namespace h1
         uint8_t bag[BAG];
         uint8_t blessed;  /* Blessings */
         bool book;
-        uint32_t spells;  /* a bit for each he knows */
+        uint8_t spells;   /* so many are in it, as he has learnt them */
+        struct
+        {
+            uint8_t spell, times; /* so often he can cast it still */
+        } page[SPELLS];
+        int timesOf( int spell ) const; /* 0: he does not know it */
+        void learn( int spell ); /* as many times as his knowledge is; what he knows is as new */
+        void cast( int spell ); /* once less; after the last time it is gone */
+        void forget(); /* no more times than his knowledge is */
+        bool casts( bool fight ) const; /* there is something for a battle, or for the map */
         int gives( int effect ) const; /* what his artifacts add */
         int skillOf( const int i ) const
         {
@@ -515,6 +526,7 @@ namespace h1
         bool plays;
         int32_t funds[STUFFS];
         int16_t home; /* a town */
+        bool sees; /* the armies of the others: Identify Hero */
     };
     extern const char * const HERO_NAMES[HEROES], * const SIDE_NAMES[ANY_SIDE];
     int levelOf( int32_t experience ); /* from 1 on */
@@ -605,6 +617,10 @@ namespace h1
         }
         bool hireHero( int town, int i ); /* he is the chosen one then */
         bool sellBook( int hero );
+        /* what the chosen one casts on the map; tale: what is to be said of it, if anything. false: it has failed, and is not spent */
+        bool cast( int spell );
+        bool doorOpen(); /* before a cell is chosen for DIMENSION_DOOR; that alone tires him. false: he is too tired, tale */
+        bool door( int x, int y ); /* false: nobody can stand there, another cell is to be chosen */
         void teach( int hero, int town ); /* what the guild knows, if he has a book */
         int heroesOf( int player ) const;
         static constexpr int STANDINGS = 8;
@@ -719,7 +735,9 @@ namespace h1
         int _steps = 0, _at = 0; /* of the way: how many, and where he is on it */
         bool _walking = false, _halt = false, _west = false, _arrives = false; /* arrives: there is something in his cell, after the battle */
         enum Question : uint8_t { NO_QUESTION, KEEP_GOLD, ENTER, PAY_RANSOM, BUY, JOIN_ME, HIRE_THEM } _question = NO_QUESTION;
-        bool _told = false, _grown = false, _hires = false, _dies = false, _guarded = false, _fighting = false;
+        bool tires(); /* a spell that moves him */
+        void jump( Hero & h, int x, int y );
+        bool _jumped = false, _told = false, _grown = false, _hires = false, _dies = false, _guarded = false, _fighting = false;
         Site * _site = nullptr, * _here = nullptr;
         int _sites = 0;
         uint64_t _relics = 0; /* those that are somewhere */
@@ -771,6 +789,97 @@ namespace h1
         Icn _frame, _plates, _buttons;
     };
 
+    /* ---- the open book with a hero's spells ---- */
+    class Book
+    {
+    public:
+        enum Item { EXIT, FIGHTS, TRAVELS_, BEFORE, NEXT, CHARMS, ITEMS = CHARMS + 4, NONE = -1 };
+        enum Shows : uint8_t { BOTH, ONLY_FIGHTS, ONLY_TRAVELS }; /* with a ribbon for each */
+        static constexpr Box BOX = { 146, 145, 474, 380 };
+        bool open( const Agg & a, const Hero & h, Shows what );
+        void close();
+        bool isOpen() const
+        {
+            return _hero;
+        }
+        void draw( const Canvas & c, const Font & little ) const;
+        Box boxOf( int item ) const;
+        int at( int x, int y ) const;
+        int spellOf( int item ) const; /* NONE */
+        void turn( int item ); /* a corner or a ribbon */
+        const char * hint( int item ) const; /* for the bar */
+        static const char * nameOf( int item ); /* what the right button says; nullptr */
+
+    private:
+        int list( int to[SPELLS] ) const; /* which pages of his */
+        const Hero * _hero = nullptr;
+        Shows _shows = BOTH;
+        bool _fight = false;
+        int _page = 0;
+        Icn _pages, _charms;
+    };
+
+    /* ---- magic on the map: the window of the adventure options, the book, the picture of the whole world, the door ---- */
+    class Sorcery
+    {
+    public:
+        static constexpr int W = 640, H = 480;
+        ~Sorcery()
+        {
+            close();
+        }
+        enum Way { OPTIONS_FIRST, BOOK_FIRST, WORLD_FIRST };
+        bool open( const Agg & a, World & w, const Map & m, const Scene & s, Way way, uint8_t * screen, uint8_t * band, int bandSize );
+        void close(); /* what it covered is there again */
+        bool isOpen() const
+        {
+            return _agg;
+        }
+        bool choosing() const /* the map is as always, but for a panel; a click there is for door() */
+        {
+            return _pane == DOOR;
+        }
+        bool door( int x, int y ); /* a cell; false: it is closed */
+        void all();
+        void step( uint32_t ms );
+        bool mouse( int x, int y, bool click, bool held, bool ask, bool asks ); /* as Papers has it */
+        bool key( uint8_t k );
+        Box boxOf( int item ) const; /* for tests: */
+        int at( int x, int y ) const;
+        int spellAt( int item ) const /* of the book; -1 */
+        {
+            return _pane == BOOK ? _book.spellOf( item - PAGES ) : -1;
+        }
+
+    private:
+        enum Pane : uint8_t { NO_PANE, OPTIONS, BOOK, WORLD, DOOR };
+        enum Item { NONE = -1, OKAY, SEE_WORLD = 10, PUZZLE, CAST, DIG, ENOUGH, EXIT = 20, PAGES = 30, ITEMS = PAGES + Book::ITEMS };
+        void pane( Pane p );
+        Box paneBox() const;
+        void bookOpen();
+        void worldOpen( int spell ); /* one of the views; VIEW_ALL, NO_SPELL: what is known */
+        void tell( const Tale & t );
+        bool act( int item, bool right );
+        void draw( const Canvas & c ) const;
+        void drawWorld( const Canvas & c ) const;
+        void part( Box b );
+        bool shows( int layer ) const;
+        bool known( int x, int y, int layer = NO_SPELL ) const;
+        const Agg * _agg = nullptr;
+        World * _world = nullptr;
+        const Map * _map = nullptr;
+        const Scene * _scene = nullptr;
+        uint8_t * _screen = nullptr, * _band = nullptr, * _under = nullptr, * _paper = nullptr, * _tiles = nullptr;
+        int _bandSize = 0, _pressed = NONE, _hot = NONE, _what = NO_SPELL;
+        Pane _pane = NO_PANE;
+        bool _held = false, _blink[2] = {}; /* the hero, the artifacts */
+        uint8_t _dark[256];
+        Icn _buttons, _trees, _hills, _towns, _flags, _balls, _letters;
+        Font _font, _little;
+        Message _message;
+        Book _book;
+    };
+
     /* ---- a hero's screen, and the window where two heroes of one player meet ---- */
     class Papers
     {
@@ -798,7 +907,7 @@ namespace h1
 
     private:
         /* what the mouse can meet, layer by layer: the uppermost has it all */
-        enum Item { NONE = -1, YES, NO, EXIT_TROOP = 10, DISMISS_TROOP, MORE = 20, LESS, OKAY, CANCEL, EXIT_BOOK = 30, FIGHTS, TRAVELS_, BEFORE, NEXT, CHARMS = 40,
+        enum Item { NONE = -1, YES, NO, EXIT_TROOP = 10, DISMISS_TROOP, MORE = 20, LESS, OKAY, CANCEL, BOOKS = 30,
                     EXIT_HERO = 50, DISMISS_HERO, OF_MORALE, OF_LUCK, OF_EXPERIENCE, SKILLS = 56, ARMY = 60, BAGS = 70, EXIT_MEETING = 100, FACES = 102, ARMIES = 110, BOTH_BAGS = 120, ITEMS = 148 };
         bool begin( const Agg & a, World & w, uint8_t * screen, uint8_t * band, int bandSize );
         bool heroOpen( int hero );
@@ -814,11 +923,9 @@ namespace h1
         void draw( const Canvas & c ) const;
         void drawHero( const Canvas & c ) const;
         void drawMeeting( const Canvas & c ) const;
-        void drawBook( const Canvas & c ) const;
         void press( int item );
         void moraleTale( Tale & t ) const;
         void luckTale( Tale & t ) const;
-        int charms( int to[SPELLS] ) const;
         Hero & of( const int side ) const /* a meeting has two of them */
         {
             return _world->papers( _view >= 0 ? _view : _pair[side] );
@@ -828,17 +935,18 @@ namespace h1
         uint8_t * _screen = nullptr, * _band = nullptr, * _under = nullptr, * _paper = nullptr, * _table = nullptr;
         int _bandSize = 0;
         int _pair[2] = { -1, -1 }, _view = -1; /* view: whose screen is there */
-        bool _meets = false, _bookOpen = false, _fight = false, _troopOpen = false, _held = false;
-        int _page = 0, _tick = 0, _pressed = NONE, _hot = NONE, _then = 0;
+        bool _meets = false, _troopOpen = false, _held = false;
+        int _tick = 0, _pressed = NONE, _hot = NONE, _then = 0;
         int _side = -1, _slot = -1, _relicSide = -1, _relic = -1; /* what is picked */
         int _troopSide = 0, _troopSlot = 0, _toSide = 0, _toSlot = 0;
         Troop _troop;
         char _hint[72] = "";
         uint8_t _dark[256];
-        Icn _parts, _strip, _bodies, _relics, _face, _crest, _swap, _small, _smallRelics, _faces[2], _pages, _charms, _sheet, _body;
+        Icn _parts, _strip, _bodies, _relics, _face, _crest, _swap, _small, _smallRelics, _faces[2], _sheet, _body;
         Font _font, _little;
         Message _message;
         Divide _divide;
+        Book _book;
     };
 
     /* ---- a town: its street, and what is behind the doors there ---- */

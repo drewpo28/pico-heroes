@@ -203,7 +203,53 @@ namespace h1
             std::copy( bag + relic + 1, bag + relics, bag + relic );
             --relics;
         }
+        forget();
+        to.forget();
         return true;
+    }
+
+    /* ---- the book ---- */
+    int Hero::timesOf( const int spell ) const
+    {
+        for ( int i = 0; i < spells; ++i )
+            if ( page[i].spell == spell )
+                return page[i].times;
+        return 0;
+    }
+    void Hero::learn( const int spell )
+    {
+        const int times = std::clamp( skillOf( KNOWS ), 0, 255 );
+        if ( !times || spell < 0 || spell >= SPELLS )
+            return;
+        int i = 0;
+        while ( i < spells && page[i].spell != spell )
+            ++i;
+        spells = static_cast<uint8_t>( std::max<int>( spells, i + 1 ) );
+        page[i] = { static_cast<uint8_t>( spell ), static_cast<uint8_t>( times ) };
+    }
+    void Hero::cast( const int spell )
+    {
+        for ( int i = 0; i < spells; ++i )
+            if ( page[i].spell == spell && !--page[i].times ) {
+                std::copy( page + i + 1, page + spells, page + i );
+                --spells;
+                return;
+            }
+    }
+    void Hero::forget()
+    {
+        const int most = std::clamp( skillOf( KNOWS ), 0, 255 );
+        int n = 0;
+        for ( int i = 0; i < spells; ++i ) {
+            page[n] = page[i];
+            page[n].times = static_cast<uint8_t>( std::min<int>( page[n].times, most ) );
+            n += page[n].times > 0;
+        }
+        spells = static_cast<uint8_t>( n );
+    }
+    bool Hero::casts( const bool fight ) const
+    {
+        return book && std::any_of( page, page + spells, [fight]( const auto & p ) { return SPELL[p.spell].fight == fight; } );
     }
     bool Hero::room( const int kind ) const
     {
@@ -345,6 +391,10 @@ namespace h1
     {
         if ( chosen < 0 )
             return STOPPED;
+        if ( _jumped ) {
+            _jumped = false;
+            return MOVED;
+        }
         if ( _told ) {
             _told = false;
             return TOLD;
@@ -548,7 +598,7 @@ namespace h1
             tale.say( false, "Shrine\n\nNestled in a small hidden shrine is an ancient wooden altar.  Upon the altar, a golden plaque bears an inscription with the secret to the ancient magical spell '%s'.%s", SPELL[s->what].name,
                       h.book ? "" : "  Unfortunately, you have no Magic Book to record the spell with." );
             if ( h.book ) {
-                h.spells |= 1u << s->what;
+                h.learn( s->what );
                 tale.show( Tale::SPELL, s->what );
             }
             return told();

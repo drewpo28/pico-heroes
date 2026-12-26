@@ -15,7 +15,7 @@ void screenText( int col, int row, const char * s, uint8_t colour ); /* cells of
 void screenPointer( bool on, int x = 0, int y = 0 );
 struct PointerShape /* another one instead of the arrow. It must lie in SRAM and stay as it is while it is shown */
 {
-    static constexpr int W = 40, H = 32, NONE = 255; /* NONE: nothing there */
+    static constexpr int W = 40, H = 40, NONE = 255; /* NONE: nothing there */
     uint8_t w, h, x, y; /* x, y: the point of it that points */
     uint8_t px[H][W];
 };

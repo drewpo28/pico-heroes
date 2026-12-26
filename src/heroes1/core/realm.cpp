@@ -183,7 +183,7 @@ namespace h1
     {
         const Burg & b = _burg[town];
         for ( int i = 0; i < Burg::scrolls( b.floors ) && _hero[hero].book; ++i )
-            _hero[hero].spells |= 1u << b.scroll[i];
+            _hero[hero].learn( b.scroll[i] );
     }
 
     /* ---- before the first day ---- */
@@ -288,6 +288,8 @@ namespace h1
         if ( _walking )
             return false;
         const bool newWeek = day++ % 7 == 0;
+        for ( Kingdom & k : _kingdom )
+            k.sees = false;
         if ( newWeek ) {
             week();
             static const char * const WEEKS[15] = { "Squirrel", "Rabbit", "Gopher", "Badger", "Rat", "Eagle", "Weasel", "Raven", "Mongoose", "Dog", "Aardvark", "Lizard", "Tortoise", "Hedgehog", "Condor" };
