@@ -261,6 +261,33 @@ namespace
             size_t longest = 0;
             Message window;
             Hire hire;
+            int launched = 0, boarded = 0, landed = 0, rode = 0, called = 0, refused = 0, seaDoors = 0, most4 = 0;
+            /* who sails is on the water, and his ship is his alone; the others lie on it, one in a cell */
+            const auto afloat = [&] {
+                int free = 0, aboard = 0, sailors = 0;
+                const auto wet = [&]( const int x, const int y ) { return m.ground( x, y ) == WATERY && !( m.at( x, y ).second & BLOCKED ) && m.at( x, y ).kind != A_WRECK; };
+                for ( int i = 0; i < SHIPS; ++i ) {
+                    const Ship & k = w.ship( i );
+                    aboard += k.is && k.aboard;
+                    if ( !k.is || k.aboard )
+                        continue;
+                    ++free;
+                    if ( !wet( k.x, k.y ) || w.heroAt( k.x, k.y ) >= 0 || w.shipAt( k.x, k.y ) != i || k.dir > 7 )
+                        bad( "a ship where it cannot be", k.x, k.y );
+                }
+                for ( int i = 0; i < w.heroes(); ++i ) {
+                    const Hero & h = w.hero( i );
+                    sailors += h.sails();
+                    if ( h.sails() ? !wet( h.x, h.y ) || !w.ship( h.boat - 1 ).is || !w.ship( h.boat - 1 ).aboard : m.ground( h.x, h.y ) == WATERY && m.at( h.x, h.y ).kind != A_WRECK )
+                        bad( "a hero on the water without a ship, or on land with it", h.x, h.y );
+                    for ( int k = 0; k < i && h.sails(); ++k )
+                        if ( w.hero( k ).boat == h.boat )
+                            bad( "two in one ship", i, k );
+                }
+                if ( aboard != sailors )
+                    bad( "ships of nobody", aboard, sailors );
+                most4 = std::max( most4, free + aboard );
+            };
             for ( int i = 0; i < w.heroes(); ++i ) { /* everyone can leave the place he begins at */
                 const Hero & h = w.hero( i );
                 ++starts;
@@ -296,6 +323,54 @@ namespace
                         /* the nearest thing of those tried, or somewhere */
                         int gx = -1, gy = -1;
                         w.lifted = !any( 6 );
+                        const bool sails = h.sails();
+                        if ( const int spell = any( sails ? 12 : 25 ) ? -1 : sails ? DIMENSION_DOOR : SUMMON_BOAT; spell >= 0 ) {
+                            Hero & he = w.papers( w.chosen );
+                            he.book = true;
+                            he.learn( spell );
+                            const int times = h.timesOf( spell ), sx = h.x, sy = h.y;
+                            if ( spell == SUMMON_BOAT ) {
+                                int own = -1, others = -1, spot = -1, at[SHIPS] = {};
+                                for ( int i = 0; i < SHIPS; ++i )
+                                    if ( const Ship & k = w.ship( i ); k.is && !k.aboard ) {
+                                        at[i] = k.x * SIZE + k.y + 1;
+                                        own = k.last == h.id ? i : own;
+                                        others = k.last != Hero::NOBODY && k.owner == h.owner ? i : others;
+                                    }
+                                for ( int d = 0; d < 8 && spot < 0; ++d )
+                                    if ( const int x = h.x + World::DX[d], y = h.y + World::DY[d]; Map::in( x, y ) && m.ground( x, y ) == WATERY && !( m.at( x, y ).second & BLOCKED ) && m.at( x, y ).kind < 128 && w.heroAt( x, y ) < 0 && w.shipAt( x, y ) < 0 )
+                                        spot = x * SIZE + y + 1;
+                                w.cast( spell );
+                                int went = -1, changed = 0;
+                                for ( int i = 0; i < SHIPS; ++i )
+                                    if ( const Ship & k = w.ship( i ); k.is && !k.aboard && at[i] != k.x * SIZE + k.y + 1 )
+                                        went = i, ++changed;
+                                const bool can = spot >= 0 && ( own >= 0 || others >= 0 );
+                                if ( changed != can || can == ( *w.tale.text != 0 ) || ( can && ( w.ship( went ).x * SIZE + w.ship( went ).y + 1 != spot || ( own >= 0 && w.ship( went ).last != h.id ) ) ) )
+                                    bad( "a ship that was called", spot, went );
+                                ++( can ? called : refused );
+                            }
+                            else {
+                                const int x = any( SIZE ), y = any( SIZE );
+                                const bool may = !( m.at( x, y ).second & BLOCKED ) && m.at( x, y ).kind < 128 && w.heroAt( x, y ) < 0 && w.shipAt( x, y ) < 0, sea = m.ground( x, y ) == WATERY;
+                                w.door( x, y );
+                                if ( ( h.x == x && h.y == y ) != ( may && sea ) || ( !( may && sea ) && ( h.x != sx || h.y != sy ) ) || !h.sails() )
+                                    bad( "a door at sea", x, y );
+                                seaDoors += may && sea;
+                                w.next();
+                                if ( !may )
+                                    he.cast( spell );
+                            }
+                            if ( h.timesOf( spell ) >= times )
+                                bad( "a spell that costs nothing", spell, times );
+                            afloat();
+                            was = w.lifted;
+                            update();
+                            centre();
+                            s.tell();
+                            same();
+                            continue;
+                        }
                         for ( int r = 1; r < 14 && gx < 0; ++r )
                             for ( int k = 0; k < 4 * r && gx < 0; ++k ) {
                                 const int x = h.x + any( 2 * r + 1 ) - r, y = h.y + any( 2 * r + 1 ) - r;
@@ -303,6 +378,10 @@ namespace
                                     continue;
                                 const int kind = m.at( x, y ).kind;
                                 bool want = w.heroAt( x, y ) >= 0 || kind == A_RESOURCE || ( kind == A_MONSTER && k % 3 ) || ( kind > 128 && kind != A_TOWN && kind != A_CASTLE && w.stops( x, y ) && k % 2 ) || ( r > 10 && k > r * 3 );
+                                if ( w.shipAt( x, y ) >= 0 && !sails )
+                                    want = want || any( 3 );
+                                else if ( sails )
+                                    want = ( m.ground( x, y ) == WATERY ? ( kind >= 128 && kind != A_WRECK ) || ( r > 5 && !any( 6 ) ) : !any( 25 ) ) || ( w.heroAt( x, y ) >= 0 && any( 2 ) );
                                 for ( int i = 0; i < m.mines; ++i )
                                     want = want || ( m.mine[i].x == x && m.mine[i].y == y && w.mineOwner( i ) != p );
                                 for ( int i = 0; i < m.towns; ++i )
@@ -337,10 +416,12 @@ namespace
                             for ( int d = 0; d < 8; ++d )
                                 if ( x + World::DX[d] == to.x && y + World::DY[d] == to.y )
                                     dir = d;
-                            if ( dir < 0 || !w.open( x, y, dir ) )
+                            if ( dir < 0 || !w.open( x, y, dir, sails ) )
                                 bad( "a step that cannot be", to.x, to.y );
                             if ( i + 1 < w.steps() && w.stops( to.x, to.y, gx * SIZE + gy ) )
                                 bad( "a way through", to.x, to.y );
+                            if ( ( m.ground( to.x, to.y ) == WATERY ) != sails && i + 1 < w.steps() )
+                                bad( "a way over land and sea", to.x, to.y );
                             if ( v.scene.dark( to.x, to.y ) )
                                 bad( "a way in the dark", to.x, to.y );
                             x = to.x, y = to.y;
@@ -362,8 +443,16 @@ namespace
                         while ( w.walking() && ++guard < 5000 ) {
                             ms += 10 + any( 40 );
                             const int bx = h.x, by = h.y, left = h.left;
+                            const bool sailed = h.sails();
+                            const int ship = w.shipAt( gx, gy );
                             e = w.walk( ms );
                             ++count[e];
+                            if ( h.sails() != sailed ) {
+                                const int free = w.shipAt( bx, by );
+                                if ( h.left || w.steps() || h.x != gx || h.y != gy || ( sailed ? free < 0 || w.ship( free ).last != h.id || w.ship( free ).owner != p : h.boat != ship + 1 ) || ( e != World::MOVED && !( sailed && e == World::MET_MONSTER ) ) )
+                                    bad( "he goes aboard, or ashore", h.x, h.y );
+                                ++( sailed ? landed : boarded );
+                            }
                             if ( e == World::MET_MONSTER && ( m.at( w.foeX, w.foeY ).kind != A_MONSTER || std::max( abs( w.foeX - h.x ), abs( w.foeY - h.y ) ) != 1 || w.much <= 0 ) )
                                 bad( "monsters that are not there", w.foeX, w.foeY );
                             if ( ( h.x != bx || h.y != by ) && e != World::MOVED && ( h.left >= left || std::max( abs( h.x - bx ), abs( h.y - by ) ) != 1 ) )
@@ -546,6 +635,8 @@ namespace
                                 status( any( 2 ) ? Show::NOTE : Show::DATE, 0, 0, "Nothing happens\nhere yet" );
                             update();
                         }
+                        rode += sails && w.chosen >= 0 && w.hero( w.chosen ).id == id && w.hero( w.chosen ).sails() && m.at( gx, gy ).kind == A_WHIRLPOOL && ( w.hero( w.chosen ).x != gx || w.hero( w.chosen ).y != gy );
+                        afloat();
                         w.lifted = was = false;
                         update();
                         s.tell();
@@ -563,7 +654,24 @@ namespace
                         continue;
                     w.me = p;
                     int32_t cost[STUFFS], had[STUFFS];
-                    const int k = any( BUILDINGS );
+                    if ( w.burg( i ).has( DOCK ) && any( 2 ) ) {
+                        const_cast<Kingdom &>( w.kingdom( p ) ).funds[WOOD] += any( 15 );
+                        memcpy( had, w.kingdom( p ).funds, sizeof had );
+                        const int x = m.town[i].x - 1, y = m.town[i].y + 1, lay = w.shipAt( x, y );
+                        int ships = 0, now_ = 0;
+                        for ( int k = 0; k < SHIPS; ++k )
+                            ships += w.ship( k ).is;
+                        const bool fits = lay < 0 && w.heroAt( x, y ) < 0 && ships < SHIPS, pays = had[GOLD] >= World::SHIP_GOLD && had[WOOD] >= World::SHIP_WOOD;
+                        if ( w.mayLaunch( i ) != ( !fits ? World::NO_PLACE : pays ? World::CAN_LAUNCH : World::NO_FUNDS ) || w.launch( i ) != ( fits && pays ) )
+                            bad( "a ship launched, or not", i, lay );
+                        for ( int k = 0; k < SHIPS; ++k )
+                            now_ += w.ship( k ).is;
+                        if ( now_ != ships + ( fits && pays ) || ( fits && pays && w.shipAt( x, y ) < 0 ) || w.kingdom( p ).funds[GOLD] != had[GOLD] - ( fits && pays ) * World::SHIP_GOLD || w.kingdom( p ).funds[WOOD] != had[WOOD] - ( fits && pays ) * World::SHIP_WOOD )
+                            bad( "the price of a ship", i, now_ );
+                        launched += fits && pays;
+                        afloat();
+                    }
+                    const int k = any( 4 ) ? any( BUILDINGS ) : static_cast<int>( DOCK );
                     w.costOf( i, k, cost );
                     memcpy( had, w.kingdom( p ).funds, sizeof had );
                     const bool may = w.mayBuild( i, k ) == World::MAY;
@@ -647,6 +755,7 @@ namespace
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, starts, days, count[World::STEPPED], count[World::TOOK], count[World::OWNED], owned, m.mines, count[World::CAME], count[World::MET_MONSTER],
                     count[World::MET_HERO], friends, count[World::TOLD], count[World::MET_GUARD], hired, count[World::MOVED], count[World::LOST], carried, joined, victories, defeats, bothDead, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
             printf( "towns: %d built, %d stand; %d heroes hired, %d garrisons fought (%d behind walls, %d with a hero), %d weeks told\n", built, builds, recruits, sieges, walled, gates, proclaimed );
+            printf( "sea: %d ships launched, %d at most, %d times aboard, %d ashore, %d whirlpools, %d ships called, %d not, %d doors\n", launched, most4, boarded, landed, rode, called, refused, seaDoors );
             printf( "places, text %zu:", longest );
             for ( int i = 0; i < 128; ++i )
                 if ( places[i] )
@@ -1253,7 +1362,7 @@ namespace
             seed = seed * 1103515245u + 12345u;
             return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
         };
-        int visits = 0, compared = 0, built = 0, hired = 0, recruits = 0, books = 0, dismissed = 0, items[160] = {}, shot = 0;
+        int visits = 0, compared = 0, built = 0, ships = 0, hired = 0, recruits = 0, books = 0, dismissed = 0, items[160] = {}, shot = 0;
         size_t before = 0;
         double slowest = 0, longest = 0;
         uint32_t ms = 1000;
@@ -1304,7 +1413,7 @@ namespace
                 {
                     int64_t many[CREATURES], waits[TIERS];
                     int32_t funds[STUFFS];
-                    int heroes, floors, built;
+                    int heroes, floors, built, ships;
                     bool book, busy;
                 };
                 const auto count = [&]( Sum & to ) {
@@ -1318,6 +1427,8 @@ namespace
                         to.waits[i] = w.burg( t ).many[i];
                     memcpy( to.funds, w.kingdom( owner ).funds, sizeof to.funds );
                     to.heroes = w.heroes();
+                    for ( int i = 0; i < SHIPS; ++i )
+                        to.ships += w.ship( i ).is;
                     to.floors = w.burg( t ).floors;
                     to.built = w.burg( t ).built;
                     to.busy = w.burg( t ).busy;
@@ -1408,6 +1519,13 @@ namespace
                         cost[GOLD] += World::BOOK_COSTS;
                         ++books;
                     }
+                    if ( is.ships != was.ships ) {
+                        cost[GOLD] += World::SHIP_GOLD;
+                        cost[WOOD] += World::SHIP_WOOD;
+                        if ( is.ships != was.ships + 1 || !w.burg( t ).has( DOCK ) || w.shipAt( m.town[t].x - 1, m.town[t].y + 1 ) < 0 )
+                            bad( "a ship", was.ships, is.ships );
+                        ++ships;
+                    }
                     for ( int i = 0; i < STUFFS; ++i )
                         if ( is.funds[i] != was.funds[i] - cost[i] || is.funds[i] < 0 )
                             bad( "the price", i, was.funds[i] - is.funds[i] );
@@ -1465,7 +1583,7 @@ namespace
             wrong += *p != 0xA5;
         for ( const uint8_t * p = band + Show::VIEW * Show::BAND; p < band + sizeof band; ++p )
             wrong += *p != 0xA5;
-        printf( "%s: %d visits, %d built, %d hired, %d heroes, %d books, %d stacks dismissed; compared %d; opened in %.1f ms, a step %.1f at worst; clicked:", strrchr( name, '/' ) + 1, visits, built, hired, recruits, books, dismissed, compared, slowest,
+        printf( "%s: %d visits, %d built, %d hired, %d heroes, %d books, %d ships, %d stacks dismissed; compared %d; opened in %.1f ms, a step %.1f at worst; clicked:", strrchr( name, '/' ) + 1, visits, built, hired, recruits, books, ships, dismissed, compared, slowest,
                 longest );
         for ( int i = 0; i < 132; ++i )
             if ( items[i] )

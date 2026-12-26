@@ -10,7 +10,7 @@ namespace h1
     namespace
     {
         constexpr uint32_t MAGIC = 0x1112, HEAD = 0x554, START = 6, CELLS = SIZE * SIZE * sizeof( Cell );
-        constexpr uint32_t RECORD = 3, MINES_AT = 38, SOUNDS_AT = 254, NOTES_AT = SOUNDS_AT + SIZE * SIZE;
+        constexpr uint32_t RECORD = 3, MINES_AT = 36, SOUNDS_AT = 254, NOTES_AT = SOUNDS_AT + SIZE * SIZE;
         static_assert( sizeof( Cell ) == 10 );
 
         /* the kinds of mountains and of trees: what stands beside each other is one of them */

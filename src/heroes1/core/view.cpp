@@ -17,7 +17,7 @@ namespace h1
         const char * const NAMES[GROUPS] = { "obj32-00.icn", "obj32-01.icn", "obj32-02.icn", "obj32-03.icn", "obj32-04.icn", "obj32-05.icn", "obj32-06.icn", "obj32-07.icn",
                                              "mtn32.icn", "tree32.icn", "town32.icn", "rsrc32.icn", "mons32.icn", "art32.icn", "flag32.icn" };
         constexpr int POSES = 7, STEPS = 6; /* a monster's last pose is for its attack */
-        constexpr int FEET = 31, AXIS = 33; /* where a hero stands in his cell, and about what he is mirrored */
+        constexpr int FEET = 31, KEEL = 21, AXIS = 33; /* where a hero stands in his cell, and a ship, and about what they are mirrored */
         constexpr int RISE = 5, REACH = 1;  /* a monster stands so many points higher, and may reach into the next cell */
 
         /* the violet plates of the editor, for what is left to chance */
@@ -32,8 +32,9 @@ namespace h1
         close();
         _map = &m;
         uint32_t size = 0;
-        static const char * const HEROES_[ANY_SIDE] = { "kngt32.icn", "sorc32.icn", "barb32.icn", "wrlk32.icn" };
+        static const char * const HEROES_[ANY_SIDE + 1] = { "kngt32.icn", "sorc32.icn", "barb32.icn", "wrlk32.icn", "boat32.icn" };
         static const char * const COLOURS[PLAYERS] = { "b-flag32.icn", "g-flag32.icn", "r-flag32.icn", "y-flag32.icn" };
+        static const char * const PENNANTS[PLAYERS] = { "b-bflg32.icn", "g-bflg32.icn", "r-bflg32.icn", "y-bflg32.icn" };
         constexpr int WALKS = 45, ARROWS = 28, EDGES = 34;
         _ground = a.load( "ground32.til", size );
         _grounds = _ground && size >= 6 ? static_cast<int>( le2( _ground ) ) : 0;
@@ -43,10 +44,10 @@ namespace h1
             alive();
         }
         ok = ok && _monster.load( a, "minimon.icn" ) && _monster.count() >= CREATURES * POSES;
-        for ( int i = 0; i < ANY_SIDE && ok; ++i )
+        for ( int i = 0; i <= ANY_SIDE && ok; ++i )
             ok = _hero[i].load( a, HEROES_[i] ) && _hero[i].count() >= WALKS;
         for ( int i = 0; i < PLAYERS && ok; ++i )
-            ok = _colours[i].load( a, COLOURS[i] ) && _colours[i].count() >= WALKS;
+            ok = _colours[i].load( a, COLOURS[i] ) && _colours[i].count() >= WALKS && _pennant[i].load( a, PENNANTS[i] ) && _pennant[i].count() >= WALKS;
         ok = ok && _route.load( a, "route.icn" ) && _route.count() >= ARROWS && _edge.load( a, "clop32.icn" ) && _edge.count() >= EDGES;
         if ( ok ) {
             _stars = a.load( "clof32.til", size );
@@ -63,6 +64,8 @@ namespace h1
         for ( Icn & i : _hero )
             i.drop();
         for ( Icn & i : _colours )
+            i.drop();
+        for ( Icn & i : _pennant )
             i.drop();
         for ( Icn * const i : { &_monster, &_route, &_edge } )
             i->drop();
@@ -106,19 +109,24 @@ namespace h1
 
     Box View::boxOf( const Actor & a )
     {
+        if ( a.look == Actor::SHIP )
+            return { a.x - 24, a.y - 30, a.x + 49, a.y + 24 }; /* -23 to 47, -29 to 22 */
         return { a.x - 10, a.y - 22, a.x + 44, a.y + 38 }; /* -9 to 42, -18 to 36 over all the frames */
     }
     void H3_FAST( View::hero )( const Canvas & c, const Actor & a ) const
     {
-        const Frame body = _hero[a.look].frame( a.frame ), colours = _colours[a.colour].frame( a.frame );
-        if ( a.mirror ) {
-            drawMirror( c, body, a.x + AXIS - 1, a.y + FEET );
-            drawMirror( c, colours, a.x + AXIS - 1, a.y + FEET );
-        }
-        else {
-            h1::draw( c, body, a.x, a.y + FEET );
-            h1::draw( c, colours, a.x, a.y + FEET );
-        }
+        const bool ship = a.look == Actor::SHIP;
+        const Frame body = _hero[a.look].frame( a.frame );
+        const int foot = a.y + ( ship ? KEEL : FEET );
+        const auto one = [&]( const Frame & f ) {
+            if ( a.mirror )
+                drawMirror( c, f, a.x + AXIS - 1, foot );
+            else
+                h1::draw( c, f, a.x, foot );
+        };
+        one( body );
+        if ( a.colour < PLAYERS ) /* a ship may be nobody's */
+            one( ( ship ? _pennant : _colours )[a.colour].frame( a.frame ) );
     }
 
     /* the dark: stars, or its edge where one of the neighbours is known */
@@ -218,9 +226,9 @@ namespace h1
             }
 
         /* the heroes that reach into this piece; their cells may be beyond it */
-        const Actor * near[MOST_HEROES];
+        const Actor * near[MOST_HEROES + SHIPS];
         int nears = 0;
-        for ( int i = 0; i < scene.actors && nears < MOST_HEROES; ++i )
+        for ( int i = 0; i < scene.actors && nears < MOST_HEROES + SHIPS; ++i )
             if ( !boxOf( scene.actor[i] ).cut( c.box ).empty() )
                 near[nears++] = &scene.actor[i];
         const int ax = std::max( fx - ( nears ? 2 : REACH ), 0 ), bx = std::min( x1 + ( nears ? 2 : 0 ), SIZE - 1 );

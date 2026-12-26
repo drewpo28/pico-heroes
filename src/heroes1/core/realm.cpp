@@ -169,6 +169,25 @@ namespace h1
         choose( before );
         return true;
     }
+    World::Launching World::mayLaunch( const int town ) const
+    {
+        const Town & t = _map->town[town];
+        const int32_t * const funds = _kingdom[_townOwner[town]].funds;
+        if ( !_burg[town].has( DOCK ) || std::all_of( _ship, _ship + SHIPS, []( const Ship & s ) { return s.is; } ) || shipAt( t.x - 1, t.y + 1 ) >= 0 || heroAt( t.x - 1, t.y + 1 ) >= 0 )
+            return NO_PLACE;
+        return funds[GOLD] < SHIP_GOLD || funds[WOOD] < SHIP_WOOD ? NO_FUNDS : CAN_LAUNCH;
+    }
+    bool World::launch( const int town )
+    {
+        if ( mayLaunch( town ) != CAN_LAUNCH )
+            return false;
+        const Town & t = _map->town[town];
+        const uint8_t player = static_cast<uint8_t>( _townOwner[town] );
+        _kingdom[player].funds[GOLD] -= SHIP_GOLD;
+        _kingdom[player].funds[WOOD] -= SHIP_WOOD;
+        *std::find_if( _ship, _ship + SHIPS, []( const Ship & s ) { return !s.is; } ) = { static_cast<uint8_t>( t.x - 1 ), static_cast<uint8_t>( t.y + 1 ), 2, player, Hero::NOBODY, true, false };
+        return true;
+    }
     bool World::sellBook( const int hero )
     {
         Hero & h = _hero[hero];

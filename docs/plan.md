@@ -883,7 +883,7 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   the thieves' and the mages' guild; the windows to build, to hire creatures and heroes, for the spell book and the tavern. A new building appears point by point, a hired hero too. The hero's screen opens from there.
 - One building that moves is drawn a step: 0.1 ms on the average, the frames stay at 124 a second. The colours 247 to 250 go round as well: the foam, and the water in the streets.
 - The panel's lists scroll, there can be more than four heroes and towns now. A hero who retreats keeps his artifacts and is for hire at his player's.
-- Simplified so far: no ships in the dock (it says so); a garrison fights in the open field (until stage 9); a month of a creature brings none to
+- Simplified so far: no ships in the dock (until stage 10); a garrison fights in the open field (until stage 9); a month of a creature brings none to
   the map; the crest opens no survey of the kingdom.
 - Checks: `h1map MAP -town [TURNS] [SEED] [SHOTS]`, the mouse and the keys at random in towns of all sides: each building, creature, hero and book has cost what it should, nobody is lost but what was dismissed
   after a question, the screen is as drawn anew. 4500 visits on 30 maps with two seeds each; `-army` now builds, hires (829 heroes) and storms (34 garrisons); the checks of the earlier stages again:
@@ -900,7 +900,7 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   goes for whoever is nearest, a blind or paralyzed one waits. The computer's heroes cast too. A spell can kill both sides: then the hero and whom he fought are both gone.
 - On the map (`magic.cpp`, class `Sorcery`): the button with the flag opens the options, `C` the book, `M` the world. The six views of the world, 6 points a cell, with the original's small pictures; Town Gate, Dimension Door
   (it asks for a cell, the map lives on meanwhile), Identify Hero. Those two that jump, and what a tired hero may not, as in OpenHeroes1.
-- Simplified so far: Summon Boat always fails, for there are no ships; Identify Hero is remembered for the day, but there is no window yet that shows more for it; the puzzle and digging are dark in the options.
+- Simplified so far: Summon Boat always fails (until stage 10); Identify Hero is remembered for the day, but there is no window yet that shows more for it; the puzzle and digging are dark in the options.
 - Checks: `h1map MAP -magic [TURNS] [SEED] [SHOTS]`, the options, the book, the views and the door at random, with the mouse and the keys: 100 turns on each of the 30 maps and 1500 on 8 of them; `-rules 20000`, where every spell
   of a battle is cast and 19 battles leave nobody; `-arena`; the checks of the earlier stages again: 0 wrong. Also with the address and undefined sanitizers, on every fourth map.
 - On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26 (the hero's spells, armies and movement were written into the memory by the probe): the options, the book on the map (50 ms), the view of the world (90 ms), View All,
@@ -925,4 +925,20 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   a defence of one's own town, the other boards.
 - SRAM of HoMM1's image: 88.0 % on OL, 88.1 on M2, 91.5 on M1 and DV, 93.7 on Z0.
 
-Next: ships, the computer's players, campaigns, sound, saved games.
+### Stage 10: ships
+
+- The dock of a town sells ships, 1000 gold and 10 wood each; that is no building, so it does not take the day's. The new one lies left below the gate; there is room for 32 on a map. A hero steps aboard and ashore for
+  nothing, and either ends his day. At sea he has 60 points a day, 20 more for each lighthouse of his player's, a sorceress twice that, and what his artifacts add; each step costs the same.
+- A ship keeps who has left it: Summon Boat brings his own, or else another one left by a hero of his player's, to the first free water beside him. At sea Town Gate fails and Dimension Door leads only to water.
+- A whirlpool leads to another one and two times in three takes half of the weakest creatures, without a word. A hero at sea cannot attack one ashore, but can be attacked from there; who loses at sea goes down
+  with his ship. Battles at sea are fought on the deck. These rules are as in OpenHeroes1.
+- A mistake of stage 5 is gone with it: the table of a map's mines was read two records too late, so the first of them, Dragon City and the lighthouse, never belonged to anybody: beaten dragons brought no gold.
+- Simplified so far: the original's own pointers over the map (the boat, the anchor) are not there yet; the computer's players do not sail, for they do not play at all.
+- Checks: `-army` launches, boards, lands, calls ships and jumps at sea, and looks after each step that who sails is on the water and his ship is his alone; `-town` buys them (30).
+  112 days on each of the 30 maps, `-army - 112 40`: 279 ships launched, 23 on one map at most, 1205 times aboard and 1158 ashore, 2054 whirlpools, 73 ships called and 554 jumps.
+  The 250 checks of the earlier stages again, `-army` also with the address and undefined sanitizers: 0 wrong.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: a ship bought in the dock (the dock was written into the memory by the probe), going aboard, sailing, going ashore; a battle on the deck with a hero put
+  beside by the probe, loaded in 246 ms with 5.7 MB of PSRAM free, lost, and the ship gone with the hero. NOT hw-tested: whirlpools, lighthouses, Dragon City, Summon Boat, Dimension Door at sea, the other boards.
+- SRAM of HoMM1's image: 88.1 % on OL, 88.3 on M2, 91.6 on M1, 91.7 on DV, 93.9 on Z0.
+
+Next: the computer's players, campaigns, sound, saved games.

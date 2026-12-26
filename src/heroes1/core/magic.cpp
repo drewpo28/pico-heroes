@@ -156,6 +156,24 @@ namespace h1
         look( h.owner, x, y, h.side == WARLOCK ? 6 : 4 );
         _jumped = true;
     }
+    /* the one he has left last, or the first that another hero of his player has left, comes to the first free water beside him, with the clock from the north */
+    bool World::summon( const Hero & h )
+    {
+        int dir = 0, best = -1;
+        const auto free = [&]( const int x, const int y ) {
+            return Map::in( x, y ) && _map->ground( x, y ) == WATERY && !( _map->at( x, y ).second & BLOCKED ) && _map->at( x, y ).kind < 128 && heroAt( x, y ) < 0 && shipAt( x, y ) < 0;
+        };
+        while ( dir < 8 && !free( h.x + DX[dir], h.y + DY[dir] ) )
+            ++dir;
+        for ( int i = SHIPS - 1; i >= 0; --i )
+            if ( const Ship & s = _ship[i]; s.is && !s.aboard && s.last != Hero::NOBODY && ( s.last == h.id || ( s.owner == h.owner && ( best < 0 || _ship[best].last != h.id ) ) ) )
+                best = i;
+        if ( h.sails() || dir > 7 || best < 0 )
+            return false;
+        _ship[best].x = static_cast<uint8_t>( h.x + DX[dir] );
+        _ship[best].y = static_cast<uint8_t>( h.y + DY[dir] );
+        return true;
+    }
     bool World::cast( const int spell )
     {
         tale.say( false, "%s", "" );
@@ -166,13 +184,15 @@ namespace h1
             _kingdom[h.owner].sees = true;
             tale.say( false, "Enemy Heroes are now fully identifiable." );
         }
-        else if ( spell == SUMMON_BOAT )
-            tale.say( false, "Summon Boat failed!!!" ); /* there are no boats yet */
+        else if ( spell == SUMMON_BOAT ) {
+            if ( !summon( h ) ) /* it is spent all the same */
+                tale.say( false, "Summon Boat failed!!!" );
+        }
         else if ( spell == TOWN_GATE ) {
             if ( tires() )
                 return false;
             int town = -1, least = 2 * SIZE;
-            for ( int i = 0; i < _map->towns; ++i )
+            for ( int i = 0; i < _map->towns && !h.sails(); ++i )
                 if ( const int far = std::abs( _map->town[i].x - h.x ) + std::abs( _map->town[i].y - h.y ); _townOwner[i] == static_cast<int8_t>( h.owner ) && far < least ) {
                     least = far;
                     town = i;
@@ -197,11 +217,11 @@ namespace h1
     bool World::door( const int x, const int y )
     {
         tale.say( false, "%s", "" );
-        if ( chosen < 0 || !Map::in( x, y ) || _map->at( x, y ).second & BLOCKED || _map->at( x, y ).kind >= 128 || heroAt( x, y ) >= 0 )
+        if ( chosen < 0 || !Map::in( x, y ) || _map->at( x, y ).second & BLOCKED || _map->at( x, y ).kind >= 128 || heroAt( x, y ) >= 0 || shipAt( x, y ) >= 0 )
             return false;
         Hero & h = _hero[chosen];
         h.cast( DIMENSION_DOOR );
-        if ( _map->ground( x, y ) == WATERY )
+        if ( ( _map->ground( x, y ) == WATERY ) != h.sails() )
             tale.say( false, "Dimension Door failed!!!" );
         else
             jump( h, x, y );

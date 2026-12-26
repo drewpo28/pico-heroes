@@ -224,6 +224,7 @@ namespace h1
         _burg = nullptr;
         _free = nullptr;
         _siege = -1;
+        std::fill( _ship, _ship + SHIPS, Ship{} );
         _sites = levels = 0;
         _question = NO_QUESTION;
         _jumped = _told = _grown = _hires = _dies = _guarded = _fighting = false;
@@ -234,6 +235,13 @@ namespace h1
     int World::mostOf( const Hero & h ) const
     {
         int slowest = 3;
+        if ( h.sails() ) {
+            constexpr int SAILS_FAR = 60, LIGHT = 20;
+            int lights = 0;
+            for ( int i = 0; i < _map->mines; ++i )
+                lights += _map->mine[i].kind == THE_LIGHTHOUSE && _mineOwner[i] == static_cast<int8_t>( h.owner );
+            return ( SAILS_FAR + LIGHT * lights ) * ( h.side == SORCERESS ? 2 : 1 ) + h.gives( SAILS ) + h.gives( TRAVELS );
+        }
         for ( const Stack & s : h.army )
             if ( s.many > 0 )
                 slowest = std::min<int>( slowest, BREED[s.kind % CREATURES].speed );
@@ -277,6 +285,13 @@ namespace h1
                 return i;
         return -1;
     }
+    int World::shipAt( const int x, const int y ) const
+    {
+        for ( int i = 0; i < SHIPS; ++i )
+            if ( const Ship & s = _ship[i]; s.is && !s.aboard && s.x == x && s.y == y )
+                return i;
+        return -1;
+    }
 
     /* ---- steps ---- */
     bool World::open( const int x, const int y, const int dir, const bool ship ) const
@@ -291,7 +306,17 @@ namespace h1
             return false;
         if ( DY[dir] > 0 && stands( to ) && !flatKind( to.kind ) )
             return false;
-        return ship || _map->ground( tx, ty ) != WATERY || to.kind == A_WRECK; /* a wreck is searched from the shore */
+        const bool sea = _map->ground( tx, ty ) == WATERY;
+        if ( ship )
+            return sea ? to.kind != A_WRECK && shipAt( tx, ty ) < 0 : scenery( to.kind ) && heroAt( tx, ty ) < 0;
+        if ( !sea || to.kind == A_WRECK || shipAt( tx, ty ) >= 0 ) /* a wreck is searched from the shore */
+            return true;
+        const int who_ = heroAt( tx, ty );
+        return who_ >= 0 && _hero[who_].sails();
+    }
+    bool World::moors( const Hero & h, const int x, const int y ) const
+    {
+        return h.sails() ? _map->ground( x, y ) != WATERY : _map->ground( x, y ) == WATERY && shipAt( x, y ) >= 0;
     }
 
     /* of two monsters the one further west, then north */
@@ -311,17 +336,19 @@ namespace h1
     bool World::stops( const int x, const int y, const int foe ) const
     {
         const int g = guard( x, y );
-        return !scenery( _map->at( x, y ).kind ) || heroAt( x, y ) >= 0 || ( g >= 0 && g != foe );
+        return !scenery( _map->at( x, y ).kind ) || heroAt( x, y ) >= 0 || ( g >= 0 && g != foe ) || shipAt( x, y ) >= 0;
     }
 
     int World::straight( const Hero & h, const int x, const int y ) const
     {
         const int g = _map->ground( x, y );
-        return h.side == BARBARIAN ? 4 : g == SNOW || g == SWAMP ? 6 : g == DESERT ? 8 : 4;
+        return h.sails() || h.side == BARBARIAN ? 4 : g == SNOW || g == SWAMP ? 6 : g == DESERT ? 8 : 4;
     }
     /* the last step of a day may be an aslant one for the price of a straight one */
     int World::price( const Hero & h, const int x, const int y, const int dir, const int left ) const
     {
+        if ( moors( h, x + DX[dir], y + DY[dir] ) )
+            return 0;
         const int cost = straight( h, x, y ), aslant = cost + cost / 2;
         return !( dir & 1 ) || ( left >= cost && left < aslant ) ? cost : aslant;
     }
@@ -382,11 +409,11 @@ namespace h1
                         waiting = 0;
                         break;
                     }
-                    if ( cell != start && stops( x, y, goal ) )
+                    if ( cell != start && ( stops( x, y, goal ) || ( h.sails() && _map->ground( x, y ) != WATERY ) ) )
                         continue;
                     ++looked;
                     for ( int d = 0; d < 8; ++d ) {
-                        if ( !open( x, y, d ) )
+                        if ( !open( x, y, d, h.sails() ) )
                             continue;
                         const int next = cell + DX[d] * SIZE + DY[d], c = now + price( h, x, y, d, h.left - now );
                         if ( ( eyes && !( _seen[next] & eyes ) ) || c >= cost[next] )
@@ -447,7 +474,7 @@ namespace h1
         };
         for ( int i = 0; i < _steps; ++i ) {
             const int c = _route[i], in = dirOf( x * SIZE + y, c ), cost = price( h, x, y, in, left );
-            const bool today = left >= cost;
+            const bool today = left && left >= cost;
             left = today ? left - cost : 0;
             x = c / SIZE;
             y = c % SIZE;
@@ -474,7 +501,7 @@ namespace h1
         while ( dir < 7 && d != DX[dir] * SIZE + DY[dir] )
             ++dir;
         const int friend_ = heroAt( _route[_at] / SIZE, _route[_at] % SIZE ); /* who stands beside him he meets without a step */
-        if ( h.left < price( h, h.x, h.y, dir, h.left ) && ( friend_ < 0 || _hero[friend_].owner != h.owner ) )
+        if ( ( !h.left || h.left < price( h, h.x, h.y, dir, h.left ) ) && ( friend_ < 0 || _hero[friend_].owner != h.owner ) )
             return false;
         _walking = true;
         _halt = false;
@@ -511,7 +538,7 @@ namespace h1
                     h.dir = static_cast<uint8_t>( d );
             const int cost = price( h, h.x, h.y, h.dir, h.left );
             const int other = heroAt( x, y );
-            if ( _halt || ( h.left < cost && ( other < 0 || _hero[other].owner != h.owner ) ) )
+            if ( _halt || ( ( !h.left || h.left < cost ) && ( other < 0 || _hero[other].owner != h.owner ) ) )
                 return stop( STOPPED );
             if ( lies( _map->at( x, y ).kind ) || other >= 0 ) {
                 forget();
@@ -527,6 +554,16 @@ namespace h1
                 if ( _hero[other].owner != h.owner )
                     man( other );
                 return stop( MET_HERO );
+            }
+            if ( moors( h, x, y ) ) {
+                const bool lands = h.sails();
+                forget();
+                embark( h, x, y );
+                if ( const int m = lands ? guard( x, y ) : -1; m >= 0 ) {
+                    met( h, m );
+                    return stop( MET_MONSTER );
+                }
+                return stop( MOVED );
             }
             _progress = 0;
         }
@@ -558,6 +595,26 @@ namespace h1
             return stop( arrive( h ) );
         }
         return _at >= _steps ? stop( STOPPED ) : STEPPED;
+    }
+
+    /* he does not ride there: he is gone here and is there. A ship that is left looks where he has gone */
+    void World::embark( Hero & h, const int x, const int y )
+    {
+        _arrives = false;
+        if ( h.sails() ) {
+            _ship[h.boat - 1] = { h.x, h.y, h.dir, h.owner, h.id, true, false };
+            h.boat = 0;
+        }
+        else {
+            const int i = shipAt( x, y );
+            _ship[i].aboard = true;
+            h.boat = static_cast<uint8_t>( i + 1 );
+            h.dir = _ship[i].dir;
+        }
+        h.x = static_cast<uint8_t>( x );
+        h.y = static_cast<uint8_t>( y );
+        h.left = 0;
+        look( h.owner, x, y, h.side == WARLOCK ? WARLOCK_SEES : HERO_SEES );
     }
 
     /* a hero in the gate of his town defends it, and its garrison goes to him, the most valuable first, as many as have room */
@@ -624,6 +681,9 @@ namespace h1
     void World::remove( const int i )
     {
         touch( View::boxOf( _actor[i] ) );
+        if ( _hero[i].sails() ) /* his ship goes with him */
+            _ship[_hero[i].boat - 1] = {};
+        _hero[i].boat = 0;
         retire( _hero[i] );
         for ( int k = i; k + 1 < _heroes; ++k ) {
             _hero[k] = _hero[k + 1];
@@ -821,13 +881,17 @@ namespace h1
         touch( { a.x0, a.y0, b.x1, b.y1 } );
     }
 
+    static const struct
+    {
+        uint8_t first;
+        bool mirror;
+    } ROW[8] = { { 0, false }, { 9, false }, { 18, false }, { 27, false }, { 36, false }, { 27, true }, { 18, true }, { 9, true } };
+    void World::place( const Ship & s, Actor & a )
+    {
+        a = { static_cast<int16_t>( s.x * TILE ), static_cast<int16_t>( s.y * TILE ), s.x, s.y, Actor::SHIP, Actor::NO_COLOUR, ROW[s.dir].first, ROW[s.dir].mirror };
+    }
     void World::place( const int i, Actor & a ) const
     {
-        static const struct
-        {
-            uint8_t first;
-            bool mirror;
-        } ROW[8] = { { 0, false }, { 9, false }, { 18, false }, { 27, false }, { 36, false }, { 27, true }, { 18, true }, { 9, true } };
         const Hero & h = _hero[i];
         const int p = i == chosen && _walking && _progress > 0 ? _progress : 0;
         a.x = static_cast<int16_t>( h.x * TILE + DX[h.dir] * p * TILE / 256 );
@@ -835,7 +899,7 @@ namespace h1
         const bool there = p >= 128 && DY[h.dir]; /* from the half on he is of the next cell; along a row he stays */
         a.cx = static_cast<uint8_t>( h.x + ( there ? DX[h.dir] : 0 ) );
         a.cy = static_cast<uint8_t>( h.y + ( there ? DY[h.dir] : 0 ) );
-        a.look = h.side;
+        a.look = h.sails() ? static_cast<uint8_t>( Actor::SHIP ) : h.side;
         a.colour = h.owner;
         a.frame = static_cast<uint8_t>( ROW[h.dir].first + p * 9 / 256 );
         a.mirror = ROW[h.dir].mirror;
@@ -843,9 +907,18 @@ namespace h1
 
     void World::tell( Scene & s )
     {
-        for ( int i = 0; i < _heroes; ++i ) {
+        int all = _heroes;
+        for ( const Ship & s : _ship )
+            all += s.is && !s.aboard;
+        for ( int i = 0, next = 0; i < all; ++i ) {
             Actor a = {};
-            place( i, a );
+            if ( i < _heroes )
+                place( i, a );
+            else {
+                while ( !_ship[next].is || _ship[next].aboard )
+                    ++next;
+                place( _ship[next++], a );
+            }
             Actor & was = _actor[i];
             if ( a.x == was.x && a.y == was.y && a.frame == was.frame && a.mirror == was.mirror && a.cx == was.cx && a.cy == was.cy && a.look == was.look && a.colour == was.colour && s.actors )
                 continue;
@@ -854,12 +927,14 @@ namespace h1
             touch( View::boxOf( a ) );
             was = a;
         }
+        for ( int i = all; i < s.actors; ++i ) /* one less */
+            touch( View::boxOf( _actor[i] ) );
         const bool west = chosen >= 0 && _hero[chosen].dir > 4;
         const uint8_t eyes = static_cast<uint8_t>( 1 << me );
         const uint8_t * const seen = lifted ? nullptr : _seen;
         if ( west != s.west || eyes != s.eyes || seen != s.seen )
             touch( { 0, 0, WHOLE, WHOLE } );
-        s = { _actor, _arrow + _at, _heroes, _steps - _at, _flag, seen, eyes, west };
+        s = { _actor, _arrow + _at, all, _steps - _at, _flag, seen, eyes, west };
     }
     bool World::dirty( Box & b )
     {

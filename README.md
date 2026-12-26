@@ -186,7 +186,10 @@ A monster, another player's hero beside the way or a foreign town's garrison mea
 - A castle is stormed: its garrison stands behind a wall, a hero in the gate leads it. The attacker's catapult throws at the wall each round; who does not fly goes through the holes. The tower shoots once a
   round, harder the more is built in the town, and the wall covers those behind it from arrows. A town that is still a tent has no walls and fights in the open field.
 
-There is no surrender and there are no ships yet. A hero who loses is gone; one who retreats waits in the towns to be hired again.
+In a town by the sea the dock builds ships, for 1000 gold and 10 wood each; a new one lies before the gate. A hero goes aboard and ashore as he goes anywhere else, by two clicks, and either ends his day. A lighthouse
+of yours lets your ships go further; a whirlpool leads to another one and may cost some creatures.
+
+There is no surrender yet. A hero who loses is gone; one who retreats waits in the towns to be hired again.
 
 ## Build
 

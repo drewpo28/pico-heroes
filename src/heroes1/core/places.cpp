@@ -499,10 +499,22 @@ namespace h1
             tale.say( false, "Shrine\n\nWithin the ornate shrine sits a blind seer. After explaining the intent of your journey, the seer activates his crystal ball, allowing you to see the strengths and weaknesses of your opponents." );
             return told();
         }
-        if ( kind == LITHS ) { /* to another one that is not near and where nobody stands */
+        if ( kind == A_WHIRLPOOL ) { /* it may take half of the weakest, and nothing is said of it */
+            Stack * weakest = nullptr;
+            int all = 0;
+            for ( Stack & k : h.army )
+                if ( k.many > 0 ) {
+                    all += k.many;
+                    if ( !weakest || static_cast<int64_t>( k.many ) * worthOf( k.kind ) < static_cast<int64_t>( weakest->many ) * worthOf( weakest->kind ) )
+                        weakest = &k;
+                }
+            if ( all > 1 && !_map->chance( 3 ) )
+                weakest->many = static_cast<int16_t>( weakest->many / 2 );
+        }
+        if ( kind == LITHS || kind == A_WHIRLPOOL ) { /* to another one that is not near and where nobody stands */
             int cells[SIZE], n = 0;
             for ( int i = 0; i < SIZE * SIZE && n < SIZE; ++i )
-                if ( const int lx = i / SIZE, ly = i % SIZE; _map->at( lx, ly ).kind == LITHS && std::abs( lx - x ) + std::abs( ly - y ) > 3 && heroAt( lx, ly ) < 0 )
+                if ( const int lx = i / SIZE, ly = i % SIZE; _map->at( lx, ly ).kind == kind && std::abs( lx - x ) + std::abs( ly - y ) > 3 && heroAt( lx, ly ) < 0 && shipAt( lx, ly ) < 0 )
                     cells[n++] = i;
             if ( !n )
                 return next();
@@ -888,6 +900,8 @@ namespace h1
             return put( "Uncharted territory" );
         if ( const int i = heroAt( x, y ); i >= 0 )
             return put( HERO_NAMES[_hero[i].id] );
+        if ( shipAt( x, y ) >= 0 )
+            return put( "Ship" );
         const Cell & c = _map->at( x, y );
         if ( c.kind == A_MONSTER ) {
             const int n = c.amount & ~JOINS;

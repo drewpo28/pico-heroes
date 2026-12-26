@@ -269,7 +269,7 @@ namespace h1
                           A_MINE = 129, A_SAWMILL = 160, A_CAVE = 153, A_MONSTER = 154, A_RESOURCE = 157, A_TOWN_GATE = 168, AN_ARTIFACT = 176, ANY_ARTIFACT = 189, ANY_RESOURCE = 190, ANY_MONSTER = 191,
                           A_TOWN = 192, A_CASTLE = 193, MONSTER_1 = 195, MONSTER_4 = 198, A_HERO = 199 };
     enum Side : uint8_t { KNIGHT, SORCERESS, BARBARIAN, WARLOCK, ANY_SIDE }; /* as the pictures go */
-    constexpr int PLAYERS = 4, CREATURES = 28, TOWNS = 36, MINES = 46, PILE = 61;
+    constexpr int PLAYERS = 4, CREATURES = 28, TOWNS = 36, MINES = 48, PILE = 61;
     constexpr uint8_t JOINS = 0x80; /* with a monster's amount */
 
     struct Town
@@ -336,8 +336,9 @@ namespace h1
     };
 
     /* ---- what is in the picture beside the map ---- */
-    struct Actor /* a hero */
+    struct Actor /* a hero, or a ship */
     {
+        static constexpr uint8_t SHIP = ANY_SIDE, NO_COLOUR = 255; /* look; colour: nobody is aboard */
         int16_t x, y; /* the cell's corner, on the way between two of them */
         uint8_t cx, cy; /* the cell it is painted with */
         uint8_t look, colour, frame;
@@ -388,7 +389,7 @@ namespace h1
         void hero( const Canvas & c, const Actor & a ) const;
         void fog( const Canvas & c, int x, int y ) const;
         const Map * _map = nullptr;
-        Icn _icn[GROUPS], _monster, _hero[ANY_SIDE], _colours[PLAYERS], _route, _edge;
+        Icn _icn[GROUPS], _monster, _hero[ANY_SIDE + 1], _colours[PLAYERS], _pennant[PLAYERS], _route, _edge;
         uint8_t * _ground = nullptr, * _stars = nullptr;
         int _grounds = 0;
     };
@@ -457,6 +458,11 @@ namespace h1
         {
             uint8_t spell, times; /* so often he can cast it still */
         } page[SPELLS];
+        uint8_t boat; /* the number of the ship he is aboard of, + 1; 0: he is ashore */
+        bool sails() const
+        {
+            return boat;
+        }
         int timesOf( int spell ) const; /* 0: he does not know it */
         void learn( int spell ); /* as many times as his knowledge is; what he knows is as new */
         void cast( int spell ); /* once less; after the last time it is gone */
@@ -484,6 +490,14 @@ namespace h1
         bool room( int kind ) const; /* for creatures */
         void joins( int kind, int many );
     };
+    struct Ship
+    {
+        uint8_t x, y, dir;
+        uint8_t owner; /* of who has sailed or bought it */
+        uint8_t last;  /* the hero who left it here; Hero::NOBODY: it is new */
+        bool is, aboard; /* aboard: somebody is, and it is where he is */
+    };
+    constexpr int SHIPS = 32;
     /* ---- towns ---- */
     enum Building : uint8_t { GUILD, THIEVES, TAVERN, DOCK, WELL, DWELLING, WALLS = DWELLING + 6, BUILDINGS, NO_BUILDING = 255 }; /* six dwellings; WALLS: the castle */
     constexpr int TIERS = 6, FLOORS = 4, SCROLLS = 9;
@@ -579,7 +593,16 @@ namespace h1
         bool mayDismiss( int hero ) const;
         void dismiss( int hero );
         int heroAt( int x, int y ) const; /* -1: none */
-        int mostOf( const Hero & h ) const; /* movement a day */
+        int mostOf( const Hero & h ) const; /* movement a day, of him or of his ship */
+        int shipAt( int x, int y ) const; /* one where nobody is aboard; -1: none */
+        const Ship & ship( const int i ) const
+        {
+            return _ship[i];
+        }
+        static constexpr int SHIP_GOLD = 1000, SHIP_WOOD = 10;
+        enum Launching : uint8_t { CAN_LAUNCH, NO_FUNDS, NO_PLACE };
+        Launching mayLaunch( int town ) const; /* from its dock */
+        bool launch( int town );
         bool canGo( const Hero & h ) const /* one step at least */
         {
             return h.left >= straight( h, h.x, h.y );
@@ -674,7 +697,7 @@ namespace h1
         int levels = 0; /* so many by the last battle, and of what more */
         uint8_t more[4] = {};
 
-        /* may one go from here to the cell in this direction; whoever stands there */
+        /* may one go from here to the cell in this direction; whoever stands there. ship: who does it is aboard: over the water, and from it to a free shore */
         bool open( int x, int y, int dir, bool ship = false ) const;
         bool stops( int x, int y, int foe = -1 ) const; /* a way ends here; not for those who hold this cell, if one goes for them */
         int guard( int x, int y ) const; /* the cell of the monster that holds this one; -1 */
@@ -694,6 +717,9 @@ namespace h1
         Event arrive( Hero & h );
         void met( Hero & h, int cell );
         void remove( int hero );
+        bool moors( const Hero & h, int x, int y ) const; /* the step to this cell leads into a ship or out of it: it costs nothing, and ends his day */
+        void embark( Hero & h, int x, int y );
+        bool summon( const Hero & h );
         void grow( Hero & h );
         void learn( Hero & h, int32_t experience );
         struct Site /* a place that remembers something */
@@ -722,6 +748,7 @@ namespace h1
         void touch( const Box & b );
         void touchCell( int x, int y, int around = 0 );
         void place( int i, Actor & a ) const;
+        static void place( const Ship & s, Actor & a );
         void create( int player, int side, int x, int y, int id = -1 );
         void recruit( Hero & h, bool hired ) const; /* his first army */
         bool found(); /* what the towns are before the first day */
@@ -739,12 +766,13 @@ namespace h1
         Map * _map = nullptr;
         Hero _hero[MOST_HEROES];
         int _heroes = 0;
+        Ship _ship[SHIPS] = {};
         Kingdom _kingdom[PLAYERS];
         int8_t _townOwner[TOWNS], _mineOwner[MINES];
         uint8_t * _seen = nullptr, * _flag = nullptr;
         uint16_t * _route = nullptr;
         Arrow * _arrow = nullptr;
-        Actor _actor[MOST_HEROES];
+        Actor _actor[MOST_HEROES + SHIPS]; /* the ships after the heroes */
         int _steps = 0, _at = 0; /* of the way: how many, and where he is on it */
         bool _walking = false, _halt = false, _west = false, _arrives = false; /* arrives: there is something in his cell, after the battle */
         enum Question : uint8_t { NO_QUESTION, KEEP_GOLD, ENTER, PAY_RANSOM, BUY, JOIN_ME, HIRE_THEM } _question = NO_QUESTION;
@@ -993,7 +1021,7 @@ namespace h1
         enum Item { NONE = -1, YES, NO, EXIT_TROOP = 10, DISMISS_TROOP, SHARE = 20, HIRES = 30, BUILD_IT = 40, LEAVE_IT, TAKE = 45, LOOK_AT = 47, LEAVE_THEM = 49, LEAVE_TAVERN, EXIT_PAGE = 55, CELLS = 60, SCROLLS_ = 80,
                     EXIT = 100, THE_HERO, SLOTS = 110, HOUSES = 120, ITEMS = HOUSES + BUILDINGS };
         enum Page : uint8_t { OUTSIDE, CASTLE_PAGE, WELL_PAGE, THIEVES_PAGE, GUILD_PAGE };
-        enum Window : uint8_t { NO_WINDOW, PLAN, BOOK, HEROES_, TAVERN_ };
+        enum Window : uint8_t { NO_WINDOW, PLAN, BOOK, SHIPYARD, HEROES_, TAVERN_ };
         static constexpr int RIVER = BUILDINGS, RECRUIT = BUILDINGS; /* among the pictures; among the cells */
         const Burg & burg() const
         {

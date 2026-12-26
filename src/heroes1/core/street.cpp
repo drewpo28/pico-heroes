@@ -233,9 +233,11 @@ namespace h1
         case BUILD_IT:
             return _window == PLAN && !bare && _world->mayBuild( _town, _plan ) == World::MAY ? room( WINDOW_X + 23, PLAN_Y + foot, 96, 25 )
                    : _window == BOOK && _world->kingdom( _world->ownerOf( town() ) ).funds[GOLD] >= World::BOOK_COSTS ? room( WINDOW_X + 23, BOOK_Y + 216, 96, 25 )
+                   : _window == SHIPYARD && _world->mayLaunch( _town ) == World::CAN_LAUNCH ? room( WINDOW_X + 23, BOOK_Y + 216, 96, 25 )
                                                                                                                      : Box{};
         case LEAVE_IT:
-            return _window == PLAN && !bare ? room( WINDOW_X + 165, PLAN_Y + foot, 96, 25 ) : _window == BOOK ? room( WINDOW_X + 165, BOOK_Y + 216, 96, 25 ) : Box{};
+            return _window == PLAN && !bare ? room( WINDOW_X + 165, PLAN_Y + foot, 96, 25 ) : _window == BOOK ? room( WINDOW_X + 165, BOOK_Y + 216, 96, 25 )
+                   : _window == SHIPYARD ? room( WINDOW_X + ( _world->mayLaunch( _town ) == World::CAN_LAUNCH ? 165 : 94 ), BOOK_Y + 216, 96, 25 ) : Box{}; /* alone it stands in the middle */
         case TAKE:
         case TAKE + 1:
             return _window == HEROES_ && !bare ? room( WINDOW_X + ( i == TAKE ? 26 : 149 ), HEROES_Y + 196, 111, 25 ) : Box{};
@@ -527,7 +529,7 @@ namespace h1
     /* ---- the windows in the middle: one paper, four things on it ---- */
     Box Street::windowBox() const
     {
-        const int y = _window == PLAN ? PLAN_Y : _window == BOOK ? BOOK_Y : _window == HEROES_ ? HEROES_Y : TAVERN_Y;
+        const int y = _window == PLAN ? PLAN_Y : _window == BOOK || _window == SHIPYARD ? BOOK_Y : _window == HEROES_ ? HEROES_Y : TAVERN_Y;
         return _window == NO_WINDOW ? Box{} : room( WINDOW_X - 8, y, WINDOW_W + 20, TOP + _strips * STRIP_H + FOOT + 8 );
     }
     void Street::drawWindow( const Canvas & c ) const
@@ -547,6 +549,18 @@ namespace h1
             _font.middle( c, middle, top + 151 + BIG, "Resource cost:" );
             h1::draw( c, _piles.frame( GOLD ), WINDOW_X + 103, top + 177 );
             _little.middle( c, middle, top + 202 + SMALL, "500" );
+        }
+        else if ( _window == SHIPYARD ) {
+            constexpr int SHOWN = 26; /* of the ship's pictures */
+            _font.middle( c, middle, top + 53 + BIG, "Build a new ship:" );
+            h1::draw( c, _faces[0].frame( SHOWN ), WINDOW_X + 125, top + 136 );
+            _font.middle( c, middle, top + 151 + BIG, "Resource cost:" );
+            h1::draw( c, _piles.frame( GOLD ), WINDOW_X + 82, top + 177 );
+            h1::draw( c, _piles.frame( WOOD ), WINDOW_X + 164, top + 170 );
+            snprintf( s, sizeof s, "%d", World::SHIP_GOLD );
+            _little.middle( c, WINDOW_X + 122, top + 202 + SMALL, s );
+            snprintf( s, sizeof s, "%d", World::SHIP_WOOD );
+            _little.middle( c, WINDOW_X + 184, top + 202 + SMALL, s );
         }
         else if ( _window == HEROES_ ) {
             const int owner = _world->ownerOf( town() );
@@ -570,7 +584,7 @@ namespace h1
             _font.block( &c, middle, top + 204 + BIG, 240, 16, "The tavern increases the morale of all garrisoned troops." );
             button( LEAVE_TAVERN, _system, 1 );
         }
-        if ( _window == PLAN || _window == BOOK ) {
+        if ( _window == PLAN || _window == BOOK || _window == SHIPYARD ) {
             button( BUILD_IT, _system, 9 );
             button( LEAVE_IT, _system, 11 );
         }
@@ -660,12 +674,14 @@ namespace h1
                 ok = _faces[i].load( *_agg, name );
             }
         }
+        else if ( ok && w == SHIPYARD )
+            ok = _faces[0].load( *_agg, "boat32.icn" );
         else if ( ok )
             ok = _things.load( *_agg, w == BOOK ? "artifact.icn" : "tavwin.icn" );
         if ( !ok )
             return false;
         if ( w != PLAN )
-            _strips = w == BOOK ? 3 : 4;
+            _strips = w == BOOK || w == SHIPYARD ? 3 : 4;
         _window = w;
         part( windowBox() );
         return true;
@@ -734,8 +750,12 @@ namespace h1
             window( TAVERN_ );
             break;
         case DOCK:
-            t.say( false, "Shipyard\n\nThere are no ships for sale yet." );
-            tell( t );
+            if ( _world->mayLaunch( _town ) != World::NO_PLACE )
+                window( SHIPYARD );
+            else {
+                t.say( false, "Cannot build another boat." );
+                tell( t );
+            }
             break;
         case GUILD:
             if ( who >= 0 && !_world->hero( who ).book ) {
@@ -1018,6 +1038,12 @@ namespace h1
                         enter( GUILD );
                     break;
                 }
+                if ( _window == SHIPYARD ) {
+                    _world->launch( _town );
+                    windowClose();
+                    part( { 0, STREET_H, W, H } );
+                    break;
+                }
                 if ( _world->build( _town, _plan ) ) {
                     /* the castle's page goes too; the street is shown as it was, and then the new building */
                     const Box tent = _plan == WALLS ? unionOf( WALLS, 0 ) : Box{};
@@ -1148,7 +1174,7 @@ namespace h1
         }
         else if ( _troopOpen )
             i = yes || esc ? EXIT_TROOP : NONE;
-        else if ( _window == PLAN || _window == BOOK )
+        else if ( _window == PLAN || _window == BOOK || _window == SHIPYARD )
             i = enter_ && !boxOf( BUILD_IT ).empty() ? BUILD_IT : esc ? LEAVE_IT : NONE;
         else if ( _window != NO_WINDOW )
             i = enter_ || esc ? ( _window == HEROES_ ? LEAVE_THEM : LEAVE_TAVERN ) : NONE;

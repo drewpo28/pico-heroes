@@ -5,6 +5,7 @@
  *   the mouse at the sides, the arrows or a pad: scroll; a click on the small map goes there
  *   a click on the map: the way there, a second one: go; while he walks: stop
  *   a click on the chosen hero, a second one in the list or Enter: his screen; a click on another one of mine: the way to him, they meet
+ *   a click on a ship beside the water, or on the shore from aboard: there, and the day is over for him; new ships: the dock of a town
  *   the lists: a hero, a town, a second click on it or a hero who comes there: into the town; the head or H: the next hero that can go; the horse or Space: he goes on; the status: army, funds, date
  *   the hourglass or E: the next day; the disk or Esc: back to the start page; V: the fog off and on
  *   a battle: a click goes, strikes or shoots; the tent or H: the general, who can retreat; the right button or T: a creature;
