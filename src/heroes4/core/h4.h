@@ -155,6 +155,7 @@ namespace h4
         uint16_t who; /* the portrait, NONE: any */
         uint8_t trade, man, level; /* class, 255: any; 0 a woman, 1 a man, 255: as the portrait is */
         char name[21];
+        uint32_t face; /* the hash of the portrait's name */
     };
 
     /* what is taken, claimed or visited; the order is that of nothing */
@@ -163,7 +164,7 @@ namespace h4
         IS_NOTHING, IS_PILE, IS_ANY_PILE, IS_CAMPFIRE, IS_TREASURE, IS_CORPSE, IS_SURVIVOR, IS_FLOTSAM, IS_ARTIFACT, IS_ANY_ARTIFACT, IS_ANY_POTION, IS_WAGON, IS_GEM, IS_BOTTLE, IS_SIGN,
         IS_MINE, IS_DWELLING, IS_ANY_DWELLING, IS_WINDMILL, IS_WEEKLY, IS_ANY_WEEKLY,
         IS_BOOSTER, IS_LODGE, IS_FOUNTAIN, IS_LUCKY, IS_MANA, IS_ARENA, IS_TRAINING, IS_STONE, IS_SPRING, IS_TREE, IS_TEMPLE, IS_ANY_TEMPLE,
-        IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_OTHER
+        IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_TOWER, IS_MAPS, IS_WINDOW, IS_EYE, IS_OTHER
     };
     struct Kinds /* places.cpp */
     {
@@ -406,6 +407,7 @@ namespace h4
         /* bigFree() them; nullptr: lastError. What the file does not have yet is made */
         Head * object( uint32_t hash );
         Head * group( const char * name, int num, int den ); /* a file of layers or an animation, num / den of its size */
+        bool has( const char * name, int num, int den ); /* such a group, unpacked */
         Head * sequence( uint32_t hash );                    /* of a figure */
         Head * moving( const char * name );                  /* an animation around its middle */
         bool ground( const char * name, uint32_t & at, uint32_t & bytes );
@@ -438,7 +440,7 @@ namespace h4
         File * _file = nullptr;
         Slot * _slot = nullptr;
         uint32_t _end = 0, _count = 0, _stamp = 0;
-        bool _unsaved = false, _begun = false;
+        bool _unsaved = false;
     };
 
     /* what was read last, till the room is needed: the oldest goes first */
@@ -488,6 +490,49 @@ namespace h4
         bool shape( char ch, Shape & to ) const;
     };
 
+    /* ---- what the player has seen of the map (fog.cpp) ---- */
+    class View;
+    class Fog
+    {
+    public:
+        enum Seen : uint8_t { DARK, KNOWN, SEEN };
+        enum Which : uint8_t { ALL, LAND, SEA };
+        bool open( const Map & m );
+        void close();
+        ~Fog()
+        {
+            close();
+        }
+        Seen at( const int row, const int column, const int level ) const /* SEEN outside of the map */
+        {
+            const int i = _cell && !lifted ? _map->index( row, column ) : -1;
+            return i < 0 ? SEEN : static_cast<Seen>( _cell[_map->cells() * level + i] & 3 );
+        }
+        bool dark( const uint32_t cell ) const /* its index, those of the level before counted */
+        {
+            return _cell && !lifted && !( _cell[cell] & 3 );
+        }
+        Seen best( const Thing & t, int rows, int columns ) const
+        {
+            Seen is = DARK;
+            for ( int r = 0; r < rows && is != SEEN; ++r )
+                for ( int c = 0; c < columns && is != SEEN; ++c )
+                    if ( !_cell || _map->index( t.row + r, t.column + c ) >= 0 )
+                        if ( const Seen k = at( t.row + r, t.column + c, t.level ); k > is )
+                            is = k;
+            return is;
+        }
+        /* everything is looked at anew: what nobody sees now stays known */
+        void begin();
+        void look( int row, int column, int rows, int columns, int level, int range, Seen how = SEEN, Which which = ALL );
+        int end( View & v ); /* how many cells are not as before */
+        bool lifted = false; /* there is none: for tests, and who wants to look around */
+
+    private:
+        const Map * _map = nullptr;
+        uint8_t * _cell = nullptr;
+    };
+
     /* ---- the picture of a map ---- */
     struct Actor /* what moves about there, or comes and goes: a figure, a flag, an arrow */
     {
@@ -515,6 +560,7 @@ namespace h4
         bool wake( uint32_t groundBytes, uint32_t ringBytes ); /* the memory of what is drawn: lent to another screen by rest() */
         void rest();
         void count() const; /* all its colours, for the palette */
+        uint16_t meanOf( int ground ) const; /* the colour it has from far */
 
         void look( const Box & b, int level ); /* which part of the map's picture draw() will be asked for */
         void draw( const Canvas & c );
@@ -530,6 +576,11 @@ namespace h4
             return _actor[place];
         }
         bool dirty( Box & b );
+        /* the fog: draw() lays it over the picture. What a change of it covers is collected in blocks of BLOCK_W x BLOCK_H */
+        bool fog( const Fog * f );
+        void changed( int row, int column, int level );
+        bool veiled( const Box & on, Box & b ); /* the next of them there; those that are not are forgotten */
+        static constexpr int BLOCK_W = 128, BLOCK_H = 80;
         void drop( Thing & t ); /* it is no longer there */
         const Head * headOf( const Thing & t ) const
         {
@@ -571,6 +622,12 @@ namespace h4
         bool masksRead();
         void show( const Canvas & c, const Box & clip, Head & h, int x, int y, What what, int frame );
         void gather();
+        int shade( int row, int column ) const; /* of a corner, 0..16 */
+        bool hidden( int row, int column ) const; /* nothing of the cell is seen */
+        void veil( const Canvas & c );
+        const Fog * _fog = nullptr;
+        uint16_t * _star = nullptr; /* where those of each column begin, then their rows and colours */
+        uint32_t _block[52][2] = {}; /* rows of blocks, a bit for each */
         void mark( const Box & b );
         static bool turn( const Head & h, uint16_t & is, uint16_t frame, int x, int y, Box & changed );
         static constexpr int SEEN = 400, MARKS = 6;
@@ -603,6 +660,7 @@ namespace h4
     void toPalette( const Canvas & c, uint8_t * out, int stride );
 
     class Notice;
+    class Panel;
     class Show
     {
     public:
@@ -614,6 +672,14 @@ namespace h4
         /* words over the picture, in its corner; they are put together with it, so nothing flickers */
         void letters( const Font * f );
         void say( int line, const char * s );
+        void frame( const Panel * p ) /* it stands around the map, nullptr: the map is on the whole screen; then all() */
+        {
+            _panel = p;
+            _drawn = false;
+        }
+        const Box & window( int i = 0 ) const; /* where the map is on the screen: its corner is x(), y() */
+        int windows() const;
+        void screen( const Box & b ); /* that part of the screen is drawn */
         void over( const Notice * n ) /* what stands before it; then paint( its box ) */
         {
             _over = n;
@@ -640,7 +706,10 @@ namespace h4
         uint16_t * _canvas = nullptr;
         int _x = 0, _y = 0, _level = 0;
         bool _drawn = false;
+        const Panel * _panel = nullptr;
         Box _look = {};
+        Box on() const; /* what of the map's picture may be seen */
+        void part( const Box & on, bool map );
         Box wordsAt() const;
         const Font * _font = nullptr;
         char _line[LINES][100] = {};
@@ -697,6 +766,7 @@ namespace h4
         bool enters( const Spot & s ) const; /* an object is entered there, from one side or another */
         static bool enters( const Thing & t, const Head & h, const Spot & s ); /* this one is */
         void renew( const Thing & was, const Head & h, const View & v );       /* it is gone, or bars nothing more */
+        const Fog * fog = nullptr; /* no way leads through the dark */
         uint32_t easy = 0; /* the grounds that cost no more than grass: a bit for each */
 
         enum Held : uint8_t { FREE, OWN, SHIP, ENEMY };
@@ -885,6 +955,28 @@ namespace h4
             return a.about;
         }
         Box boxOf( int army ) const; /* where it is seen */
+        const Fog & fog() const
+        {
+            return _fog;
+        }
+        void lift( bool is ); /* the fog */
+        uint32_t changes = 1, owns = 1; /* how often something else was seen, taken or claimed */
+        int leaderOf( const Army & a ) const
+        {
+            return leader( a );
+        }
+        const Hero & hero( const int i ) const
+        {
+            return _map->hero[i];
+        }
+        int schoolOf( const int hero ) const
+        {
+            return alignmentOf( hero );
+        }
+        const Head * flag( const int player ) const
+        {
+            return _flag[player];
+        }
         const Ways & ways() const
         {
             return _ways;
@@ -939,6 +1031,8 @@ namespace h4
         void stand( int army );
         void point( const Spot & s, int & x, int & y ) const; /* the upper corner of a cell as high as one stands */
         void arrows();
+        void watch(); /* what is seen now from everything that is the player's */
+        Fog _fog;
         Ways::Held heldBy( const Army & a ) const;
         void enter( const Step & s );
         uint32_t chance( uint32_t below );
@@ -973,6 +1067,13 @@ namespace h4
         uint8_t _keys[PLAYERS] = {};
     };
 
+    struct Part /* a layer that is kept in the memory */
+    {
+        Ref ref;
+        uint8_t * data;
+    };
+    bool partRead( const Pack & p, Part & to, const Head * h, uint32_t name ); /* that there is no such layer is no mistake: it is empty then */
+
     /* ---- a window of the game's (notice.cpp): it stands over the map's picture ---- */
     class Notice
     {
@@ -996,17 +1097,11 @@ namespace h4
         static void count( Pack & p, uint16_t * canvas ); /* their colours, for the palette */
 
     private:
-        struct Part
-        {
-            Ref ref;
-            uint8_t * data;
-        };
         struct Frame /* nine parts around what is inside */
         {
             Part part[9];
             Box all, fill, inside; /* as in the file */
         };
-        bool load( Part & to, const Head * h, const char * name );
         bool frame( Frame & f, const char * group );
         void put( const Canvas & c, const Part & p, int x, int y ) const;
         void put( const Canvas & c, const Box & clip, const Part & p, int x, int y ) const;
@@ -1031,12 +1126,99 @@ namespace h4
         Box _box = {}, _text = {}, _paper = {}, _yes = {}, _no = {}, _icon[ICONS] = {}, _word[ICONS + 2] = {}, _list = {};
     };
 
+    /* ---- what stands around the map (panel.cpp): the game's own panel of 800 x 600, 4/5 as large, so it fits the screen ---- */
+    class Panel
+    {
+    public:
+        enum Hit : uint8_t { NOTHING, THE_MAP, MINI, ARMY, TOWN, SLOT, END_TURN, LEVEL, UP_ARMIES, DOWN_ARMIES, UP_TOWNS, DOWN_TOWNS };
+        struct Point
+        {
+            Hit hit = NOTHING;
+            int which = -1; /* an army; a Thing; a slot of the army */
+            bool operator==( const Point & o ) const
+            {
+                return hit == o.hit && which == o.which;
+            }
+        };
+        static bool prepare( Pack & p );
+        bool open( Pack & p, const Map & m, const View & v, const World & w ); /* after World::dress(), before View::wake() */
+        void close();
+        ~Panel()
+        {
+            close();
+        }
+        void count( uint16_t * canvas ) const; /* its colours, for the palette */
+        static constexpr int WINDOWS = 2; /* where the map is seen: a large one, and a small one beside the resources */
+        static const Box WINDOW[WINDOWS];
+        void tell( int x, int y, int level ); /* what is new since the last time; the map's part that is seen */
+        bool dirty( Box & b );                /* on the screen */
+        void draw( const Canvas & c ) const;  /* in the screen's pixels */
+        Point at( int x, int y ) const;
+        void point( int x, int y );
+        void scroll( Hit way );
+        void reveal( int army ); /* the list is scrolled to it */
+        void middle( int x, int y, int & mapX, int & mapY ) const; /* what the small map shows there */
+
+    private:
+        static constexpr int STATICS = 40, PICTURES = 40, ITEMS = 110, DIRTY = 40, LISTED = 64, ROWS = 3;
+        enum Kind : uint8_t { NONE_, PART, WORDS, SMALL_MAP, NEAR_MAP, EDGE };
+        struct Item
+        {
+            uint32_t id; /* of what is drawn: so another picture in the same place is another item */
+            const Part * part;
+            Box clip;
+            int16_t x, y;
+            uint16_t colour;
+            Kind kind;
+            char s[37];
+        };
+        struct Picture
+        {
+            uint32_t id;
+            bool used;
+            Part part;
+        };
+        const Part & fixed( const char * name ) const;
+        const Part * picture( const char * group, uint32_t name );
+        Item * add( Kind k, const Box & clip );
+        void put( const Part * p, uint32_t id, int x, int y );
+        void put( const Part * p, uint32_t id, int x, int y, const Box & clip );
+        void words( const Box & in, const char * s, uint16_t colour, const Font & f );
+        void mark( const Box & b );
+        void army( int row, int army );
+        void town( int row, int thing );
+        void slots();
+        void owners();
+        void small( int level );
+        uint16_t colourAt( int x, int y, int level ) const; /* of the map's picture */
+        Pack * _pack = nullptr;
+        const Map * _map = nullptr;
+        const View * _view = nullptr;
+        const World * _world = nullptr;
+        Part * _static = nullptr;
+        Picture * _picture = nullptr;
+        Item *_item = nullptr, *_was = nullptr;
+        uint16_t * _small = nullptr;
+        uint8_t * _cell = nullptr; /* whose it is, 0: nobody's place; | 128: one cannot go there */
+        int _statics = 0, _items = 0, _wases = 0, _marks = 0, _level = -1, _firstArmy = 0, _firstTown = 0, _armies = 0, _towns = 0;
+        uint32_t _seen = 0, _owned = 0;
+        uint16_t _list[LISTED] = {}, _town[LISTED] = {};
+        uint16_t _ground[GROUNDS] = {}, _colour[PLAYERS + 1] = {};
+        uint32_t _name[STATICS] = {};
+        char _date[60] = {};
+        Font _font, _large;
+        Point _over = {};
+        Box _mark[DIRTY] = {};
+    };
+
     /* ---- a town ---- */
     class TownScreen
     {
     public:
         bool open( Pack & p, int type, int ground, const char * name, uint8_t * screen, uint16_t * canvas );
         void close();
+        /* all towns' pictures into the file, once: unpacking takes twice the memory that a town needs, and beside a large map there is less */
+        static bool prepare( Pack & p, void ( *told )( int done ) = nullptr );
         void all();
         bool step( uint32_t ms, uint32_t us );
         void point( int x, int y ); /* the building there is lit, its name is shown */

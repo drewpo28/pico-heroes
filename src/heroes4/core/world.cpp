@@ -226,21 +226,30 @@ namespace h4
         uint8_t used[128] = {};
         for ( uint32_t i = 0; i < _map->heroes; ++i ) {
             Hero & h = _map->hero[i];
-            if ( h.name[0] || h.trade >= sizeof TRADES - 1 )
+            if ( h.trade >= sizeof TRADES - 1 )
                 continue;
             const char * const word = CLASS[strchr( TRADES, TRADES[h.trade] ) - TRADES]; /* the higher classes are called as the first of theirs */
+            const bool named = h.name[0];
             uint32_t n = 0, is = 0, row = 0;
-            bool taken = true;
-            for ( t.again(); t.row() && row < sizeof used * 8; ++row ) {
+            bool taken = true, found = false;
+            for ( t.again(); !found && t.row() && row < sizeof used * 8; ++row ) {
                 const bool has = used[row / 8] >> row % 8 & 1;
-                if ( !t.cell( 3 ).is( word ) || !t.cell( 5 ).is( "x" ) || !t.cell( 2 ).is( h.man == 1 ? "male" : "female" ) || ( has && !taken ) )
-                    continue;
-                if ( taken && !has )
-                    taken = false, n = 0;
-                if ( chance( ++n ) )
-                    continue;
+                const Word name = t.cell( 1 );
+                /* one the map calls as a hero of the game looks like that one */
+                found = named && name.n && name.is( h.name );
+                if ( !found ) {
+                    if ( !t.cell( 3 ).is( word ) || !t.cell( 5 ).is( "x" ) || !t.cell( 2 ).is( h.man == 1 ? "male" : "female" ) || ( has && !taken ) )
+                        continue;
+                    if ( taken && !has )
+                        taken = false, n = 0;
+                    if ( chance( ++n ) )
+                        continue;
+                }
+                n += !n;
                 is = row;
-                snprintf( h.name, sizeof h.name, "%.*s", static_cast<int>( t.cell( 1 ).n ), t.cell( 1 ).s );
+                h.face = Store::hash( t.cell( 0 ).s, t.cell( 0 ).n );
+                if ( !named )
+                    snprintf( h.name, sizeof h.name, "%.*s", static_cast<int>( name.n ), name.s );
             }
             if ( n )
                 used[is / 8] = static_cast<uint8_t>( used[is / 8] | 1 << is % 8 );
@@ -271,6 +280,7 @@ namespace h4
             _view->rest(); /* its cache knows our pictures */
         _view = nullptr;
         _ways.close();
+        _fog.close();
         for ( int i = 0; _figure && i < _figures; ++i )
             for ( auto & doing : _figure[i].head )
                 for ( Head * h : doing )
@@ -463,7 +473,8 @@ namespace h4
         const int slot = 1 + ARROWS + army * 2;
         Actor body = {}, flag = {}, ring = {};
         const int16_t depth = static_cast<int16_t>( -1 - a.at.row - a.at.column );
-        if ( a.there && a.figure >= 0 ) {
+        /* in the fog one does not see who is there, but for a ship that stands */
+        if ( a.there && a.figure >= 0 && ( a.owner == me || _fog.at( a.at.row, a.at.column, a.at.level ) >= ( a.empty() ? Fog::KNOWN : Fog::SEEN ) ) ) {
             Figure & f = _figure[a.figure];
             Head * h = head( f, doing, a.facing );
             if ( !h )
@@ -537,8 +548,46 @@ namespace h4
         }
         for ( int l = 0; l < _map->levels; ++l )
             _ways.guard( l );
+        if ( !_fog.open( *_map ) || !v.fog( &_fog ) )
+            return false;
+        _ways.fog = &_fog;
         flags();
+        _fog.begin();
+        watch();
         return p.sync();
+    }
+
+    /* after _fog.begin(), which may have been told of more: what the armies and the objects of the player see */
+    void World::watch()
+    {
+        for ( int i = 0; i < _armies; ++i ) {
+            const Army & a = _army[i];
+            if ( !a.there || a.owner != me || a.empty() )
+                continue;
+            int range = a.boat != 255 ? 3 : 0;
+            for ( const Stack & s : a.stack )
+                if ( s.what != NONE )
+                    range = std::max( range, s.what & HERO ? 10 : 9 );
+            _fog.look( a.at.row, a.at.column, 1, 1, a.at.level, range );
+        }
+        for ( uint32_t i = 0; i < _map->things; ++i ) {
+            const Thing & t = _map->thing[i];
+            const Head * const h = t.owner == me && t.kind < GONE ? _view->headOf( t ) : nullptr;
+            if ( h )
+                _fog.look( t.row, t.column, h->rows, h->columns, t.level, std::max( h->rows, h->columns ) / 2 + 3 );
+        }
+        if ( _fog.end( *_view ) && ++changes )
+            for ( int i = 0; i < _armies; ++i )
+                if ( _army[i].owner != me )
+                    stand( i );
+    }
+    void World::lift( const bool is )
+    {
+        _fog.lifted = is;
+        ++changes;
+        for ( int i = 0; i < _armies; ++i )
+            if ( _army[i].owner != me )
+                stand( i );
     }
 
     /* ---- the player's orders ---- */
@@ -771,6 +820,8 @@ namespace h4
         a.left = std::max<int32_t>( 0, a.left - ( static_cast<int>( s.cost ) - _spent ) );
         _spent = static_cast<int>( s.cost );
         _ways.hold( a.at, heldBy( a ) );
+        _fog.begin();
+        watch();
     }
 
     void World::endDay()
@@ -791,18 +842,18 @@ namespace h4
         const Thing * const t = _view->under( x, y, &actor );
         if ( actor >= 0 && _view->actor( actor ).about < _armies ) {
             to = _army[_view->actor( actor ).about].at;
-            return true;
+            return _fog.at( to.row, to.column, level ) != Fog::DARK;
         }
         const bool on = cellAt( x, y, level, to );
         const Head * const h = t ? _view->headOf( *t ) : nullptr;
         if ( !h || h->lies || ( on && _ways.enters( to ) ) )
-            return on;
+            return on && _fog.at( to.row, to.column, level ) != Fog::DARK;
         /* the entry that is the nearest to the army */
         int least = -1;
         for ( int i = 0; i < h->rows; ++i )
             for ( int j = 0; j < h->columns; ++j ) {
                 const Spot s{ static_cast<int16_t>( t->row + i ), static_cast<int16_t>( t->column + j ), t->level, false };
-                if ( !_ways.enters( s ) )
+                if ( !_ways.enters( s ) || _fog.at( s.row, s.column, s.level ) == Fog::DARK )
                     continue;
                 const int far = chosen < 0 ? 0 : std::max( std::abs( s.row - _army[chosen].at.row ), std::abs( s.column - _army[chosen].at.column ) );
                 if ( least < 0 || far < least ) {
@@ -810,7 +861,7 @@ namespace h4
                     to = s;
                 }
             }
-        return on || least >= 0;
+        return least >= 0 || ( on && _fog.at( to.row, to.column, level ) != Fog::DARK );
     }
 
     const Thing * World::thingAt( const Spot & s ) const

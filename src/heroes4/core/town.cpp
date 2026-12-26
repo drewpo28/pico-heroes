@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 namespace h4
 {
@@ -75,6 +76,25 @@ namespace h4
         return nullptr;
     }
 
+    bool TownScreen::prepare( Pack & p, void ( *const told )( int ) )
+    {
+        bool ok = true;
+        void * const room = bigAlloc( sizeof( TownScreen ) );
+        for ( int i = 0; i < TOWNS && room; ++i ) {
+            char file[64];
+            snprintf( file, sizeof file, "layers.town.%s.layout", TYPES[i] );
+            if ( p.has( file, 1, 2 ) )
+                continue;
+            if ( told )
+                told( i );
+            TownScreen * const town = new ( room ) TownScreen;
+            ok = town->open( p, i, 1, "", nullptr, nullptr ) && ok;
+            town->close();
+            h3::alive();
+        }
+        bigFree( room );
+        return ok && room;
+    }
     bool TownScreen::open( Pack & p, const int type, const int ground, const char * const name, uint8_t * const screen, uint16_t * const canvas )
     {
         close();

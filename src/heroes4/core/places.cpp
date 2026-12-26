@@ -69,14 +69,14 @@ namespace h4
                            { "school", IS_OTHER },
                            { "shrine", IS_OTHER },
                            { "teacher", IS_OTHER },
-                           { "tower", IS_OTHER },
+                           { "tower", IS_TOWER },
                            { "sphinx", IS_OTHER },
                            { "sanctuary", IS_OTHER },
                            { "mercenary_camp", IS_OTHER },
                            { "obelisk", IS_OTHER },
                            { "sacred_grove", IS_SPRING },
-                           { "eye_of_the_magi", IS_OTHER },
-                           { "hut_of_the_magi", IS_OTHER },
+                           { "eye_of_the_magi", IS_EYE },
+                           { "hut_of_the_magi", IS_WINDOW },
                            { "garrison", IS_OTHER },
                            { "conservatory", IS_OTHER },
                            { "shipyard", IS_OTHER },
@@ -86,7 +86,7 @@ namespace h4
                            { "quest_gate", IS_OTHER },
                            { "quest_guard", IS_OTHER },
                            { "ferry", IS_OTHER },
-                           { "cartographer", IS_OTHER },
+                           { "cartographer", IS_MAPS },
                            { "lighthouse", IS_OTHER },
                            { "pandoras_box", IS_OTHER },
                            { "prison", IS_OTHER },
@@ -558,6 +558,7 @@ namespace h4
     /* ---- flags, what is gone, a new day ---- */
     void World::flags()
     {
+        ++owns;
         int n = 1 + ARROWS + _armies * 2;
         for ( uint32_t i = 0; i < _map->things; ++i ) {
             const Thing & t = _map->thing[i];
@@ -578,6 +579,7 @@ namespace h4
     {
         const Head * const h = _view->headOf( t );
         const Thing was = t;
+        ++owns;
         _view->drop( t );
         if ( h )
             _ways.renew( was, *h, *_view );
@@ -875,6 +877,8 @@ namespace h4
         _ways.hold( to, heldBy( a ) );
         _ways.guard( level );
         _ways.guard( to.level );
+        _fog.begin();
+        watch();
         stand( chosen );
         jumped = true;
         if ( KIND[_map->place[_at].kind].is == IS_WHIRLPOOL )
@@ -971,6 +975,8 @@ namespace h4
             }
             t.owner = static_cast<uint8_t>( me );
             flags();
+            _fog.begin();
+            watch();
             return true;
         };
         /* the other ends, of its own colour: chosen when there are several */
@@ -1095,6 +1101,32 @@ namespace h4
                 namesOf( who + i, 1, say->row[i], sizeof say->row[i] );
                 ++say->rows;
             }
+            break;
+        case IS_TOWER:
+        case IS_MAPS:
+        case IS_WINDOW: {
+            const bool been = visited( NONE - 1 - me, true ); /* the player, whoever came */
+            tells( been && is == IS_MAPS ? "empty" : "initial" );
+            _fog.begin();
+            const int rows = h ? h->rows : 1, columns = h ? h->columns : 1;
+            if ( is == IS_TOWER )
+                _fog.look( t.row, t.column, rows, columns, t.level, 24, Fog::KNOWN );
+            else if ( is == IS_MAPS ) {
+                _fog.look( t.row, t.column, rows, columns, t.level, 24, Fog::KNOWN, Fog::LAND );
+                _fog.look( t.row, t.column, rows, columns, t.level, 36, Fog::KNOWN, Fog::SEA );
+            }
+            else
+                for ( uint32_t i = 0; i < _map->places; ++i )
+                    if ( const Place & o = _map->place[i]; KIND[o.kind].is == IS_EYE && o.sort == p.sort ) {
+                        const Thing & eye = _map->thing[o.thing];
+                        const Head * const e = _view->headOf( eye );
+                        _fog.look( eye.row, eye.column, e ? e->rows : 1, e ? e->columns : 1, eye.level, 9, Fog::KNOWN );
+                    }
+            watch();
+            break;
+        }
+        case IS_EYE:
+            tells( "initial" );
             break;
         case IS_SIGN:
         case IS_BOTTLE:

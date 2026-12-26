@@ -6,6 +6,8 @@
  *   the mouse at the sides, the arrows or a pad: scroll
  *   a click on one's own army chooses it; then a click shows the way, a second one there sends it
  *   what it comes to is taken or visited: a window of the game's tells about it (Enter, Esc or its buttons)
+ *   Tab: the map on the whole screen and back; V: without the fog and back
+ *   in the panel: an army or a town is chosen there, the hourglass ends the day, the small map goes to a place
  *   H, space: the next army that can go; E: the end of the day; Esc: no army; a click on a town then: into it, Esc: back
  *   N, P the next map and the one before, U the level under, 1-6 the towns, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -50,6 +52,8 @@ namespace
     char note[100], purse[100]; /* lines for some seconds: who is chosen, what day it is; what the player has */
     uint32_t noteTill, purseTill;
     h4::Notice notice;
+    h4::Panel panel;
+    bool bare; /* the panel is away */
     h4::Font font;
 
     /* ---- plain text: while something is loaded, and what was measured ---- */
@@ -81,6 +85,12 @@ namespace
         const int w = static_cast<int>( done * 600 / std::max<uint32_t>( all, 1 ) );
         for ( int y = 440; y < 452; ++y )
             memset( h3screen + y * SCREEN_W + 20, 255, w );
+        screenAlive();
+    }
+
+    void townTold( const int done )
+    {
+        say( "The first time only: the towns are unpacked, %d of %d", done + 1, h4::TOWNS );
         screenAlive();
     }
 
@@ -135,19 +145,39 @@ namespace
         purseTill = static_cast<uint32_t>( time_us_64() / 1000 ) + 6000;
     }
 
+    /* what is new in the panel is drawn */
+    void panelTell()
+    {
+        if ( bare )
+            return;
+        panel.tell( show.x(), show.y(), show.level() );
+        for ( h4::Box b; panel.dirty( b ); )
+            show.screen( b );
+    }
+    /* where a point of the screen is in the map's picture */
+    int mapX( const int x )
+    {
+        return show.x() + x - show.window().x0;
+    }
+    int mapY( const int y )
+    {
+        return show.y() + y - show.window().y0;
+    }
+
     /* the army's picture is kept away from the sides */
     void follow( const int far )
     {
         const h4::Army & a = world.army( world.chosen );
         const h4::Box b = world.boxOf( world.chosen );
         const int x = b.empty() ? map.x( a.at.row, a.at.column ) : ( b.x0 + b.x1 ) / 2, y = b.empty() ? map.y( a.at.row, a.at.column ) : ( b.y0 + b.y1 ) / 2;
-        const int px = SCREEN_W / 2 - far * 160, py = SCREEN_H / 2 - far * 120; /* 0: in the middle */
-        show.go( std::clamp( show.x(), x - SCREEN_W + px, x - px ), std::clamp( show.y(), y - SCREEN_H + py, y - py ), a.at.level );
+        const h4::Box on = show.window();
+        const int w = on.x1 - on.x0, h = on.y1 - on.y0, px = w / 2 - far * w / 4, py = h / 2 - far * h / 4; /* 0: in the middle */
+        show.go( std::clamp( show.x(), x - w + px, x - px ), std::clamp( show.y(), y - h + py, y - py ), a.at.level );
     }
 
     void paintOver( const h4::Box & b ) /* of the screen */
     {
-        show.paint( b.moved( show.x(), show.y() ) );
+        show.screen( b );
     }
 
     /* what the game answers to a visit: a line, words over the place or a window */
@@ -156,8 +186,9 @@ namespace
         const h4::Say & s = *world.say;
         if ( world.jumped )
             follow( 0 );
-        if ( s.kind != h4::Say::NOTHING )
+        if ( s.kind != h4::Say::NOTHING && bare )
             tellPurse();
+        panelTell();
         if ( s.kind == h4::Say::NOTE )
             tell( "%s", s.text );
         else if ( s.kind == h4::Say::RISES )
@@ -165,7 +196,7 @@ namespace
         else if ( s.kind != h4::Say::NOTHING ) {
             const uint64_t t = time_us_64();
             show.step( static_cast<uint32_t>( t / 1000 ), 0 ); /* what was taken is gone */
-            if ( !notice.open( pack, font, s, show.x(), show.y() ) ) {
+            if ( !notice.open( pack, font, s, mapX( 0 ), mapY( 0 ) ) ) {
                 tell( "%s", h4::lastError );
                 return world.answer( 0 );
             }
@@ -196,6 +227,7 @@ namespace
         world.choose( army );
         if ( army < 0 )
             return tell( "Day %d", world.day );
+        panel.reveal( army );
         follow( 0 );
         tellArmy();
     }
@@ -204,16 +236,18 @@ namespace
     bool mapShow( const bool wake )
     {
         inTown = false;
-        if ( !h3::paletteBegin() || ( wake && !view.wake( GROUNDS, RING ) ) ) {
-            say( "%s", h3::lastError );
+        if ( !h3::paletteBegin() || ( wake && ( !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) ) ) {
+            say( "%s", h4::lastError );
             return false;
         }
         view.count();
         h4::Notice::count( pack, canvas );
+        panel.count( canvas );
         h3::paletteEnd( true );
         screenPointer( false );
         static const uint8_t black[256][3] = {};
         screenPalette( black );
+        panelTell();
         show.all();
         screenPalette( h3::palette );
         return true;
@@ -223,6 +257,7 @@ namespace
     {
         town.close();
         notice.close();
+        panel.close();
         view.close();
         world.close();
         map.close();
@@ -237,7 +272,7 @@ namespace
         say( "%s: %dx%d, levels %d, %lu ms", map.name, map.size, map.size, map.levels, since( t ) );
         t = time_us_64();
         pack.made = 0;
-        if ( !h3::paletteBegin() || !world.open( map, store, map.seed ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !view.wake( GROUNDS, RING ) ) {
+        if ( !h3::paletteBegin() || !world.open( map, store, map.seed ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) {
             say( "%s", h4::lastError );
             return false;
         }
@@ -246,10 +281,12 @@ namespace
         say( "PSRAM free %u KB, the file %lu MB", static_cast<unsigned>( frank_psram_free() / 1024 ), pack.used() >> 20 );
         show.open( view, map, h3screen, canvas );
         show.letters( &font );
+        show.frame( bare ? nullptr : &panel );
         ready = true;
         t = time_us_64();
         view.count();
         h4::Notice::count( pack, canvas );
+        panel.count( canvas );
         h3::paletteEnd( true );
         const uint32_t colours = since( t );
         static const uint8_t black[256][3] = {};
@@ -269,6 +306,7 @@ namespace
     {
         plain();
         view.rest();
+        panel.close(); /* there is no memory for both */
         town.close();
         const uint64_t t = time_us_64();
         static const char * const names[h4::TOWNS] = { "Life", "Order", "Death", "Chaos", "Nature", "Might" };
@@ -371,6 +409,70 @@ namespace
         mapLoad();
     }
 
+    void endDay()
+    {
+        world.endDay();
+        pack.sync(); /* what was unpacked meanwhile */
+        if ( bare )
+            tellPurse();
+        if ( world.chosen >= 0 )
+            tellArmy();
+        else
+            tell( "Day %d", world.day );
+    }
+
+    void otherLevel()
+    {
+        if ( map.levels > 1 )
+            show.go( show.x(), show.y(), ( show.level() + 1 ) % map.levels );
+    }
+
+    /* a click on the panel; true: into a town */
+    bool panelClick( const int x, const int y )
+    {
+        const h4::Panel::Point p = panel.at( x, y );
+        if ( world.walking() )
+            return false;
+        const h4::Box on = show.window();
+        switch ( p.hit ) {
+        case h4::Panel::MINI: {
+            int mx, my;
+            panel.middle( x, y, mx, my );
+            show.go( mx - ( on.x1 - on.x0 ) / 2, my - ( on.y1 - on.y0 ) / 2, show.level() );
+            break;
+        }
+        case h4::Panel::ARMY:
+            choose( p.which );
+            break;
+        case h4::Panel::TOWN: {
+            const h4::Thing & t = map.thing[p.which];
+            const int tx = map.x( t.row, t.column ) - ( on.x1 - on.x0 ) / 2, ty = map.y( t.row, t.column ) - ( on.y1 - on.y0 ) / 2 + 48;
+            const int wasX = show.x(), wasY = show.y(), wasLevel = show.level();
+            show.go( tx, ty, t.level ); /* first to it, then into it */
+            if ( show.x() == wasX && show.y() == wasY && show.level() == wasLevel ) {
+                townShow( t.many );
+                return true;
+            }
+            break;
+        }
+        case h4::Panel::END_TURN:
+            endDay();
+            break;
+        case h4::Panel::LEVEL:
+            otherLevel();
+            break;
+        case h4::Panel::UP_ARMIES:
+        case h4::Panel::DOWN_ARMIES:
+        case h4::Panel::UP_TOWNS:
+        case h4::Panel::DOWN_TOWNS:
+            panel.scroll( p.hit );
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
     void key( const uint8_t k )
     {
         if ( notice.is() ) {
@@ -390,18 +492,25 @@ namespace
             return;
         else if ( k == KEY_H || k == KEY_SPACE )
             choose( world.nextArmy( world.chosen ) );
-        else if ( k == KEY_E ) {
-            world.endDay();
-            tellPurse();
-            if ( world.chosen >= 0 )
-                tellArmy();
-            else
-                tell( "Day %d", world.day );
+        else if ( k == KEY_E )
+            endDay();
+        else if ( k == KEY_TAB ) {
+            const h4::Box was = show.window();
+            const int x = show.x() + ( was.x1 - was.x0 ) / 2, y = show.y() + ( was.y1 - was.y0 ) / 2;
+            bare = !bare;
+            show.frame( bare ? nullptr : &panel );
+            const h4::Box on = show.window();
+            show.go( x - ( on.x1 - on.x0 ) / 2, y - ( on.y1 - on.y0 ) / 2, show.level() );
+            show.all();
+        }
+        else if ( k == KEY_V ) {
+            world.lift( !world.fog().lifted );
+            show.all();
         }
         else if ( k == KEY_ESC )
             choose( -1 );
-        else if ( k == KEY_U && map.levels > 1 )
-            show.go( show.x(), show.y(), ( show.level() + 1 ) % map.levels );
+        else if ( k == KEY_U )
+            otherLevel();
         else if ( k == KEY_F ) {
             figures = !figures;
         }
@@ -434,7 +543,7 @@ int main()
             say( "%s: %s", file, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && !h4::Notice::prepare( pack ) )
+        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -525,8 +634,17 @@ int main()
             const int dy = ( input.arrows & 8 || py >= SCREEN_H - 3 ? far : 0 ) - ( input.arrows & 4 || py < 3 ? far : 0 );
             show.go( show.x() + dx, show.y() + dy, show.level() );
             show.step( clock, dx || dy ? 2000 : 8000 );
-            if ( input.click && !world.walking() && !notice.is() ) {
-                const int x = show.x() + px, y = show.y() + py;
+            if ( !bare )
+                panel.point( px, py );
+            const bool onMap = bare || panel.at( px, py ).hit == h4::Panel::THE_MAP;
+            if ( input.click && !onMap && !notice.is() ) {
+                if ( panelClick( px, py ) ) {
+                    last = time_us_64();
+                    continue;
+                }
+            }
+            else if ( input.click && !world.walking() && !notice.is() ) {
+                const int x = mapX( px ), y = mapY( py );
                 int actor = -1;
                 const h4::Thing * const on = view.under( x, y, &actor );
                 const int army = actor >= 0 ? view.actor( actor ).about : h4::NONE;
@@ -552,6 +670,7 @@ int main()
                     }
                 }
             }
+            panelTell();
             show.say( 0, static_cast<int32_t>( noteTill - clock ) > 0 ? note : "" );
             show.say( 1, static_cast<int32_t>( purseTill - clock ) > 0 ? purse : "" );
             for ( int i = 0; i < 2; ++i )

@@ -239,7 +239,7 @@ namespace h4
         for ( uint32_t i = 0; _head && i < _map->models; ++i )
             bigFree( _head[i] );
         for ( void * p : { static_cast<void *>( _head ), static_cast<void *>( _high ), static_cast<void *>( _near ), static_cast<void *>( _piece ), static_cast<void *>( _slot ), static_cast<void *>( _masks ),
-                           static_cast<void *>( _maskAt ), static_cast<void *>( _actor ), static_cast<void *>( _seen ) } )
+                           static_cast<void *>( _maskAt ), static_cast<void *>( _actor ), static_cast<void *>( _seen ), static_cast<void *>( _star ) } )
             bigFree( p );
         *this = {};
     }
@@ -303,6 +303,7 @@ namespace h4
                 tint( t, used[i] / 100 + 1, 16 );
                 tint( t, used[i] / 400 + 1, 11 );
                 tint( t, used[i] / 400 + 1, 20 );
+                tint( t, used[i] / 300 + 1, 8 ); /* and in the fog */
             }
         uint16_t * const times = static_cast<uint16_t *>( bigAlloc( m.models * 2 + 2 ) );
         if ( times ) {
@@ -315,6 +316,8 @@ namespace h4
                     tint( _head[i]->tint, times[i], 16 );
         }
         bigFree( times );
+        for ( int i = 0; _star && i < _star[400]; ++i )
+            h3::paletteCount( ( _star[402 + 2 * i] >> 11 ) << 3, ( _star[402 + 2 * i] >> 5 & 63 ) << 2, ( _star[402 + 2 * i] & 31 ) << 3, 1 );
         for ( int i = 0; i < _actors; ++i )
             if ( _actor[i].head )
                 tint( _actor[i].head->tint, 4, 16 );
@@ -655,6 +658,7 @@ namespace h4
         if ( _stale )
             gather();
         memset( c.px, 0, c.w * c.h * sizeof *c.px );
+        bool some = false; /* is there anything but the dark */
         /* the cells, the far ones first */
         const int far = m.size - m.size / 2;
         for ( int s = std::max( 0, ( ( c.y - 32 ) >> 4 ) + far ); s < 2 * m.size - 1; ++s ) {
@@ -668,10 +672,14 @@ namespace h4
             const int first = std::max( { 0, s - m.size + 1, ( wide - c.x - c.w ) >> 6 } ), last = std::min( { s, m.size - 1, ( wide - c.x + 64 ) >> 6 } );
             for ( int row = first; row <= last; ++row ) {
                 const int left = m.x( row, s - row ) - 32;
-                if ( left < c.x + c.w && left + 64 > c.x && m.cell( row, s - row, _level ) )
+                if ( left < c.x + c.w && left + 64 > c.x && m.cell( row, s - row, _level ) && !hidden( row, s - row ) ) {
                     tile( c, row, s - row, left, top );
+                    some = true;
+                }
             }
         }
+        if ( !some && _fog && !_fog->lifted )
+            return veil( c );
         /* first what lies, then all shadows, then what stands */
         for ( int i = 0; i < _lying; ++i ) {
             const Near & n = _near[_piece[i].near_];
@@ -703,6 +711,183 @@ namespace h4
         }
         while ( k < _seens )
             actor( PICTURE, k++ );
+        veil( c );
+    }
+
+    uint16_t View::meanOf( const int ground ) const
+    {
+        char name[64];
+        uint32_t at, bytes, all = 0, sum[3] = {};
+        Tint t;
+        nameOf( name, ground, false, 1 );
+        if ( !_pack->ground( name, at, bytes ) || !_pack->read( at, &t, sizeof t ) )
+            return 0;
+        for ( int i = 0; i < 16; ++i ) {
+            all += t.weight[i];
+            sum[0] += ( t.colour[i] >> 11 ) * t.weight[i];
+            sum[1] += ( t.colour[i] >> 5 & 63 ) * t.weight[i];
+            sum[2] += ( t.colour[i] & 31 ) * t.weight[i];
+        }
+        return all ? static_cast<uint16_t>( sum[0] / all << 11 | sum[1] / all << 5 | sum[2] / all ) : 0;
+    }
+
+    /* ---- the fog: a corner is as light as the lightest of its cells, so what is seen fades into the cells beside it ---- */
+    bool View::fog( const Fog * const f )
+    {
+        /* the few stars of the game's picture of the dark; it repeats itself */
+        constexpr int W = 400, H = 200, ROWS = 25;
+        bigFree( _star );
+        _star = nullptr;
+        _fog = f;
+        Head * const h = _pack->group( "layers.shroud", 1, 1 );
+        const Ref * const r = h && h->refs ? h->ref() : nullptr;
+        uint8_t * const data = r ? static_cast<uint8_t *>( bigAlloc( r->bytes + 4 ) ) : nullptr;
+        uint16_t * const px = static_cast<uint16_t *>( bigAlloc( W * ROWS * 2 ) );
+        uint16_t * const all = static_cast<uint16_t *>( bigAlloc( W * H / 8 * 2 ) ); /* no more of them than one in so many */
+        bool ok = data && px && all && _pack->read( r->at, data, r->bytes );
+        uint32_t n = 0;
+        for ( int turn = 0; ok && turn < 2; ++turn ) { /* how many a column has, then which */
+            if ( !turn )
+                memset( all, 0, ( W + 1 ) * 2 );
+            for ( int y = 0; y < H; y += ROWS ) {
+                const Canvas c{ px, 0, y, W, ROWS };
+                memset( px, 0, W * ROWS * 2 );
+                skinDraw( c, c.box(), *r, data, true, -r->x0, -r->y0 );
+                for ( int k = 0; k < W * ROWS; ++k )
+                    if ( const uint16_t v = px[k]; ( v >> 11 ) + ( v >> 5 & 63 ) / 2 + ( v & 31 ) > 6 ) {
+                        if ( !turn )
+                            ++all[k % W], ++n;
+                        else if ( n < W * H / 16 - W ) {
+                            uint16_t * const to = all + W + 1 + 2 * --all[k % W];
+                            to[0] = static_cast<uint16_t>( y + k / W );
+                            to[1] = v;
+                        }
+                    }
+            }
+            for ( int i = 1; !turn && i < W; ++i )
+                all[i] = static_cast<uint16_t>( all[i] + all[i - 1] );
+            all[W] = static_cast<uint16_t>( n );
+            ok = n < W * H / 16 - W;
+        }
+        if ( ok && ( _star = static_cast<uint16_t *>( bigAlloc( ( W + 1 + 2 * n ) * 2 ) ) ) )
+            memcpy( _star, all, ( W + 1 + 2 * n ) * 2 );
+        for ( void * const p : { static_cast<void *>( h ), static_cast<void *>( data ), static_cast<void *>( px ), static_cast<void *>( all ) } )
+            bigFree( p );
+        if ( !_star )
+            lastError = "the picture of the dark is broken, or no memory for it";
+        return _star;
+    }
+
+    int View::shade( const int row, const int column ) const
+    {
+        static const uint8_t is[3] = { 16, 8, 0 };
+        int least = 16;
+        bool some = false;
+        for ( int k = 0; k < 4 && least; ++k )
+            if ( const int r = row - ( k & 1 ), c = column - ( k >> 1 ); _map->index( r, c ) >= 0 ) {
+                least = std::min<int>( least, is[_fog->at( r, c, _level )] );
+                some = true;
+            }
+        return some ? least : 0;
+    }
+    bool View::hidden( const int row, const int column ) const
+    {
+        return _fog && _fog->at( row, column, _level ) == Fog::DARK && shade( row, column ) == 16 && shade( row + 1, column ) == 16 && shade( row, column + 1 ) == 16 && shade( row + 1, column + 1 ) == 16;
+    }
+
+    /* the near cells first, and in each column only what no nearer one has covered: nothing is darkened twice */
+    void View::veil( const Canvas & c )
+    {
+        const Map & m = *_map;
+        if ( !_fog || _fog->lifted )
+            return;
+        const int far = m.size - m.size / 2;
+        constexpr int STRIP = 128;
+        for ( int x0 = c.x; x0 < c.x + c.w; x0 += STRIP ) {
+            const int x1 = std::min( x0 + STRIP, c.x + c.w );
+            int16_t limit[STRIP];
+            std::fill( limit, limit + STRIP, static_cast<int16_t>( c.h ) );
+            for ( int s = std::min( 2 * m.size - 2, ( ( c.y + c.h - 1 + _top ) >> 4 ) + far ); s >= 0; --s ) {
+                const int top = ( s - m.size ) * 16 + m.size * 8;
+                if ( top + 32 <= c.y )
+                    break;
+                const int wide = ( m.size + s ) * 32 - m.size * 16 - 32;
+                const int first = std::max( { 0, s - m.size + 1, ( wide - x1 ) >> 6 } ), last = std::min( { s, m.size - 1, ( wide - x0 + 64 ) >> 6 } );
+                for ( int row = first; row <= last; ++row ) {
+                    const int column = s - row, left = m.x( row, column ) - 32;
+                    if ( left >= x1 || left + 64 <= x0 || m.index( row, column ) < 0 )
+                        continue;
+                    const int h[4] = { top - m.height( row, column, _level ), top + 16 - m.height( row + 1, column, _level ), top + 16 - m.height( row, column + 1, _level ),
+                                       top + 32 - m.height( row + 1, column + 1, _level ) };
+                    if ( std::max( { h[0], h[1], h[2], h[3] } ) <= c.y )
+                        continue;
+                    const int d[4] = { shade( row, column ), shade( row + 1, column ), shade( row, column + 1 ), shade( row + 1, column + 1 ) };
+                    const int all = d[0] + d[1] + d[2] + d[3];
+                    for ( int x = std::max( x0, left ); x < std::min( x1, left + 64 ); ++x ) {
+                        const int i = x - left, k = ( i & 31 ) * 2 + 1;
+                        const auto between = [k]( const int a, const int b ) { return a * ( 64 - k ) + b * k; };
+                        const bool west = i < 32;
+                        const int y0 = ( west ? between( h[1], h[0] ) : between( h[0], h[2] ) ) >> 6, y1 = ( west ? between( h[1], h[3] ) : between( h[3], h[2] ) ) >> 6;
+                        int16_t & end = limit[x - x0];
+                        /* what is below all cells is beyond the map's edge: there is only what stands out over it */
+                        for ( ; y1 > y0 && c.y + end > std::max( y1, c.y ); --end )
+                            c.at( x, c.y + end - 1 )[0] = 0;
+                        const int from = std::max( y0, c.y ), to = std::min( y1, c.y + end );
+                        if ( from >= to || y1 <= y0 )
+                            continue;
+                        end = static_cast<int16_t>( from - c.y );
+                        if ( !all )
+                            continue;
+                        uint16_t * p = c.at( x, from );
+                        if ( all == 64 ) {
+                            for ( int y = from; y < to; ++y, p += c.w )
+                                *p = 0;
+                            const int at = x % 400;
+                            for ( int n = _star[at]; n < _star[at + 1]; ++n )
+                                for ( int y = from - from % 200 + _star[401 + 2 * n]; y < to; y += 200 )
+                                    if ( y >= from )
+                                        *c.at( x, y ) = _star[402 + 2 * n];
+                            continue;
+                        }
+                        const int a0 = ( west ? between( d[1], d[0] ) : between( d[0], d[2] ) ) << 6, a1 = ( west ? between( d[1], d[3] ) : between( d[3], d[2] ) ) << 6;
+                        const int step = ( a1 - a0 ) / ( y1 - y0 );
+                        int a = a0 + ( from - y0 ) * step + ( x & 1 ? 0x400 : 0 );
+                        for ( int y = from; y < to; ++y, a += step, p += c.w )
+                            if ( const int v = 16 - ( ( a + ( y & 1 ? 0x800 : 0 ) ) >> 12 ); v < 16 )
+                                *p = v > 0 ? lit( *p, v ) : 0;
+                    }
+                }
+            }
+            for ( int x = x0; x < x1; ++x ) /* and above them */
+                for ( int k = 0; k < limit[x - x0]; ++k )
+                    *c.at( x, c.y + k ) = 0;
+        }
+    }
+
+    void View::changed( const int row, const int column, const int level )
+    {
+        const Map & m = *_map;
+        const int x = m.x( row, column ), y = m.y( row, column );
+        if ( level != _level || Box{ x - 96, y - 32 - _top, x + 96, y + 64 }.cut( _looked ).empty() )
+            return;
+        int high = 0; /* it is seen in the cells around, too */
+        for ( int k = 0; k < 16; ++k )
+            high = std::max( high, m.height( row - 1 + k / 4, column - 1 + k % 4, level ) );
+        for ( int j = std::max( 0, y - 32 - high ) / BLOCK_H; j <= ( y + 63 ) / BLOCK_H && j < 52; ++j )
+            for ( int i = std::max( 0, x - 96 ) / BLOCK_W; i <= ( x + 95 ) / BLOCK_W && i < 64; ++i )
+                _block[j][i / 32] |= 1u << i % 32;
+    }
+    bool View::veiled( const Box & on, Box & b )
+    {
+        for ( int j = 0; j < 52; ++j )
+            for ( int i = 0; i < 64; ++i )
+                if ( _block[j][i / 32] >> i % 32 & 1 ) {
+                    _block[j][i / 32] &= ~( 1u << i % 32 );
+                    b = Box{ i * BLOCK_W, j * BLOCK_H, ( i + 1 ) * BLOCK_W, ( j + 1 ) * BLOCK_H }.cut( on );
+                    if ( !b.empty() )
+                        return true;
+                }
+        return false;
     }
 
     /* another frame, if it is one: only what the two cover is changed */
@@ -728,6 +913,8 @@ namespace h4
             const int i = _turn++;
             if ( i < _nears ) {
                 Near & n = _near[i];
+                if ( n.head->frames > 1 && _fog && _fog->best( _map->thing[n.thing], n.head->rows, n.head->columns ) != Fog::SEEN )
+                    continue;
                 /* not all alike: each begins somewhere else */
                 if ( n.head->frames > 1 && n.head->fps && turn( *n.head, n.frame, static_cast<uint16_t>( ( ms * n.head->fps / 1000 + n.thing * 7u ) % n.head->frames ), n.x, n.y, changed ) )
                     return true;
@@ -772,6 +959,8 @@ namespace h4
             const Near & n = _near[p.near_];
             if ( actors( p.depth ) )
                 return nullptr;
+            if ( _fog && _fog->best( _map->thing[n.thing], n.head->rows, n.head->columns ) == Fog::DARK )
+                continue;
             if ( ( i < _lying || ( x >= n.x + p.from * 32 && x < n.x + p.to * 32 ) ) && in( *n.head, n.x, n.y, n.frame ) )
                 return &_map->thing[n.thing];
         }

@@ -648,8 +648,9 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 1 (done on the PC, 2026-12-26) | the archives, all of a map, the picture of the map with its heights, light, roads and objects |
 | 2 (done, hw-confirmed 2026-12-26 on DV) | the same on the board, scrolled with the mouse, and the six towns' screens: whether 8 MB of PSRAM, the card's speed and the colours will do |
 | 3.1 (done, hw-confirmed 2026-12-26 on DV) | armies and heroes on the map, their ways, ships, days |
-| 3.2 | what is taken and visited, the player's resources, the fog, the game's own panel |
-| 3.3 and on | towns that are built in, battle, magic, the computer's players |
+| 3.2 | what is taken and visited, the player's resources |
+| 3.3 (done, hw-confirmed 2026-12-26 on DV) | the fog, the game's own panel around the map |
+| 3.4 and on | towns that are built in, battle, magic, the computer's players |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -735,4 +736,27 @@ On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26 with A
 day's income. A window is on the screen after 0.23 s, 0.9 MB of PSRAM are free with it. NOT hw-tested: the other places, the heaviest maps, the other boards.
 
 Simplified: a guarded mine or dwelling only says so; banks, schools, shrines, teachers, shops, quests, prisons and the like say that nothing happens yet; scrolls and parchments have no
-spell; nobody can be hired; artifacts are kept and do nothing; the purse is that of the middle difficulty. Next: the fog and the game's own panel.
+spell; nobody can be hired; artifacts are kept and do nothing; the purse is that of the middle difficulty.
+
+### Stage 3.3: the fog and the game's own panel
+
+- `fog.cpp`: a cell is dark, known or seen now. One looks in a circle: a hero 10 cells, creatures 9, a ship at least 3, what the player owns half its size + 3. In known cells others' armies are not shown and
+  nothing moves. No way leads through the dark. Towers show 24 cells, cartographers 24 of land and 36 of water, the windows of the magi 9 around each eye of their colour.
+- `View::veil` darkens the finished picture: the near cells first, each pixel once; the edge fades over one cell; the stars are those of the game's `layers.shroud`. Dark cells are not drawn at all. After a
+  step only the changed blocks of 128 x 80 are painted.
+- `panel.cpp`: the game's panel for 800 x 600 at 4/5, which is the whole screen; its layers say where things are. The small map (a click goes there), armies and towns with their lists, the seven places of the
+  chosen army, resources, the date, the hourglass, the other level. Two buttons for menus and the one for spells are grey: there is nothing behind them yet.
+- Tab: the map on the whole screen; V: without the fog.
+- The map keeps no panel while a town is open. All towns are unpacked once, at the first start: that takes up to 4.2 MB, and beside the largest map there is less.
+- `/pico-heroes/heroes4.bin` was lost when the power went after a picture had been added and before the next sync: its header was cleared at the first one. It is cleared only while the table is written now.
+- Checks: `-walk`, `-army` and `-visit` draw the panel, half of it all with the fog; `-army` also looks that nobody is seen in it. `LIFT=1` and `BARE=1` before `-view`: without the fog, without the panel.
+
+On the PC with a limit of 7.75 MB: 105 maps, 0 wrong in each of the three, six towns; seven maps under the sanitizers without a wrong access.
+SRAM: OL 93.8 %, M2 94.0, M1 97.3, DV 97.4, Z0 99.6.
+
+On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26 with A Land Without a King: the fog, the panel, a click on the small map, the Sacred Fountain, the hourglass, Tab, into the town by the
+panel and back, the file kept over a restart. A picture 56 ms, scrolling 6 to 6.5 ms a frame, 0.7 MB of PSRAM free, 0.4 with a window. NOT hw-tested: the largest maps, two levels, long lists, the other boards.
+
+Simplified: a scouting skill and artifacts do not widen the sight; the portrait that a map chooses by its number (81 of 711 heroes) is that of the hero of the same name, or one of the class and sex.
+
+Queued by the user: the start page with four games, Heroes I (rules and formats: github.com/sonchau-dev/openheroes1, MIT).

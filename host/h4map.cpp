@@ -103,7 +103,7 @@ int main( int argc, char ** argv )
         return printf( "pack: %s\n", h4::lastError ), 1;
 
     static h4::Font prose;
-    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) )
+    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
     if ( !strcmp( argv[3], "-town" ) ) { /* -town OUT TYPE GROUND */
         const size_t mine = memoryNow;
@@ -147,14 +147,16 @@ int main( int argc, char ** argv )
     printf( "%s: %dx%d, levels %d\n", m.name, m.size, m.size, m.levels );
     h4::View view;
     h4::World world;
+    h4::Panel panel;
     memoryPeak = memoryNow;
     const uint32_t groundKb = getenv( "GROUND" ) ? atoi( getenv( "GROUND" ) ) : 3300, ringKb = number( 10, 1536 );
     t = now();
-    if ( !h3::paletteBegin() || !world.open( m, store, m.seed ) || !view.open( pack, m ) || !world.dress( pack, view ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
+    if ( !h3::paletteBegin() || !world.open( m, store, m.seed ) || !view.open( pack, m ) || !world.dress( pack, view ) || !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
         return printf( "view: %s\n", h4::lastError ), 1;
     printf( "opened in %.0f ms, new in the file %u (%u MB of it), heads %u KB, memory %zu KB, at most %zu\n", now() - t, pack.made, pack.used() >> 20, view.headBytes >> 10, memoryNow >> 10, memoryPeak >> 10 );
     view.count();
     h4::Notice::count( pack, canvas );
+    panel.count( canvas );
     h3::paletteEnd( true );
     printf( "palette %.1f dB; %d grounds at once, %d armies, missing %u\n", h3::palettePsnr(), view.grounds(), world.armies(), world.missing );
     wrong += world.missing != 0;
@@ -165,6 +167,18 @@ int main( int argc, char ** argv )
             printf( "WRONG: army %d has no name\n", i ), ++wrong;
     }
 
+    /* what is new around the map is drawn */
+    const auto tell = [&]( h4::Show & show ) {
+        panel.tell( show.x(), show.y(), show.level() );
+        for ( h4::Box b; panel.dirty( b ); )
+            show.screen( b );
+    };
+    const auto framed = [&]( h4::Show & show ) {
+        panel.tell( show.x(), show.y(), show.level() );
+        for ( h4::Box b; panel.dirty( b ); )
+            ;
+        show.frame( &panel );
+    };
     /* what a visit answers, and so on until there is nothing more; the window is as one drawn anew */
     int windows = 0, notes = 0, risen = 0, jumps = 0;
     std::vector<std::string> seen;
@@ -188,9 +202,10 @@ int main( int argc, char ** argv )
             }
             while ( show.step( 0, 1000000 ) ) /* what was taken is gone from the map */
                 ;
+            tell( show );
             const size_t mine = memoryNow;
             h4::Notice n;
-            if ( !n.open( pack, prose, s, show.x(), show.y() ) ) {
+            if ( !n.open( pack, prose, s, show.x() - show.window().x0, show.y() - show.window().y0 ) ) {
                 printf( "WRONG: a window: %s\n", h4::lastError ), ++wrong;
                 return;
             }
@@ -199,26 +214,31 @@ int main( int argc, char ** argv )
             if ( b.x0 < 0 || b.y0 < 0 || b.x1 > 640 || b.y1 > 480 )
                 printf( "WRONG: the window of %s is %d,%d-%d,%d\n", s.title, b.x0, b.y0, b.x1, b.y1 ), ++wrong;
             show.over( &n );
-            show.paint( b.moved( show.x(), show.y() ) );
+            show.screen( b );
             const int kind = s.kind;
             int choice = -1;
             for ( int i = 0; choice < 0 && i < 4000; ++i ) {
                 h4::Box c;
                 const int x = b.x0 + rand() % ( b.x1 - b.x0 ), y = b.y0 + rand() % ( b.y1 - b.y0 );
                 if ( n.point( x, y, c ) )
-                    show.paint( c.moved( show.x(), show.y() ) );
+                    show.screen( c );
                 if ( i > 20 ) {
                     choice = n.click( x, y, c );
                     if ( !c.empty() )
-                        show.paint( c.moved( show.x(), show.y() ) );
+                        show.screen( c );
                 }
             }
             if ( choice < 0 || choice > ( kind == h4::Say::CHOOSES ? s.rows : 1 ) )
                 printf( "WRONG: nothing to click in %s, %d\n", s.title, choice ), ++wrong;
             memcpy( again, screen, sizeof screen );
             show.all();
-            if ( memcmp( again, screen, sizeof screen ) )
-                printf( "WRONG: the window of %s is another when drawn anew\n", s.title ), ++wrong;
+            if ( memcmp( again, screen, sizeof screen ) ) {
+                size_t k = 0, many = 0;
+                for ( size_t i = sizeof screen; i--; )
+                    if ( again[i] != screen[i] )
+                        k = i, ++many;
+                printf( "WRONG: the window of %s %d,%d-%d,%d is another when drawn anew: %zu pixels, the first at %zu,%zu\n", s.title, b.x0, b.y0, b.x1, b.y1, many, k % 640, k / 640 ), ++wrong;
+            }
             if ( const std::string name = std::string( s.title ) + std::to_string( kind ) + ( s.icons ? "i" : "" ); folder && std::find( seen.begin(), seen.end(), name ) == seen.end() ) {
                 seen.push_back( name );
                 std::string f = name;
@@ -228,7 +248,7 @@ int main( int argc, char ** argv )
             }
             n.close();
             show.over( nullptr );
-            show.paint( b.moved( show.x(), show.y() ) );
+            show.screen( b );
             if ( memoryNow != mine )
                 printf( "WRONG: a window keeps memory: %zu\n", memoryNow - mine ), ++wrong;
             if ( kind < h4::Say::ASKS )
@@ -242,6 +262,8 @@ int main( int argc, char ** argv )
         h4::Show show;
         show.open( view, m, screen, canvas );
         show.letters( &prose );
+        framed( show );
+        world.lift( number( 4, 1 ) % 2 ); /* with the fog and without it */
         srand( number( 4, 1 ) );
         int been = 0, away = 0;
         for ( int round = 0; round < 2; ++round ) /* the second time most are empty: every third is enough */
@@ -268,6 +290,7 @@ int main( int argc, char ** argv )
                 ++been;
                 while ( show.step( 0, 1000000 ) )
                     ;
+                tell( show );
                 if ( i % 8 == 0 ) {
                     show.rise( 0, 0, "" );
                     memcpy( again, screen, sizeof screen );
@@ -307,6 +330,10 @@ int main( int argc, char ** argv )
             x = ( m.size * 32 - h4::SHOW_W ) / 2, y = ( m.size * 16 - h4::SHOW_H ) / 2;
         h4::Show show;
         show.open( view, m, screen, canvas );
+        if ( getenv( "LIFT" ) )
+            world.lift( true );
+        if ( !getenv( "BARE" ) )
+            x += 100, framed( show ); /* the window is narrower */
         for ( int turn = 0; turn < 2; ++turn ) {
             view.loads = view.loadedBytes = view.tiles = 0;
             const uint32_t reads = view.ring().reads, bytes = view.ring().readBytes;
@@ -315,6 +342,9 @@ int main( int argc, char ** argv )
             printf( "%s: %.1f ms, tiles %u, objects %u, grounds read %u, %u KB, layers read %u, %u KB, missing %u\n", turn ? "again" : "first", now() - t, view.tiles, view.seen(), view.loads, view.loadedBytes >> 10,
                     view.ring().reads - reads, ( view.ring().readBytes - bytes ) >> 10, view.missing );
         }
+        t = now();
+        tell( show );
+        printf( "the panel: %.1f ms\n", now() - t );
         picture( argv[4] );
     }
     else if ( !strcmp( argv[3], "-walk" ) ) { /* -walk STEPS SEED: scrolled at random and moving by itself, against pictures drawn anew */
@@ -325,6 +355,8 @@ int main( int argc, char ** argv )
         if ( !font.open( store, "font.prose_antique.14" ) )
             printf( "WRONG: %s\n", h4::lastError ), ++wrong;
         show.letters( &font );
+        framed( show );
+        world.lift( number( 5, 1 ) % 3 == 0 );
         int x = m.size * 16, y = m.size * 8, dx = 16, dy = 0, level = 0;
         uint32_t most = 0, all = 0, was = 0, mostReads = 0, wasReads = 0;
         const int steps = number( 4, 600 );
@@ -339,6 +371,7 @@ int main( int argc, char ** argv )
             x = show.x();
             y = show.y();
             show.step( i * 60, 1000000 );
+            tell( show );
             const uint32_t read = view.ring().readBytes + view.loadedBytes, reads = view.ring().reads + view.loads;
             if ( i > 3 ) {
                 most = std::max( most, read - was );
@@ -360,13 +393,25 @@ int main( int argc, char ** argv )
                     printf( "WRONG: step %d, %d pixels, the first at %d,%d\n", i, n, at % 640, at / 640 ), ++wrong;
             }
         }
+        show.letters( nullptr );
+        font.close();
         printf( "%d steps: read %.1f KB a step, %u KB and %u reads at most, missing %u, memory at most %zu KB\n%d wrong\n", steps, all / 1024.0 / steps, most >> 10, mostReads, view.missing, memoryPeak >> 10, wrong );
     }
     else if ( !strcmp( argv[3], "-army" ) ) { /* -army DAYS SEED [OUT] */
         h4::Show show;
         show.open( view, m, screen, canvas );
         srand( number( 5, 1 ) );
+        framed( show );
         const auto whole = [&]( const char * const when ) { /* the picture on the screen is as one drawn anew */
+            panel.point( rand() % 640, rand() % 480 );
+            tell( show );
+            for ( int i = 0; i < world.armies(); ++i ) { /* and nobody is told of who is hidden */
+                const h4::Army & a = world.army( i );
+                if ( a.there && a.owner != world.me && !a.empty() && world.fog().at( a.at.row, a.at.column, a.at.level ) != h4::Fog::SEEN && !world.boxOf( i ).empty() )
+                    printf( "WRONG: %s, army %d is seen in the fog\n", when, i ), ++wrong;
+                if ( a.there && a.owner == world.me && world.fog().at( a.at.row, a.at.column, a.at.level ) != h4::Fog::SEEN )
+                    printf( "WRONG: %s, army %d does not see itself\n", when, i ), ++wrong;
+            }
             for ( ; show.step( 0, 1000000 ); )
                 ;
             memcpy( again, screen, sizeof screen );
@@ -382,6 +427,10 @@ int main( int argc, char ** argv )
         double slowest = 0;
         uint32_t clock = 1000, looked = 0;
         for ( int day = 0; day < number( 4, 10 ); ++day ) {
+            if ( day * 2 == number( 4, 10 ) ) {
+                world.lift( true );
+                show.all();
+            }
             for ( int turn = 0; turn < 3; ++turn ) {
                 int i = world.nextArmy( rand() % std::max( 1, world.armies() ) );
                 if ( i < 0 )
@@ -434,24 +483,30 @@ int main( int argc, char ** argv )
             world.choose( -1 );
             world.endDay();
         }
+        panel.point( -1, -1 );
+        tell( show );
         /* into a town and back: is there memory for both */
         show.go( show.x(), show.y(), show.level() );
         show.all();
         memcpy( again, screen, sizeof screen );
         view.rest();
+        panel.close();
         {
             static h4::TownScreen town;
             const size_t before = memoryPeak;
             memoryPeak = memoryNow;
+            printf( "kept beside a town %zu KB; ", memoryNow >> 10 );
             if ( !town.open( pack, number( 5, 1 ) % h4::TOWNS, 1, "Town", screen, canvas ) )
                 printf( "WRONG: the town: %s\n", h4::lastError ), ++wrong;
-            town.all();
+            else
+                town.all();
             printf( "with a town %zu KB at most; ", memoryPeak >> 10 );
             memoryPeak = std::max( before, memoryPeak );
             town.close();
         }
-        if ( !view.wake( groundKb * 1024, ringKb * 1024 ) )
+        if ( !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
             printf( "WRONG: back: %s\n", h4::lastError ), ++wrong;
+        tell( show );
         show.all();
         if ( memcmp( again, screen, sizeof screen ) )
             printf( "WRONG: another picture after a town\n" ), ++wrong;
@@ -495,6 +550,7 @@ int main( int argc, char ** argv )
         save( argv[4], rgb, W, H );
         wrong = view.missing != 0;
     }
+    panel.close();
     world.close();
     view.close();
     m.close();

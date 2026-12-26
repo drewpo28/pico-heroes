@@ -284,7 +284,7 @@ namespace h4
         bigFree( _slot );
         _file = nullptr;
         _slot = nullptr;
-        _unsaved = _begun = false;
+        _unsaved = false;
     }
 
     /* The board may be reset at any moment: a table is only believed with its head, and that is taken away before anything of the table
@@ -294,9 +294,9 @@ namespace h4
         if ( !_unsaved )
             return true;
         const uint32_t head[4] = { KIND_OF_FILE, _stamp, _end, _count };
-        const bool ok = fileSync( _file ) && fileWrite( _file, TABLE, _slot, SLOTS * sizeof( Slot ) ) && fileSync( _file ) && fileWrite( _file, 0, head, sizeof head ) && fileSync( _file );
+        const uint32_t none[4] = {}; /* while the table is written the file is no good */
+        const bool ok = fileSync( _file ) && fileWrite( _file, 0, none, sizeof none ) && fileSync( _file ) && fileWrite( _file, TABLE, _slot, SLOTS * sizeof( Slot ) ) && fileSync( _file ) && fileWrite( _file, 0, head, sizeof head ) && fileSync( _file );
         _unsaved = !ok;
-        _begun = _begun && !ok;
         if ( !ok )
             lastError = "the card does not take the pictures";
         return ok;
@@ -312,14 +312,7 @@ namespace h4
 
     bool Pack::add( const uint32_t hash, const uint8_t * const p, const uint32_t n, const uint32_t headAt, const uint32_t headBytes )
     {
-        if ( !_begun ) {
-            const uint32_t none[4] = {};
-            if ( !fileWrite( _file, 0, none, sizeof none ) || !fileSync( _file ) ) {
-                lastError = "the card does not take the pictures";
-                return false;
-            }
-            _begun = _unsaved = true;
-        }
+        _unsaved = true; /* behind what the table knows: if it ends here, only the new ones are lost */
         if ( _count >= SLOTS - 64 || !fileWrite( _file, _end, p, n ) ) {
             lastError = "no room for a picture on the card";
             return false;
@@ -580,6 +573,10 @@ namespace h4
         return m.ok() && frames( m, o ) ? finish( m, hash, nullptr ) : nullptr;
     }
 
+    bool Pack::has( const char * const name, const int num, const int den )
+    {
+        return slot( Store::hash( ".small", static_cast<uint32_t>( den ), Store::hash( name, static_cast<uint32_t>( strlen( name ) ) ) ) + num )->hash;
+    }
     Head * Pack::group( const char * const name, const int num, const int den )
     {
         const uint32_t hash = Store::hash( ".small", static_cast<uint32_t>( den ), Store::hash( name, static_cast<uint32_t>( strlen( name ) ) ) ) + num;

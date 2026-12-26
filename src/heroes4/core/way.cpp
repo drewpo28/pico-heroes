@@ -527,6 +527,8 @@ namespace h4
                 const int cell = m.index( t.row, t.column );
                 if ( cell < 0 || ( slow && ( !next( s, d, t ) || ( water && ramp( t ) ) ) ) )
                     continue;
+                if ( fog && fog->dark( level + cell ) )
+                    continue;
                 const int k = t.up ? node( t ) : cell;
                 if ( k < 0 || k == first || ( _node[k].flags & KNOWN && !_node[k].heap && !( _node[k].flags & ENTERS ) ) )
                     continue;

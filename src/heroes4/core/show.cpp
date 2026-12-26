@@ -40,33 +40,77 @@ namespace h4
         _drawn = false;
         _look = {};
         _over = nullptr;
+        _panel = nullptr;
         _rise = {};
     }
 
-    void Show::paint( const Box & b )
+    /* ---- where the map is on the screen, and what stands around it ---- */
+    namespace
     {
-        const Box all = b.cut( { _x, _y, _x + SHOW_W, _y + SHOW_H } );
+        const Box WHOLE{ 0, 0, SHOW_W, SHOW_H };
+        const Box AROUND[] = { { 0, 0, SHOW_W, 16 }, { 0, 16, 16, SHOW_H }, { 390, 16, SHOW_W, SHOW_H }, { 71, 415, 390, SHOW_H }, { 16, 464, 71, SHOW_H } };
+    }
+    const Box & Show::window( const int i ) const
+    {
+        return _panel ? Panel::WINDOW[i] : WHOLE;
+    }
+    int Show::windows() const
+    {
+        return _panel ? Panel::WINDOWS : 1;
+    }
+    Box Show::on() const
+    {
+        Box b = window();
+        for ( int i = 1; i < windows(); ++i )
+            b = b.with( window( i ) );
+        return b.moved( _x - window().x0, _y - window().y0 );
+    }
+
+    /* all of it is the map, or none; in the screen's pixels */
+    void Show::part( const Box & all, const bool map )
+    {
         if ( all.empty() )
             return;
         /* squares, or as near to them as the canvas has room for: a cell is drawn anew in each it touches */
-        const int w = all.x1 - all.x0, h = all.y1 - all.y0;
+        const int w = all.x1 - all.x0, h = all.y1 - all.y0, dx = _x - window().x0, dy = _y - window().y0;
         const int wide = std::min( w, std::max( 128, CANVAS / h ) ), high = std::min( h, CANVAS / wide );
         for ( int y = all.y0; y < all.y1; y += high )
             for ( int x = all.x0; x < all.x1; x += wide ) {
-                const Canvas c{ _canvas, x, y, std::min( wide, all.x1 - x ), std::min( high, all.y1 - y ) };
-                const Canvas on{ _canvas, x - _x, y - _y, c.w, c.h };
-                if ( !_over || !_over->covers( on.box() ) )
-                    _view->draw( c );
-                if ( _rise.s[0] )
-                    _font->draw( c, _rise.x, _rise.y - _rise.up, _rise.s, 0xFFFF );
-                for ( int i = 0; _font && i < LINES; ++i )
-                    if ( _line[i][0] )
-                        _font->draw( c, _x + 8, _y + 6 + i * _font->height(), _line[i], 0xFFFF );
+                const Canvas on{ _canvas, x, y, std::min( wide, all.x1 - x ), std::min( high, all.y1 - y ) };
+                const Canvas c{ _canvas, x + dx, y + dy, on.w, on.h };
+                if ( !_over || !_over->covers( on.box() ) ) {
+                    if ( map )
+                        _view->draw( c );
+                    else
+                        memset( _canvas, 0, on.w * on.h * sizeof *_canvas );
+                }
+                if ( map ) {
+                    if ( _rise.s[0] )
+                        _font->draw( c, _rise.x, _rise.y - _rise.up, _rise.s, 0xFFFF );
+                    for ( int i = 0; _font && i < LINES; ++i )
+                        if ( _line[i][0] )
+                            _font->draw( c, _x + 8, _y + 6 + i * _font->height(), _line[i], 0xFFFF );
+                }
+                if ( _panel && ( !map || y >= window().y1 ) )
+                    _panel->draw( on );
                 if ( _over )
                     _over->draw( on );
-                toPalette( c, _screen + ( y - _y ) * SHOW_W + x - _x, SHOW_W );
+                toPalette( map ? c : on, _screen + y * SHOW_W + x, SHOW_W );
                 h3::alive();
             }
+    }
+    void Show::paint( const Box & b )
+    {
+        const Box at = b.moved( window().x0 - _x, window().y0 - _y );
+        for ( int i = 0; i < windows(); ++i )
+            part( at.cut( window( i ) ), true );
+    }
+    void Show::screen( const Box & b )
+    {
+        for ( int i = 0; i < windows(); ++i )
+            part( b.cut( window( i ) ), true );
+        for ( int i = 0; _panel && i < static_cast<int>( sizeof AROUND / sizeof *AROUND ); ++i )
+            part( b.cut( AROUND[i] ), false );
     }
 
     Box Show::wordsAt() const
@@ -116,41 +160,53 @@ namespace h4
     void Show::all()
     {
         _drawn = true;
-        paint( { _x, _y, _x + SHOW_W, _y + SHOW_H } );
+        screen( WHOLE );
     }
 
     void Show::go( int x, int y, const int level )
     {
-        x = std::clamp( x, 0, std::max( 0, _map->size * 32 - SHOW_W ) );
-        y = std::clamp( y, 0, std::max( 0, _map->size * 16 - SHOW_H ) );
+        const Box at = window();
+        const int W = at.x1 - at.x0, H = at.y1 - at.y0;
+        x = std::clamp( x, 0, std::max( 0, _map->size * 32 - W ) );
+        y = std::clamp( y, 0, std::max( 0, _map->size * 16 - H ) );
         const int dx = x - _x, dy = y - _y;
-        const bool anew = !_drawn || level != _level || std::abs( dx ) >= SHOW_W || std::abs( dy ) >= SHOW_H;
+        if ( level != _level )
+            for ( Box none; _view->veiled( {}, none ); ) /* all of it is drawn anew */
+                ;
+        const bool anew = !_drawn || level != _level || std::abs( dx ) >= W || std::abs( dy ) >= H;
         if ( !anew && !dx && !dy )
             return;
         const Box was = wordsAt(); /* where they are in the map's picture */
         _x = x;
         _y = y;
-        const Box now{ x, y, x + SHOW_W, y + SHOW_H };
-        const Box in = now.cut( _look );
+        const Box now = on(), in = now.cut( _look );
         if ( level != _level || in.x0 != now.x0 || in.y0 != now.y0 || in.x1 != now.x1 || in.y1 != now.y1 || in.empty() ) {
-            _look = { x - 96, y - 96, x + SHOW_W + 96, y + SHOW_H + 96 };
+            _look = { now.x0 - 96, now.y0 - 96, now.x1 + 96, now.y1 + 96 };
             _view->look( _look, level );
         }
+        const bool other = level != _level;
         _level = level;
-        if ( anew )
+        if ( !_drawn )
             return all();
-        const int w = SHOW_W - std::abs( dx ), h = SHOW_H - std::abs( dy );
-        const uint8_t * const from = _screen + std::max( dy, 0 ) * SHOW_W + std::max( dx, 0 );
-        uint8_t * const to = _screen + std::max( -dy, 0 ) * SHOW_W + std::max( -dx, 0 );
+        if ( anew || other ) {
+            paint( now );
+            return;
+        }
+        const int w = W - std::abs( dx ), h = H - std::abs( dy );
+        uint8_t * const corner = _screen + at.y0 * SHOW_W + at.x0;
+        const uint8_t * const from = corner + std::max( dy, 0 ) * SHOW_W + std::max( dx, 0 );
+        uint8_t * const to = corner + std::max( -dy, 0 ) * SHOW_W + std::max( -dx, 0 );
         for ( int j = 0; j < h; ++j ) {
             const int row = dy > 0 ? j : h - 1 - j;
             memmove( to + row * SHOW_W, from + row * SHOW_W, w );
         }
         if ( dy )
-            paint( dy > 0 ? Box{ x, y + SHOW_H - dy, x + SHOW_W, y + SHOW_H } : Box{ x, y, x + SHOW_W, y - dy } );
-        const int y0 = dy < 0 ? y - dy : y, y1 = dy > 0 ? y + SHOW_H - dy : y + SHOW_H;
+            part( Box{ at.x0, dy > 0 ? at.y1 - dy : at.y0, at.x1, dy > 0 ? at.y1 : at.y0 - dy }, true );
+        const int y0 = dy < 0 ? at.y0 - dy : at.y0, y1 = dy > 0 ? at.y1 - dy : at.y1;
         if ( dx )
-            paint( dx > 0 ? Box{ x + SHOW_W - dx, y0, x + SHOW_W, y1 } : Box{ x, y0, x - dx, y1 } );
+            part( Box{ dx > 0 ? at.x1 - dx : at.x0, y0, dx > 0 ? at.x1 : at.x0 - dx, y1 }, true );
+        for ( int i = 1; i < windows(); ++i ) /* the panel lies over a part of these */
+            part( window( i ), true );
         /* the words were moved with the picture */
         if ( !was.empty() )
             paint( was.with( wordsAt() ) );
@@ -173,6 +229,10 @@ namespace h4
             }
         }
         while ( _view->dirty( b ) ) {
+            paint( b );
+            some = true;
+        }
+        while ( h3::nowUs() - from < us && _view->veiled( on(), b ) ) {
             paint( b );
             some = true;
         }

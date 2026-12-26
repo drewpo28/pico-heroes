@@ -91,9 +91,9 @@ namespace h4
         }
     }
 
-    bool Notice::load( Part & to, const Head * const h, const char * const name )
+    bool partRead( const Pack & p, Part & to, const Head * const h, const uint32_t name )
     {
-        const Ref * const r = find( h, hashed( name ) );
+        const Ref * const r = find( h, name );
         to = {};
         if ( !r )
             return true;
@@ -102,8 +102,8 @@ namespace h4
             return true;
         to.data = static_cast<uint8_t *>( bigAlloc( r->bytes + 4 ) );
         if ( !to.data )
-            lastError = "no memory for a window";
-        return to.data && _pack->read( r->at, to.data, r->bytes );
+            lastError = "no memory for a picture of the game's panels";
+        return to.data && const_cast<Pack &>( p ).read( r->at, to.data, r->bytes );
     }
 
     bool Notice::frame( Frame & f, const char * const group )
@@ -112,7 +112,7 @@ namespace h4
         bool ok = h != nullptr;
         f = {};
         for ( int i = 0; i < 9 && ok; ++i ) {
-            ok = load( f.part[i], h, PART[i] );
+            ok = partRead( *_pack, f.part[i], h, hashed( PART[i] ) );
             if ( i != FILL )
                 f.all = f.all.with( f.part[i].ref.box() );
         }
@@ -187,20 +187,20 @@ namespace h4
             bigFree( h );
         };
         const auto button = [&]( Part ( &to )[3] ) {
-            return [&]( const Head * const h ) { return load( to[0], h, "released" ) && load( to[1], h, "highlighted" ) && load( to[2], h, "disabled" ); };
+            return [&]( const Head * const h ) { return partRead( *_pack, to[0], h, hashed( "released" ) ) && partRead( *_pack, to[1], h, hashed( "highlighted" ) ) && partRead( *_pack, to[2], h, hashed( "disabled" ) ); };
         };
         group( OK, button( _p->ok ) );
         if ( s.kind == Say::CHEST )
             group( CHEST, [&]( const Head * const h ) {
                 for ( int i = 0; i < 8; ++i )
-                    if ( !load( _p->chest[i], h, CHEST_PART[i] ) )
+                    if ( !partRead( *_pack, _p->chest[i], h, hashed( CHEST_PART[i] ) ) )
                         return false;
-                return load( _p->title, h, "title" );
+                return partRead( *_pack, _p->title, h, hashed( "title" ) );
             } );
         else {
             ok = ok && frame( _p->box, BOX ) && ( ( !s.text[0] && !s.rows ) || frame( _p->paper, PAPER ) );
             if ( s.title[0] )
-                group( TITLE, [&]( const Head * const h ) { return load( _p->banner, h, "banner" ) && load( _p->title, h, "text" ); } );
+                group( TITLE, [&]( const Head * const h ) { return partRead( *_pack, _p->banner, h, hashed( "banner" ) ) && partRead( *_pack, _p->title, h, hashed( "text" ) ); } );
             if ( s.kind == Say::ASKS || s.kind == Say::CHOOSES )
                 group( CANCEL, button( _p->cancel ) );
             for ( int set = 0; set <= Say::WEAPON; ++set ) {
