@@ -23,18 +23,13 @@ namespace h1
 
     namespace
     {
-        constexpr int EACH = 9; /* heroes of a side; their pictures go knight, barbarian, sorceress, warlock */
-        constexpr uint8_t FACES[ANY_SIDE] = { 0, 2, 1, 3 };
-        struct
-        {
-            uint8_t kind, least, most, other, least2, most2;
-        } constexpr FIRST[ANY_SIDE] = { { 0, 30, 50, 1, 3, 5 }, { 12, 10, 20, 13, 2, 4 }, { 6, 15, 25, 7, 3, 5 }, { 18, 6, 10, 19, 2, 4 } };
+        constexpr uint8_t FACES[ANY_SIDE] = { 0, 2, 1, 3 }; /* the heroes' pictures go knight, barbarian, sorceress, warlock */
         constexpr int32_t PURSE[STUFFS] = { 20, 5, 20, 5, 5, 5, 7500 }; /* the second of the four difficulties */
         constexpr int32_t YIELD[STUFFS] = { 2, 1, 2, 1, 1, 1, 1000 };
         constexpr int CASTLE_PAYS = 1000, TOWN_PAYS = 250;
         constexpr uint8_t THE_LIGHTHOUSE = 23, THE_DRAGONS = 22; /* among the mines */
         constexpr int HERO_SEES = 4, WARLOCK_SEES = 6, TOWN_SEES = 5;
-        constexpr int TOWN_RECORD = 70, HERO_RECORD = 75;
+        constexpr int TOWN_RECORD = 70, HERO_RECORD = 75, EACH = 9;
         constexpr int32_t FAR = 1 << 30;
 
         /* kinds over 128 that are only looked at */
@@ -99,38 +94,6 @@ namespace h1
     }
 
     /* ---- the beginning ---- */
-    void World::create( const int player, const int side, const int x, const int y )
-    {
-        if ( _heroes >= MOST_HEROES )
-            return;
-        Hero & h = _hero[_heroes];
-        h = {};
-        h.side = static_cast<uint8_t>( side );
-        h.owner = static_cast<uint8_t>( player );
-        bool taken;
-        do {
-            h.id = static_cast<uint8_t>( FACES[side] * EACH + _map->chance( EACH ) );
-            taken = false;
-            for ( int i = 0; i < _heroes; ++i )
-                taken = taken || _hero[i].id == h.id;
-        } while ( taken );
-        h.x = static_cast<uint8_t>( x );
-        h.y = static_cast<uint8_t>( y );
-        h.dir = 2;
-        h.experience = static_cast<int32_t>( 40 + _map->chance( 51 ) );
-        static const uint8_t SKILLS[ANY_SIDE][4] = { { 1, 2, 1, 1 }, { 0, 0, 2, 3 }, { 2, 1, 1, 1 }, { 0, 0, 3, 2 } };
-        memcpy( h.skill, SKILLS[side], sizeof h.skill );
-        h.book = side == SORCERESS || side == WARLOCK;
-        h.level = 1;
-        const auto & a = FIRST[side];
-        h.army[0] = { a.kind, static_cast<int16_t>( ( a.least * 10 + _map->chance( ( a.most - a.least ) * 10 + 10 ) ) / 10 ) };
-        const bool one = _map->chance( 100 ) < 50, two = _map->chance( 100 ) >= 25;
-        if ( one || two )
-            h.army[1] = { a.other, static_cast<int16_t>( ( a.least2 * 10 + _map->chance( ( a.most2 - a.least2 ) * 10 + 10 ) ) / 10 ) };
-        h.left = static_cast<int16_t>( mostOf( h ) );
-        ++_heroes;
-    }
-
     bool World::open( Map & m, const uint32_t )
     {
         close();
@@ -190,6 +153,12 @@ namespace h1
             k.plays = k.home >= 0;
         }
 
+        if ( !found() ) {
+            close();
+            lastError = "no memory for the towns";
+            return false;
+        }
+
         /* heroes the author has placed; the others stand in their castles */
         bool has[PLAYERS] = {};
         for ( int i = 0; i < SIZE * SIZE; ++i ) {
@@ -203,11 +172,10 @@ namespace h1
             if ( !p || size != HERO_RECORD || p[0] >= PLAYERS || p[16] >= HEROES )
                 continue;
             const int before = _heroes, side = std::find( FACES, FACES + ANY_SIDE, p[16] / EACH ) - FACES;
-            create( p[0], side, x, y && gate( m.at( x, y - 1 ).kind ) ? y - 1 : y );
+            create( p[0], side, x, y && gate( m.at( x, y - 1 ).kind ) ? y - 1 : y, p[16] );
             if ( _heroes == before )
                 continue;
             Hero & h = _hero[before];
-            h.id = p[16];
             h.experience = static_cast<int32_t>( le4( p + 21 ) );
             grow( h );
             bool any = false;
@@ -232,6 +200,11 @@ namespace h1
             lastError = "no memory for the places";
             return false;
         }
+        for ( int p = 0; p < PLAYERS; ++p ) {
+            const int side = static_cast<int>( m.chance( ANY_SIDE ) );
+            offerNew( p, 0, side );
+            offerNew( p, 1, ( side + 1 + static_cast<int>( m.chance( 3 ) ) ) % ANY_SIDE );
+        }
         flags();
         choose( nextHero( -1 ) );
         touch( { 0, 0, WHOLE, WHOLE } );
@@ -239,7 +212,7 @@ namespace h1
     }
     void World::close()
     {
-        for ( void * const p : { static_cast<void *>( _seen ), static_cast<void *>( _flag ), static_cast<void *>( _route ), static_cast<void *>( _arrow ), static_cast<void *>( _site ) } )
+        for ( void * const p : { static_cast<void *>( _seen ), static_cast<void *>( _flag ), static_cast<void *>( _route ), static_cast<void *>( _arrow ), static_cast<void *>( _site ), static_cast<void *>( _burg ), static_cast<void *>( _free ) } )
             bigFree( p );
         _seen = _flag = nullptr;
         _route = nullptr;
@@ -248,6 +221,9 @@ namespace h1
         _heroes = _steps = _at = _dirts = _progress = 0;
         _walking = _halt = _west = _arrives = false;
         _site = _here = nullptr;
+        _burg = nullptr;
+        _free = nullptr;
+        _siege = -1;
         _sites = levels = 0;
         _question = NO_QUESTION;
         _told = _grown = _hires = _dies = _guarded = _fighting = false;
@@ -278,24 +254,6 @@ namespace h1
             if ( _hero[i].owner == player )
                 to[GOLD] += _hero[i].gives( PAYS );
     }
-    void World::endDay()
-    {
-        if ( _walking )
-            return;
-        if ( day++ % 7 == 0 )
-            week();
-        for ( int p = 0; p < PLAYERS; ++p ) {
-            int32_t gain[STUFFS];
-            incomeOf( p, gain );
-            for ( int i = 0; i < STUFFS && _kingdom[p].plays; ++i )
-                _kingdom[p].funds[i] += gain[i];
-        }
-        for ( int i = 0; i < _heroes; ++i )
-            _hero[i].left = static_cast<int16_t>( mostOf( _hero[i] ) );
-        if ( _steps ) /* the same goal, from the new day on */
-            plan( _route[_steps - 1] / SIZE, _route[_steps - 1] % SIZE );
-    }
-
     void World::choose( const int hero )
     {
         if ( _walking || hero == chosen )
@@ -634,6 +592,7 @@ namespace h1
     void World::remove( const int i )
     {
         touch( View::boxOf( _actor[i] ) );
+        retire( _hero[i] );
         for ( int k = i; k + 1 < _heroes; ++k ) {
             _hero[k] = _hero[k + 1];
             _actor[k] = _actor[k + 1];
@@ -658,25 +617,33 @@ namespace h1
         if ( chosen < 0 )
             chosen = nextHero( -1 );
     }
-    void World::fought( const bool won, const Stack left[STACKS], const Stack theirs[STACKS], const int32_t gain )
+    void World::fought( const bool won, const Stack left[STACKS], const Stack theirs[STACKS], const int32_t gain, const bool fled )
     {
         forget();
         levels = 0;
         std::fill( more, more + 4, 0 );
         const bool guards = _fighting;
+        const int town = _siege;
         _fighting = false;
+        _siege = -1;
         if ( chosen < 0 )
             return;
         if ( !won ) {
             if ( who >= 0 ) {
                 std::copy( theirs, theirs + STACKS, _hero[who].army );
-                rob( _hero[chosen], _hero[who] );
+                if ( !fled )
+                    rob( _hero[chosen], _hero[who] );
                 _hero[who].blessed = 0;
             }
+            else if ( town >= 0 )
+                std::copy( theirs, theirs + STACKS, _burg[town].guard.army );
             else if ( !guards )
                 _map->at( foeX, foeY ).amount = static_cast<uint8_t>( std::clamp<int>( theirs[0].many, 1, JOINS - 1 ) );
             _arrives = false;
+            const int id = _hero[chosen].id, player = _hero[chosen].owner;
             remove( chosen );
+            if ( fled ) /* he can be hired again */
+                _offer[player][_map->chance( 2 )] = static_cast<uint8_t>( id );
             chosen = nextHero( -1 );
             return;
         }
@@ -685,6 +652,10 @@ namespace h1
             rob( _hero[who], _hero[chosen] );
             remove( who );
             who = -1;
+        }
+        else if ( town >= 0 ) {
+            capture( town, _hero[chosen].owner );
+            _arrives = true; /* and he goes in */
         }
         else if ( !guards )
             vanish( foeX, foeY );
@@ -735,6 +706,15 @@ namespace h1
         for ( int i = 0; i < _map->towns; ++i )
             if ( _map->town[i].x == x && _map->town[i].y == y ) {
                 what = i;
+                if ( _townOwner[i] != static_cast<int8_t>( h.owner ) ) {
+                    if ( _burg[i].guard.stacks() ) {
+                        _siege = i;
+                        who = -1;
+                        return MET_TOWN;
+                    }
+                    capture( i, h.owner );
+                }
+                teach( chosen, i );
                 return CAME;
             }
         return place( h, x, y );
@@ -824,7 +804,7 @@ namespace h1
             Actor a = {};
             place( i, a );
             Actor & was = _actor[i];
-            if ( a.x == was.x && a.y == was.y && a.frame == was.frame && a.mirror == was.mirror && a.cx == was.cx && a.cy == was.cy && s.actors )
+            if ( a.x == was.x && a.y == was.y && a.frame == was.frame && a.mirror == was.mirror && a.cx == was.cx && a.cy == was.cy && a.look == was.look && a.colour == was.colour && s.actors )
                 continue;
             if ( s.actors )
                 touch( View::boxOf( was ) );

@@ -23,7 +23,7 @@ namespace h1
             int best = 0, least = 1 << 30;
             for ( int k = 0; k < 256; ++k ) {
                 const int r = rgb[k][0] - rgb[i][0] / 2, g = rgb[k][1] - rgb[i][1] / 2, b = rgb[k][2] - rgb[i][2] / 2, d = r * r * 3 + g * g * 6 + b * b;
-                if ( d < least && !( k >= WATER && k < WATER + WATERS ) ) {
+                if ( d < least && !( k >= WATER && k < WATER + WATERS ) && !( k >= FOAM && k < FOAM + FOAMS ) ) { /* those change */
                     best = k;
                     least = d;
                 }
@@ -237,9 +237,11 @@ namespace h1
     }
 
     /* ---- hiring: the places of recruit0.bin, and of recruit1.bin when it costs more than gold ---- */
-    bool Hire::open( const Agg & a, const int kind, const int available, const int32_t cost[STUFFS], const int most )
+    static constexpr int BRIEF_H = 165;
+    bool Hire::open( const Agg & a, const int kind, const int available, const int32_t cost[STUFFS], const int most, const bool brief )
     {
         close();
+        _brief = brief;
         _kind = kind;
         _available = available;
         _most = most;
@@ -251,7 +253,7 @@ namespace h1
                 _rare = i;
         const bool ok = darkMake( a, _dark ) && _buttons.load( a, "recruit.icn" ) && _bodies.load( a, "monsters.icn" ) && _piles.load( a, "resource.icn" ) && _plates.load( a, "townwind.icn" ) && _font.load( a, "font.icn" )
                         && _little.load( a, "smalfont.icn" );
-        _back = ok ? pictureLoad( a, "recruit.bmp", W, H ) : nullptr;
+        _back = ok ? pictureLoad( a, brief ? "recruit2.bmp" : "recruit.bmp", W, brief ? BRIEF_H : H ) : nullptr;
         if ( !_back )
             close();
         return _back;
@@ -288,19 +290,19 @@ namespace h1
     }
     void Hire::shade( const Canvas & c ) const
     {
-        darken( c, { X + 16, Y + H, X + W + 16, Y + H + 16 }, _dark );
-        darken( c, { X + W, Y + 16, X + W + 16, Y + H }, _dark );
+        const int h = _brief ? BRIEF_H : H;
+        darken( c, { X + 16, Y + h, X + W + 16, Y + h + 16 }, _dark );
+        darken( c, { X + W, Y + 16, X + W + 16, Y + h }, _dark );
     }
     void Hire::draw( const Canvas & c ) const
     {
-        const Box on = Box{ X, Y, X + W, Y + H }.cut( c.box );
-        for ( int y = on.y0; y < on.y1; ++y )
+        const Box on = Box{ X, Y, X + W, Y + ( _brief ? BRIEF_H : H ) }.cut( c.box );
+        for ( int y = on.y0; y < on.y1 && on.x0 < on.x1; ++y )
             memcpy( c.px + ( y - c.box.y0 ) * c.stride + on.x0 - c.box.x0, _back + 6 + ( y - Y ) * W + on.x0 - X, on.x1 - on.x0 );
         char t[40];
         snprintf( t, sizeof t, "Recruit %s", BREED[_kind].name );
         t[8] = static_cast<char>( t[8] - 'a' + 'A' );
         _font.middle( c, X + W / 2, Y + 20 + ASCENT, t );
-        _font.middle( c, X + W / 2, Y + 180 + ASCENT, "Total resource cost:" );
         h1::draw( c, _bodies.frame( _kind ), X + 47, Y + 46 );
         snprintf( t, sizeof t, "Available: %d", _available );
         _little.middle( c, X + 37 + 45, Y + 121 + SMALL_ASCENT, t );
@@ -312,11 +314,14 @@ namespace h1
         };
         const int side = _rare < 0 ? 0 : 20, down = _rare < 0 ? 0 : 5;
         price( GOLD, 166 - side, 74, 206 - side, 99, _cost[GOLD] );
-        price( GOLD, 123 - side, 198 + down, 163 - side, 223 + down, _cost[GOLD] * many );
-        if ( _rare >= 0 ) {
+        if ( _rare >= 0 )
             price( _rare, 226, 67, 246, 99, _cost[_rare] );
+        if ( _brief )
+            return;
+        _font.middle( c, X + W / 2, Y + 180 + ASCENT, "Total resource cost:" );
+        price( GOLD, 123 - side, 198 + down, 163 - side, 223 + down, _cost[GOLD] * many );
+        if ( _rare >= 0 )
             price( _rare, 183, 196, 203, 228, _cost[_rare] * many );
-        }
         _little.text( c, X + 125 - _little.width( "Number to buy:" ), Y + 148 + SMALL_ASCENT, "Number to buy:" );
         h1::draw( c, _plates.frame( 4 ), X + 136, Y + 145 );
         snprintf( t, sizeof t, "%d", many );
@@ -327,5 +332,65 @@ namespace h1
             const Frame f = _buttons.frame( FRAMES[i] + ( pressed == i ) );
             h1::draw( c, f, b.x0 - _buttons.frame( FRAMES[i] ).x, b.y0 - _buttons.frame( FRAMES[i] ).y );
         }
+    }
+
+    /* ---- dividing ---- */
+    bool Divide::open( const Agg & a, const int kind, const char * const from, const char * const to, const int most )
+    {
+        close();
+        _open = _frame.load( a, "buybuild.icn" ) && _plates.load( a, "townwind.icn" ) && _buttons.load( a, "system.icn" );
+        if ( !_open )
+            close();
+        many = 0;
+        _most = most;
+        snprintf( _text, sizeof _text, "Move how many %s troops from %s to %s?", BREED[kind].name, from, to );
+        return _open;
+    }
+    void Divide::close()
+    {
+        for ( Icn * const i : { &_frame, &_plates, &_buttons } )
+            i->drop();
+        _open = false;
+    }
+    Box Divide::boxOf( const int i ) const
+    {
+        if ( !_open )
+            return {};
+        if ( i >= OKAY ) {
+            const int x = X + ( i == OKAY ? 23 : 165 ), y = Y + 168;
+            return { x, y, x + BUTTON_W, y + BUTTON_H };
+        }
+        const Frame f = _plates.frame( i == MORE ? 5 : 7 );
+        const int x = X + 179, y = Y + ( i == MORE ? 115 : 130 );
+        return { x, y, x + f.w, y + f.h };
+    }
+    void Divide::draw( const Canvas & c, const uint8_t dark[256], const Font & font, const int hot ) const
+    {
+        char s[12];
+        Message::sheet( c, _frame, dark, X - 8, Y + 1, 2 );
+        font.block( &c, X + 143, Y + 53 + ASCENT, 240, LINE, _text );
+        h1::draw( c, _plates.frame( 4 ), X + 110, Y + 120 );
+        snprintf( s, sizeof s, "%d", many );
+        font.middle( c, X + 110 + 34, Y + 120 + ASCENT, s );
+        for ( int i = MORE; i <= CANCEL; ++i ) {
+            static const uint8_t FRAMES[ITEMS] = { 5, 7, 9, 11 };
+            const Box b = boxOf( i );
+            const Frame f = ( i < OKAY ? _plates : _buttons ).frame( FRAMES[i] + ( hot == i ) );
+            h1::draw( c, f, b.x0 - f.x, b.y0 - f.y );
+        }
+    }
+    bool Divide::change( const int i )
+    {
+        const int was = many;
+        many = std::clamp( many + ( i == MORE ? 1 : i == LESS ? -1 : 0 ), 0, _most );
+        return many != was;
+    }
+    int Divide::key( const uint8_t k )
+    {
+        if ( k >= '0' && k <= '9' )
+            many = std::min( many * 10 + k - '0', _most );
+        else if ( k == Papers::BACK )
+            many /= 10;
+        return k == Papers::UP ? MORE : k == Papers::DOWN ? LESS : k == Papers::ENTER ? OKAY : k == Papers::ESC ? CANCEL : NONE;
     }
 }

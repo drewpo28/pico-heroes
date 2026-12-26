@@ -5,7 +5,7 @@
  *   the mouse at the sides, the arrows or a pad: scroll; a click on the small map goes there
  *   a click on the map: the way there, a second one: go; while he walks: stop
  *   a click on the chosen hero, a second one in the list or Enter: his screen; a click on another one of mine: the way to him, they meet
- *   the lists: a hero, a town; the head or H: the next hero that can go; the horse or Space: he goes on; the status: army, funds, date
+ *   the lists: a hero, a town, a second click on it or a hero who comes there: into the town; the head or H: the next hero that can go; the horse or Space: he goes on; the status: army, funds, date
  *   the hourglass or E: the next day; the disk or Esc: back to the start page; V: the fog off and on
  *   a battle: a click goes, strikes or shoots; the tent or H: the general, who can retreat; the right button or T: a creature;
  *   AUTO or A: the computer plays on; SKIP, S or Space: this one waits
@@ -59,7 +59,9 @@ namespace
     h1::Message message;
     h1::Hire hiring;
     h1::Papers papers; /* a hero's screen, or two heroes meet */
-    enum Asked { NOTHING_ASKED, JOIN, REFUSED, GROWN, TALE, END_DAY } asked = NOTHING_ASKED;
+    h1::Street street; /* a town */
+    int townChosen = -1; /* clicked in the list last */
+    enum Asked { NOTHING_ASKED, JOIN, REFUSED, GROWN, TALE, END_DAY, NEWS } asked = NOTHING_ASKED;
     bool fighting;
     struct /* what a window covers */
     {
@@ -121,7 +123,7 @@ namespace
         return k;
     }
 
-    /* the water's colours go round */
+    /* the water's colours go round, and those of the foam, in its own time */
     void water( const int at )
     {
         static uint8_t now[256][3];
@@ -129,6 +131,8 @@ namespace
         memcpy( now, rgb, sizeof now );
         for ( int i = 0; i < h1::WATERS; ++i )
             memcpy( now[h1::WATER + ( i + at ) % h1::WATERS], rgb[h1::WATER + i], 3 );
+        for ( int i = 0; i < h1::FOAMS; ++i )
+            memcpy( now[h1::FOAM + ( i + at ) % h1::FOAMS], rgb[h1::FOAM + i], 3 );
         screenPalette( now );
     }
 
@@ -218,6 +222,32 @@ namespace
         status( h1::Show::AUTO );
     }
 
+    /* a town of mine; false: the map stays */
+    bool streetOpen( const int town )
+    {
+        if ( town < 0 || world.walking() || world.ownerOf( map.town[town] ) != world.me )
+            return false;
+        const uint64_t t = time_us_64();
+        static const uint8_t black[256][3] = {};
+        screenPointer( false );
+        screenPalette( black );
+        townChosen = -1;
+        const bool ok = street.open( agg, world, map, town, papers, h3screen, band, sizeof band );
+        ok ? water( waterAt ) : mapShow();
+        printf( "h1: %s: %s in %lu ms, PSRAM free %u KB\n", world.nameOf( map.town[town] ), ok ? "a town" : h3::lastError, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+        return ok;
+    }
+    void streetDone()
+    {
+        world.tell( view.scene );
+        h1::Box b;
+        while ( world.dirty( b ) ) /* all of it is drawn below */
+            ;
+        mapShow();
+        status( h1::Show::AUTO );
+        came( world.next() );
+    }
+
     void go()
     {
         if ( world.chosen >= 0 && world.steps() && !world.go( static_cast<uint32_t>( time_us_64() / 1000 ) ) )
@@ -227,7 +257,7 @@ namespace
     /* ---- a window with a text, over the map ---- */
     const h1::Canvas WHOLE_SCREEN = { h3screen, SCREEN_W, { 0, 0, SCREEN_W, SCREEN_H } };
     void came( h1::World::Event e );
-    void fight();
+    void fight( bool townToo = false );
     void act( int button );
 
     /* what is under a window is kept, and is back at once when it goes */
@@ -375,7 +405,7 @@ namespace
         battle.survivors( 0, left );
         battle.survivors( 1, theirs );
         arena.close();
-        world.fought( won, left, theirs, won ? battle.experienceFor( 0 ) : 0 );
+        world.fought( won, left, theirs, won ? battle.experienceFor( 0 ) : 0, !won && battle.fled() );
         printf( "h1: the battle is %s after %d rounds, %d levels more; %lu steps, %.2f ms each, the worst %.1f\n", won ? "won" : battle.fled() ? "fled" : "lost", battle.rounds(), world.levels, steps,
                 stepUs / 1000.0 / std::max<uint32_t>( steps, 1 ), stepWorst / 1000.0 );
         steps = stepUs = stepWorst = 0;
@@ -391,7 +421,7 @@ namespace
         came( world.next() );
     }
 
-    void fight()
+    void fight( const bool townToo )
     {
         const h1::Hero & h = world.hero( world.chosen );
         h1::Battle::Army one, two;
@@ -400,6 +430,8 @@ namespace
         two.hero = world.who >= 0 ? &world.hero( world.who ) : nullptr;
         two.kind = static_cast<uint8_t>( world.what );
         two.many = world.much;
+        if ( townToo )
+            two.guards = world.guard( world.what ).army;
         const uint64_t t = time_us_64();
         battle.open( one, two, time_us_32() );
         fighting = true;
@@ -469,6 +501,9 @@ namespace
             case World::MET_MONSTER:
                 meet();
                 return;
+            case World::MET_TOWN:
+                fight( true );
+                return;
             case World::MET_GUARD:
                 fight();
                 return;
@@ -481,12 +516,10 @@ namespace
                 if ( papers.isOpen() )
                     return;
                 break;
-            case World::CAME: {
-                char text[64];
-                snprintf( text, sizeof text, "%s.\nNot entered yet.", world.nameOf( map.town[world.what] ) );
-                status( h1::Show::NOTE, SAYS_MS, 0, 0, text );
+            case World::CAME:
+                if ( streetOpen( world.what ) )
+                    return;
                 break;
-            }
             case World::MOVED:
                 centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
                 break;
@@ -514,6 +547,11 @@ namespace
             papersOpen( who );
         else if ( mine && world.chosen < 0 )
             choose( who );
+        else if ( world.chosen < 0 ) {
+            for ( int i = 0; i < map.towns && !view.scene.dark( x, y ); ++i )
+                if ( map.town[i].x == x && map.town[i].y == y )
+                    streetOpen( i );
+        }
         else if ( world.chosen >= 0 && world.planned( x, y ) )
             go();
         else if ( world.chosen >= 0 && !world.plan( x, y ) && mine ) /* there is no way to him */
@@ -525,6 +563,8 @@ namespace
         mapNumber = ( std::max( mapNumber, by < 0 ? 0 : -1 ) + by + mapCount ) % mapCount;
         maps( mapNumber );
         papers.close();
+        street.close();
+        townChosen = -1;
         message.close();
         hiring.close();
         h1::bigFree( under.px );
@@ -635,12 +675,14 @@ namespace
                 return;
         }
         if ( button == h1::Show::END_TURN || button == -h1::Show::BUTTONS ) { /* the other one: he is sure */
-            world.endDay();
+            const bool news = world.endDay();
             if ( world.chosen < 0 )
                 world.choose( world.nextHero( -1 ) );
             update();
             show.tell();
             status( h1::Show::DATE, DATE_MS );
+            if ( news )
+                ask( NEWS, world.tale );
         }
         if ( button == h1::Show::NEXT_HERO )
             choose( world.nextHero( world.chosen ) );
@@ -658,11 +700,15 @@ namespace
         }
         if ( looking )
             return;
-        if ( papers.isOpen() ) {
+        if ( papers.isOpen() || street.isOpen() ) {
             using h1::Papers;
             const uint8_t c = k == KEY_ENTER ? Papers::ENTER : k == KEY_ESC ? Papers::ESC : k == KEY_BACKSPACE ? Papers::BACK : k == KEY_UP ? Papers::UP : k == KEY_DOWN ? Papers::DOWN : k == KEY_PAGE_UP ? Papers::EARLIER : k == KEY_PAGE_DOWN ? Papers::LATER
                               : k == KEY_SPACE ? ' ' : k >= KEY_1 && k <= KEY_0 ? '0' + ( k - KEY_1 + 1 ) % 10 : k >= KEY_A && k <= KEY_Z ? 'A' + k - KEY_A : 0;
-            if ( c && !papers.key( c ) )
+            if ( c && street.isOpen() ) {
+                if ( !street.key( c ) )
+                    streetDone();
+            }
+            else if ( c && !papers.key( c ) )
                 papersDone();
             return;
         }
@@ -753,8 +799,8 @@ int main()
         h3::alive();
         screenAlive();
         if ( receive() && ready ) {
-            fighting ? arena.all() : papers.isOpen() ? papers.all() : mapShow();
-            if ( message.isOpen() && !fighting && !papers.isOpen() )
+            fighting ? arena.all() : street.isOpen() ? street.all() : papers.isOpen() ? papers.all() : mapShow();
+            if ( message.isOpen() && !fighting && !papers.isOpen() && !street.isOpen() )
                 message.draw( WHOLE_SCREEN );
             if ( hiring.isOpen() ) {
                 hiring.shade( WHOLE_SCREEN );
@@ -812,6 +858,16 @@ int main()
             continue;
         }
         pointer( 0 );
+        const uint32_t clock = static_cast<uint32_t>( now / 1000 );
+        if ( const int at = static_cast<int>( clock / WATER_MS % ( h1::WATERS * h1::FOAMS ) ); at != waterAt )
+            water( at );
+        if ( street.isOpen() ) {
+            street.step( clock );
+            if ( !street.mouse( px, py, input.click, input.held, input.ask, input.asks, input.shift ) )
+                streetDone();
+            spent();
+            continue;
+        }
         if ( papers.isOpen() ) {
             papers.step( static_cast<uint32_t>( now / 1000 ) );
             if ( !papers.mouse( px, py, input.click, input.held, input.ask, input.asks, input.shift ) )
@@ -869,10 +925,7 @@ int main()
         const int dx = ( input.arrows & 2 || px >= SCREEN_W - 3 ? ms : 0 ) - ( input.arrows & 1 || px < 3 ? ms : 0 );
         const int dy = ( input.arrows & 8 || py >= SCREEN_H - 3 ? ms : 0 ) - ( input.arrows & 4 || py < 3 ? ms : 0 );
         show.go( show.x() + dx, show.y() + dy );
-        const uint32_t clock = static_cast<uint32_t>( now / 1000 );
         show.step( clock / h1::View::TICK );
-        if ( const int at = static_cast<int>( clock / WATER_MS % h1::WATERS ); at != waterAt )
-            water( at );
         if ( world.walking() ) {
             const h1::World::Event e = world.walk( clock );
             update();
@@ -903,8 +956,17 @@ int main()
                 const int hero = show.heroOf( line );
                 hero >= 0 && hero == world.chosen ? papersOpen( hero ) : choose( hero );
             }
-            else if ( const int at = h1::Show::townAt( px, py ); at >= 0 && show.townOf( at ) >= 0 )
-                centre( map.town[show.townOf( at )].x, map.town[show.townOf( at )].y );
+            else if ( const int at = h1::Show::townAt( px, py ); at >= 0 && show.townOf( at ) >= 0 ) {
+                const int town = show.townOf( at );
+                if ( town == townChosen )
+                    streetOpen( town );
+                else {
+                    centre( map.town[town].x, map.town[town].y );
+                    townChosen = town;
+                }
+            }
+            else if ( show.scroll( px, py ) )
+                townChosen = -1;
             else if ( const h1::Box & b = h1::Show::STATUS; px >= b.x0 && py >= b.y0 && px < b.x1 && py < b.y1 ) {
                 const h1::Show::Status s = show.shows();
                 status( s == h1::Show::AUTO || s == h1::Show::ARMY ? h1::Show::FUNDS : s == h1::Show::FUNDS ? h1::Show::DATE : h1::Show::AUTO );

@@ -5,6 +5,8 @@
  *   h1map HEROES.AGG MAP -walk [OUT.ppm]      the screen, scrolled here and there: always as if drawn anew
  *   h1map HEROES.AGG MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED]  the heroes of all the players, their armies so many times as large, walk about:
  *                                             their ways, what they take, days, the fog, places, battles
+ *   h1map HEROES.AGG MAP -town [TURNS] [SEED] [SHOTS]  the mouse and the keys do what they like in towns: all is paid for, nobody lost,
+ *                                             always as if drawn anew
  *   h1map HEROES.AGG - -sprites               every sprite of the archive is one
  *   h1map HEROES.AGG - -battle OUT.ppm MS [SEED] [X Y] [KEYS]  a battle on the screen, as it is so many milliseconds later
  *   h1map HEROES.AGG - -arena [HOW MANY] [FIRST]  battles on the screen: always as if drawn anew
@@ -254,7 +256,7 @@ namespace
             for ( int i = 0; i < w.heroes(); ++i ) /* so they come further */
                 for ( Stack & k : const_cast<Hero &>( w.hero( i ) ).army )
                     k.many = static_cast<int16_t>( k.many * times );
-            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, grown = 0, hired = 0, friends = 0, places[128] = {};
+            int starts = 0, out4 = 0, joined = 0, victories = 0, defeats = 0, sieges = 0, built = 0, recruits = 0, proclaimed = 0, grown = 0, hired = 0, friends = 0, places[128] = {};
             size_t longest = 0;
             Message window;
             Hire hire;
@@ -302,6 +304,8 @@ namespace
                                 bool want = w.heroAt( x, y ) >= 0 || kind == A_RESOURCE || ( kind == A_MONSTER && k % 3 ) || ( kind > 128 && kind != A_TOWN && kind != A_CASTLE && w.stops( x, y ) && k % 2 ) || ( r > 10 && k > r * 3 );
                                 for ( int i = 0; i < m.mines; ++i )
                                     want = want || ( m.mine[i].x == x && m.mine[i].y == y && w.mineOwner( i ) != p );
+                                for ( int i = 0; i < m.towns; ++i )
+                                    want = want || ( m.town[i].x == x && m.town[i].y == y && w.ownerOf( m.town[i] ) != p );
                                 if ( want )
                                     gx = x, gy = y;
                             }
@@ -445,7 +449,7 @@ namespace
                                 if ( more != w.levels || !more || w.hero( w.chosen ).level != levelOf( w.hero( w.chosen ).experience ) )
                                     bad( "levels", more, w.levels );
                             }
-                            else if ( e == World::MET_GUARD || e == World::MET_MONSTER || ( e == World::MET_HERO && w.hero( w.who ).owner != p ) ) {
+                            else if ( e == World::MET_GUARD || e == World::MET_TOWN || e == World::MET_MONSTER || ( e == World::MET_HERO && w.hero( w.who ).owner != p ) ) {
                                 if ( e == World::MET_MONSTER && w.offers() && any( 3 ) ) {
                                     int before = 0, after = 0;
                                     for ( const Stack & k : h.army )
@@ -459,7 +463,10 @@ namespace
                                         bad( "they have not joined", w.foeX, w.foeY );
                                     continue;
                                 }
-                                const bool guards = e == World::MET_GUARD;
+                                const bool guards = e == World::MET_GUARD || e == World::MET_TOWN;
+                                const int siege = e == World::MET_TOWN ? w.what : -1;
+                                if ( siege >= 0 && ( w.who >= 0 || w.ownerOf( m.town[siege] ) == p || !w.guard( siege ).stacks() ) )
+                                    bad( "a town that has no garrison, or is his own", siege, w.who );
                                 Script none_;
                                 Battle b;
                                 Battle::Army one, two;
@@ -469,6 +476,8 @@ namespace
                                 two.hero = w.who >= 0 ? &w.hero( w.who ) : nullptr;
                                 two.kind = static_cast<uint8_t>( w.what );
                                 two.many = w.much;
+                                if ( siege >= 0 )
+                                    two.guards = w.guard( siege ).army;
                                 b.open( one, two, 1 + static_cast<uint32_t>( any( 30000 ) ) );
                                 for ( int who; ( who = b.next( none_ ) ) != Battle::OVER && b.rounds() < 300; )
                                     if ( who >= 0 )
@@ -481,7 +490,10 @@ namespace
                                 const int32_t gain = won ? b.experienceFor( 0 ) : 0;
                                 ( won ? victories : defeats )++;
                                 const int relics = h.relics;
-                                w.fought( won, left, theirs, gain );
+                                w.fought( won, left, theirs, gain, !won && any( 2 ) );
+                                sieges += siege >= 0;
+                                if ( siege >= 0 && ( ( w.ownerOf( m.town[siege] ) == p ) != won || w.guard( siege ).stacks() == 0 ) != won )
+                                    bad( "a town after a battle", siege, won );
                                 if ( w.heroes() != heroes - ( !won || met >= 0 ) )
                                     bad( "so many heroes cannot be", w.heroes(), heroes );
                                 if ( met < 0 && !guards && ( m.at( fx, fy ).kind == A_MONSTER ) == won )
@@ -536,6 +548,49 @@ namespace
                     w.forget();
                     update();
                 }
+                /* in the towns something is built, some are hired, and heroes */
+                for ( int i = 0; i < m.towns; ++i ) {
+                    const int p = w.ownerOf( m.town[i] );
+                    if ( p < 0 )
+                        continue;
+                    w.me = p;
+                    int32_t cost[STUFFS], had[STUFFS];
+                    const int k = any( BUILDINGS );
+                    w.costOf( i, k, cost );
+                    memcpy( had, w.kingdom( p ).funds, sizeof had );
+                    const bool may = w.mayBuild( i, k ) == World::MAY;
+                    if ( w.build( i, k ) != may || ( may && w.mayBuild( i, any( BUILDINGS ) ) == World::MAY ) )
+                        bad( "built, or not", i, k );
+                    for ( int n = 0; n < STUFFS; ++n )
+                        if ( w.kingdom( p ).funds[n] != had[n] - ( may ? cost[n] : 0 ) || w.kingdom( p ).funds[n] < 0 )
+                            bad( "the price of a building", i, k );
+                    built += may;
+                    const int tier = any( TIERS ), most = w.mostToHire( i, tier );
+                    if ( most && !w.hire( i, tier, 1 + any( most ) ) && w.guard( i ).room( breedOf( m.town[i].side, tier ) ) )
+                        bad( "they are not hired", i, tier );
+                    if ( w.kingdom( p ).funds[GOLD] < 0 )
+                        bad( "debts", i, w.kingdom( p ).funds[GOLD] );
+                    const World::Hiring can = w.mayHire( i );
+                    const int heroes = w.heroes(), of = w.heroesOf( p );
+                    if ( any( 5 ) )
+                        continue;
+                    if ( w.hireHero( i, any( 2 ) ) != ( can == World::CAN_HIRE ) || w.heroes() != heroes + ( can == World::CAN_HIRE ) || w.heroesOf( p ) > OF_ONE )
+                        bad( "a hero hired, or not", i, can );
+                    if ( can != World::CAN_HIRE )
+                        continue;
+                    ++recruits;
+                    if ( w.heroesOf( p ) != of + 1 || w.heroAt( m.town[i].x, m.town[i].y ) != w.chosen )
+                        bad( "he is not at the gate", i, w.chosen );
+                    for ( int k1 = 0; k1 < w.heroes(); ++k1 )
+                        for ( int k2 = 0; k2 < k1; ++k2 )
+                            if ( w.hero( k1 ).id == w.hero( k2 ).id )
+                                bad( "the same hero twice", k1, k2 );
+                    update();
+                    s.tell();
+                    for ( int n = any( 4 ); n > 0; --n )
+                        s.scroll( 532 + 72 * any( 2 ) + any( 24 ), 176 + any( 128 ) );
+                }
+                w.choose( w.chosen );
                 /* a day brings what the towns and the mines give */
                 int32_t want[PLAYERS][STUFFS];
                 for ( int p = 0; p < PLAYERS; ++p ) {
@@ -552,7 +607,14 @@ namespace
                         for ( int k = 0; k < w.hero( i ).relics && w.hero( i ).owner == p; ++k )
                             want[p][GOLD] += w.hero( i ).bag[k] == 26 ? 1000 : w.hero( i ).bag[k] == 27 ? 750 : w.hero( i ).bag[k] == 28 ? 500 : 0;
                 }
-                w.endDay();
+                if ( w.endDay() ) {
+                    ++proclaimed;
+                    if ( ( w.day - 1 ) % 7 || !*w.tale.text || !memchr( w.tale.text, 0, sizeof w.tale.text ) )
+                        bad( "a proclamation", w.day, 0 );
+                }
+                for ( int i = 0; i < m.towns; ++i )
+                    if ( w.ownerOf( m.town[i] ) < 0 && !w.guard( i ).stacks() )
+                        bad( "nobody guards a town of nobody", i, 0 );
                 for ( int p = 0; p < PLAYERS; ++p )
                     if ( w.kingdom( p ).plays && memcmp( want[p], w.kingdom( p ).funds, sizeof want[p] ) )
                         bad( "a day's income", p, 0 );
@@ -560,7 +622,10 @@ namespace
                     if ( w.hero( i ).left != w.mostOf( w.hero( i ) ) )
                         bad( "a day's movement", i, w.hero( i ).left );
             }
-            int carried = 0;
+            int carried = 0, builds = 0;
+            for ( int i = 0; i < m.towns; ++i )
+                for ( int k = 0; k < BUILDINGS; ++k )
+                    builds += w.burg( i ).has( k );
             for ( int i = 0; i < w.heroes(); ++i )
                 carried += w.hero( i ).relics;
             int owned = 0;
@@ -573,6 +638,7 @@ namespace
             printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d (%d friends), told %d, guards %d, hired %d, moved %d, lost %d, artifacts %d; %d joined, %d won, %d lost, %d levels; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, starts, days, count[World::STEPPED], count[World::TOOK], count[World::OWNED], owned, m.mines, count[World::CAME], count[World::MET_MONSTER],
                     count[World::MET_HERO], friends, count[World::TOLD], count[World::MET_GUARD], hired, count[World::MOVED], count[World::LOST], carried, joined, victories, defeats, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
+            printf( "towns: %d built, %d stand; %d heroes hired, %d garrisons fought, %d weeks told\n", built, builds, recruits, sieges, proclaimed );
             printf( "places, text %zu:", longest );
             for ( int i = 0; i < 128; ++i )
                 if ( places[i] )
@@ -890,6 +956,244 @@ namespace
         printf( "%s: %d screens, %d meetings, %.1f ms at worst; compared %d, %d heroes and %d stacks dismissed, %d never; %d wrong\n", name, opened, met, slowest, compared, gone, left, never, wrong );
     }
 
+    /* towns: as papers() above */
+    void town( const h1::Agg & a, const char * const name, const int turns, const uint32_t from, const char * const shots )
+    {
+        using namespace h1;
+        Map m;
+        World w;
+        static uint8_t screen[Show::W * Show::H + 640], band[Show::VIEW * Show::BAND + 64];
+        memset( screen + Show::W * Show::H, 0xA5, 640 );
+        memset( band + Show::VIEW * Show::BAND, 0xA5, 64 );
+        if ( !m.open( name ) ) {
+            printf( "WRONG: %s: %s\n", name, h3::lastError ), ++wrong;
+            return;
+        }
+        uint32_t seed = from * 7919 + 17;
+        const auto roll = [&seed]( const int n ) {
+            seed = seed * 1103515245u + 12345u;
+            return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
+        };
+        int visits = 0, compared = 0, built = 0, hired = 0, recruits = 0, books = 0, dismissed = 0, items[160] = {}, shot = 0;
+        size_t before = 0;
+        double slowest = 0, longest = 0;
+        uint32_t ms = 1000;
+        for ( int turn = 0; turn < turns; ++turn ) {
+            m.begin( from + static_cast<uint32_t>( turn ) );
+            for ( int i = 0; i < m.towns; ++i ) {
+                m.town[i].side = static_cast<uint8_t>( roll( 4 ) );
+                m.town[i].castle = roll( 4 );
+            }
+            if ( !w.open( m, from + static_cast<uint32_t>( turn ) ) )
+                return static_cast<void>( printf( "WRONG: %s: %s\n", name, h3::lastError ) );
+            int which[TOWNS], owned = 0;
+            for ( int i = 0; i < m.towns; ++i )
+                if ( w.ownerOf( m.town[i] ) >= 0 )
+                    which[owned++] = i;
+            if ( !owned )
+                return static_cast<void>( printf( "%s: no town of anybody\n", name ) );
+            const int t = which[roll( owned )], owner = w.ownerOf( m.town[t] ), side = m.town[t].side;
+            w.me = owner;
+            const bool rich = roll( 3 );
+            for ( int visit = 0; visit < 6; ++visit ) {
+                for ( int k = 0; k < STUFFS; ++k )
+                    const_cast<Kingdom &>( w.kingdom( owner ) ).funds[k] = rich ? 100 + roll( k == GOLD ? 60000 : 90 ) : roll( k == GOLD ? 3000 : 12 );
+                if ( w.heroes() && w.heroAt( m.town[t].x, m.town[t].y ) < 0 && roll( 2 ) ) {
+                    Hero & h = w.papers( 0 );
+                    h.x = m.town[t].x;
+                    h.y = m.town[t].y;
+                    h.owner = static_cast<uint8_t>( owner );
+                    h.book = roll( 2 );
+                    if ( roll( 4 ) == 0 )
+                        while ( h.relics < BAG && h.takes( 4 + roll( 20 ) ) )
+                            ;
+                }
+                Papers p;
+                Street s;
+                if ( !turn && !visit )
+                    before = memoryNow;
+                double clock = now();
+                if ( !s.open( a, w, m, t, p, screen, band, Show::VIEW * Show::BAND ) ) {
+                    printf( "WRONG: %s: no town: %s\n", name, h3::lastError ), ++wrong;
+                    return;
+                }
+                slowest = std::max( slowest, now() - clock );
+                ++visits;
+                bool open = true, held = false, asks = false;
+                int x = 300, y = 200;
+                struct Sum
+                {
+                    int64_t many[CREATURES], waits[TIERS];
+                    int32_t funds[STUFFS];
+                    int heroes, floors, built;
+                    bool book, busy;
+                };
+                const auto count = [&]( Sum & to ) {
+                    to = {};
+                    const int who = w.heroAt( m.town[t].x, m.town[t].y );
+                    for ( const Stack & k : w.guard( t ).army )
+                        to.many[k.kind] += std::max<int>( k.many, 0 );
+                    for ( int i = 0; i < STACKS && who >= 0; ++i )
+                        to.many[w.hero( who ).army[i].kind] += std::max<int>( w.hero( who ).army[i].many, 0 );
+                    for ( int i = 0; i < TIERS; ++i )
+                        to.waits[i] = w.burg( t ).many[i];
+                    memcpy( to.funds, w.kingdom( owner ).funds, sizeof to.funds );
+                    to.heroes = w.heroes();
+                    to.floors = w.burg( t ).floors;
+                    to.built = w.burg( t ).built;
+                    to.busy = w.burg( t ).busy;
+                    to.book = who >= 0 && w.hero( who ).book;
+                };
+                Sum was;
+                count( was );
+                for ( int step = 0; step < 300 && open; ++step ) {
+                    int32_t costs[BUILDINGS][STUFFS];
+                    for ( int k = 0; k < BUILDINGS; ++k )
+                        w.costOf( t, k, costs[k] );
+                    int target = 0;
+                    for ( int k = 0; k < 60 && !p.isOpen(); ++k ) {
+                        target = roll( 132 );
+                        if ( const Box b = s.boxOf( target ); !b.empty() && ( target >= 120 || s.at( ( b.x0 + b.x1 ) / 2, ( b.y0 + b.y1 ) / 2 ) == target ) )
+                            break;
+                    }
+                    for ( const int k : { 45, 46, 71 } ) /* seldom met by chance: a hero to hire */
+                        if ( const Box b = s.boxOf( k ); !b.empty() && !p.isOpen() && !roll( 6 ) && s.at( b.x0 + 9, b.y0 + 9 ) == k )
+                            target = k;
+                    const auto question = [&s] {
+                        const Box yes = s.boxOf( 0 );
+                        return !yes.empty() && s.at( ( yes.x0 + yes.x1 ) / 2, ( yes.y0 + yes.y1 ) / 2 ) == 0;
+                    };
+                    bool asked = question() || p.isOpen();
+                    if ( p.isOpen() ) {
+                        const Box b = p.boxOf( roll( 148 ) );
+                        if ( !held && !b.empty() )
+                            x = ( b.x0 + b.x1 ) / 2, y = ( b.y0 + b.y1 ) / 2;
+                    }
+                    else if ( const Box b = s.boxOf( target ); !held && !asks && roll( 8 ) && !b.empty() && ( target != 100 || !roll( 6 ) ) )
+                        x = target >= 120 ? b.x0 + roll( b.x1 - b.x0 ) : ( b.x0 + b.x1 ) / 2, y = target >= 120 ? b.y0 + roll( b.y1 - b.y0 ) : ( b.y0 + b.y1 ) / 2;
+                    else if ( !roll( 6 ) )
+                        x = roll( 640 ), y = roll( 480 );
+                    const int there = p.isOpen() ? -1 : s.at( x, y );
+                    const bool click = !held && !asks && roll( 3 ), ask = !click && !held && !asks && !roll( 4 );
+                    held = click || ( held && !roll( 2 ) );
+                    asks = ask || ( asks && roll( 2 ) );
+                    if ( click && there >= 0 )
+                        ++items[there];
+                    ms += 40;
+                    clock = now();
+                    s.step( ms );
+                    open = s.mouse( x, y, click, held, ask, asks, roll( 2 ) );
+                    asked = asked || ( open && question() );
+                    if ( open && !roll( 12 ) && !held && !asks )
+                        open = s.key( static_cast<uint8_t>( "\x01\x01\x02\x03\x04 5 08\rYNM\x1b\r"[roll( 16 )] ) );
+                    longest = std::max( longest, now() - clock );
+                    Sum is;
+                    count( is );
+                    const auto bad = [&]( const char * const what, const int64_t one, const int64_t two ) {
+                        if ( ++wrong < 30 )
+                            printf( "WRONG: %s, turn %d, visit %d, step %d: %s: %d, %d\n", name, turn, visit, step, what, static_cast<int>( one ), static_cast<int>( two ) );
+                    };
+                    /* what it should have cost */
+                    int32_t cost[STUFFS] = {};
+                    const bool more = is.built != was.built || is.floors != was.floors, hero = is.heroes > was.heroes;
+                    if ( more ) {
+                        int what = GUILD;
+                        for ( int k = 0; k < BUILDINGS; ++k )
+                            if ( ( is.built ^ was.built ) >> k & 1 )
+                                what = k;
+                        memcpy( cost, costs[what], sizeof cost );
+                        if ( was.busy || !is.busy || ( is.built & was.built ) != was.built )
+                            bad( "a building", was.built, is.built );
+                        ++built;
+                    }
+                    for ( int i = 0; i < TIERS; ++i ) {
+                        const int kind = breedOf( side, i );
+                        const int64_t gone = was.waits[i] - is.waits[i];
+                        if ( gone > 0 ) {
+                            cost[GOLD] += static_cast<int32_t>( gone ) * TRADE[kind].gold;
+                            if ( TRADE[kind].rare )
+                                cost[TRADE[kind].rare - 1] += static_cast<int32_t>( gone );
+                            if ( is.many[kind] != was.many[kind] + gone )
+                                bad( "they have not come", gone, is.many[kind] - was.many[kind] );
+                            was.many[kind] += gone;
+                            hired += static_cast<int>( gone );
+                        }
+                        else if ( gone && !more )
+                            bad( "more to hire from nowhere", i, gone );
+                    }
+                    if ( hero ) {
+                        cost[GOLD] += World::HERO_COSTS;
+                        ++recruits;
+                    }
+                    else if ( is.book && !was.book ) {
+                        cost[GOLD] += World::BOOK_COSTS;
+                        ++books;
+                    }
+                    for ( int i = 0; i < STUFFS; ++i )
+                        if ( is.funds[i] != was.funds[i] - cost[i] || is.funds[i] < 0 )
+                            bad( "the price", i, was.funds[i] - is.funds[i] );
+                    for ( int i = 0; i < CREATURES && !hero; ++i )
+                        if ( is.many[i] != was.many[i] ) {
+                            if ( is.many[i] > was.many[i] || !asked )
+                                bad( BREED[i].names, was.many[i], is.many[i] );
+                            ++dismissed;
+                        }
+                    if ( const int who = w.heroAt( m.town[t].x, m.town[t].y ); who >= 0 && !w.hero( who ).stacks() )
+                        bad( "a hero without an army", who, 0 );
+                    was = is;
+                    if ( open && s.still() && !roll( 10 ) ) {
+                        static uint8_t seen[Show::W * Show::H];
+                        memcpy( seen, screen, sizeof seen );
+                        s.all();
+                        ++compared;
+                        if ( memcmp( seen, screen, sizeof seen ) ) {
+                            size_t i = 0, last = sizeof seen - 1;
+                            while ( seen[i] == screen[i] )
+                                ++i;
+                            while ( seen[last] == screen[last] )
+                                --last;
+                            printf( "  %zu %zu to %zu %zu, papers %d, clicked %d\n", i % 640, i / 640, last % 640, last / 640, p.isOpen(), there );
+                            if ( shots && shot < 90 ) {
+                                char file[200];
+                                snprintf( file, sizeof file, "%swrong%d.ppm", shots, shot++ );
+                                save( file, seen, Show::W, Show::H );
+                                snprintf( file, sizeof file, "%swrong%d.ppm", shots, shot++ );
+                                save( file, screen, Show::W, Show::H );
+                            }
+                            bad( "another picture", static_cast<int64_t>( i % 640 ), static_cast<int64_t>( i / 640 ) );
+                        }
+                    }
+                    if ( shots && shot < 60 && open && s.still() && step % 60 == 59 ) {
+                        char file[200];
+                        snprintf( file, sizeof file, "%s%03d.ppm", shots, shot++ );
+                        save( file, screen, Show::W, Show::H );
+                    }
+                }
+                p.close();
+                s.close();
+                if ( memoryNow > before + 4096 && !turn && !visit )
+                    printf( "WRONG: %s: %zu bytes are left\n", name, memoryNow - before ), ++wrong;
+                w.endDay();
+            }
+            const size_t with = memoryNow;
+            w.close();
+            if ( !turn )
+                before = memoryNow;
+            else if ( memoryNow != before )
+                printf( "WRONG: %s: %zu bytes are left of %zu\n", name, memoryNow - before, with ), ++wrong, before = memoryNow;
+        }
+        for ( const uint8_t * p = screen + Show::W * Show::H; p < screen + sizeof screen; ++p )
+            wrong += *p != 0xA5;
+        for ( const uint8_t * p = band + Show::VIEW * Show::BAND; p < band + sizeof band; ++p )
+            wrong += *p != 0xA5;
+        printf( "%s: %d visits, %d built, %d hired, %d heroes, %d books, %d stacks dismissed; compared %d; opened in %.1f ms, a step %.1f at worst; clicked:", strrchr( name, '/' ) + 1, visits, built, hired, recruits, books, dismissed, compared, slowest,
+                longest );
+        for ( int i = 0; i < 132; ++i )
+            if ( items[i] )
+                printf( " %d", i );
+        printf( "\n" );
+    }
+
     /* two armies and a place, all by the seed */
     struct Fight
     {
@@ -1019,7 +1323,7 @@ namespace
 int main( int argc, char ** argv )
 {
     if ( argc < 3 )
-        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | MAP -papers [TURNS] [SEED] [SHOTS] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
+        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | MAP -papers [TURNS] [SEED] [SHOTS] | MAP -town [TURNS] [SEED] [SHOTS] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
     h1::Agg agg;
     if ( !agg.open( argv[1] ) || !h1::paletteRead( agg, palette ) )
         return printf( "%s\n", h3::lastError ), 1;
@@ -1035,6 +1339,8 @@ int main( int argc, char ** argv )
         walk( agg, argv[2], argc > 4 ? argv[4] : nullptr );
     else if ( argc > 3 && !strcmp( argv[3], "-papers" ) )
         papers( agg, argv[2], argc > 4 ? atoi( argv[4] ) : 40, argc > 5 ? static_cast<uint32_t>( atoi( argv[5] ) ) : 1, argc > 6 ? argv[6] : nullptr );
+    else if ( argc > 3 && !strcmp( argv[3], "-town" ) )
+        town( agg, argv[2], argc > 4 ? atoi( argv[4] ) : 20, argc > 5 ? static_cast<uint32_t>( atoi( argv[5] ) ) : 1, argc > 6 ? argv[6] : nullptr );
     else if ( argc > 3 && !strcmp( argv[3], "-army" ) )
         army( agg, argv[2], argc > 4 && argv[4][0] != '-' ? argv[4] : nullptr, argc > 5 ? atoi( argv[5] ) : 21, argc > 6 ? atoi( argv[6] ) : 1, argc > 7 ? static_cast<uint32_t>( atoi( argv[7] ) ) : 11 );
     else if ( argc > 4 && !strcmp( argv[3], "-all" ) ) {

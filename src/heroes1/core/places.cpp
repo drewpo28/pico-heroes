@@ -143,7 +143,7 @@ namespace h1
                 return s < h.army + STACKS ? s : nullptr;
             };
             Stack * const there = same( to, a.kind );
-            if ( stacks() == 1 && ( b.many <= 0 || there ) )
+            if ( id != NOBODY && stacks() == 1 && ( b.many <= 0 || there ) )
                 return false;
             if ( there ) {
                 if ( there->many + a.many > MOST )

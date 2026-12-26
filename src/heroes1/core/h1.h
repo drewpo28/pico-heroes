@@ -82,7 +82,7 @@ namespace h1
         int _count = 0;
     };
     bool paletteRead( const Agg & a, uint8_t to[256][3] );
-    constexpr int WATER = 240, WATERS = 5; /* these colours go round: that is how the water moves */
+    constexpr int WATER = 240, WATERS = 5, FOAM = 247, FOAMS = 4; /* these colours go round: that is how the water moves */
 
     /* ---- sprites: ICN and its kin ---- */
     struct Frame
@@ -220,7 +220,7 @@ namespace h1
         {
             close();
         }
-        bool open( const Agg & a, int kind, int available, const int32_t cost[7], int most );
+        bool open( const Agg & a, int kind, int available, const int32_t cost[7], int most, bool brief = false ); /* brief: only what they are and cost, no buttons */
         void close();
         bool isOpen() const
         {
@@ -232,12 +232,13 @@ namespace h1
         {
             return { X, Y, X + W + 16, Y + H + 16 };
         }
+        Box buttonBox( int i ) const;
         int buttonAt( int x, int y ) const;
         bool press( int button ); /* true: it is over; many: so many */
         int pressed = NONE, many = 0;
 
     private:
-        Box buttonBox( int i ) const;
+        bool _brief = false;
         uint8_t * _back = nullptr;
         uint8_t _dark[256];
         int _kind = 0, _available = 0, _most = 0, _rare = -1;
@@ -309,6 +310,7 @@ namespace h1
             const int g = at( x, y ).ground / 20;
             return g < DIRT ? g : DIRT;
         }
+        void paint( const Town & t ); /* its pictures, as it is now: a village or a castle */
         void take( int x, int y ); /* what lies there is taken away; what is behind it stays */
         uint32_t chance( uint32_t n ); /* 0 to n - 1 */
         const uint8_t * note( int i, uint32_t & size ) const; /* what the author said of a town or a hero; nullptr: nothing */
@@ -413,7 +415,7 @@ namespace h1
         uint8_t kind;
         int16_t many; /* 0: nobody */
     };
-    constexpr int STACKS = 5, HEROES = 36, MOST_HEROES = 8, BAG = 14;
+    constexpr int STACKS = 5, HEROES = 36, OF_ONE = 8, MOST_HEROES = PLAYERS * OF_ONE, BAG = 14;
     enum Effect : uint8_t { STRIKES, SHIELDS, CASTS, KNOWS, CHEERS, LUCKY, PAYS, WALKS, TRAVELS, SAILS, FIRES, IS_BOOK }; /* the first four go as Hero::skill */
     constexpr int RELICS = 37, ULTIMATES = 4;
     struct Relic
@@ -436,6 +438,7 @@ namespace h1
     enum Blessing : uint8_t { BY_STATUE = 1, BY_FOUNTAIN = 2, BY_RING = 4, BY_OASIS = 8, BY_BUOY = 16, OF_GRAVES = 32, OF_WRECKS = 64 }; /* until the next battle */
     struct Hero
     {
+        static constexpr uint8_t NOBODY = 255; /* the garrison of a town: it may be empty */
         uint8_t id; /* his picture; names[] */
         uint8_t side, owner, x, y, dir; /* dir: from north on with the clock */
         int16_t left; /* the movement of today */
@@ -470,6 +473,43 @@ namespace h1
         bool room( int kind ) const; /* for creatures */
         void joins( int kind, int many );
     };
+    /* ---- towns ---- */
+    enum Building : uint8_t { GUILD, THIEVES, TAVERN, DOCK, WELL, DWELLING, WALLS = DWELLING + 6, BUILDINGS, NO_BUILDING = 255 }; /* six dwellings; WALLS: the castle */
+    constexpr int TIERS = 6, FLOORS = 4, SCROLLS = 9;
+    struct Plan /* of a building of one side */
+    {
+        const char *name, *about;
+        uint8_t picture;     /* of building.icn */
+        int16_t cost[STUFFS];
+        uint16_t needs;      /* a bit for each Building */
+    };
+    const Plan & planOf( int side, int building );
+    constexpr int breedOf( const int side, const int tier ) /* who lives there */
+    {
+        return ( side == KNIGHT ? 0 : side == SORCERESS ? 12 : side == BARBARIAN ? 6 : 18 ) + tier;
+    }
+    struct Trade
+    {
+        int16_t gold, rare, growth; /* rare: a Stuff + 1, one of it; 0: none */
+    };
+    extern const Trade TRADE[4 * TIERS]; /* by the creature's kind */
+    struct Burg /* what a town has */
+    {
+        uint16_t built; /* a bit for each Building */
+        uint8_t floors; /* of the guild */
+        bool busy;      /* something was built today */
+        int16_t many[TIERS]; /* those that can be hired */
+        uint8_t scroll[SCROLLS]; /* the guild's spells: 3 on the first floor, 2 on each of the others */
+        Hero guard;     /* its garrison; id: NOBODY */
+        bool has( const int building ) const
+        {
+            return built >> building & 1;
+        }
+        static constexpr int scrolls( const int floors )
+        {
+            return floors ? 1 + 2 * floors : 0;
+        }
+    };
     struct Kingdom
     {
         bool plays;
@@ -486,7 +526,7 @@ namespace h1
         /* after each but the first three, when all is shown and done: next(), until that says STOPPED.
            TOOK: a pile; OWNED, TOLD: tale is to be shown, then answer(); GREW: levels, more; HIRE: what, much, hire(); MET_*: a battle, then
            fought(); MOVED: he is somewhere else at once; LOST: the chosen one is gone */
-        enum Event { NOTHING, STEPPED, STOPPED, TOOK, OWNED, CAME, MET_MONSTER, MET_HERO, MET_GUARD, TOLD, GREW, HIRE, MOVED, LOST, EVENTS };
+        enum Event { NOTHING, STEPPED, STOPPED, TOOK, OWNED, CAME, MET_MONSTER, MET_HERO, MET_GUARD, MET_TOWN, TOLD, GREW, HIRE, MOVED, LOST, EVENTS };
         Event next();
         Tale tale;
         void answer( bool yes );
@@ -538,7 +578,37 @@ namespace h1
             return _mineOwner[i];
         }
         void incomeOf( int player, int32_t to[STUFFS] ) const;
-        void endDay();
+        bool endDay(); /* true: tale says what week it is */
+
+        /* towns; what: the town's number */
+        const Burg & burg( const int town ) const
+        {
+            return _burg[town];
+        }
+        Hero & guard( const int town )
+        {
+            return _burg[town].guard;
+        }
+        enum May : uint8_t { MAY, POOR, IS_BUILT, NO_WALLS, NOT_TODAY, NEEDS_MORE, NO_SEA };
+        May mayBuild( int town, int building ) const;
+        void costOf( int town, int building, int32_t to[STUFFS] ) const; /* the guild: its next floor */
+        bool build( int town, int building );
+        int growthOf( int town, int tier ) const;
+        int mostToHire( int town, int tier ) const;
+        bool hire( int town, int tier, int many ); /* into the garrison */
+        static constexpr int HERO_COSTS = 2500, BOOK_COSTS = 500;
+        enum Hiring : uint8_t { CAN_HIRE, NO_GOLD, TOO_MANY, GATE_TAKEN };
+        Hiring mayHire( int town ) const;
+        const Hero & offer( const int player, const int i ) const /* one of the two who wait for work */
+        {
+            return _free[_offer[player][i]];
+        }
+        bool hireHero( int town, int i ); /* he is the chosen one then */
+        bool sellBook( int hero );
+        void teach( int hero, int town ); /* what the guild knows, if he has a book */
+        int heroesOf( int player ) const;
+        static constexpr int STANDINGS = 8;
+        int64_t standing( int player, int row ) const; /* what the thieves know: towns, castles, heroes, gold, common and rare stuffs, obelisks, armies */
         int day = 1, me = 0, chosen = -1; /* chosen: one of my heroes */
         void choose( int hero );
         int nextHero( int after ) const; /* one of mine that can go; -1: none */
@@ -572,7 +642,7 @@ namespace h1
         void join(); /* he takes them */
         /* how a battle of the chosen one has ended. left: what is alive of his army, theirs: of the other hero's, or [0] the monsters.
            The loser is gone. Afterwards it is as at a step: he has come to something, perhaps */
-        void fought( bool won, const Stack left[STACKS], const Stack theirs[STACKS], int32_t gain );
+        void fought( bool won, const Stack left[STACKS], const Stack theirs[STACKS], int32_t gain, bool fled = false );
         int levels = 0; /* so many by the last battle, and of what more */
         uint8_t more[4] = {};
 
@@ -624,7 +694,19 @@ namespace h1
         void touch( const Box & b );
         void touchCell( int x, int y, int around = 0 );
         void place( int i, Actor & a ) const;
-        void create( int player, int side, int x, int y );
+        void create( int player, int side, int x, int y, int id = -1 );
+        void recruit( Hero & h, bool hired ) const; /* his first army */
+        bool found(); /* what the towns are before the first day */
+        void grow( int town, int more, bool month ); /* a week; more: the creature it is named after */
+        void defend( Burg & b, int side );
+        void capture( int town, int player );
+        int vacant( int side ) const; /* a hero who is free, of this side if there is one */
+        void offerNew( int player, int i, int side );
+        void retire( const Hero & h ); /* he is free again */
+        Burg * _burg = nullptr;
+        Hero * _free = nullptr; /* all of them, by their id; only of those who are not in the game it is true */
+        uint8_t _offer[PLAYERS][2] = {};
+        int _siege = -1; /* the town he fights for */
         Map * _map = nullptr;
         Hero _hero[MOST_HEROES];
         int _heroes = 0;
@@ -661,6 +743,32 @@ namespace h1
         static bool load( const Agg & a, int kind, Icn & paper, Icn & body );
         void draw( const Canvas & c, const Icn & paper, const Icn & body, const Font & font, int x, int y, int tick, int pressed ) const;
         Box buttonBox( int x, int y, int i ) const;
+    };
+
+    /* ---- how many of them are to go ---- */
+    class Divide
+    {
+    public:
+        static constexpr int X = 177, Y = 130;
+        static constexpr Box FIELD = { X + 110, Y + 115, X + 210, Y + 155 }, BOX = { X, Y, X + 296, Y + 221 };
+        enum { MORE, LESS, OKAY, CANCEL, ITEMS, NONE = -1 };
+        bool open( const Agg & a, int kind, const char * from, const char * to, int most );
+        void close();
+        bool isOpen() const
+        {
+            return _open;
+        }
+        Box boxOf( int item ) const;
+        void draw( const Canvas & c, const uint8_t dark[256], const Font & font, int hot ) const;
+        bool change( int item ); /* true: the number is another */
+        int key( uint8_t k ); /* the item that is meant; a digit has changed the number */
+        int many = 0;
+
+    private:
+        bool _open = false;
+        int _most = 0;
+        char _text[96];
+        Icn _frame, _plates, _buttons;
     };
 
     /* ---- a hero's screen, and the window where two heroes of one player meet ---- */
@@ -707,7 +815,6 @@ namespace h1
         void drawHero( const Canvas & c ) const;
         void drawMeeting( const Canvas & c ) const;
         void drawBook( const Canvas & c ) const;
-        void drawSplit( const Canvas & c ) const;
         void press( int item );
         void moraleTale( Tale & t ) const;
         void luckTale( Tale & t ) const;
@@ -721,16 +828,115 @@ namespace h1
         uint8_t * _screen = nullptr, * _band = nullptr, * _under = nullptr, * _paper = nullptr, * _table = nullptr;
         int _bandSize = 0;
         int _pair[2] = { -1, -1 }, _view = -1; /* view: whose screen is there */
-        bool _meets = false, _bookOpen = false, _fight = false, _troopOpen = false, _splits = false, _held = false;
+        bool _meets = false, _bookOpen = false, _fight = false, _troopOpen = false, _held = false;
         int _page = 0, _tick = 0, _pressed = NONE, _hot = NONE, _then = 0;
         int _side = -1, _slot = -1, _relicSide = -1, _relic = -1; /* what is picked */
-        int _troopSide = 0, _troopSlot = 0, _toSide = 0, _toSlot = 0, _many = 0, _most = 0;
+        int _troopSide = 0, _troopSlot = 0, _toSide = 0, _toSlot = 0;
         Troop _troop;
         char _hint[72] = "";
         uint8_t _dark[256];
-        Icn _parts, _strip, _bodies, _relics, _face, _crest, _swap, _small, _smallRelics, _faces[2], _pages, _charms, _frame, _plates, _buttons, _sheet, _body;
+        Icn _parts, _strip, _bodies, _relics, _face, _crest, _swap, _small, _smallRelics, _faces[2], _pages, _charms, _sheet, _body;
         Font _font, _little;
         Message _message;
+        Divide _divide;
+    };
+
+    /* ---- a town: its street, and what is behind the doors there ---- */
+    class Street
+    {
+    public:
+        static constexpr int W = 640, H = 480;
+        ~Street()
+        {
+            close();
+        }
+        bool open( const Agg & a, World & w, const Map & m, int town, Papers & papers, uint8_t * screen, uint8_t * band, int bandSize ); /* who stands at the gate is there too */
+        void close(); /* what is on the screen stays: the map is to be drawn anew */
+        bool isOpen() const
+        {
+            return _agg;
+        }
+        void all();
+        void step( uint32_t ms );
+        bool mouse( int x, int y, bool click, bool held, bool ask, bool asks, bool shift ); /* as Papers has it */
+        bool key( uint8_t k );
+        Box boxOf( int item ) const; /* for tests: */
+        int at( int x, int y ) const;
+        int visitor() const; /* -1 */
+        bool still() const /* nothing is just appearing */
+        {
+            return _fresh.empty();
+        }
+
+    private:
+        enum Item { NONE = -1, YES, NO, EXIT_TROOP = 10, DISMISS_TROOP, SHARE = 20, HIRES = 30, BUILD_IT = 40, LEAVE_IT, TAKE = 45, LOOK_AT = 47, LEAVE_THEM = 49, LEAVE_TAVERN, EXIT_PAGE = 55, CELLS = 60, SCROLLS_ = 80,
+                    EXIT = 100, THE_HERO, SLOTS = 110, HOUSES = 120, ITEMS = HOUSES + BUILDINGS };
+        enum Page : uint8_t { OUTSIDE, CASTLE_PAGE, WELL_PAGE, THIEVES_PAGE, GUILD_PAGE };
+        enum Window : uint8_t { NO_WINDOW, PLAN, BOOK, HEROES_, TAVERN_ };
+        static constexpr int RIVER = BUILDINGS, RECRUIT = BUILDINGS; /* among the pictures; among the cells */
+        const Burg & burg() const
+        {
+            return _world->burg( _town );
+        }
+        const Town & town() const
+        {
+            return _map->town[_town];
+        }
+        Hero & army( const int row ) const /* 0: the garrison, 1: the hero */
+        {
+            return row ? _world->papers( visitor() ) : _world->guard( _town );
+        }
+        bool houses();
+        bool stands( int house ) const;
+        int floors() const;
+        Box unionOf( int house, int first ) const;
+        Frame floor( int i ) const; /* of the guild; w 0: no more */
+        bool hit( int house, int x, int y ) const;
+        void part( Box b, int level = 64 );
+        void draw( const Canvas & c ) const;
+        void drawStreet( const Canvas & c ) const;
+        void drawPanel( const Canvas & c ) const;
+        void drawPage( const Canvas & c ) const;
+        void drawWindow( const Canvas & c ) const;
+        void drawPlan( const Canvas & c ) const;
+        void drawBar( const Canvas & c, const char * text ) const;
+        Box windowBox() const;
+        void page( Page p );
+        bool window( Window w );
+        void windowClose();
+        void plan( int building, bool held );
+        void enter( int house );
+        void quick( int house );
+        void slot( int row, int i, bool right, bool shift );
+        void troop( int row, int i, bool held );
+        void tell( const Tale & t, bool dismiss = false );
+        void appear( const Box & b, uint32_t wait, uint32_t takes );
+        void press( int item );
+        void hint( int x, int y );
+        void panel();
+        bool act( int item, bool right, bool shift );
+        const char * cellText( int cell, char * to, int size ) const;
+        const Agg * _agg = nullptr;
+        World * _world = nullptr;
+        const Map * _map = nullptr;
+        Papers * _papers = nullptr;
+        uint8_t * _screen = nullptr, * _band = nullptr, * _ground = nullptr, * _stone = nullptr;
+        int _bandSize = 0, _town = 0;
+        Page _page = OUTSIDE;
+        Window _window = NO_WINDOW;
+        uint8_t _plan = 0, _strips = 0, _hidden = NO_BUILDING, _tavernTick = 0, _tier = 0;
+        bool _held = false, _troopOpen = false, _heroHidden = false, _dismiss = false, _reads = false;
+        int _hot = NONE, _pressed = NONE, _row = -1, _slot = -1, _troopRow = 0, _troopSlot = 0, _toRow = 0, _toSlot = 0, _tick = 0, _beat = 0, _troopTick = 0;
+        uint32_t _pending = 0, _now = 0, _freshAt = 0, _freshTakes = 0;
+        Box _fresh;
+        Troop _troop;
+        char _hint[80] = "";
+        uint8_t _dark[256], _frame[BUILDINGS + 1] = {};
+        Icn _house[BUILDINGS + 1], _strip, _bar, _bodies, _piles, _swap, _crest, _face, _parts, _signs, _sheet, _body, _buybuild, _system, _faces[2], _things, _back;
+        Font _font, _little;
+        Message _message;
+        Divide _divide;
+        Hire _hire;
     };
 
     /* ---- the game's screen, 640 x 480: its frame, a window on the map, the small map, the buttons and what day it is ---- */
@@ -749,6 +955,7 @@ namespace h1
             close();
         }
         void all(); /* everything anew */
+        bool scroll( int x, int y ); /* a click beside the lists: another part of them is shown */
         void go( int x, int y ); /* the corner of the window in the map's picture; what is still on the screen is moved */
         void step( uint32_t tick ); /* what moves by itself */
         void repaint( const Box & b ); /* a part of the map's picture, where it is seen */
@@ -787,6 +994,7 @@ namespace h1
         void button( int i );
         void statusDraw();
         void lists();
+        int most( int list ) const;
         const Agg * _agg = nullptr;
         const View * _view = nullptr;
         const Map * _map = nullptr;
@@ -795,7 +1003,8 @@ namespace h1
         uint8_t * _small = nullptr; /* a colour for each cell */
         Icn _buttons, _radar, _stone, _sun, _faces, _plate, _steps, _places, _crests, _bodies, _all, _piles;
         Font _font, _little;
-        int _x = 0, _y = 0, _pressed = NONE, _what = 0, _much = 0;
+        int _x = 0, _y = 0, _pressed = NONE, _what = 0, _much = 0, _first[2] = {}, _shown = -1; /* first: the uppermost line of each list */
+        Icn _scroll;
         Status _status = AUTO;
         char _note[64];
         uint32_t _tick = 0;

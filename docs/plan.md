@@ -865,4 +865,22 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   are free. NOT hw-tested: the book, dividing creatures and Shift, dismissals, the other boards.
 - SRAM of HoMM1's image: 86.2 % on OL, 86.3 on M2, 89.7 on M1 and DV, 91.9 on Z0; HoMM3's on Z0 stays at 99.7.
 
-Next: towns, magic, boats, the computer's players, campaigns, sound, saved games.
+### Stage 7: towns
+
+- `realm.cpp`: the rules. 12 buildings a side with their prices and needs, one a day; growth each week, the well's two more; the weeks' and months' names, a plague; garrisons of the towns nobody owns, stronger
+  each week; the guild's spells; two heroes for hire a player, anew each week, at most 8 heroes, one at the gate; the thieves' guild's comparisons. A foreign town with a garrison is fought for, one
+  without is taken. Prices, growth and words as OpenHeroes1 has them.
+- `street.cpp`: the screen. The street of each of the four sides with its buildings moving, found by their points and not by their boxes; the garrison and the hero at the gate; the pages of the castle, the well,
+  the thieves' and the mages' guild; the windows to build, to hire creatures and heroes, for the spell book and the tavern. A new building appears point by point, a hired hero too. The hero's screen opens from there.
+- One building that moves is drawn a step: 0.1 ms on the average, the frames stay at 124 a second. The colours 247 to 250 go round as well: the foam, and the water in the streets.
+- The panel's lists scroll, there can be more than four heroes and towns now. A hero who retreats keeps his artifacts and is for hire at his player's.
+- Simplified so far: no ships in the dock (it says so); a garrison fights in the open field, without walls, without the hero at its gate and without the tavern's morale; a month of a creature brings none to
+  the map; the crest opens no survey of the kingdom.
+- Checks: `h1map MAP -town [TURNS] [SEED] [SHOTS]`, the mouse and the keys at random in towns of all sides: each building, creature, hero and book has cost what it should, nobody is lost but what was dismissed
+  after a question, the screen is as drawn anew. 4500 visits on 30 maps with two seeds each; `-army` now builds, hires (829 heroes) and storms (34 garrisons); the checks of the earlier stages again:
+  0 wrong. `-town`, `-army` and `-papers` also with the address and undefined sanitizers.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26: a town opened from the list in 134 ms with 6.2 MB of PSRAM free, the castle's page, a mages' guild built, a hero hired, his way to the
+  first hero and their meeting, the proclamation of the second week. NOT hw-tested: the other sides' streets, the well, the thieves' guild, the spell book, garrisons fought, the other boards.
+- SRAM of HoMM1's image: 87.0 % on OL, 87.1 on M2, 90.5 on M1 and DV, 92.8 on Z0.
+
+Next: magic, sieges, ships, the computer's players, campaigns, sound, saved games.

@@ -135,9 +135,9 @@ namespace h1
         for ( int side = 0; side < 2; ++side ) {
             const Army & a = _army[side];
             const int before = _units;
-            if ( a.hero )
+            if ( const Stack * const army = a.hero ? a.hero->army : a.guards )
                 for ( int i = 0; i < STACKS; ++i )
-                    put( side, i, i, a.hero->army[i].kind, a.hero->army[i].many );
+                    put( side, i, i, army[i].kind, army[i].many );
             else { /* they part, and stand in the middle if they are few */
                 static const uint8_t FEW[5] = { 0, 0x04, 0x0a, 0x0e, 0x1b };
                 for ( int i = 0; i < ROWS; ++i )

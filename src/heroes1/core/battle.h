@@ -104,6 +104,7 @@ namespace h1
             bool computer = false;
             uint8_t kind = 0;
             int many = 0; /* of the monsters */
+            const Stack * guards = nullptr; /* instead of them: those of a town, STACKS of them */
         };
         void open( const Army & attacker, const Army & defender, uint32_t seed );
         void block( int cell )

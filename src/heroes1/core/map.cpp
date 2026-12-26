@@ -175,6 +175,22 @@ namespace h1
         return static_cast<uint32_t>( static_cast<uint64_t>( _seed ) * n >> 32 );
     }
 
+    /* its twelve pictures: a village and a castle of each side */
+    void Map::paint( const Town & t )
+    {
+        for ( int y = t.y - 2; y <= t.y; ++y )
+            for ( int x = t.x - 2; x <= t.x + 1; ++x ) {
+                if ( !in( x, y ) )
+                    continue;
+                Cell & c = at( x, y );
+                const int part = ( y - t.y + 2 ) * 4 + x - t.x + 2, now = ( t.side * 2 + t.castle ) * 12 + part;
+                if ( c.sprite1 != NO_SPRITE && c.group1 % 16 == TOWNS_ && c.sprite1 % 12 == part )
+                    c.sprite1 = static_cast<uint8_t>( now );
+                if ( c.sprite2 != NO_SPRITE && c.group2 % 16 == TOWNS_ && c.sprite2 % 12 == part )
+                    c.sprite2 = static_cast<uint8_t>( now );
+            }
+    }
+
     void Map::begin( const uint32_t seed )
     {
         _seed = seed * 2654435761u | 1;
@@ -191,18 +207,7 @@ namespace h1
                 while ( t.start && taken[t.side] );
                 taken[t.side] = taken[t.side] || t.start;
             }
-            /* its twelve pictures: a village and a castle of each side */
-            for ( int y = t.y - 2; y <= t.y; ++y )
-                for ( int x = t.x - 2; x <= t.x + 1; ++x ) {
-                    if ( !in( x, y ) )
-                        continue;
-                    Cell & c = at( x, y );
-                    const int part = ( y - t.y + 2 ) * 4 + x - t.x + 2, now = ( t.side * 2 + t.castle ) * 12 + part;
-                    if ( c.sprite1 != NO_SPRITE && c.group1 % 16 == TOWNS_ && c.sprite1 % 12 == part )
-                        c.sprite1 = static_cast<uint8_t>( now );
-                    if ( c.sprite2 != NO_SPRITE && c.group2 % 16 == TOWNS_ && c.sprite2 % 12 == part )
-                        c.sprite2 = static_cast<uint8_t>( now );
-                }
+            paint( t );
         }
 
         uint8_t bag[ARTIFACT_KINDS];

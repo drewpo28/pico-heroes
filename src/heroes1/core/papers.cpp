@@ -25,7 +25,7 @@ namespace h1
         constexpr int BAG_X = 51, BAG_Y = 308, BAG_STEP = 79, RELIC_W = 64, BAR_Y = 456;
         constexpr int MEET_X = 96, MEET_Y = 16, MEET_W = 448, MEET_H = 448, SLOT = 32, SLOT_STEP = 35; /* the meeting */
         constexpr int BOOK_X = 146, BOOK_Y = 145, PAGE_W = 164, PAGE_H = 194, CHARM_H = 65, CORNER = 36, ON_PAGES = 4;
-        constexpr int SPLIT_X = 177, SPLIT_Y = 130, TROOP_X = 119, TROOP_Y = 20;
+        constexpr int TROOP_X = 119, TROOP_Y = 20;
         constexpr int FIZBIN = 12, THE_BOOK = 37;
         constexpr uint8_t PICKED = 236;
         const char * const SKILL[4] = { "Attack Skill", "Defense Skill", "Spell Power", "Knowledge" };
@@ -191,16 +191,17 @@ namespace h1
         if ( _under && _screen )
             memcpy( _screen, _under, W * H );
         heroClose();
-        for ( Icn * const i : { &_swap, &_small, &_smallRelics, &_faces[0], &_faces[1], &_pages, &_charms, &_frame, &_plates, &_buttons, &_sheet, &_body } )
+        for ( Icn * const i : { &_swap, &_small, &_smallRelics, &_faces[0], &_faces[1], &_pages, &_charms, &_sheet, &_body } )
             i->drop();
         _font.drop();
         _little.drop();
         _message.close();
+        _divide.close();
         bigFree( _under );
         bigFree( _table );
         _under = _table = nullptr;
         _agg = nullptr;
-        _meets = _bookOpen = _troopOpen = _splits = _held = false;
+        _meets = _bookOpen = _troopOpen = _held = false;
         _pressed = _hot = NONE;
         _relicSide = _relic = -1;
         _then = 0;
@@ -230,15 +231,10 @@ namespace h1
             return small( i >= BOTH_BAGS + BAG ? 229 : 0, 76 + ( i - BOTH_BAGS ) % BAG / 7 * SLOT_STEP, 194 + ( i - BOTH_BAGS ) % 7 * SLOT_STEP );
         switch ( i ) {
         case MORE:
-        case LESS: {
-            if ( !_splits )
-                return {};
-            const Frame f = _plates.frame( i == MORE ? 5 : 7 );
-            return room( SPLIT_X + 179, SPLIT_Y + ( i == MORE ? 115 : 130 ), f.w, f.h );
-        }
+        case LESS:
         case OKAY:
         case CANCEL:
-            return room( SPLIT_X + ( i == OKAY ? 23 : 165 ), SPLIT_Y + 168, 96, 25 );
+            return _divide.boxOf( i - MORE );
         case EXIT_BOOK:
             return room( 416, 317, 30, 63 );
         case FIGHTS:
@@ -270,7 +266,7 @@ namespace h1
         int from, to;
         if ( _message.isOpen() )
             from = YES, to = NO + 1;
-        else if ( _splits )
+        else if ( _divide.isOpen() )
             from = MORE, to = CANCEL + 1;
         else if ( _troopOpen )
             from = EXIT_TROOP, to = DISMISS_TROOP + 1;
@@ -314,8 +310,8 @@ namespace h1
             drawBook( c );
         if ( _troopOpen )
             _troop.draw( c, _sheet, _body, _font, TROOP_X, TROOP_Y, _tick, _hot == EXIT_TROOP ? Troop::EXIT : _hot == DISMISS_TROOP ? Troop::DISMISS : -1 );
-        if ( _splits )
-            drawSplit( c );
+        if ( _divide.isOpen() )
+            _divide.draw( c, _dark, _font, _hot - MORE );
         if ( _message.isOpen() )
             _message.draw( c );
     }
@@ -442,23 +438,6 @@ namespace h1
         h1::draw( c, _pages.frame( 3 ), 364, 298 );
         h1::draw( c, _pages.frame( 5 ), 416, 317 );
     }
-    void Papers::drawSplit( const Canvas & c ) const
-    {
-        char s[96];
-        Message::sheet( c, _frame, _dark, SPLIT_X - 8, SPLIT_Y + 1, 2 );
-        snprintf( s, sizeof s, "Move how many %s troops from %s to %s?", BREED[of( _side ).army[_slot].kind].name, HERO_NAMES[of( _side ).id], HERO_NAMES[of( _toSide ).id] );
-        _font.block( &c, SPLIT_X + 143, SPLIT_Y + 53 + BIG, 240, 16, s );
-        h1::draw( c, _plates.frame( 4 ), SPLIT_X + 110, SPLIT_Y + 120 );
-        snprintf( s, sizeof s, "%d", _many );
-        _font.middle( c, SPLIT_X + 110 + 34, SPLIT_Y + 120 + BIG, s );
-        for ( int i = MORE; i <= CANCEL; ++i ) {
-            static const uint8_t FRAMES[4] = { 5, 7, 9, 11 };
-            const Box b = boxOf( i );
-            const Frame f = ( i < OKAY ? _plates : _buttons ).frame( FRAMES[i - MORE] + ( _hot == i ) );
-            h1::draw( c, f, b.x0 - f.x, b.y0 - f.y );
-        }
-    }
-
     /* ---- what is said ---- */
     void Papers::tell( const Tale & t, const int then )
     {
@@ -657,13 +636,10 @@ namespace h1
             troop( side, i, false );
         }
         else if ( const Stack & k = of( from ).army[picked]; shift && from != side && ( s.many <= 0 || s.kind == k.kind ) ) {
-            if ( !_frame.load( *_agg, "buybuild.icn" ) || !_plates.load( *_agg, "townwind.icn" ) || !_buttons.load( *_agg, "system.icn" ) )
+            if ( !_divide.open( *_agg, k.kind, HERO_NAMES[of( from ).id], HERO_NAMES[of( side ).id], k.many - 1 ) )
                 return;
             _toSide = side;
             _toSlot = i;
-            _many = 0;
-            _most = k.many - 1;
-            _splits = true;
         }
         else {
             of( from ).give( picked, of( side ), i );
@@ -791,17 +767,15 @@ namespace h1
                 return true;
             case MORE:
             case LESS:
-                _many = std::clamp( _many + ( i == MORE ? 1 : -1 ), 0, _most );
-                part( room( SPLIT_X + 110, SPLIT_Y + 115, 100, 40 ) );
+                if ( _divide.change( i - MORE ) )
+                    part( Divide::FIELD );
                 break;
             case OKAY:
             case CANCEL:
                 if ( i == OKAY )
-                    of( _side ).split( _slot, of( _toSide ), _toSlot, _many );
-                _splits = false;
+                    of( _side ).split( _slot, of( _toSide ), _toSlot, _divide.many );
+                _divide.close();
                 _side = _slot = -1;
-                for ( Icn * const k : { &_frame, &_plates, &_buttons } )
-                    k->drop();
                 all();
                 break;
             case FIGHTS:
@@ -896,15 +870,12 @@ namespace h1
         int i = NONE;
         if ( _message.isOpen() )
             i = yes ? YES : no ? _message.buttonLast() : NONE;
-        else if ( _splits ) {
-            const int many = _many;
-            if ( k >= '0' && k <= '9' )
-                _many = std::min( _many * 10 + k - '0', _most );
-            else if ( k == BACK )
-                _many /= 10;
-            if ( many != _many )
-                part( room( SPLIT_X + 110, SPLIT_Y + 115, 100, 40 ) );
-            i = k == UP ? MORE : k == DOWN ? LESS : k == ENTER ? OKAY : k == ESC ? CANCEL : NONE;
+        else if ( _divide.isOpen() ) {
+            const int many = _divide.many;
+            i = _divide.key( k );
+            i = i < 0 ? NONE : i + MORE;
+            if ( many != _divide.many )
+                part( Divide::FIELD );
         }
         else if ( _troopOpen )
             i = k == ENTER || k == ESC || k == ' ' ? EXIT_TROOP : NONE;

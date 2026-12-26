@@ -22,6 +22,8 @@ namespace h1
         /* the two lists: four lines of 48 x 24 each, in frames of 56 x 32 */
         constexpr int HEROES_X = 484, TOWNS_X = 556, LINES_Y = 180, LINE = 32, LINES = 4, LINE_W = 48, LINE_H = 24;
         constexpr int SHELF_X = 480, SHELF_Y = 176, SHELF_W = 144, SHELF_H = 128;
+        /* what they are scrolled with: an arrow above and below, between them a thumb; the frame has one drawn in each already */
+        constexpr int STRIP_X[2] = { 532, 604 }, STRIP_W = 24, ARROW = 18, THUMB_X = 8, THUMB_W = 8, THUMB_H = 17, THUMB_WAY = SHELF_H - 2 * ARROW - THUMB_H - 1, DRAWN_Y[2] = { 246, 229 };
         /* the small map's colours: water, grass, snow, swamp, rock, desert, dirt; 20 tiles each. Under a mountain or a tree the one 3 further */
         constexpr uint8_t GROUND[7] = { 82, 99, 7, 180, 26, 123, 55 };
         constexpr int SHADE = 3;
@@ -41,12 +43,14 @@ namespace h1
         const bool ok = _shelf && _faces.load( a, "miniport.icn" ) && _faces.count() >= HEROES && _plate.load( a, "portxtra.icn" ) && _steps.load( a, "mobility.icn" ) && _steps.count() > 25
                         && _places.load( a, "locators.icn" ) && _places.count() >= 20 && _crests.load( a, "smcrest.icn" ) && _crests.count() >= PLAYERS * ANY_SIDE && _bodies.load( a, "mons32.icn" )
                         && _bodies.count() >= CREATURES && _all.load( a, "ressmall.icn" ) && _piles.load( a, "resource.icn" ) && _piles.count() >= STUFFS && _small && _buttons.load( a, "advbtns.icn" ) && _buttons.count() >= 2 * BUTTONS && _radar.load( a, "radar.icn" ) && _radar.count() > 1 && _stone.load( a, "stonback.icn" )
-                        && _sun.load( a, "sunmoon.icn" ) && _sun.count() > 4 && _font.load( a, "font.icn" ) && _little.load( a, "smalfont.icn" );
+                        && _sun.load( a, "sunmoon.icn" ) && _sun.count() > 4 && _font.load( a, "font.icn" ) && _little.load( a, "smalfont.icn" ) && _scroll.load( a, "scroll.icn" ) && _scroll.count() > 4;
         if ( !ok ) {
             close();
             return false;
         }
         _x = _y = 0;
+        _first[0] = _first[1] = 0;
+        _shown = -1;
         _tick = 0;
         _pressed = NONE;
         _status = AUTO;
@@ -58,7 +62,7 @@ namespace h1
         bigFree( _small );
         bigFree( _shelf );
         _small = _shelf = nullptr;
-        for ( Icn * const i : { &_buttons, &_radar, &_stone, &_sun, &_faces, &_plate, &_steps, &_places, &_crests, &_bodies, &_all, &_piles } )
+        for ( Icn * const i : { &_buttons, &_radar, &_stone, &_sun, &_faces, &_plate, &_steps, &_places, &_crests, &_bodies, &_all, &_piles, &_scroll } )
             i->drop();
         _font.drop();
         _little.drop();
@@ -221,6 +225,7 @@ namespace h1
     }
     int Show::heroOf( int line ) const
     {
+        line = line < 0 ? line : line + _first[0];
         for ( int i = 0; i < _world->heroes() && line >= 0; ++i )
             if ( _world->hero( i ).owner == _world->me && !line-- )
                 return i;
@@ -228,16 +233,54 @@ namespace h1
     }
     int Show::townOf( int line ) const
     {
+        line = line < 0 ? line : line + _first[1];
         for ( int i = 0; i < _map->towns && line >= 0; ++i )
             if ( _world->ownerOf( _map->town[i] ) == _world->me && !line-- )
                 return i;
         return -1;
     }
+    int Show::most( const int list ) const /* the last line that may be the uppermost */
+    {
+        int n = 0;
+        for ( int i = 0; i < _world->heroes() && !list; ++i )
+            n += _world->hero( i ).owner == _world->me;
+        for ( int i = 0; i < _map->towns && list; ++i )
+            n += _world->ownerOf( _map->town[i] ) == _world->me;
+        return std::max( n - LINES, 0 );
+    }
+    bool Show::scroll( const int x, const int y )
+    {
+        for ( int i = 0; i < 2; ++i ) {
+            if ( x < STRIP_X[i] || x >= STRIP_X[i] + STRIP_W || y < SHELF_Y || y >= SHELF_Y + SHELF_H )
+                continue;
+            const int last = most( i ), at = y - SHELF_Y, was = _first[i];
+            const int to = at < ARROW ? was - 1 : at >= SHELF_H - ARROW ? was + 1 : ( ( at - ARROW - THUMB_H / 2 ) * last + THUMB_WAY / 2 ) / THUMB_WAY;
+            _first[i] = std::clamp( to, 0, last );
+            if ( _first[i] != was )
+                lists();
+            return true;
+        }
+        return false;
+    }
     void Show::lists()
     {
+        if ( _world->chosen != _shown ) { /* who is chosen anew is seen */
+            _shown = _world->chosen;
+            int line = 0;
+            for ( int i = 0; i < _shown; ++i )
+                line += _world->hero( i ).owner == _world->me;
+            if ( _shown >= 0 )
+                _first[0] = std::clamp( _first[0], line - LINES + 1, line );
+        }
+        for ( int i = 0; i < 2; ++i )
+            _first[i] = std::clamp( _first[i], 0, most( i ) );
         for ( int y = 0; y < SHELF_H; ++y )
             memcpy( _screen + ( SHELF_Y + y ) * W + SHELF_X, _shelf + y * SHELF_W, SHELF_W );
         const Canvas all = { _screen, W, { 0, 0, W, H } };
+        for ( int i = 0; i < 2; ++i ) {
+            const Frame f = _scroll.frame( 4 );
+            h1::draw( all, f, STRIP_X[i] + THUMB_X - f.x, SHELF_Y + ARROW + ( most( i ) ? _first[i] * THUMB_WAY / most( i ) : 0 ) - f.y );
+        }
         for ( int i = 0; i < LINES; ++i ) {
             const int y = LINES_Y + i * LINE;
             if ( const int n = heroOf( i ); n >= 0 ) {
@@ -361,6 +404,9 @@ namespace h1
         bigFree( frame );
         for ( int y = 0; y < SHELF_H; ++y )
             memcpy( _shelf + y * SHELF_W, _screen + ( SHELF_Y + y ) * W + SHELF_X, SHELF_W );
+        for ( int i = 0; i < 2; ++i ) /* without their thumbs: the groove as it is beside them */
+            for ( int y = 0; y < THUMB_H; ++y )
+                memcpy( _shelf + ( DRAWN_Y[i] - SHELF_Y + y ) * SHELF_W + STRIP_X[i] + THUMB_X - SHELF_X, _shelf + ( DRAWN_Y[i] - SHELF_Y + y - THUMB_H - 1 ) * SHELF_W + STRIP_X[i] + THUMB_X - SHELF_X, THUMB_W );
         part( { 0, 0, VIEW, VIEW } );
         for ( int i = 0; i < BUTTONS; ++i )
             button( i );
