@@ -9,7 +9,7 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, the
   towns' screens. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
 - **Heroes I**, our own engine as well, has only begun: heroes walk its maps, visit its places, capture mines, build in their towns, hire creatures and heroes, fight, cast spells and storm
-  castles, day by day; no opponents that move yet. It needs 16 MB of flash too.
+  castles, sail, day by day, against the computer's players; no menu, sound and saved games yet. It needs 16 MB of flash too.
 
 Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
 [Heroes I, III and IV](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
@@ -168,7 +168,8 @@ The first map of the card is opened. The mouse at the sides or the arrows scroll
 - A click on the map shows the way there, green as far as today's movement goes; a second click on the same place sends the hero. A click while he walks stops him.
 - The lists on the right choose a hero or show a town; a second click on the town, or a hero who comes there, leads into it. The arrows beside a list scroll it. A click on the chosen hero, or Enter, opens his screen: skills, army, artifacts, spell book.
 - A click on another hero of yours leads to him, and they exchange creatures and artifacts; Shift held divides a troop. The button with the head, or `H`: the next hero that can go; the horse, or Space: the hero goes on.
-- The hourglass, or `E`: the next day; it asks first while a hero can still move. A click on the window below: the army, the resources, the date.
+- The hourglass, or `E`: the other players' turns and the next day; it asks first while a hero can still move. The window below shows whose turn it is. If one of them attacks, you command the right side of the field.
+  Who has no town for seven days loses his heroes; the last player left has won. A click on the window below: the army, the resources, the date.
 - The right button held tells what a place, a hero, a town or a button is.
 - The button with the flag, or `O`: the options, with the view of the world (`M`) and the hero's spells for the map (`C`). A click on a spell casts it, the right button tells what it does; Dimension Door then asks where to.
 - `V` lifts the fog. `N` and `P` are the next map and the one before; the disk or Esc leads back to the start screen.
@@ -267,7 +268,7 @@ several persons at one board: `build-host/h3seats DATA-DIR MAPS-DIR FILE.h3m OUT
 the campaigns' screens: `build-host/h3camp DATA-DIR OUT-DIR`, and one campaign (0..19) from its beginning to its end, films too: `build-host/h3camp DATA-DIR OUT-DIR NUMBER [WAY]`;
 sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`;
 random maps: `build-host/h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]`, each with a picture from above;
-Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` (then days, how many times larger the armies, a seed) its heroes at large, the places and the battles, with `-papers` the hero's screen and the meeting, with `-town` the towns, with `-magic` the spells of the map;
+Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` (then days, how many times larger the armies, a seed) its heroes at large, the places and the battles, with `-papers` the hero's screen and the meeting, with `-town` the towns, with `-magic` the spells of the map, with `-rivals` (then days, a seed, `1` for a first player who only sits there) the computer's players;
 `-rules` and `-arena` in the map's place after a `-` are battles by themselves, without and with the screen.
 
 ## Licence

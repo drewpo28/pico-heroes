@@ -116,9 +116,9 @@ namespace h1
         struct
         {
             uint8_t room, w, h;
-        } constexpr BOXES[16] = { { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 26, 76, 26 }, { 76, 76, 76 },
-                                  { 52, 38, 40 }, { 55, 50, 55 }, { 28, 64, 28 }, { 57, 64, 57 }, { 62, 64, 62 }, { 59, 64, 59 }, { 76, 64, 64 }, { 111, 111, 105 } };
-        constexpr int RELIC_PLATE = 7, FACE_PLATE = 4;
+        } constexpr BOXES[17] = { { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 26, 76, 26 }, { 76, 76, 76 },
+                                  { 52, 38, 40 }, { 55, 50, 55 }, { 28, 64, 28 }, { 57, 64, 57 }, { 62, 64, 62 }, { 59, 64, 59 }, { 76, 64, 64 }, { 111, 111, 105 }, { 67, 58, 55 } };
+        constexpr int RELIC_PLATE = 7, FACE_PLATE = 4, SHIELD_PLATE = 4;
     }
 
     void Message::captionOf( const int i, char to[24] ) const
@@ -149,6 +149,8 @@ namespace h1
                 ok = _plate.load( a, name );
                 snprintf( name, sizeof name, "artifact.icn" );
             }
+            else if ( kind == Tale::SHIELD )
+                snprintf( name, sizeof name, "brcrest.icn" );
             else if ( kind >= Tale::SPELL )
                 snprintf( name, sizeof name, kind == Tale::SPELL ? "spells.icn" : "expmrl.icn" );
             ok = ok && _icon[i].load( a, name );
@@ -218,6 +220,10 @@ namespace h1
             if ( kind == Tale::PORTRAIT ) {
                 h1::draw( c, _plate.frame( FACE_PLATE ), x, y );
                 h1::draw( c, _icon[i].frame( 0 ), x + 5, y + 5 );
+            }
+            else if ( kind == Tale::SHIELD ) {
+                h1::draw( c, _icon[i].frame( SHIELD_PLATE ), x, y );
+                h1::draw( c, _icon[i].frame( value ), x + 4, y + 4 );
             }
             else if ( kind == Tale::RELIC ) {
                 h1::draw( c, _plate.frame( RELIC_PLATE ), x, y );

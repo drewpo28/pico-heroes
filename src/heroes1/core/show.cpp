@@ -43,7 +43,7 @@ namespace h1
         const bool ok = _shelf && _faces.load( a, "miniport.icn" ) && _faces.count() >= HEROES && _plate.load( a, "portxtra.icn" ) && _steps.load( a, "mobility.icn" ) && _steps.count() > 25
                         && _places.load( a, "locators.icn" ) && _places.count() >= 20 && _crests.load( a, "smcrest.icn" ) && _crests.count() >= PLAYERS * ANY_SIDE && _bodies.load( a, "mons32.icn" )
                         && _bodies.count() >= CREATURES && _all.load( a, "ressmall.icn" ) && _piles.load( a, "resource.icn" ) && _piles.count() >= STUFFS && _small && _buttons.load( a, "advbtns.icn" ) && _buttons.count() >= 2 * BUTTONS && _radar.load( a, "radar.icn" ) && _radar.count() > 1 && _stone.load( a, "stonback.icn" )
-                        && _sun.load( a, "sunmoon.icn" ) && _sun.count() > 4 && _font.load( a, "font.icn" ) && _little.load( a, "smalfont.icn" ) && _scroll.load( a, "scroll.icn" ) && _scroll.count() > 4;
+                        && _sun.load( a, "sunmoon.icn" ) && _sun.count() > 4 && _font.load( a, "font.icn" ) && _little.load( a, "smalfont.icn" ) && _scroll.load( a, "scroll.icn" ) && _scroll.count() > 4 && _glass.load( a, "hourglas.icn" ) && _glass.count() > SAND && _shields.load( a, "brcrest.icn" ) && _shields.count() >= PLAYERS;
         if ( !ok ) {
             close();
             return false;
@@ -62,7 +62,7 @@ namespace h1
         bigFree( _small );
         bigFree( _shelf );
         _small = _shelf = nullptr;
-        for ( Icn * const i : { &_buttons, &_radar, &_stone, &_sun, &_faces, &_plate, &_steps, &_places, &_crests, &_bodies, &_all, &_piles, &_scroll } )
+        for ( Icn * const i : { &_buttons, &_radar, &_stone, &_sun, &_faces, &_plate, &_steps, &_places, &_crests, &_bodies, &_all, &_piles, &_scroll, &_glass, &_shields } )
             i->drop();
         _font.drop();
         _little.drop();
@@ -349,6 +349,13 @@ namespace h1
             _little.middle( c, middle - 3, STATUS.y0 + 36, t );
             snprintf( t, sizeof t, "Day: %d", of + 1 );
             _font.middle( c, middle - 4, STATUS.y0 + 55, t );
+        }
+        else if ( s == RIVAL ) { /* another one's turn: his crest, and the sand runs once */
+            const Frame glass = _glass.frame( 0 );
+            const int x = STATUS.x0 + ( STATUS.x1 - STATUS.x0 - glass.w ) / 2, y = STATUS.y0 + ( STATUS.y1 - STATUS.y0 - glass.h ) / 2;
+            h1::draw( c, glass, x, y );
+            h1::draw( c, _shields.frame( std::clamp( _what, 0, PLAYERS - 1 ) ), x, y + 2 );
+            h1::draw( c, _glass.frame( std::clamp( _much, 1, static_cast<int>( SAND ) ) ), x + 66, y + 2 );
         }
         else if ( s == FIND ) {
             _little.middle( c, middle, STATUS.y0 + 13, "You find a small" );

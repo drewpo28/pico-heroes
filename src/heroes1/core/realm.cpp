@@ -143,6 +143,69 @@ namespace h1
     {
         return static_cast<int>( std::count_if( _hero, _hero + _heroes, [player]( const Hero & h ) { return h.owner == player; } ) );
     }
+    int World::townsOf( const int player ) const
+    {
+        return static_cast<int>( std::count( _townOwner, _townOwner + _map->towns, static_cast<int8_t>( player ) ) );
+    }
+
+    /* ---- who is out of the game ---- */
+    void World::banish( const int player )
+    {
+        for ( int i = _heroes - 1; i >= 0; --i )
+            if ( _hero[i].owner == player )
+                remove( i );
+        if ( player == me )
+            forget();
+        std::replace( _mineOwner, _mineOwner + _map->mines, static_cast<int8_t>( player ), static_cast<int8_t>( -1 ) );
+        Kingdom & k = _kingdom[player];
+        k.plays = false;
+        k.days = -1;
+        flags();
+        touch( { 0, 0, WHOLE, WHOLE } );
+    }
+    bool World::falls( const int player )
+    {
+        if ( !_kingdom[player].plays || heroesOf( player ) || townsOf( player ) )
+            return false;
+        banish( player );
+        tale.say( false, "%s player has been vanquished!", COLOURS[player] );
+        tale.show( Tale::SHIELD, player );
+        return true;
+    }
+    bool World::begun( const int player )
+    {
+        Kingdom & k = _kingdom[player];
+        if ( !k.plays || townsOf( player ) )
+            k.days = -1;
+        if ( k.days < 0 )
+            return false;
+        if ( !k.days ) {
+            banish( player );
+            if ( k.human )
+                tale.say( false, "%s player, your heroes abandon you, and you are banished from this land.", COLOURS[player] );
+            else
+                tale.say( false, "%s player's Heroes have abandoned him, and he is banished from this land.", COLOURS[player] );
+        }
+        else if ( !k.human )
+            return false;
+        else if ( k.days == 1 )
+            tale.say( false, "%s player, this is your last day to capture a town, or you will be banished from this land.", COLOURS[player] );
+        else
+            tale.say( false, "%s player, you only have %d days left to capture a town, or you will be banished from this land.", COLOURS[player], k.days );
+        tale.show( Tale::SHIELD, player );
+        return true;
+    }
+    void World::ended( const int player )
+    {
+        Kingdom & k = _kingdom[player];
+        if ( !k.plays || townsOf( player ) )
+            k.days = -1;
+        else if ( k.days < 0 )
+            k.days = DAYS_LEFT;
+        else if ( k.days )
+            --k.days;
+    }
+
     World::Hiring World::mayHire( const int town ) const
     {
         const Town & t = _map->town[town];

@@ -154,7 +154,8 @@ namespace h1
     /* ---- what a window says, with a picture or two under it ---- */
     struct Tale
     {
-        enum Icon : uint8_t { STUFF = 0, RELIC = 7, SPELL = 8, GOOD_LUCK = 10, BAD_LUCK, GOOD_MORALE, BAD_MORALE, LEARNT, PORTRAIT }; /* STUFF and up: how much of a Stuff, below 0: so much a day */
+        enum Icon : uint8_t { STUFF = 0, RELIC = 7, SPELL = 8, GOOD_LUCK = 10, BAD_LUCK, GOOD_MORALE, BAD_MORALE, LEARNT, PORTRAIT, SHIELD }; /* SHIELD: a player's crest, value: of whom */
+        /* STUFF and up: how much of a Stuff, below 0: so much a day */
         char text[400];
         bool asks, either; /* either: "or" between the two */
         bool held;         /* no buttons: it is there as long as the mouse is held */
@@ -548,7 +549,13 @@ namespace h1
         int32_t funds[STUFFS];
         int16_t home; /* a town */
         bool sees; /* the armies of the others: Identify Hero */
+        bool human;
+        int8_t days; /* without a town he has so many left; -1: he has one, or it is not counted yet */
     };
+    bool scenery( uint8_t kind ); /* only looked at */
+    bool lies( uint8_t kind );    /* taken or looked at from the cell beside it */
+    int32_t relicWorth( int relic ); /* to the computer, in gold */
+    int32_t forceOf( const Stack army[STACKS], const Hero * h, const Keep * keep = nullptr ); /* how the computer rates an army, its hero, the tower */
     extern const char * const HERO_NAMES[HEROES], * const SIDE_NAMES[ANY_SIDE];
     int levelOf( int32_t experience ); /* from 1 on */
     int32_t nextLevelAt( int32_t experience );
@@ -658,6 +665,14 @@ namespace h1
         bool door( int x, int y ); /* false: nobody can stand there, another cell is to be chosen */
         void teach( int hero, int town ); /* what the guild knows, if he has a book */
         int heroesOf( int player ) const;
+        int townsOf( int player ) const;
+        /* a player without a town has seven days to take one. begun: what is to be said to him in the morning, in tale; false: nothing.
+           He may be out of the game then */
+        bool begun( int player );
+        void ended( int player ); /* his turn */
+        bool falls( int player ); /* true: he has nothing left and has just gone out of the game, tale */
+        static constexpr int DAYS_LEFT = 7;
+        static const char * const COLOURS[PLAYERS];
         static constexpr int STANDINGS = 8;
         int64_t standing( int player, int row ) const; /* what the thieves know: towns, castles, heroes, gold, common and rare stuffs, obelisks, armies */
         int day = 1, me = 0, chosen = -1; /* chosen: one of my heroes */
@@ -671,6 +686,10 @@ namespace h1
             return _route && _steps && _route[_steps - 1] == x * SIZE + y;
         }
         void forget();
+        int goal() const /* the last cell of the way, x * SIZE + y; -1 */
+        {
+            return _route && _steps ? _route[_steps - 1] : -1;
+        }
         int steps() const
         {
             return _steps;
@@ -692,7 +711,7 @@ namespace h1
         bool offers() const; /* they would rather come along */
         void join(); /* he takes them */
         /* how a battle of the chosen one has ended. left: what is alive of his army, theirs: of the other hero's, or [0] the monsters.
-           The loser is gone. Afterwards it is as at a step: he has come to something, perhaps */
+           The loser is gone; fled: he can be hired again. gain: of who has won. Afterwards it is as at a step: he has come to something, perhaps */
         void fought( bool won, const Stack left[STACKS], const Stack theirs[STACKS], int32_t gain, bool fled = false );
         int levels = 0; /* so many by the last battle, and of what more */
         uint8_t more[4] = {};
@@ -711,6 +730,8 @@ namespace h1
         static constexpr int STEP_MS = 200;
 
     private:
+        friend class Rival;
+        void banish( int player );
         int straight( const Hero & h, int x, int y ) const;
         int price( const Hero & h, int x, int y, int dir, int left ) const;
         Event visit( Hero & h, int x, int y );
@@ -788,6 +809,111 @@ namespace h1
         static constexpr int PIECES = 24;
         Box _dirt[PIECES];
         int _dirts = 0;
+    };
+
+    /* ---- a computer's turn: what it buys, where its heroes go. Battles with a human are fought on the field, all others are reckoned ---- */
+    class Rival
+    {
+    public:
+        ~Rival()
+        {
+            close();
+        }
+        bool open( World & w, Map & m ); /* for a whole game */
+        void close();
+        void begin( int player );
+        /* WORKS: ask again at once; WALKS: the chosen hero is on his way, and a human sees it; FIGHTS: he has met a human's hero or town, what is
+           needed is in the world as after an event; when World::fought() is done, go on; DONE: his turn is over */
+        enum Doing : uint8_t { WORKS, WALKS, FIGHTS, DONE };
+        Doing step( uint32_t ms );
+        bool dragons = false; /* a human's city of dragons has just been taken: to be told, and set back */
+        struct
+        {
+            uint32_t plans, looked, steps, battles, won, built, hired, heroes, ships;
+        } count = {};
+
+    private:
+        enum State : uint8_t { IDLE, BUYS, PICKS, SEARCHES, SCORES, GOES, SETTLES };
+        static constexpr uint16_t NOWHERE = 0xFFFF;
+        static constexpr int CANDIDATES = 900, WAY = 24, FROMS = 40;
+        struct Economy
+        {
+            float ad, b1, b5, f9, worth[STUFFS], mean;
+            int32_t income[STUFFS];
+        };
+        struct Fight
+        {
+            float p;
+            int32_t value;
+        };
+        struct Deal /* what may be bought */
+        {
+            enum What : uint8_t { NOTHING, HOUSE, TROOP, HERO } what = NOTHING;
+            int8_t town = 0, which = 0;
+            int16_t many = 0;
+            float score = 0;
+            int32_t cost[STUFFS] = {};
+        };
+        struct Label
+        {
+            int32_t cost;
+            uint16_t cell;
+            int16_t next;
+        };
+        int roll( int least, int most );
+        void reckon(); /* the economy */
+        void buy();
+        void offer( Deal & best, Deal::What what, int town, int which, int many, const int32_t cost[STUFFS], float raw, float noisy );
+        float waits( const int32_t cost[STUFFS] ) const;
+        bool pays( const int32_t cost[STUFFS] ) const;
+        float dearness( const int32_t cost[STUFFS] ) const;
+        float houseWorth( int town, int building ) const;
+        int32_t bricks( int town ) const;
+        int heroesMost() const;
+        void sail(); /* a wish for a ship, or for a dock */
+        void home( int hero, int town ); /* he and the garrison share the army; the guild */
+        float apart( const Hero & h, int town, float & gap ) const;
+        void mark();
+        void flood( int start, int limit, bool passes, bool sea );
+        void label( int cell, int32_t cost );
+        Fight fight( const Hero & h, const Stack * army, const Hero * hero, int player, const Keep * keep, const Stack * more = nullptr ) const;
+        Fight wild( const Hero & h, int kind, int many ) const;
+        float valueOf( int cell, float & sure, bool raw );
+        float stackWorth( const Hero & h, int kind, int many, const int32_t cost[STUFFS], int & n ) const;
+        float mineDays( int x, int y ) const;
+        float charms( const Hero & h, int spell ) const;
+        int32_t potential( int cell, int & sure );
+        float rate( int cell, int32_t cost );
+        void search();
+        bool score( uint32_t since );
+        void set( int cell );
+        bool grab();
+        bool settle( World::Event e ); /* false: a battle with a human */
+        void reckonBattle( World::Event e );
+        void forgetNear( int x, int y );
+        Hero * him();
+        World * _w = nullptr;
+        Map * _m = nullptr;
+        int _me = 0, _id = 0;
+        State _state = IDLE;
+        World::Event _event = World::NOTHING;
+        Economy _e = {};
+        bool _hired = false, _shipSeen = false, _again = false;
+        uint8_t _done[HEROES] = {};
+        uint16_t _goal[HEROES] = {}, _wayTo[WAY] = {}, _froms[FROMS] = {};
+        int _ways = 0, _at = 0, _fromsN = 0, _turns = 0, _budget = 0, _grid = 3, _candidates = 0, _next = 0, _best = -1, _bestRate = 0;
+        uint8_t _wish[PLAYERS] = {}; /* 1: a ship, 2: a dock */
+        int16_t _wishDay[PLAYERS] = {};
+        int32_t _holds[STUFFS] = {};
+        float _weight = 0;
+        /* for each cell */
+        uint8_t * _marks = nullptr, * _from = nullptr;
+        uint16_t * _guard = nullptr, * _pass = nullptr, * _found = nullptr, * _candidate = nullptr, * _candidateCost = nullptr;
+        int32_t * _cost = nullptr, * _pots = nullptr;
+        int8_t * _sure = nullptr;
+        Label * _label = nullptr;
+        int16_t _first[16], _last[16], _unused = -1;
+        int _labels = 0, _waiting = 0, _founds = 0;
     };
 
     /* ---- the window that tells about creatures, in battle and out of it ---- */
@@ -1109,7 +1235,8 @@ namespace h1
         void step( uint32_t tick ); /* what moves by itself */
         void repaint( const Box & b ); /* a part of the map's picture, where it is seen */
         void tell(); /* the lists, the small map and the status anew, as the world is */
-        enum Status { AUTO, ARMY, FUNDS, DATE, FIND, NOTE };
+        enum Status { AUTO, ARMY, FUNDS, DATE, FIND, NOTE, RIVAL }; /* RIVAL: what: whose turn it is, much: 1 to SAND */
+        static constexpr int SAND = 10;
         void status( Status s, int what = 0, int much = 0, const char * note = nullptr ); /* AUTO: the chosen hero's army, or what there is */
         Status shows() const
         {
@@ -1153,7 +1280,7 @@ namespace h1
         Icn _buttons, _radar, _stone, _sun, _faces, _plate, _steps, _places, _crests, _bodies, _all, _piles;
         Font _font, _little;
         int _x = 0, _y = 0, _pressed = NONE, _what = 0, _much = 0, _first[2] = {}, _shown = -1; /* first: the uppermost line of each list */
-        Icn _scroll;
+        Icn _scroll, _glass, _shields;
         Status _status = AUTO;
         char _note[64];
         uint32_t _tick = 0;

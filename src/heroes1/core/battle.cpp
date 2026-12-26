@@ -1120,12 +1120,45 @@ namespace h1
         a = { Action::MOVE, static_cast<int8_t>( to ), -1 };
         return true;
     }
+    /* a hero whose artifacts are worth it saves them when he sees no hope; not from his own town */
+    bool Battle::despairs( const int side ) const
+    {
+        const Army & a = _army[side];
+        if ( !a.flees || !a.hero || !a.computer || ( side && a.keep.town ) )
+            return false;
+        int32_t treasure = 0, force[2];
+        for ( int i = 0; i < a.hero->relics; ++i )
+            treasure += relicWorth( a.hero->bag[i] );
+        if ( treasure < 1000 )
+            return false;
+        for ( int k = 0; k < 2; ++k ) {
+            Stack now[STACKS] = {};
+            int n = 0;
+            for ( int i = 0; i < _units && n < STACKS; ++i )
+                if ( const Unit & u = _unit[i]; u.side == k && u.many > 0 )
+                    now[n++] = { u.kind, static_cast<int16_t>( u.spent || u.acted ? u.many : std::min( u.many * 6 / 5, 32000 ) ) };
+            force[k] = forceOf( now, _army[k].hero );
+            if ( k && _army[1].keep.town )
+                force[k] = force[k] / 10 * 11;
+        }
+        const float mine = static_cast<float>( force[side] ), sum = mine + static_cast<float>( force[1 - side] ) * 1.1f;
+        if ( sum <= 0 || mine > 40000 )
+            return false;
+        const float hope = .16f + ( treasure > 10000 ? .06f : treasure > 5000 ? .05f : .04f ) - ( mine > 30000 ? .08f : mine > 15000 ? .06f : mine > 5000 ? .04f : mine > 2500 ? .02f : 0 )
+                           + ( a.hero->experience >= 200000 ? .03f : 0 ) - ( side ? 0 : .06f ) - 2 * .03f;
+        return mine < hope * sum;
+    }
+
     void Battle::play( const int who, Script & s )
     {
         Action a;
         const int side = _unit[who].side;
         if ( !rages( who, false, a ) ) {
             a = {};
+            if ( despairs( side ) ) {
+                act( who, { Action::FLEE, -1, -1 }, s );
+                return;
+            }
             const Cast c = wish( side );
             const bool done = c.spell != NO_SPELL && cast( side, c, s );
             if ( done && ( winner() >= 0 || _unit[who].many <= 0 ) )

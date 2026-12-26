@@ -7,6 +7,7 @@
  *                                             their ways, what they take, days, the fog, places, battles
  *   h1map HEROES.AGG MAP -town [TURNS] [SEED] [SHOTS]  the mouse and the keys do what they like in towns: all is paid for, nobody lost,
  *                                             always as if drawn anew
+ *   h1map HEROES.AGG MAP -rivals [DAYS] [SEED] [HUMAN] [OUT.ppm]  whole games of the computer against itself, or against a first player who only sits there
  *   h1map HEROES.AGG - -sprites               every sprite of the archive is one
  *   h1map HEROES.AGG - -battle OUT.ppm MS [SEED] [X Y] [KEYS]  a battle on the screen, as it is so many milliseconds later
  *   h1map HEROES.AGG - -arena [HOW MANY] [FIRST]  battles on the screen: always as if drawn anew
@@ -761,6 +762,175 @@ namespace
                 if ( places[i] )
                     printf( " %d:%d", i + 128, places[i] );
             printf( "\n" );
+        }
+        if ( memoryNow != before )
+            printf( "WRONG: %s: %zu bytes are left\n", name, memoryNow - before ), ++wrong;
+    }
+
+    /* whole games: whoever is out stays out, nobody has debts, everybody is where he can be, each turn ends */
+    void rivals( const h1::Agg & a, const char * const name, const int days, const uint32_t chance, const bool human, const char * const out )
+    {
+        using namespace h1;
+        const size_t before = memoryNow;
+        {
+            Map m;
+            World w;
+            View v;
+            Show s;
+            Rival r;
+            static uint8_t screen[Show::W * Show::H], band[Show::VIEW * Show::BAND];
+            if ( !m.open( name ) )
+                return printf( "WRONG: %s: %s\n", name, h3::lastError ), void( ++wrong );
+            m.begin( chance );
+            if ( !w.open( m, chance ) || !r.open( w, m ) || !v.open( a, m ) || !s.open( a, v, m, w, screen, band ) )
+                return printf( "WRONG: %s: %s\n", name, h3::lastError ), void( ++wrong );
+            const auto bad = [&]( const char * const what, const int x, const int y ) {
+                if ( ++wrong < 30 )
+                    printf( "WRONG: %s, day %d: %s, %d %d\n", name, w.day, what, x, y );
+            };
+            if ( !human )
+                const_cast<Kingdom &>( w.kingdom( 0 ) ).human = false;
+            w.lifted = !human;
+            uint32_t ms = 1000, walks = 0, fields = 0, calls = 0, out_ = 0;
+            double worst = 0, all = 0, slow = 0;
+            int turns = 0, ends = 0, repainted = 0;
+            bool plays[PLAYERS];
+            for ( int p = 0; p < PLAYERS; ++p )
+                plays[p] = w.kingdom( p ).plays;
+            const auto left = [&] {
+                int n = 0;
+                for ( int p = 0; p < PLAYERS; ++p )
+                    n += w.kingdom( p ).plays;
+                return n;
+            };
+            const auto check = [&] {
+                for ( int p = 0; p < PLAYERS; ++p ) {
+                    for ( int k = 0; k < STUFFS; ++k )
+                        if ( w.kingdom( p ).funds[k] < 0 )
+                            bad( "debts", p, k );
+                    if ( w.heroesOf( p ) > OF_ONE || ( !w.kingdom( p ).plays && ( w.heroesOf( p ) || ( plays[p] && w.townsOf( p ) ) ) ) )
+                        bad( "heroes of nobody, or too many", p, w.heroesOf( p ) );
+                }
+                for ( int i = 0; i < w.heroes(); ++i ) {
+                    const Hero & h = w.hero( i );
+                    if ( !h.stacks() )
+                        bad( "a hero without an army", h.x, h.y );
+                    if ( w.heroAt( h.x, h.y ) != i || m.at( h.x, h.y ).second & BLOCKED )
+                        bad( "a hero where he cannot be", h.x, h.y );
+                    if ( ( m.ground( h.x, h.y ) == WATERY && m.at( h.x, h.y ).kind != A_WRECK ) != h.sails() || h.left < 0 || h.relics > h.space() || h.level != levelOf( h.experience ) )
+                        bad( "a hero as he cannot be", h.id, h.left );
+                    for ( int k = 0; k < i; ++k )
+                        if ( w.hero( k ).id == h.id )
+                            bad( "the same hero twice", h.id, k );
+                    for ( const Stack & k : h.army )
+                        if ( k.many < 0 || k.kind >= CREATURES )
+                            bad( "an army that cannot be", k.kind, k.many );
+                }
+                for ( int i = 0; i < m.towns; ++i ) {
+                    for ( const int n : w.burg( i ).many )
+                        if ( n < 0 )
+                            bad( "less than nobody", i, n );
+                    for ( const Stack & k : w.guard( i ).army )
+                        if ( k.many < 0 )
+                            bad( "a garrison that cannot be", i, k.many );
+                    if ( const int o = w.ownerOf( m.town[i] ); o >= 0 && plays[o] && !w.kingdom( o ).plays )
+                        bad( "a town of who is out", i, o );
+                }
+            };
+            check();
+            while ( w.day <= days && left() > 1 && ( !human || w.kingdom( 0 ).plays ) ) {
+                if ( human )
+                    w.ended( 0 );
+                for ( int p = human; p < PLAYERS; ++p ) {
+                    if ( !w.kingdom( p ).plays )
+                        continue;
+                    if ( w.begun( p ) )
+                        ++out_;
+                    const int day = w.day;
+                    r.begin( p );
+                    const double t = now();
+                    int n = 0;
+                    for ( Rival::Doing d = Rival::WORKS; d != Rival::DONE; ) {
+                        const double t2 = now();
+                        d = r.step( ms );
+                        slow = std::max( slow, now() - t2 );
+                        ++calls;
+                        ms += 8;
+                        if ( ++n > 400000 ) {
+                            bad( "his turn never ends", p, w.chosen );
+                            return;
+                        }
+                        if ( d == Rival::WALKS ) {
+                            ++walks;
+                            if ( w.walking() && walks % 40 == 0 ) {
+                                w.tell( v.scene );
+                                Box b;
+                                while ( w.dirty( b ) )
+                                    s.repaint( b );
+                                ++repainted;
+                            }
+                        }
+                        if ( d == Rival::FIGHTS ) {
+                            if ( !human || w.chosen < 0 || w.hero( w.chosen ).owner != p || ( w.who < 0 && w.besieged() < 0 ) || ( w.who >= 0 ? w.hero( w.who ).owner : w.ownerOf( m.town[w.besieged()] ) ) != 0 ) {
+                                bad( "a battle with nobody", w.who, w.besieged() );
+                                return;
+                            }
+                            ++fields;
+                            Battle::Army one, two;
+                            one.hero = &w.papers( w.chosen );
+                            one.computer = one.flees = two.computer = true;
+                            two.hero = w.who >= 0 ? &w.papers( w.who ) : nullptr;
+                            if ( const int town = w.besieged(); town >= 0 ) {
+                                two.keep = w.keep( town );
+                                two.guards = w.guard( town ).army;
+                            }
+                            Battle b;
+                            Script none;
+                            b.open( one, two, 1 + fields * 77 );
+                            for ( int who; ( who = b.next( none ) ) != Battle::OVER && b.rounds() < 300; )
+                                if ( who >= 0 )
+                                    b.play( who, none );
+                            Stack x[STACKS], y[STACKS];
+                            b.survivors( 0, x );
+                            b.survivors( 1, y );
+                            const bool won = b.winner() == 0;
+                            w.fought( won, x, y, won ? b.experienceFor( 0 ) : b.winner() == 1 ? b.experienceFor( 1 ) : 0, b.fled() );
+                        }
+                    }
+                    const double took = now() - t;
+                    all += took;
+                    worst = std::max( worst, took );
+                    ++turns;
+                    if ( w.day != day || w.walking() )
+                        bad( "a turn that has not ended", p, w.walking() );
+                    w.ended( p );
+                    for ( int k = 0; k < PLAYERS; ++k )
+                        ends += w.falls( k );
+                    check();
+                }
+                w.choose( w.nextHero( -1 ) );
+                w.endDay();
+                if ( human )
+                    w.begun( 0 );
+                w.tell( v.scene );
+                Box b;
+                while ( w.dirty( b ) )
+                    ;
+            }
+            if ( out ) {
+                s.all();
+                s.tell();
+                s.status( Show::RIVAL, 1 );
+                save( out, screen, Show::W, Show::H );
+            }
+            int towns[PLAYERS + 1] = {}, mines = 0;
+            for ( int i = 0; i < m.towns; ++i )
+                ++towns[w.ownerOf( m.town[i] ) + 1];
+            for ( int i = 0; i < m.mines; ++i )
+                mines += w.mineOwner( i ) >= 0;
+            printf( "%s: day %d, %d left, %d fell, %u banished; towns %d of nobody, %d %d %d %d; mines %d of %d; plans %u (%u cells each), steps %u, seen %u, battles %u (%u won), on the field %u, built %u, hired %u, heroes %u, ships %u; a turn %.1f ms, the worst %.0f, a call %.1f at most\n",
+                    strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, w.day, left(), ends, out_, towns[0], towns[1], towns[2], towns[3], towns[4], mines, m.mines, r.count.plans, r.count.looked / std::max( r.count.plans, 1u ), r.count.steps, walks,
+                    r.count.battles, r.count.won, fields, r.count.built, r.count.hired, r.count.heroes, r.count.ships, all / std::max( turns, 1 ), worst, slow );
         }
         if ( memoryNow != before )
             printf( "WRONG: %s: %zu bytes are left\n", name, memoryNow - before ), ++wrong;
@@ -1634,6 +1804,13 @@ namespace
             two.keep.walls = two.keep.town = from % 2;
             two.keep.side = static_cast<uint8_t>( from / 2 % 4 );
             two.keep.power = static_cast<uint8_t>( 5 + roll( 30 ) );
+            if ( from % 3 == 0 ) { /* the computer attacks: somebody plays the right side, a garrison perhaps */
+                one.computer = true;
+                one.flees = roll( 2 );
+                two.computer = false;
+                if ( !two.hero )
+                    two.guards = hero[1].army;
+            }
             battle.open( one, two, from );
             Arena::Field f;
             f.ground = static_cast<uint8_t>( roll( 7 ) );
@@ -1728,7 +1905,7 @@ namespace
 int main( int argc, char ** argv )
 {
     if ( argc < 3 )
-        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | MAP -papers [TURNS] [SEED] [SHOTS] | MAP -magic [TURNS] [SEED] [SHOTS] | MAP -town [TURNS] [SEED] [SHOTS] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
+        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | MAP -papers [TURNS] [SEED] [SHOTS] | MAP -magic [TURNS] [SEED] [SHOTS] | MAP -town [TURNS] [SEED] [SHOTS] | MAP -rivals [DAYS] [SEED] [HUMAN] [OUT.ppm] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
     h1::Agg agg;
     if ( !agg.open( argv[1] ) || !h1::paletteRead( agg, palette ) )
         return printf( "%s\n", h3::lastError ), 1;
@@ -1748,6 +1925,8 @@ int main( int argc, char ** argv )
         magic( agg, argv[2], argc > 4 ? atoi( argv[4] ) : 60, argc > 5 ? static_cast<uint32_t>( atoi( argv[5] ) ) : 1, argc > 6 ? argv[6] : nullptr );
     else if ( argc > 3 && !strcmp( argv[3], "-town" ) )
         town( agg, argv[2], argc > 4 ? atoi( argv[4] ) : 20, argc > 5 ? static_cast<uint32_t>( atoi( argv[5] ) ) : 1, argc > 6 ? argv[6] : nullptr );
+    else if ( argc > 3 && !strcmp( argv[3], "-rivals" ) )
+        rivals( agg, argv[2], argc > 4 ? atoi( argv[4] ) : 56, argc > 5 ? static_cast<uint32_t>( atoi( argv[5] ) ) : 11, argc > 6 && atoi( argv[6] ), argc > 7 ? argv[7] : nullptr );
     else if ( argc > 3 && !strcmp( argv[3], "-army" ) )
         army( agg, argv[2], argc > 4 && argv[4][0] != '-' ? argv[4] : nullptr, argc > 5 ? atoi( argv[5] ) : 21, argc > 6 ? atoi( argv[6] ) : 1, argc > 7 ? static_cast<uint32_t>( atoi( argv[7] ) ) : 11 );
     else if ( argc > 4 && !strcmp( argv[3], "-all" ) ) {

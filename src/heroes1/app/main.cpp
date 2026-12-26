@@ -7,7 +7,7 @@
  *   a click on the chosen hero, a second one in the list or Enter: his screen; a click on another one of mine: the way to him, they meet
  *   a click on a ship beside the water, or on the shore from aboard: there, and the day is over for him; new ships: the dock of a town
  *   the lists: a hero, a town, a second click on it or a hero who comes there: into the town; the head or H: the next hero that can go; the horse or Space: he goes on; the status: army, funds, date
- *   the hourglass or E: the next day; the disk or Esc: back to the start page; V: the fog off and on
+ *   the hourglass or E: the others' turns and the next day; the disk or Esc: back to the start page; V: the fog off and on
  *   a battle: a click goes, strikes or shoots; the tent or H: the general, who can retreat; the right button or T: a creature;
  *   AUTO or A: the computer plays on; SKIP, S or Space: this one waits
  *   the right button held on the map or on a button: what it is; a window: Enter or Y, Esc or N
@@ -63,9 +63,14 @@ namespace
     h1::Hire hiring;
     h1::Papers papers; /* a hero's screen, or two heroes meet */
     h1::Street street; /* a town */
+    h1::Rival rival;   /* the computer's players */
+    int rivalOf;       /* whose turn it is; 0: mine */
+    uint32_t rivalSince;
+    int mineId = -1, mineGoal = -1; /* whom I had chosen, and where to he was going */
+    int defender = -1; /* the hero who was attacked by the computer */
     h1::Sorcery sorcery; /* the options, the book on the map, the view of the world */
     int townChosen = -1; /* clicked in the list last */
-    enum Asked { NOTHING_ASKED, JOIN, REFUSED, GROWN, TALE, END_DAY, NEWS } asked = NOTHING_ASKED;
+    enum Asked { NOTHING_ASKED, JOIN, REFUSED, GROWN, TALE, END_DAY, NEWS, FATE, MORNING, THE_END } asked = NOTHING_ASKED;
     bool fighting;
     struct /* what a window covers */
     {
@@ -290,6 +295,14 @@ namespace
     void came( h1::World::Event e );
     void fight();
     void act( int button );
+    void mapLoad( int by );
+    void rivalStatus( bool anew );
+    bool fates();
+    void morning( bool first );
+    void turnNext();
+    bool others = true;  /* there were some when the game began */
+    bool weekNew, rivalDone;
+    h1::Tale weekTale;
 
     /* what is under a window is kept, and is back at once when it goes */
     void cover( const h1::Box & b )
@@ -350,6 +363,12 @@ namespace
             if ( yes )
                 act( -h1::Show::BUTTONS );
         }
+        else if ( was == THE_END )
+            mapLoad( 0 );
+        else if ( was == MORNING )
+            morning( false );
+        else if ( rivalOf ) /* his turn goes on */
+            fates();
         else
             came( world.next() );
     }
@@ -419,6 +438,18 @@ namespace
         looking = true;
     }
 
+    void grownTale( const h1::Hero & h, h1::Tale & t )
+    {
+        static const char * const SKILLS[4] = { "Attack Skill", "Defense Skill", "Spell Power", "Knowledge" };
+        char text[200];
+        int n = world.levels == 1 ? snprintf( text, sizeof text, "%s has gained a level.\n", h1::HERO_NAMES[h.id] ) : snprintf( text, sizeof text, "%s has gained %d levels.\n", h1::HERO_NAMES[h.id], world.levels );
+        for ( int k = 0; k < 4; ++k )
+            if ( world.more[k] )
+                n += snprintf( text + n, sizeof text - n, "\n%s +%d", SKILLS[k], world.more[k] );
+        t.say( false, "%s", text );
+        t.show( h1::Tale::PORTRAIT, h.id );
+    }
+
     /* ---- battles ---- */
     void meet()
     {
@@ -432,11 +463,12 @@ namespace
     {
         fighting = false;
         const bool won = battle.winner() == 0;
+        const bool mine = rivalOf && battle.army( 1 ).hero && !won && !battle.fled() && battle.winner() == 1;
         h1::Stack left[h1::STACKS], theirs[h1::STACKS];
         battle.survivors( 0, left );
         battle.survivors( 1, theirs );
         arena.close();
-        world.fought( won, left, theirs, won ? battle.experienceFor( 0 ) : 0, !won && battle.fled() );
+        world.fought( won, left, theirs, battle.winner() == h1::Battle::NOBODY_WINS ? 0 : battle.experienceFor( battle.winner() ), battle.fled() );
         printf( "h1: the battle is %s after %d rounds, %d levels more; %lu steps, %.2f ms each, the worst %.1f\n", won ? "won" : battle.fled() ? "fled" : battle.winner() == h1::Battle::NOBODY_WINS ? "the end of both" : "lost", battle.rounds(), world.levels, steps,
                 stepUs / 1000.0 / std::max<uint32_t>( steps, 1 ), stepWorst / 1000.0 );
         steps = stepUs = stepWorst = 0;
@@ -448,6 +480,18 @@ namespace
             centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
         mapShow();
         show.tell();
+        if ( rivalOf ) {
+            rivalStatus( true );
+            for ( int i = 0; mine && world.levels && i < world.heroes(); ++i )
+                if ( world.hero( i ).id == defender ) {
+                    h1::Tale t;
+                    grownTale( world.hero( i ), t );
+                    if ( ask( FATE, t ) )
+                        return;
+                }
+            fates();
+            return;
+        }
         status( h1::Show::AUTO );
         came( world.next() );
     }
@@ -457,7 +501,11 @@ namespace
         h1::Hero & h = world.papers( world.chosen ); /* the spells he casts are gone from his book */
         h1::Battle::Army one, two;
         one.hero = &h;
-        two.computer = true;
+        one.computer = rivalOf;
+        two.computer = !rivalOf;
+        one.flees = rivalOf && world.townsOf( h.owner );
+        two.flees = !rivalOf && world.who >= 0 && world.townsOf( world.hero( world.who ).owner );
+        defender = world.who >= 0 ? world.hero( world.who ).id : -1;
         two.hero = world.who >= 0 ? &world.papers( world.who ) : nullptr;
         two.kind = static_cast<uint8_t>( world.what );
         two.many = world.much;
@@ -514,15 +562,7 @@ namespace
                 world.answer( true );
                 break;
             case World::GREW: {
-                static const char * const SKILLS[4] = { "Attack Skill", "Defense Skill", "Spell Power", "Knowledge" };
-                const h1::Hero & h = world.hero( world.chosen );
-                char text[200];
-                int n = world.levels == 1 ? snprintf( text, sizeof text, "%s has gained a level.\n", h1::HERO_NAMES[h.id] ) : snprintf( text, sizeof text, "%s has gained %d levels.\n", h1::HERO_NAMES[h.id], world.levels );
-                for ( int k = 0; k < 4; ++k )
-                    if ( world.more[k] )
-                        n += snprintf( text + n, sizeof text - n, "\n%s +%d", SKILLS[k], world.more[k] );
-                t.say( false, "%s", text );
-                t.show( h1::Tale::PORTRAIT, h.id );
+                grownTale( world.hero( world.chosen ), t );
                 if ( ask( GROWN, t ) )
                     return;
                 break;
@@ -574,6 +614,128 @@ namespace
         }
         update();
         show.tell();
+        fates();
+    }
+
+    /* ---- the turns of the others ---- */
+    void rivalStatus( const bool anew )
+    {
+        const uint32_t clock = static_cast<uint32_t>( time_us_64() / 1000 );
+        if ( anew )
+            rivalSince = clock;
+        static int shown;
+        const int sand = std::min<int>( 1 + ( clock - rivalSince ) / 125, h1::Show::SAND );
+        if ( anew || sand != shown )
+            status( h1::Show::RIVAL, 0, rivalOf, sand );
+        shown = sand;
+    }
+    /* who is out of the game now is told; true: a window is there */
+    bool fates()
+    {
+        int left = 0;
+        for ( int p = 0; p < h1::PLAYERS; ++p ) {
+            if ( world.falls( p ) ) {
+                update();
+                show.tell();
+                if ( p != world.me && ask( FATE, world.tale ) )
+                    return true;
+            }
+            left += p != world.me && world.kingdom( p ).plays;
+        }
+        h1::Tale t;
+        if ( !world.kingdom( world.me ).plays )
+            t.say( false, "You have been defeated!" );
+        else if ( !left && others )
+            t.say( false, "Victory! Your enemies are vanquished." );
+        else
+            return false;
+        others = false;
+        return ask( THE_END, t );
+    }
+    void turnsBegin()
+    {
+        mineId = world.chosen >= 0 ? world.hero( world.chosen ).id : -1;
+        mineGoal = world.goal();
+        world.ended( world.me );
+        rivalOf = 0;
+        turnNext();
+    }
+    /* the next one, or the next day */
+    void turnNext()
+    {
+        rivalDone = false;
+        while ( ++rivalOf < h1::PLAYERS )
+            if ( world.kingdom( rivalOf ).plays ) {
+                rivalStatus( true );
+                const bool news = world.begun( rivalOf );
+                rival.begin( rivalOf ); /* done at once if he has just been banished */
+                if ( news ) {
+                    update();
+                    show.tell();
+                    ask( FATE, world.tale );
+                }
+                return;
+            }
+        rivalOf = 0;
+        world.choose( -1 );
+        for ( int i = 0; i < world.heroes(); ++i )
+            if ( world.hero( i ).id == mineId && world.hero( i ).owner == world.me )
+                world.choose( i );
+        const bool news = world.endDay();
+        if ( world.chosen >= 0 && mineGoal >= 0 )
+            world.plan( mineGoal / h1::SIZE, mineGoal % h1::SIZE );
+        if ( world.chosen < 0 )
+            world.choose( world.nextHero( -1 ) );
+        if ( world.chosen >= 0 )
+            centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
+        update();
+        show.tell();
+        status( h1::Show::DATE, DATE_MS );
+        weekTale = world.tale;
+        weekNew = news;
+        morning( true );
+    }
+    /* what is told before the day: how long he has to find a town, and what week it is */
+    void morning( const bool first )
+    {
+        if ( first && world.begun( world.me ) && ask( MORNING, world.tale ) )
+            return;
+        if ( fates() || !weekNew )
+            return;
+        weekNew = false;
+        ask( NEWS, weekTale );
+    }
+    void rivalStep( const uint32_t clock )
+    {
+        if ( rivalDone ) {
+            rivalStatus( false );
+            if ( clock - rivalSince < 400 ) /* his crest is to be seen at least */
+                return;
+            if ( !fates() )
+                turnNext();
+            return;
+        }
+        rivalStatus( false );
+        const h1::Rival::Doing d = rival.step( clock );
+        if ( d == h1::Rival::WALKS && world.chosen >= 0 && !world.walking() ) /* between two steps */
+            centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
+        if ( d != h1::Rival::WORKS )
+            update();
+        if ( rival.dragons ) {
+            rival.dragons = false;
+            h1::Tale t;
+            t.say( false, "The enemy has captured the dragon city!!" );
+            if ( ask( FATE, t ) )
+                return;
+        }
+        if ( d == h1::Rival::FIGHTS )
+            fight();
+        else if ( d == h1::Rival::DONE ) {
+            world.ended( rivalOf );
+            rivalDone = true;
+            printf( "h1: day %d, the turn of %s: %lu ms; %lu plans, %lu steps, %lu battles so far\n", world.day, h1::World::COLOURS[rivalOf], clock - rivalSince, rival.count.plans, rival.count.steps, rival.count.battles );
+            show.tell();
+        }
     }
 
     /* a cell of the map was clicked */
@@ -614,6 +776,8 @@ namespace
         asked = NOTHING_ASKED;
         show.close();
         view.close();
+        rival.close();
+        rivalOf = 0;
         world.close();
         map.close();
         ready = false;
@@ -626,11 +790,14 @@ namespace
         map.begin( time_us_32() );
         const uint32_t read = since( t );
         t = time_us_64();
-        if ( !world.open( map, time_us_32() ) || !view.open( agg, map ) || !show.open( agg, view, map, world, h3screen, band ) ) {
+        if ( !world.open( map, time_us_32() ) || !rival.open( world, map ) || !view.open( agg, map ) || !show.open( agg, view, map, world, h3screen, band ) ) {
             say( "%s", h3::lastError );
             return;
         }
         const uint32_t loaded = since( t );
+        others = false;
+        for ( int p = 0; p < h1::PLAYERS; ++p )
+            others = others || ( p != world.me && world.kingdom( p ).plays );
         ready = true;
         noteUntil = 0;
         world.tell( view.scene );
@@ -707,7 +874,7 @@ namespace
     {
         if ( button == h1::Show::SYSTEM )
             startPageStart();
-        if ( world.walking() )
+        if ( world.walking() || rivalOf )
             return;
         if ( button == h1::Show::END_TURN && world.nextHero( -1 ) >= 0 ) {
             h1::Tale t;
@@ -716,14 +883,8 @@ namespace
                 return;
         }
         if ( button == h1::Show::END_TURN || button == -h1::Show::BUTTONS ) { /* the other one: he is sure */
-            const bool news = world.endDay();
-            if ( world.chosen < 0 )
-                world.choose( world.nextHero( -1 ) );
-            update();
-            show.tell();
-            status( h1::Show::DATE, DATE_MS );
-            if ( news )
-                ask( NEWS, world.tale );
+            turnsBegin();
+            return;
         }
         if ( button == h1::Show::NEXT_HERO )
             choose( world.nextHero( world.chosen ) );
@@ -781,7 +942,7 @@ namespace
             mapLoad( 1 );
         else if ( mapCount && k == KEY_P )
             mapLoad( -1 );
-        else if ( !ready )
+        else if ( !ready || rivalOf )
             return;
         else if ( k == KEY_E )
             act( h1::Show::END_TURN );
@@ -998,6 +1159,13 @@ int main()
         const int dy = ( input.arrows & 8 || py >= SCREEN_H - 3 ? ms : 0 ) - ( input.arrows & 4 || py < 3 ? ms : 0 );
         show.go( show.x() + dx, show.y() + dy );
         show.step( clock / h1::View::TICK );
+        if ( rivalOf ) {
+            rivalStep( clock );
+            if ( input.click && h1::Show::buttonAt( px, py ) == h1::Show::SYSTEM )
+                act( h1::Show::SYSTEM );
+            spent();
+            continue;
+        }
         if ( world.walking() ) {
             const h1::World::Event e = world.walk( clock );
             update();

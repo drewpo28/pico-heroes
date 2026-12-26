@@ -133,6 +133,7 @@ namespace h1
         {
             Hero * hero = nullptr; /* nullptr: monsters. What he casts is gone from his book */
             bool computer = false;
+            bool flees = false; /* the computer's hero may: there is a town he can be hired in again */
             uint8_t kind = 0;
             int many = 0; /* of the monsters */
             const Stack * guards = nullptr; /* instead of them: those of a town, STACKS of them */
@@ -193,7 +194,7 @@ namespace h1
         }
         bool computer( const int side ) const
         {
-            return _army[side].computer || !_army[side].hero;
+            return _army[side].computer || !( _army[side].hero || _army[side].guards );
         }
         int unitAt( int cell ) const; /* -1: none */
         bool touch( int a, int b ) const;
@@ -217,6 +218,7 @@ namespace h1
         }
 
     private:
+        bool despairs( int side ) const;
         struct Search /* all the ways of one, in the order in which the original finds them */
         {
             int8_t dist[FIELD], from[FIELD], order[FIELD];

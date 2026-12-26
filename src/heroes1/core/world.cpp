@@ -19,12 +19,14 @@ namespace h1
                                               "Tsabu",   "Crag",    "Jojosh",  "Atlas",    "Yog",   "Antoine", "Ariel",  "Vatawna", "Carlawn", "Rebecca", "Luna",    "Astra",
                                               "Natasha", "Gem",     "Troyan",  "Agar",     "Crodo", "Falagar", "Barok",  "Arie",    "Kastore", "Sandro",  "Wrath",   "Vesper" };
     const char * const SIDE_NAMES[ANY_SIDE] = { "Knight", "Sorceress", "Barbarian", "Warlock" };
+    const char * const World::COLOURS[PLAYERS] = { "Blue", "Green", "Red", "Yellow" };
     constexpr int World::DX[8], World::DY[8];
 
     namespace
     {
         constexpr uint8_t FACES[ANY_SIDE] = { 0, 2, 1, 3 }; /* the heroes' pictures go knight, barbarian, sorceress, warlock */
         constexpr int32_t PURSE[STUFFS] = { 20, 5, 20, 5, 5, 5, 7500 }; /* the second of the four difficulties */
+        constexpr int32_t RICH[STUFFS] = { 30, 10, 30, 10, 10, 10, 10000 }; /* the computer's */
         constexpr int32_t YIELD[STUFFS] = { 2, 1, 2, 1, 1, 1, 1000 };
         constexpr int CASTLE_PAYS = 1000, TOWN_PAYS = 250;
         constexpr uint8_t THE_LIGHTHOUSE = 23, THE_DRAGONS = 22; /* among the mines */
@@ -32,11 +34,6 @@ namespace h1
         constexpr int TOWN_RECORD = 70, HERO_RECORD = 75, EACH = 9;
         constexpr int32_t FAR = 1 << 30;
 
-        /* kinds over 128 that are only looked at */
-        bool scenery( const uint8_t k )
-        {
-            return k < 128 || k == 158 || k == 159 || k == 165 || k == 166 || k == 174 || k == 175 || ( k >= 177 && k <= 186 );
-        }
         /* and those one may step on from above */
         bool flatKind( const uint8_t k )
         {
@@ -47,12 +44,6 @@ namespace h1
         {
             return c.sprite1 != NO_SPRITE && !( c.flags & FLAT );
         }
-        /* what a hero takes or looks at from the cell beside it */
-        bool lies( const uint8_t k )
-        {
-            static const uint8_t is[] = { A_RESOURCE, A_CHEST, A_CAMPFIRE, AN_ARTIFACT, A_MONSTER, A_SIGN, A_BUOY, A_SKELETON, A_FOUNTAIN, A_LAMP, AN_OBELISK, AN_OASIS, A_STATUE };
-            return std::find( std::begin( is ), std::end( is ), k ) != std::end( is );
-        }
         bool gate( const uint8_t k )
         {
             return k == A_TOWN || k == A_CASTLE || k == A_TOWN_GATE;
@@ -61,6 +52,18 @@ namespace h1
         {
             return { x * TILE, y * TILE, x * TILE + TILE, y * TILE + TILE };
         }
+    }
+
+    /* kinds over 128 that are only looked at */
+    bool scenery( const uint8_t k )
+    {
+        return k < 128 || k == 158 || k == 159 || k == 165 || k == 166 || k == 174 || k == 175 || ( k >= 177 && k <= 186 );
+    }
+    /* what a hero takes or looks at from the cell beside it */
+    bool lies( const uint8_t k )
+    {
+        static const uint8_t is[] = { A_RESOURCE, A_CHEST, A_CAMPFIRE, AN_ARTIFACT, A_MONSTER, A_SIGN, A_BUOY, A_SKELETON, A_FOUNTAIN, A_LAMP, AN_OBELISK, AN_OASIS, A_STATUE };
+        return std::find( std::begin( is ), std::end( is ), k ) != std::end( is );
     }
 
     /* ---- experience ---- */
@@ -142,8 +145,10 @@ namespace h1
         for ( int p = 0; p < PLAYERS; ++p ) {
             Kingdom & k = _kingdom[p];
             k = {};
-            memcpy( k.funds, PURSE, sizeof k.funds );
+            memcpy( k.funds, p == me ? PURSE : RICH, sizeof k.funds );
             k.home = -1;
+            k.days = -1;
+            k.human = p == me;
             for ( int i = 0; i < m.towns; ++i )
                 if ( _townOwner[i] == p ) {
                     if ( k.home < 0 )
@@ -716,6 +721,9 @@ namespace h1
         std::fill( more, more + 4, 0 );
         const bool guards = _fighting;
         const int town = _siege;
+        const auto away = [this]( const int player, const int id ) { /* he can be hired again */
+            _offer[player][_map->chance( 2 )] = static_cast<uint8_t>( id );
+        };
         _fighting = false;
         _siege = -1;
         if ( chosen < 0 )
@@ -735,6 +743,8 @@ namespace h1
                 if ( !fled )
                     rob( _hero[chosen], _hero[who] );
                 _hero[who].blessed = 0;
+                _hero[who].experience += gain;
+                grow( _hero[who] );
             }
             else if ( town >= 0 )
                 std::copy( theirs, theirs + STACKS, _burg[town].guard.army );
@@ -743,15 +753,19 @@ namespace h1
             _arrives = false;
             const int id = _hero[chosen].id, player = _hero[chosen].owner;
             remove( chosen );
-            if ( fled ) /* he can be hired again */
-                _offer[player][_map->chance( 2 )] = static_cast<uint8_t>( id );
+            if ( fled )
+                away( player, id );
             chosen = nextHero( -1 );
             return;
         }
         std::copy( left, left + STACKS, _hero[chosen].army );
         if ( who >= 0 ) {
-            rob( _hero[who], _hero[chosen] );
+            const int id = _hero[who].id, player = _hero[who].owner;
+            if ( !fled )
+                rob( _hero[who], _hero[chosen] );
             remove( who );
+            if ( fled )
+                away( player, id );
             who = -1;
             if ( town >= 0 ) /* it falls with him; who has won stands before it still */
                 capture( town, _hero[chosen].owner );
@@ -929,12 +943,12 @@ namespace h1
         }
         for ( int i = all; i < s.actors; ++i ) /* one less */
             touch( View::boxOf( _actor[i] ) );
-        const bool west = chosen >= 0 && _hero[chosen].dir > 4;
+        const bool mine = chosen >= 0 && _hero[chosen].owner == me, west = mine && _hero[chosen].dir > 4;
         const uint8_t eyes = static_cast<uint8_t>( 1 << me );
         const uint8_t * const seen = lifted ? nullptr : _seen;
         if ( west != s.west || eyes != s.eyes || seen != s.seen )
             touch( { 0, 0, WHOLE, WHOLE } );
-        s = { _actor, _arrow + _at, all, _steps - _at, _flag, seen, eyes, west };
+        s = { _actor, _arrow + _at, all, mine ? _steps - _at : 0, _flag, seen, eyes, west };
     }
     bool World::dirty( Box & b )
     {

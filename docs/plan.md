@@ -941,4 +941,18 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   beside by the probe, loaded in 246 ms with 5.7 MB of PSRAM free, lost, and the ship gone with the hero. NOT hw-tested: whirlpools, lighthouses, Dragon City, Summon Boat, Dimension Door at sea, the other boards.
 - SRAM of HoMM1's image: 88.1 % on OL, 88.3 on M2, 91.6 on M1, 91.7 on DV, 93.9 on Z0.
 
-Next: the computer's players, campaigns, sound, saved games.
+### Stage 11: the computer's players
+
+- The other colours play (`src/heroes1/core/rival.cpp`): they build, hire creatures and heroes, buy ships, weigh what each place within reach is worth, take mines, treasures and towns, avoid what is too strong, and attack.
+  The method and its numbers are those of OpenHeroes1 (MIT, named in the file); a battle between two computers is reckoned without the screen, one against the human is played on it.
+- The search is cut into slices of 8 ms, so the picture and the mouse go on. The window below shows whose turn it is and an hourglass whose sand runs; heroes one can see are followed by the map.
+- A human whom a computer attacks plays the right side of the field, with a hero or with a garrison alone. Heroes of the computer may retreat and then wait in their player's tavern.
+- Who holds no town has seven days, then his heroes leave; who has neither town nor hero is out. The last one left wins; then, or when the human is out, the map begins anew until there is a menu to go to.
+- Simplified so far: only the level "Average"; the computer casts no spells on the map, its heroes do not exchange troops and do not dig; an obelisk is worth the same at all times.
+- Checks: `-rivals [DAYS] [SEED] [HUMAN]` plays a map with all colours and looks after each day at the purses, armies, owners and heroes. 112 days on each of the 30 maps, three seeds, with and without an idle human:
+  180 games, 0 wrong, a turn 1 to 20 ms on the PC; 30 more with the address and undefined sanitizers: nothing. The 254 checks of the earlier stages again, `-arena` now also with the human on the right: 0 wrong.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: 36 days against one computer, its turn 150 to 810 ms, crest, sand and walking heroes; then its siege of the human's castle (loaded in 374 ms, 5.0 MB of PSRAM free),
+  played with AUTO and lost, "You have been defeated!", and the new game. NOT hw-tested: several computers, the seven days, a victory, the other boards.
+- SRAM of HoMM1's image: 88.3 % on OL, 88.5 on M2, 91.8 on M1, 91.9 on DV, 94.1 on Z0.
+
+Next: the menu and the new game, saved games, sound, campaigns.
