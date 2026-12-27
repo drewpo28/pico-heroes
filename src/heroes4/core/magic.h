@@ -30,8 +30,9 @@ namespace h4
     };
     enum Does : uint8_t
     {
-        NOTHING_YET, PUTS, HARMS, BURSTS, ENCIRCLES, CHAINS, SPARKS, DRAINS, KILLS, BANISHES, HEALS, INTERVENES, REVIVES, SUMMONS, COPIES, RAISES, SACRIFICES, ENDS, STEALS, SHOVES, TELEPORTS, SICKENS, FORBIDS /* the dead stay dead */
+        NOTHING_YET, PUTS, HARMS, BURSTS, ENCIRCLES, CHAINS, SPARKS, DRAINS, KILLS, BANISHES, HEALS, INTERVENES, REVIVES, SUMMONS, COPIES, RAISES, SACRIFICES, ENDS, STEALS, SHOVES, TELEPORTS, SICKENS, FORBIDS /* the dead stay dead */, FILLS_UP, HALLOWS, TONIC
     };
+    enum Tonic : uint8_t { HARDY, ICY, FIREPROOF, VENOMOUS, WARDED, SMOKED, GROUNDED, CHOKED }; /* bits of Fighter::tonic, till the battle ends */
 
     struct Spell
     {
@@ -54,9 +55,13 @@ namespace h4
         {
             return ( level_ * more + base * per ) * percent / ( per * 100 );
         }
+        bool bursts() const
+        {
+            return does == BURSTS || ( does == TONIC && reach );
+        }
         bool aims() const /* a target is to be chosen for it */
         {
-            return is( ONE_TARGET ) || does == BURSTS || does == SPARKS || does == RAISES || does == SACRIFICES;
+            return is( ONE_TARGET ) || bursts() || does == SPARKS || does == RAISES || does == SACRIFICES;
         }
     };
     constexpr int SPELL_ROOM = 208; /* as World::SPELL_BYTES has room for */

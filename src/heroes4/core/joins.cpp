@@ -41,11 +41,16 @@ namespace h4
         if ( worth( a ) < worth( b ) * STRONGER )
             return false;
         int who[2] = { -1, -1 };
-        const int well[2] = { bestOf( a.stack, skill::CHARM, who ), bestOf( a.stack, skill::DIPLOMACY, who + 1 ) };
+        int well[2] = { bestOf( a.stack, skill::CHARM, who ), bestOf( a.stack, skill::DIPLOMACY, who + 1 ) };
+        for ( int how = 0; how < 2; ++how ) /* who has only the necklace or the medal */
+            for ( int i = 0; i < STACKS && who[how] < 0; ++i )
+                if ( const uint16_t h = a.stack[i].what; h != NONE && h & HERO && !_deeds[h & ~HERO].dead && trained( h & ~HERO, how ? "diplomacy" : "charm" ) )
+                    who[how] = h & ~HERO;
         const int against_ = 2 * std::max( byCharm( bestOf( b.stack, skill::CHARM ) ), byCharm( bestOf( b.stack, skill::DIPLOMACY ) ) );
         for ( int how = 0; how < 2; ++how ) {
-            const int power = byCharm( well[how] ) * ( how + 1 ) - against_ / ( 2 - how );
-            if ( power <= 0 )
+            const int power = byCharm( well[how] ) * ( how + 1 ) - against_ / ( 2 - how ) + ( who[how] < 0 ? 0 : trained( who[how], how ? "diplomacy" : "charm" ) );
+            well[how] = std::max( well[how], 1 );
+            if ( power <= 0 || who[how] < 0 )
                 continue;
             to.hero[how] = static_cast<int16_t>( who[how] );
             int left = 60 * ( how + 1 ) * well[how];

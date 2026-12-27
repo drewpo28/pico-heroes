@@ -8,6 +8,7 @@
 #include "magic.h"
 #include "skills.h"
 #include "table.h"
+#include "sound.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -195,6 +196,9 @@ namespace h4
             else {
                 const Band & b = m.band[t.model];
                 memcpy( a.stack, b.stack, sizeof a.stack );
+                for ( uint32_t k = 0; k < m.loads; ++k )
+                    if ( m.load[k].of == ( OF_BAND | t.model ) )
+                        m.load[k].of = static_cast<uint16_t>( _armies );
                 ready( a.stack, a.owner < PLAYERS ? kind[a.owner] : -1 );
                 if ( b.more ) {
                     int of = a.owner < PLAYERS ? kind[a.owner] : -1;
@@ -226,6 +230,8 @@ namespace h4
             return false;
         }
         memset( static_cast<void *>( _march ), 0, _room * sizeof( March ) );
+        if ( !laden() )
+            return false;
         for ( int i = 0; i < _armies; ++i )
             if ( _army[i].empty() && _army[i].owner < PLAYERS )
                 _march[i].sailor = static_cast<uint8_t>( _army[i].owner + 1 );
@@ -358,7 +364,8 @@ namespace h4
         _deeds = nullptr;
         _march = nullptr;
         _relic = nullptr;
-        _visit = _gift = nullptr;
+        _visit = nullptr;
+        _gift = nullptr;
         _diploma = nullptr;
         _diplomas = 0;
         _word = nullptr;
@@ -534,6 +541,8 @@ namespace h4
         int is = some ? slowest : a.empty() ? 0 : points( 24 );
         if ( const int k = _deeds ? bestOf( a.stack, sea ? skill::SEAMANSHIP : skill::PATHFINDING ) : 0; is )
             is = sea ? SAILS[k] : is * FINDS[k] / 100;
+        if ( is && _deeds && _gifts )
+            is += is * boonOf( a.stack, sea ? B_SAILS : B_WALKS ) / 100;
         for ( uint32_t i = 0; is && sea && a.owner < PLAYERS && i < _map->places; ++i ) /* one light is enough */
             if ( const Place & p = _map->place[i]; KIND[p.kind].is == IS_LIGHT && _map->thing[p.thing].owner == a.owner ) {
                 is += 1000;
@@ -599,11 +608,13 @@ namespace h4
     {
         _pack = &p;
         _view = &v;
-        int flagged = 0; /* each has a place for its flag */
+        int flagged = 0, mines = 0; /* each has a place for its flag; a vein may have one later */
+        for ( uint32_t i = 0; i < _map->places; ++i )
+            mines += KIND[_map->place[i].kind].is == IS_VEIN;
         for ( uint32_t i = 0; i < _map->things; ++i )
             if ( const Head * const h = v.headOf( _map->thing[i] ) )
                 flagged += h->flagged;
-        if ( !_ways.open( *_map, v ) || !v.actors( 2 + ARROWS + _room * 2 + flagged ) )
+        if ( !_ways.open( *_map, v ) || !v.actors( 2 + ARROWS + _room * 2 + flagged + mines ) )
             return false;
         _shinePlace = 1 + ARROWS + _room * 2 + flagged;
         char name[64];
@@ -667,7 +678,7 @@ namespace h4
         int range = a.boat != 255 ? 3 : 0;
         for ( const Stack & s : a.stack )
             if ( s.what != NONE && !( s.what & HERO && _deeds[s.what & ~HERO].dead ) )
-                range = std::max( range, s.what & HERO ? 10 + _map->hero[s.what & ~HERO].skill[skill::SCOUTING] : 9 );
+                range = std::max( range, s.what & HERO ? 10 + _map->hero[s.what & ~HERO].skill[skill::SCOUTING] + boon( s.what & ~HERO, B_SEES ) : 9 );
         _fog.look( a.at.row, a.at.column, 1, 1, a.at.level, range );
     }
 
@@ -821,6 +832,7 @@ namespace h4
         _from = a.at;
         _wasBoat = a.boat;
         _walks = true;
+        strides( true );
         met = -1;
         return true;
     }
@@ -876,6 +888,7 @@ namespace h4
         while ( _done < _today )
             enter( _way[_done++] );
         _walks = false;
+        strides( false );
         const bool moved = _today > 0;
         Event e = _today == _steps ? ARRIVED : TIRED;
         if ( _enters ) {

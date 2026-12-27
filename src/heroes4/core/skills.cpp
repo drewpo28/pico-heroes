@@ -412,6 +412,22 @@ namespace h4
             to[--n] = 0;
     }
 
+    void World::tellSkill( const int hero, const int k, Say & s ) const
+    {
+        char key[40];
+        const int well = _map->hero[hero].skill[k];
+        snprintf( key, sizeof key, "%s_%s", WORD[k], MASTERY[well] );
+        Table t( *_store, "table.skills" );
+        while ( t.row() )
+            if ( t.cell( 0 ).is( key ) ) {
+                copy( s.title, sizeof s.title, t.cell( 1 ) );
+                copy( s.text, sizeof s.text, t.cell( 2 ) );
+            }
+        s.icons = 1;
+        s.icon[0].set = static_cast<Say::Set>( Say::SKILL + familyOf( k ) );
+        s.icon[0].name = Store::hash( WORD[k], static_cast<uint32_t>( strlen( WORD[k] ) ) );
+    }
+
     /* ---- in an army ---- */
     int World::bestOf( const Stack ( &s )[STACKS], const int k, int * const who ) const
     {
@@ -448,7 +464,11 @@ namespace h4
             }
             gain( owner, k, n );
         }
-        if ( const int is = h.skill[skill::SUMMONING] ) {
+        worn( hero, [&]( const Boon & b ) {
+            if ( b.what >= B_PAYS )
+                gain( owner, b.what - B_PAYS, b.n );
+        } );
+        if ( const int is = std::min<int>( h.skill[skill::SUMMONING] + trained( hero, "summoning" ), MOST ) ) {
             d.calls = static_cast<uint16_t>( std::min( d.calls + 10 * is, 60000 ) );
             for ( int k = ( is - 1 ) / 2; k >= 0; --k ) {
                 int may_[4], n = 0;
@@ -469,7 +489,7 @@ namespace h4
             int more_ = 2;
             for ( int k = skill::HEALING; k < SKILLS; k += 3 )
                 more_ += 2 * h.skill[k];
-            d.points = static_cast<int16_t>( std::min( d.points + more_, most ) );
+            d.points = static_cast<int16_t>( std::min( d.points + more_ + boon( hero, B_SPRING ), most ) );
         }
     }
 
@@ -478,21 +498,33 @@ namespace h4
     {
         const auto lives = [this]( const Stack & s ) { return s.what != NONE && !( s.what & HERO ) && s.many && !( abilities( _creature[s.what].word ) & NOT_ALIVE ); };
         int who = -1;
-        if ( const int is = bestOf( won, RESURRECTION, &who ) ) {
+        /* the skill, and the artifacts that help it or stand for it */
+        const auto helped = [&]( const int k, const char * const word, const int8_t * const by, int & hero ) {
+            int best = 0;
+            for ( const Stack & s : won )
+                if ( const int h = s.what != NONE && s.what & HERO && !_deeds[s.what & ~HERO].dead ? s.what & ~HERO : -1; h >= 0 )
+                    if ( const int is = by[_map->hero[h].skill[k]] + trained( h, word ); is > best ) {
+                        best = is;
+                        hero = h;
+                    }
+            return best;
+        };
+        if ( const int is = helped( RESURRECTION, "resurrection", REVIVES_, who ) ) {
             Tiding t = { Tiding::RETURNS, RESURRECTION, static_cast<uint16_t>( who ), {} };
             int n = 0;
             std::fill( t.what, t.what + STACKS, Stack{ NONE, 0 } );
             for ( const Stack & s : own )
-                if ( const int back = lives( s ) ? s.many * REVIVES_[is] / 100 : 0; back && into( won, s.what, back ) )
+                if ( const int back = lives( s ) ? s.many * is / 100 : 0; back && into( won, s.what, back ) )
                     t.what[n++] = { s.what, static_cast<uint16_t>( back ) };
             if ( n && tells_ )
                 tide( t );
         }
-        if ( const int is = bestOf( won, NECROMANCY, &who ) ) {
+        if ( const int part_ = helped( NECROMANCY, "necromancy", CALLS_UP, who ) ) {
+            const int is = std::max<int>( _map->hero[who].skill[NECROMANCY], 1 );
             int limit = 40 * is, worth = 0, dead = 0;
             limit += limit * ( _deeds[who].level - 1 ) / 10;
             for ( const Stack & s : theirs )
-                if ( const int part = lives( s ) ? s.many * _creature[s.what].experience * CALLS_UP[is] / 100 : 0 ) {
+                if ( const int part = lives( s ) ? s.many * _creature[s.what].experience * part_ / 100 : 0 ) {
                     dead += s.many;
                     worth += part;
                 }

@@ -130,7 +130,7 @@ namespace h4
         _town = town;
         _what = what;
         _from = k;
-        _r = static_cast<Room *>( bigAlloc( sizeof( Room ) ) );
+        _r = static_cast<Room *>( h3::roomAlloc( sizeof( Room ) ) );
         if ( !_r ) {
             lastError = "no memory for a window";
             return false;
@@ -166,6 +166,7 @@ namespace h4
             lay();
         if ( !ok || lastError ) {
             const char * const now = lastError;
+            _gives = nullptr; /* the grounds stay given: open() is called again after View::yield() */
             close();
             lastError = now ? now : "a window's pictures cannot be read";
             return false;
@@ -183,6 +184,9 @@ namespace h4
         frameDrop( _frame );
         _font.close();
         _small.close();
+        if ( _gives )
+            _gives->regain();
+        _gives = nullptr;
         _r = nullptr;
         _head = nullptr;
         _pack = nullptr;
@@ -205,13 +209,9 @@ namespace h4
         if ( _parts == PARTS ) { /* those of an earlier state of the window go */
             return nullptr;
         }
-        Head * h = _group == group ? _head : _pack->group( group, NUM, DEN );
+        Head * const h = _group == group ? _head : _pack->group( group, NUM, DEN );
         Part & to = _r->part[_parts];
-        while ( !h && _gives && _gives->yield() )
-            h = _pack->group( group, NUM, DEN );
-        bool is = h && partRead( *_pack, to, h, name );
-        while ( h && !is && _gives && _gives->yield() )
-            is = partRead( *_pack, to, h, name );
+        const bool is = h && partRead( *_pack, to, h, name );
         if ( !is ) {
             if ( !lastError )
                 lastError = "a window's pictures cannot be read";
@@ -376,8 +376,6 @@ namespace h4
             bigFree( _head );
             _group = group;
             _head = _pack->group( group, NUM, DEN );
-            while ( !_head && _gives && _gives->yield() )
-                _head = _pack->group( group, NUM, DEN );
             if ( !_head ) {
                 lastError = lastError ? lastError : "a window's layers cannot be read";
                 _group = nullptr;
@@ -544,15 +542,17 @@ namespace h4
             value( "shots_text", c.shots );
             value( "speed_text", c.speed );
             value( "movement_text", c.move );
+            uint16_t price[MATERIALS];
+            _world->prices( _town, _world->livesIn( _town, lives[i] ), price );
             for ( int k = 0, m = 0; k < MATERIALS && m < 3; ++k )
-                if ( c.cost[k] ) {
+                if ( price[k] ) {
                     ++m;
                     snprintf( s, sizeof s, "resource_%d", m );
                     const Part * const coin = part( COINS, MATERIAL_[k] );
                     middle( coin, at( s ).moved( dx, dy ) );
                     snprintf( s, sizeof s, "resource_%d_text", m );
                     const Box b = at( s );
-                    snprintf( s, sizeof s, "%d", c.cost[k] );
+                    snprintf( s, sizeof s, "%d", price[k] );
                     words( b.moved( dx, dy ), s );
                 }
             /* how many wait: over the place for the abilities */
@@ -582,20 +582,9 @@ namespace h4
         const Creature & c = _world->creature( who );
         _most = _world->payable( _town, _what );
         _n = std::min( _n, _most );
-        for ( const char * const l : { "abilities_frame", "damage", "hit_points", "melee_attack", "melee_defense", "movement", "speed", "total_cost_text", "available_number", "recruit_number" } )
-            own( l );
-        char s[96];
-        snprintf( s, sizeof s, "%s", _r->recruit );
-        change( s, sizeof s, "%creatures", c.name );
-        words( at( "title" ), s, BLACK, 1 );
-        char model[48];
-        snprintf( model, sizeof model, MODEL, TYPES[c.alignment % TOWNS] );
-        const Box box = at( "creature_box" );
-        put( part( model, "background" ), box.x0 - 40, box.y0 - 40, box );
-        middle( part( FACES, c.word ), box );
-        own( "animation_frame" );
-        /* what is peculiar to it, in the game's words: from its table. Its picture has the key of the other table */
+        /* what is peculiar to it, in the game's words: from its table, read while there is room for one. Its picture has the key of the other table */
         char gifts[160] = "";
+        uint32_t gift[4] = {};
         {
             Table list( _pack->store(), "table.creatures" );
             while ( list.row() )
@@ -620,14 +609,27 @@ namespace h4
                         *p = *p == ' ' ? '_' : *p;
                     name = hashed( g );
                 }
-                {
-                    snprintf( s, sizeof s, "ability_%d", ++n );
-                    middle( part( GIFTS, name ), at( s ) );
-                }
+                gift[n++] = name;
                 g = comma ? comma + 1 : g + strlen( g );
                 while ( *g == ' ' )
                     ++g;
             }
+        }
+        for ( const char * const l : { "abilities_frame", "damage", "hit_points", "melee_attack", "melee_defense", "movement", "speed", "total_cost_text", "available_number", "recruit_number" } )
+            own( l );
+        char s[96];
+        snprintf( s, sizeof s, "%s", _r->recruit );
+        change( s, sizeof s, "%creatures", c.name );
+        words( at( "title" ), s, BLACK, 1 );
+        char model[48];
+        snprintf( model, sizeof model, MODEL, TYPES[c.alignment % TOWNS] );
+        const Box box = at( "creature_box" );
+        put( part( model, c.alignment == 1 ? "Layer 1" : "background" ) /* so the order's file has it */, box.x0 - 40, box.y0 - 40, box );
+        middle( part( FACES, c.word ), box );
+        own( "animation_frame" );
+        for ( int i = 0; i < 4 && gift[i]; ++i ) {
+            snprintf( s, sizeof s, "ability_%d", i + 1 );
+            middle( part( GIFTS, gift[i] ), at( s ) );
         }
         const auto value = [&]( const char * const where, const int v ) { number( where, v ); };
         snprintf( s, sizeof s, c.least == c.most ? "%d" : "%d-%d", c.least, c.most );
@@ -637,9 +639,11 @@ namespace h4
         value( "melee_defense_text", c.defence );
         value( "movement_text", c.move );
         value( "speed_text", c.speed );
-        cost( c.cost, 1, "individual_resource_%d", "individual_resource_text_%d", 3 );
+        uint16_t price[MATERIALS];
+        _world->prices( _town, who, price );
+        cost( price, 1, "individual_resource_%d", "individual_resource_text_%d", 3 );
         words( at( "total_cost_text" ), _r->total );
-        cost( c.cost, _n, "resource_%d", "resource_text_%d", 3 );
+        cost( price, _n, "resource_%d", "resource_text_%d", 3 );
         const auto two = [&]( const char * const where, const char * const what, const int n ) {
             const Box b = at( where );
             const int half = ( b.y0 + b.y1 ) / 2;

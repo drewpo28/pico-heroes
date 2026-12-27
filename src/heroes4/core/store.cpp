@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include <zlib.h>
+
 namespace h4
 {
     namespace
@@ -16,8 +18,8 @@ namespace h4
         {
             return c >= 'A' && c <= 'Z' ? static_cast<char>( c + 32 ) : c;
         }
-        /* the later hides the earlier. music and movies are not opened: nothing is taken from them yet */
-        const char * const NAMES[Store::MOST] = { "heroes4", "text", "storm", "x2", "updates", "storm_override", "x2_override" };
+        /* the later hides the earlier. movies are not opened: nothing is taken from them */
+        const char * const NAMES[Store::MOST] = { "heroes4", "text", "storm", "x2", "updates", "storm_override", "x2_override", "music" };
 
         /* a file that is read from its beginning to its end, by pieces */
         struct Stream
@@ -195,15 +197,51 @@ namespace h4
         return nullptr;
     }
 
+    /* what is packed comes in pieces: slower, but only 56 KB beside what comes out */
+    static bool pour( File * const f, const uint32_t at, const uint32_t packed, uint8_t * const out, const uint32_t size )
+    {
+        constexpr uint32_t PIECE = 16384;
+        uint8_t * const in = static_cast<uint8_t *>( bigAlloc( PIECE ) );
+        z_stream z;
+        memset( &z, 0, sizeof z );
+        z.zalloc = []( void *, const uInt items, const uInt n ) -> void * { return bigAlloc( items * n ); };
+        z.zfree = []( void *, void * const p ) { bigFree( p ); };
+        if ( !in || inflateInit2( &z, 31 ) != Z_OK ) {
+            lastError = "no memory";
+            bigFree( in );
+            return false;
+        }
+        z.next_out = out;
+        z.avail_out = size;
+        int r = Z_OK;
+        lastError = "bad zlib data";
+        for ( uint32_t i = 0; i < packed && r == Z_OK; i += PIECE ) {
+            const uint32_t n = std::min( PIECE, packed - i );
+            if ( !fileRead( f, at + i, in, n ) ) {
+                lastError = "card read failed";
+                break;
+            }
+            z.next_in = in;
+            z.avail_in = n;
+            r = inflate( &z, Z_NO_FLUSH );
+            h3::alive();
+        }
+        const bool ok = r == Z_STREAM_END && z.total_out == size;
+        inflateEnd( &z );
+        bigFree( in );
+        return ok;
+    }
     uint8_t * Store::load( const Entry & e, uint32_t & size ) const
     {
         File * const f = _file[e.size >> 28];
         size = e.size & 0xFFFFFFF;
-        uint8_t * const out = static_cast<uint8_t *>( bigAlloc( size ? size : 1 ) );
-        uint8_t * const in = out && e.packed ? static_cast<uint8_t *>( bigAlloc( e.packed ) ) : nullptr;
-        bool ok = out && ( in || !e.packed );
+        uint8_t * const out = static_cast<uint8_t *>( h3::roomAlloc( size ? size : 1 ) );
+        uint8_t * const in = out && e.packed ? static_cast<uint8_t *>( h3::roomAlloc( e.packed ) ) : nullptr;
+        bool ok = out;
         if ( !ok )
             lastError = "no memory";
+        else if ( e.packed && !in )
+            ok = pour( f, e.at, e.packed, out, size );
         else if ( !fileRead( f, e.at, in ? in : out, in ? e.packed : size ) ) {
             lastError = "card read failed";
             ok = false;

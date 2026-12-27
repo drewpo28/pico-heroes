@@ -104,16 +104,18 @@ namespace h4
                 return v;
             }
 
-            void artifact()
+            void artifact( const uint16_t of = NONE, const uint8_t at = SACK )
             {
-                const uint32_t a = b.u16();
+                uint32_t a = b.u16();
                 if ( a == 124 || a == 166 ) /* a parchment, a scroll: with a spell */
-                    b.u16();
+                    a = ( a == 166 ? A_SCROLL : A_PARCHMENT ) | ( b.u16() & 0xFF );
+                if ( of != NONE && b.ok && a != 0xFFFF && !more( map.load, map.loads, Gift{ of, static_cast<uint16_t>( a ), at, 0 } ) )
+                    no( "no memory for an artifact" );
             }
-            void artifacts()
+            void artifacts( const uint16_t of = NONE )
             {
                 for ( uint32_t n = b.u16(); n-- && b.ok; )
-                    artifact();
+                    artifact( of );
             }
             void bits( const uint32_t n )
             {
@@ -423,11 +425,14 @@ namespace h4
                             one.skill[i] = static_cast<uint8_t>( s[i] < 5 ? s[i] + 1 : 0 );
                     }
                 spells( one.known );
+                static const uint8_t WHERE[14] = { ON_BOW, ON_FEET, ON_HEAD, ON_RING, ON_BELT, ON_BELT + 1, ON_BELT + 2, ON_BELT + 3, ON_NECK, ON_RING + 1, ON_LEFT, ON_BACK, ON_BODY, ON_RIGHT };
+                const uint32_t had = map.loads;
                 for ( int i = 0; i < 14 && b.ok; ++i )
                     if ( flag() )
-                        artifact();
-                artifacts();
-                const uint32_t from = map.events;
+                        artifact( OF_HERO, WHERE[i] );
+                artifacts( OF_HERO );
+                laid = had;
+                const uint32_t from = map.events, to = map.loads;
                 const uint16_t of = whose;
                 whose = MINE;
                 events( 3, false );
@@ -436,10 +441,15 @@ namespace h4
                     b.u8();
                 last = one;
                 began = from;
+                laid = had;
+                ended = to;
             }
             uint32_t began = 0; /* the first event of that hero; those of others, who are in its scripts, know whose they are by now */
+            uint32_t laid = 0, ended = 0; /* and its artifacts */
             void heroKeep()
             {
+                for ( uint32_t i = laid; i < ended; ++i )
+                    map.load[i].of = static_cast<uint16_t>( OF_HERO | map.heroes );
                 for ( uint32_t i = began; i < map.events; ++i )
                     if ( map.event[i].hero == MINE )
                         map.event[i].hero = static_cast<uint16_t>( map.heroes );
@@ -463,7 +473,7 @@ namespace h4
                 if ( who != 0xFFFF )
                     to = { static_cast<uint16_t>( who ), static_cast<uint16_t>( n ) };
                 if ( v )
-                    artifacts();
+                    artifacts( static_cast<uint16_t>( OF_BAND | map.bands ) );
             }
             void stacks()
             {
@@ -548,6 +558,9 @@ namespace h4
                 garrison();
                 site.held = manned;
                 memcpy( site.stack, band.stack, sizeof site.stack );
+                for ( uint32_t i = 0; i < map.loads; ++i )
+                    if ( map.load[i].of == ( OF_BAND | map.bands ) )
+                        map.load[i].of = static_cast<uint16_t>( OF_TOWN | map.sites );
                 site.taught = taught;
                 memcpy( site.may, may, sizeof site.may );
                 memcpy( site.must, must, sizeof site.must );
@@ -634,8 +647,12 @@ namespace h4
                     return;
                 case RANDOM_CONSERVATORY:
                 case CONSERVATORY:
-                    if ( kind == CONSERVATORY || v >= 2 )
-                        spells(), spells();
+                    if ( v >= ( kind == CONSERVATORY ? 1u : 2u ) ) {
+                        Shelf s = { number, {}, {} };
+                        spells( s.may ), spells( s.must );
+                        if ( b.ok && !more( map.shelf, map.shelves, s ) )
+                            no( "no memory for a conservatory" );
+                    }
                     if ( kind == RANDOM_CONSERVATORY )
                         link();
                     return;
@@ -1044,6 +1061,7 @@ namespace h4
                 if ( k < 0 )
                     r.no( "too many pictures" );
                 t.model = static_cast<uint16_t>( std::max( k, 0 ) );
+                voiced( k, is, more, third );
             }
             if ( !b.ok )
                 return fail( "object", i );
@@ -1157,9 +1175,17 @@ namespace h4
         return nullptr;
     }
 
+    const Shelf * Map::shelfOf( const uint32_t of ) const
+    {
+        for ( uint32_t i = 0; i < shelves; ++i )
+            if ( shelf[i].thing == of )
+                return shelf + i;
+        return nullptr;
+    }
+
     void Map::close()
     {
-        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( course ), static_cast<void *>( code ), static_cast<void *>( event ), static_cast<void *>( quest ), static_cast<void *>( riches ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
+        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( voice ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( course ), static_cast<void *>( shelf ), static_cast<void *>( code ), static_cast<void *>( event ), static_cast<void *>( quest ), static_cast<void *>( riches ), static_cast<void *>( load ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
                            static_cast<void *>( _height ) } )
             bigFree( p );
         *this = {};

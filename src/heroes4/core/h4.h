@@ -97,10 +97,14 @@ namespace h4
             return _list[i];
         }
         uint8_t * load( const Entry & e, uint32_t & size ) const;
+        File * fileOf( const Entry & e ) const
+        {
+            return _file[e.size >> 28];
+        }
         bool head( uint32_t hash, uint8_t * to, uint32_t n ) const; /* the file's first bytes; it has more than those */
         static uint32_t hash( const char * s, uint32_t n, uint32_t from = 2166136261u );
 
-        static constexpr int MOST = 7, ALIAS = 15;
+        static constexpr int MOST = 8, ALIAS = 15;
 
     private:
         bool list( int archive );
@@ -161,6 +165,14 @@ namespace h4
         uint8_t may[24], must[24];
         char name[28];
     };
+    enum Worn : uint8_t { ON_BOW, ON_FEET, ON_HEAD, ON_RING, ON_BELT = 5, ON_NECK = 9, ON_LEFT, ON_BACK, ON_BODY, ON_RIGHT, WORN, SACK = 255 };
+    enum : uint16_t { OF_TOWN = 0x4000, OF_BAND = 0x8000, OF_HERO = 0xC000, OF_ALL = 0xC000, OF_WHO = 0x3FFF };
+    constexpr uint16_t A_SCROLL = 0x4000, A_PARCHMENT = 0x8000; /* | a spell: an artifact that is none of the table's */
+    struct Gift /* an artifact somebody has: an army by its number, or OF_ something */
+    {
+        uint16_t of, relic;
+        uint8_t at, none; /* Worn */
+    };
     struct Hero
     {
         uint16_t who; /* the portrait, NONE: any */
@@ -183,7 +195,7 @@ namespace h4
         IS_BOOSTER, IS_LODGE, IS_FOUNTAIN, IS_LUCKY, IS_MANA, IS_ARENA, IS_TRAINING, IS_STONE, IS_SPRING, IS_TREE, IS_TEMPLE, IS_ANY_TEMPLE,
         IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_TOWER, IS_MAPS, IS_WINDOW, IS_EYE, IS_OLD_MINE, IS_GARRISON, IS_SHRINE, IS_ANY_SHRINE,
         IS_SCHOOL, IS_ALTAR, IS_ANY_ALTAR, IS_HUT, IS_QUEST_GATE, IS_QUEST_GUARD, IS_BOX, IS_PRISON, IS_TRIGGER, IS_DELETER,
-        IS_LAIR, IS_VEIN, IS_DREAM, IS_CAMP, IS_LIGHT, IS_YARD, IS_REFUGE, IS_HAVEN, IS_GAME, IS_INN, IS_MARKET, IS_FERRY, IS_ORACLE, IS_OTHER
+        IS_LAIR, IS_VEIN, IS_DREAM, IS_CAMP, IS_LIGHT, IS_YARD, IS_REFUGE, IS_HAVEN, IS_GAME, IS_INN, IS_MARKET, IS_FERRY, IS_ORACLE, IS_SMITH, IS_SHELF, IS_ANY_SHELF, IS_OTHER
     };
     struct Kinds /* places.cpp */
     {
@@ -219,6 +231,11 @@ namespace h4
         uint16_t band; /* by whom: of Map::band, NONE: the map does not say */
     };
 
+    struct Shelf /* the same of a conservatory: a bit for each spell */
+    {
+        uint32_t thing;
+        uint8_t may[24], must[24];
+    };
     struct Course /* what a school of the map, a town's or an altar left open may teach, and what rather: a bit for each skill; of an altar: for each family */
     {
         uint32_t thing;
@@ -322,12 +339,27 @@ namespace h4
         uint32_t courses = 0;
         Course * course = nullptr;
         const Course * courseOf( uint32_t thing ) const; /* nullptr: the map does not say */
+        uint32_t shelves = 0;
+        Shelf * shelf = nullptr;
+        const Shelf * shelfOf( uint32_t thing ) const; /* the same */
         uint32_t codes = 0, events = 0, quests = 0;
         uint8_t * code = nullptr;
         Event * event = nullptr;
         Quest * quest = nullptr; /* in the order of their things */
         Riches * riches = nullptr;
+        Gift * load = nullptr; /* what heroes and armies carry from the start; the relic is a number of the files */
+        uint32_t loads = 0;
         int modelOf( uint32_t hash ); /* a new one if need be; -1: there are too many */
+
+        struct Voice
+        {
+            uint32_t name[3]; /* of its sound: hashes; when known the first one is it, 0: none */
+            bool known;
+        };
+        uint32_t voices = 0;
+        Voice * voice = nullptr; /* of each model the map itself has */
+        void voiced( int model, const Word & kind, const Word & sort, const Word & rest );
+        uint32_t voiceOf( const Thing & t );
 
         static constexpr uint32_t MODELS = 4096;
 
@@ -513,9 +545,10 @@ namespace h4
         };
         static constexpr uint32_t SLOTS = 8192, TABLE = 512, DATA = 131072;
         Slot * slot( uint32_t hash );
-        bool add( uint32_t hash, const uint8_t * p, uint32_t n, uint32_t headAt, uint32_t headBytes );
-        Head * head( const Slot & s );
         struct Out;
+        bool leave( Out & o );
+        bool add( uint32_t hash, const uint8_t * p, uint32_t n, uint32_t headAt, uint32_t headBytes, uint32_t gone = 0 );
+        Head * head( const Slot & s );
         struct Making;
         bool frames( Making & m, const Object & o, int num = 1, int den = 1 );
         Head * finish( Making & m, uint32_t hash, const Object * o );
@@ -533,6 +566,7 @@ namespace h4
         bool open( uint32_t bytes );
         void close();
         const uint8_t * get( Pack & p, Ref & r ); /* stays until the next get() */
+        uint32_t size() const { return _size; }
         uint32_t reads = 0, readBytes = 0;
 
     private:
@@ -645,7 +679,8 @@ namespace h4
         /* fewer grounds where the memory ends before */
         bool wake( uint32_t groundBytes, uint32_t ringBytes ); /* the memory of what is drawn: lent to another screen by rest() */
         void rest();
-        bool yield(); /* memory for a large window: one ground less, till the next wake(); false: there are few enough */
+        bool yield( int least = 6 ); /* memory for a large window, also when h3::roomAlloc() finds none: one ground less, till regain() or the next wake(); false: there are few enough */
+        void regain();
         static constexpr uint32_t SPARE = 8192;
         static uint8_t * spare(); /* so much fast memory, for somebody else while it is at rest */
         void calm() /* only the grounds stay, for land() */
@@ -696,6 +731,7 @@ namespace h4
         {
             return _slots;
         }
+        uint32_t holds() const { return static_cast<uint32_t>( _slots ) * ( Pack::GROUND + 16 ) + _ring.size(); } /* what may give way */
         uint32_t seen() const
         {
             return _nears;
@@ -746,6 +782,9 @@ namespace h4
         uint16_t _light[256] = {};
         Ring _ring;
         int _slots = 0, _nears = 0, _pieces = 0, _lying = 0, _turn = 0, _level = 0, _top = 0, _from = 0, _to = 64;
+        uint8_t _most = 0; /* the slots of the last wake() */
+        bool _held = false;
+        uint32_t _ringMost = 0;
         uint32_t _clock = 0;
         Box _looked = {};
     };
@@ -876,6 +915,7 @@ namespace h4
         void renew( const Thing & was, const Head & h, const View & v );       /* it is gone, or bars nothing more */
         const Fog * fog = nullptr; /* no way leads through the dark */
         uint32_t easy = 0; /* the grounds that cost no more than grass: a bit for each */
+        bool hat = false;  /* it goes on board and ashore as if that were nothing */
         uint32_t less = 0; /* and so much less the others cost, down to grass */
         bool calls = false; /* the army can call a ship to any water beside it */
 
@@ -958,8 +998,8 @@ namespace h4
     enum Material : uint8_t { GOLD, WOOD, ORE, CRYSTAL, SULFUR, MERCURY, GEMS, MATERIALS };
     struct Say /* what the game answers to a visit, and what it asks */
     {
-        enum Kind : uint8_t { NOTHING, NOTE, RISES, TELLS, ASKS, CHEST, CHOOSES, LEARNS, HIRES, TRADES }; /* a line in the corner; words that rise from the map; windows; then: World::lessons(), Lesson; who is hired at the Place of[0], 1 in of[1]: a hero; a market: Deal */
-        enum Set : uint8_t { MATERIAL, STAT, LUCK, ITEM, ARMOR, WEAPON, CREATURE, SPELL /* and the other four schools */, SKILL = SPELL + 5 /* and the other eight families */, SETS = SKILL + 9 };
+        enum Kind : uint8_t { NOTHING, NOTE, RISES, TELLS, ASKS, CHEST, CHOOSES, LEARNS, HIRES, TRADES, SELLS }; /* a line in the corner; words that rise from the map; windows; then: World::lessons(), Lesson; who is hired at the Place of[0], 1 in of[1]: a hero; a market: Deal; Smith at the Place of[0] */
+        enum Set : uint8_t { MATERIAL, STAT, LUCK, ITEM, ARMOR, WEAPON, CREATURE, SPELL /* and the other four schools */, SKILL = SPELL + 5 /* and the other eight families */, SPECIAL = SKILL + 9 /* artifacts, too */, SETS };
         struct Icon
         {
             Set set;
@@ -971,6 +1011,7 @@ namespace h4
         uint8_t icons, rows;
         int16_t x, y, level; /* in the map's picture: over the place */
         int16_t of[16];   /* what each row stands for */
+        const char * tune; /* of the window; nullptr */
         char title[56], text[2000], left[96], right[96]; /* the chest's two sides */
         char row[16][48];
         Icon icon[8];
@@ -987,7 +1028,8 @@ namespace h4
         uint32_t experience;
         int16_t points, more; /* spell points; so many more than its level gives */
         int8_t attack, defence, speed;
-        uint8_t level, spells; /* STRENGTH, SPEED, VIGOR till the next battle; SIGHT till the next day */
+        uint8_t level, spells; /* STRENGTH, SPEED, VIGOR and what else potions give till the next battle; SIGHT till the next day */
+        uint8_t worn;          /* so many artifacts */
         int16_t hurt;          /* wounds, till the next day */
         bool dead;             /* till it comes to a town */
         uint8_t known[26];     /* a bit for each spell; it can cast those of the levels its schools have */
@@ -1003,14 +1045,32 @@ namespace h4
         uint8_t sailor;  /* of an empty ship: who left it, + 1 */
         uint8_t mired;   /* a bit for each stack that goes half as far on its next turn */
         uint8_t finds;   /* today every ground is like a road */
-        uint8_t none[2];
+        uint8_t form; /* Form */
+        uint8_t none;
     };
-    enum : uint8_t { SIGHT = 8 }; /* of Deeds::spells: Visions */
+    enum Form : uint8_t { LOOSE, TIGHT, SQUARE, FORMS };
+    enum : uint8_t { SIGHT = 8 /* of Deeds::spells: Visions */, LUCKY_ = 16, MERRY_ = 32, ICY_ = 64, ANGEL_ = 128 /* till it is needed */ };
     extern const uint16_t FASTER[4]; /* what the boosters give a day */
     extern const uint8_t EASIER[5];  /* the ground of each lodge */
+    /* what an artifact does for who wears it (relics.cpp): B_ALL_ for the creatures that march with the hero */
+    enum : uint8_t
+    {
+        B_NOTHING, B_STRIKE, B_SHOT, B_GUARD, B_GUARD_NEAR, B_ALL_GUARD, B_ALL_HARM, B_SPEED, B_ALL_SPEED, B_MOVE, B_ALL_MOVE, B_MORALE, B_LUCK, B_HEALTH, B_WARD, B_ALL_WARD, B_ROBE,
+        B_CAN /* a Can */, B_ALL_CAN, B_HAS /* an Ill */, B_FOES_HAVE, B_BLOW_PUTS, B_SHOT_PUTS, B_SAFE /* Safe */, B_FIRE, B_FIRE_MORE /* for each level */, B_BOLT, B_BOLT_MORE, B_SLIPS, B_PIERCES, B_READS_MINDS,
+        B_BARES, B_CHAINS, B_FEARS_NO_DEATH, B_WELL, B_SPRING, B_DEARER, B_CUT, B_ALL_CUT, B_POWER, B_BOOK, B_TOME, B_WAND, B_BOTTLE, B_TRAINS, B_WALKS, B_SAILS, B_GROUND, B_HAT, B_SEES, B_THRIFT, B_SONG /* a spell, as a scroll gives it */,
+        B_GROWS /* 4: a level of creatures each */, B_PAYS = B_GROWS + 4 /* 7: a material each */
+    };
+    enum Safe : uint8_t { SAFE_MIND = 1, SAFE_FEAR = 2, SAFE_BLIND = 4, SAFE_FORGET = 8, SAFE_ENDS = 16, SAFE_STUN = 32 };
+    struct Boon
+    {
+        uint8_t what;
+        int16_t n = 0;
+        const char * word = nullptr;
+    };
     struct Relic /* an artifact */
     {
         uint32_t word, picture; /* hashes; 0: it has none, so chance does not choose it */
+        uint8_t boon, fits, none[2];          /* relics.cpp */
         uint8_t level, used, set, number; /* that of the files, 255: none; 0 an item, a treasure, minor, major; 8: a potion; Say::Set */
     };
     struct Pair
@@ -1197,6 +1257,7 @@ namespace h4
         static constexpr int SITE = 0x10000;
         int livesIn( int town, int dwelling ) const; /* a creature, -1 */
         int waiting( int town, int dwelling ) const;
+        void prices( int town, int creature, uint16_t ( &to )[MATERIALS] ) const; /* of one, for who hires there */
         int growth( int town, int dwelling, int fine = 100 ) const; /* in a week; fine 1: a hundred times as many, exactly */
         int payable( int town, int dwelling ) const; /* of those who wait; 0 also when there is no room */
         bool roomFor( int town, int creature ) const;
@@ -1211,9 +1272,31 @@ namespace h4
         /* the army at the gate, -1; who is inside and who is there change places. Rows: 0 the garrison, 1 the army */
         int gateOf( int town ) const;
         Stack stackOf( int town, int row, int slot ) const;
+        /* shops.cpp: a town's smith, or at SITE | a Place one of the map or a conservatory */
+        static constexpr int WARES = 9, POTIONS = 5;
+        void wares( int place, uint16_t ( &to )[WARES] ) const; /* artifacts; NONE */
+        int32_t costOf( int relic ) const;
+        Stack customer( int where, int row, int slot ) const;
+        bool buys( int where, int row, int slot, int relic, int32_t cost );
+        const Thing & thingAt( int place ) const
+        {
+            return _map->thing[_map->place[place].thing];
+        }
+        void houses( int town );      /* the grail that is brought there */
+        int brings( int town ) const; /* it, a Gift; -1 */
         bool mayMove( int town, int row, int slot, int row2, int slot2, int n ) const;
         bool move( int town, int row, int slot, int row2, int slot2, int n = 0 ); /* 0: all of them */
         bool moveAll( int town, int to );
+        /* the same for two armies of the map, row 0 and 1, with PAIR for the town: one alone gets a second one beside it, that is there when somebody goes to it */
+        static constexpr int PAIR = 0x20000;
+        bool couple( int army, int other = -1 );
+        int uncouple(); /* who is empty is gone; the army that is chosen then, -1 */
+        int paired( const int row ) const /* -1 */
+        {
+            return _pair[row];
+        }
+        void dismiss( int slot ); /* of row 0 */
+        void forms( int army, int how );
         void arrive( int town ); /* what the town does for the heroes who are there, once it is looked at */
         /* the tavern */
         static constexpr int TRADES_ = 11;
@@ -1237,7 +1320,6 @@ namespace h4
 
         /* sites.cpp */
         bool knocks( const Thing & t ); /* an army of the person's is hidden there: whether it comes out is asked */
-        static constexpr uint16_t A_SCROLL = 0x4000, A_PARCHMENT = 0x8000; /* | a spell: an artifact that is none of the table's */
         /* the market: so much of the one is given for so much of the other; dear: 3, at a trading post 2 */
         static void rate( int from, int to, int dear, int & gives, int & gets );
         bool trade( int from, int to, int dear, int times );
@@ -1264,6 +1346,53 @@ namespace h4
             return _deeds[hero];
         }
         const State * stateOf( const Thing & t ) const;
+        /* relics.cpp */
+        template <class F> void worn( const int hero, const F & f ) const
+        {
+            for ( uint32_t i = 0; _deeds[hero].worn && i < _gifts; ++i )
+                if ( _gift[i].of == ( OF_HERO | hero ) && _gift[i].at != SACK )
+                    for ( const Boon * b = boons( _gift[i].relic ); b && b->what; ++b )
+                        f( *b );
+            for ( int set = 0; _deeds[hero].worn > 1 && set < 5; ++set )
+                for ( const Boon * b = whole( hero, set ); b && b->what; ++b )
+                    f( *b );
+        }
+        const Boon * whole( int hero, int set ) const; /* what those have who wear all that belongs together; nullptr */
+        const Boon * boons( int relic ) const; /* till one does nothing; nullptr */
+        int boon( int hero, int what ) const;
+        int boonOf( const Stack ( &s )[STACKS], int what ) const; /* the best hero's */
+        int trained( int hero, const char * skill ) const;
+        uint32_t boots( const Stack ( &s )[STACKS] ) const;
+        int asks( int hero, int spell ) const; /* so many points */
+        int mightOf( int hero, int spell ) const; /* by 100 more */
+        bool scrolled( int hero, int spell ) const;
+        bool booked( int hero, int spell ) const;
+        int bottles( int hero, int spell ) const;
+        void drink( int hero, int spell );
+        bool places( int relic, uint8_t & first, uint8_t & last ) const;
+        bool twoHanded( int relic ) const;
+        Gift * wornAt( int hero, int at );
+        bool puts( uint32_t gift, uint16_t of, uint8_t at );
+        void hand( int relic, uint16_t to );
+        bool carries( uint16_t whose, const Stack * s, const Gift & g ) const;
+        void spoils( uint16_t whose, const Stack * s, int heir );
+        void nameOf( int relic, bool article, char * to, uint32_t room );
+        int relicNumbered( uint32_t number, uint32_t spell ) const; /* of the files; -1 */
+        bool common( const int relic ) const /* it can be found */
+        {
+            return relic >= 0 && relic < _relics && _relic[relic].picture;
+        }
+        void looks( int relic, Say::Set & set, uint32_t & layer ) const; /* its picture */
+        void describe( int relic, Say & s );          /* its name and what it does */
+        void tellSkill( int hero, int skill, Say & s ) const;
+        const Gift & gift( const uint32_t i ) const
+        {
+            return _gift[i];
+        }
+        bool learned( const int hero, const int spell ) const
+        {
+            return _deeds[hero].known[spell >> 3] >> ( spell & 7 ) & 1;
+        }
         const March & march( const int army ) const
         {
             return _march[army];
@@ -1316,6 +1445,12 @@ namespace h4
             int32_t left[2][STACKS]; /* -1: it was not there */
             int16_t hurt[2][STACKS]; /* the wounds of heroes */
             int16_t points[2][STACKS]; /* their spell points; -1: none */
+            uint8_t angel[2];          /* a bit for each whose angel was not needed */
+            struct
+            {
+                uint16_t hero;
+                uint8_t spell;
+            } drunk[24]; /* hero NONE: no more */
         };
 
         /* ---- the computer's players (rivals.cpp) ---- */
@@ -1344,6 +1479,7 @@ namespace h4
             Stack stack[STACKS];
             int8_t luck, morale;
             uint8_t player; /* NOBODY */
+            uint8_t form; /* Form */
             uint8_t walls, kind; /* what it stands behind: 0 nothing.. 3 a castle; the town's kind, TOWNS: a garrison */
         };
         Against against() const /* after visit(), answer() and challenge() */
@@ -1358,6 +1494,9 @@ namespace h4
         bool aim( int x, int y, int level, Spot & to ) const;
         const Thing * thingAt( const Spot & s ) const; /* the object that is entered there, nullptr */
         bool cellAt( int x, int y, int level, Spot & to ) const;
+        int around( struct Around * to, int most ); /* what is heard around the chosen army (around.cpp) */
+        const char * tuneOf( int place ) const;
+        int called( char * to, size_t room, uint16_t what ) const; /* what the figure of a creature or a hero in battles is called, and its sounds */
         int armyOf( const Actor & a ) const
         {
             return a.about;
@@ -1432,6 +1571,7 @@ namespace h4
         void calls( uint8_t kind, uint32_t of, uint16_t hero, const Cue & c );
         void settled( int won, bool script );
         void orphans( int army, bool forever );
+        int16_t _pair[2] = { -1, -1 };
         Stack ( &foes() )[STACKS];
         bool farewell( char * to, uint32_t room ) const;
         bool marked( const Spot & at, uint32_t * which = nullptr ) const;
@@ -1487,6 +1627,7 @@ namespace h4
         void add( Town & t, int building );
         void grow();
         int newArmy();
+        int passage() const;
         void raise( int hero, uint32_t experience, bool asked ); /* asked: the person chooses what it learns, when ripe() says so */
         void moor();
         void quarters( int army, int town ); /* the artifacts of an army that is no more, and back */
@@ -1519,7 +1660,6 @@ namespace h4
         int coloured( uint32_t place ) const;
         int looked( int player, int colour ) const;
         void buries( uint32_t place, int colour );
-        int relicNumbered( uint32_t number, uint32_t spell ) const; /* of the files; -1 */
         bool shipBy( const Thing & t, Spot & to ) const;
         bool launches( const Spot & at, uint8_t kind );
         const Stack ( &hirersOf( int town ) const )[STACKS];
@@ -1579,6 +1719,10 @@ namespace h4
         /* places.cpp */
         bool settle( const Store & s );
         bool relics( const Store & s );
+        static void fitted( Relic & r, const Word & word, const Word & slot );
+        bool wears( int hero, int relic, int at );
+        void counts( int hero );
+        bool laden();                /* what the map gives them */
         void numbers( const Store & s );
         int relic( int level );
         void picture( Thing & t, const char * file );
@@ -1594,8 +1738,7 @@ namespace h4
         void icon( Say::Set set, uint32_t layer, const char * caption );
         void iconOf( int material, int32_t n, bool daily = false );
         void iconOf( const char * stat, int32_t n, int word, const char * whose = nullptr );
-        void give( int relic, uint16_t to = NONE ); /* to an army, or HERO | a town; NONE: the chosen army */
-        void nameOf( int relic, bool article, char * to, uint32_t room );
+        void give( int relic, uint16_t to = NONE ); /* to an army, or OF_TOWN | a town; NONE: the chosen army */
         void pictureOf( int relic, const char * name );
         void tells( const char * key );
         int heroesOf( const Army & a, uint16_t ( &who )[STACKS] ) const;
@@ -1622,6 +1765,7 @@ namespace h4
         Fog _fog;
         Ways::Held heldBy( const Army & a ) const;
         void enter( const Step & s );
+        void strides( bool goes ); /* its sound */
         uint32_t chance( uint32_t below );
         static constexpr int ARROWS = 240, WAY = 700, FIGURES = 110;
         Map * _map = nullptr;
@@ -1662,7 +1806,8 @@ namespace h4
         Deeds * _deeds = nullptr;
         March * _march = nullptr;
         Relic * _relic = nullptr;
-        Pair *_visit = nullptr, *_gift = nullptr; /* a place, a hero; an army, a relic */
+        Pair * _visit = nullptr; /* a place, a hero */
+        Gift * _gift = nullptr;
         Diploma * _diploma = nullptr;
         uint32_t _visits = 0, _gifts = 0, _diplomas = 0;
         int _relics = 0, _at = -1; /* the Place that is visited */
@@ -1957,6 +2102,13 @@ namespace h4
             _learns = false;
             return is;
         }
+        bool sells() /* once: the smith was */
+        {
+            const bool is = _sells;
+            _sells = false;
+            return is;
+        }
+        void greets(); /* once it is seen: what the one who came has with him */
         bool reads() /* once: the guild was clicked, its book is to open */
         {
             const bool is = _reads;
@@ -2026,7 +2178,7 @@ namespace h4
         Panel * _panel = nullptr;
         Extra * _x = nullptr;
         int _type = 0, _town = 0, _pick = -1, _other = -1, _button = 0, _firstTown = 0, _asked = 0;
-        bool _half = false, _reads = false, _learns = false;
+        bool _half = false, _reads = false, _learns = false, _sells = false;
         Group _group[36] = {};
         House _house[32] = {};
         int _groups = 0, _houses = 0, _under = -1, _turn = 0, _frame = 0;

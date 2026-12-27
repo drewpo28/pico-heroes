@@ -1,5 +1,5 @@
 /*
- * pico-heroes - see h4.h: the spells that are cast on the map. What the potions and scrolls do is not here yet.
+ * pico-heroes - see h4.h: the spells that are cast on the map, and what is drunk there.
  *
  * The rules were learned from the reconstructed source of homm4-decomp and the game's own texts; no code is taken from there.
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -7,6 +7,7 @@
 #include "battle.h"
 #include "magic.h"
 #include "skills.h"
+#include "sound.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -16,13 +17,27 @@ namespace h4
 {
     namespace
     {
-        enum On : uint8_t { NOTHING_, CURES, CURES_ALL, SHIP_COMES, HOME, MUD, PATHS, EYES };
+        enum On : uint8_t { NOTHING_, CURES, CURES_ALL, SHIP_COMES, HOME, MUD, PATHS, EYES, DRUNK, MANA_, TREADS };
         constexpr struct
         {
             const char * word;
             On on;
         } SPELLS_[] = { { "bind wound", CURES }, { "heal", CURES }, { "regeneration", CURES }, { "mass healing", CURES_ALL }, { "divine intervention", CURES_ALL }, { "summon boat", SHIP_COMES },
-                        { "town gate", HOME },   { "mire", MUD },   { "pathfinding", PATHS }, { "visions", EYES } };
+                        { "town gate", HOME },   { "mire", MUD },   { "pathfinding", PATHS }, { "visions", EYES }, { "simple healing", CURES },
+                        { "mana", MANA_ }, { "endurance", TREADS }, { "strength", DRUNK }, { "speed", DRUNK }, { "health boost", DRUNK }, { "fortune", DRUNK }, { "spiritual fervor", DRUNK }, { "freeze", DRUNK }, { "immortality", DRUNK } };
+        /* the bits of Deeds::spells for those that work in the next battle */
+        uint8_t bitOf( const char * const word )
+        {
+            constexpr struct
+            {
+                const char * word;
+                uint8_t bit;
+            } BITS[] = { { "strength", 1 }, { "speed", 2 }, { "health boost", 4 }, { "fortune", LUCKY_ }, { "spiritual fervor", MERRY_ }, { "freeze", ICY_ }, { "immortality", ANGEL_ } };
+            for ( const auto & b : BITS )
+                if ( !strcmp( b.word, word ) )
+                    return b.bit;
+            return 0;
+        }
         On onMap( const Spell & s )
         {
             for ( const auto & a : SPELLS_ )
@@ -53,14 +68,18 @@ namespace h4
     int World::healthOf( const int hero ) const
     {
         const Deeds & d = _deeds[hero];
-        const int is = std::max( 10, 100 + 10 * ( std::max<int>( d.level, 1 ) - 1 ) + d.body );
+        int is = std::max( 10, 100 + 10 * ( std::max<int>( d.level, 1 ) - 1 ) + d.body );
+        is += is * boon( hero, B_HEALTH ) / 100;
         return d.spells & 4 ? is + ( is + 2 ) / 4 : is; /* VIGOR */
     }
     bool World::castable( const int hero, const int spell ) const
     {
         if ( chosen < 0 || _walks || std::none_of( _army[chosen].stack, _army[chosen].stack + STACKS, [hero]( const Stack & s ) { return s.what == ( HERO | hero ); } ) )
             return false;
-        return !_deeds[hero].dead && _army[chosen].owner == me && knows( hero, spell ) && onMap( _spell[spell] ) != NOTHING_ && _deeds[hero].points >= _spell[spell].cost;
+        const On on = onMap( _spell[spell] );
+        if ( _deeds[hero].dead || _army[chosen].owner != me || on == NOTHING_ )
+            return false;
+        return bottles( hero, spell ) || ( on != DRUNK && knows( hero, spell ) && _deeds[hero].points >= asks( hero, spell ) );
     }
     int World::needy( uint16_t ( &who )[STACKS] ) const
     {
@@ -76,7 +95,7 @@ namespace h4
         int is = -1;
         for ( const Stack & s : _army[army].stack )
             if ( s.what != NONE && s.what & HERO && spell >= 0 )
-                if ( const int hero = s.what & ~HERO; !_deeds[hero].dead && knows( hero, spell ) && _deeds[hero].points >= _spell[spell].cost && ( is < 0 || _deeds[hero].points > _deeds[is].points ) )
+                if ( const int hero = s.what & ~HERO; !_deeds[hero].dead && knows( hero, spell ) && _deeds[hero].points >= asks( hero, spell ) && ( is < 0 || _deeds[hero].points > _deeds[is].points ) )
                     is = hero;
         return is;
     }
@@ -98,10 +117,12 @@ namespace h4
     {
         const March & m = _march[army];
         gates( army );
-        _ways.easy = m.finds ? 0xFFFFFFFFu : 0;
+        _ways.easy = m.finds & 1 ? 0xFFFFFFFFu : 0;
         for ( int i = 0; i < 5; ++i )
             _ways.easy |= m.left[4 + i] ? 1u << EASIER[i] : 0;
+        _ways.easy |= boots( _army[army].stack );
         _ways.less = static_cast<uint32_t>( eases( _army[army].stack ) );
+        _ways.hat = boonOf( _army[army].stack, B_HAT ) > 0;
         _ways.calls = calls && sailor( army ) >= 0 && ferry( _army[army].at ) >= 0;
     }
     int World::insight( const int army ) const
@@ -126,7 +147,12 @@ namespace h4
     /* ---- they are cast ---- */
     void World::pays( const int hero, const int spell )
     {
-        _deeds[hero].points = static_cast<int16_t>( _deeds[hero].points - _spell[spell].cost );
+        if ( me == eye )
+            soundSpell( _spell[spell].word );
+        if ( bottles( hero, spell ) && ( !knows( hero, spell ) || _deeds[hero].points < asks( hero, spell ) || bitOf( _spell[spell].word ) ) )
+            drink( hero, spell );
+        else
+            _deeds[hero].points = static_cast<int16_t>( _deeds[hero].points - asks( hero, spell ) );
         ++changes;
     }
     World::Cast World::refuses( const char * const key, const int spell )
@@ -183,6 +209,23 @@ namespace h4
         };
         uint16_t who[STACKS];
         switch ( onMap( s ) ) {
+        case DRUNK: {
+            Deeds & d = _deeds[hero];
+            if ( d.spells & bitOf( s.word ) )
+                return refuses( "no_spell_targets.misc", spell );
+            d.spells = static_cast<uint8_t>( d.spells | bitOf( s.word ) );
+            return works();
+        }
+        case MANA_:
+            _deeds[hero].points = static_cast<int16_t>( std::min( _deeds[hero].points + powerOf( hero, spell ), 30000 ) );
+            return works();
+        case TREADS:
+            if ( _march[chosen].finds & 2 ) /* once a day */
+                return refuses( "no_spell_targets.misc", spell );
+            _march[chosen].finds = static_cast<uint8_t>( _march[chosen].finds | 2 );
+            a.left += 300;
+            grounds( chosen );
+            return works();
         case CURES: {
             const int n = needy( who );
             if ( !n )
@@ -252,9 +295,9 @@ namespace h4
         case MUD:
             return WHERE; /* also when there is nobody near */
         case PATHS:
-            if ( _march[chosen].finds )
+            if ( _march[chosen].finds & 1 )
                 return refuses( "no_spell_targets.misc", spell );
-            _march[chosen].finds = 1;
+            _march[chosen].finds |= 1;
             if ( _steps )
                 plan( _asked );
             return works();

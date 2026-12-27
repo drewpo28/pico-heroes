@@ -80,6 +80,7 @@ namespace h3
         };
         Mp3 mp3;
         Pipe pipe;
+        void ( *feeder )();
         std::atomic<bool> musicOn{ false };
         std::atomic<int> musicGoal{ 0 }, musicNear{ 0 }; /* the way to the one it was */
         std::atomic<uint32_t> dry{ 0 };
@@ -587,6 +588,14 @@ namespace h3
         }
     }
 
+    Mp3 & soundMp3()
+    {
+        return mp3;
+    }
+    void soundFeeder( void ( *const feed )() )
+    {
+        feeder = feed;
+    }
     void soundFilm( Pipe * const p )
     {
         film = p;
@@ -692,6 +701,8 @@ namespace h3
     void soundFeed()
     {
         static bool busy; /* reading calls alive(), and that this */
+        if ( feeder )
+            return feeder();
         if ( busy || !pipe.ring )
             return;
         busy = true;

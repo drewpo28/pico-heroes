@@ -344,8 +344,11 @@ namespace h4
 
     bool World::holdsRelic( const uint16_t whose, const int relic ) const
     {
-        const uint16_t is = whose == NONE || whose & IN_BAND ? static_cast<uint16_t>( NONE ) : whose & IN_TOWN ? static_cast<uint16_t>( HERO | ( whose & ~IN_TOWN ) ) : whose;
-        return is != NONE && std::any_of( _gift, _gift + _gifts, [&]( const Pair & g ) { return g.a == is && g.b == relic; } );
+        if ( whose == NONE || whose & IN_BAND )
+            return false;
+        const uint16_t is = whose & IN_TOWN ? static_cast<uint16_t>( OF_TOWN | ( whose & ~IN_TOWN ) ) : whose;
+        const Stack * const s = whose & IN_TOWN ? _town[whose & ~IN_TOWN].stack : _army[whose].stack;
+        return std::any_of( _gift, _gift + _gifts, [&]( const Gift & g ) { return g.relic == relic && carries( is, s, g ); } );
     }
 
     bool World::conditionOf( uint32_t & at, const Cue & c )
@@ -771,11 +774,15 @@ namespace h4
                 const int number = u16(), what = relicNumbered( number, u16() );
                 if ( whose == NONE || whose & IN_BAND || what < 0 || !stacksOf( whose ) )
                     continue;
-                const uint16_t to = whose & IN_TOWN ? static_cast<uint16_t>( HERO | ( whose & ~IN_TOWN ) ) : whose;
+                const uint16_t to = whose & IN_TOWN ? static_cast<uint16_t>( OF_TOWN | ( whose & ~IN_TOWN ) ) : whose;
+                const Stack * const s = whose & IN_TOWN ? _town[whose & ~IN_TOWN].stack : _army[whose].stack;
                 if ( is == GIVE_ARTIFACT )
                     give( what, to );
-                else if ( Pair * const g = std::find_if( _gift, _gift + _gifts, [&]( const Pair & x ) { return x.a == to && x.b == what; } ); g < _gift + _gifts ) {
+                else if ( Gift * const g = std::find_if( _gift, _gift + _gifts, [&]( const Gift & x ) { return x.relic == what && carries( to, s, x ); } ); g < _gift + _gifts ) {
+                    const uint16_t had = g->of;
                     *g = _gift[--_gifts];
+                    if ( ( had & OF_ALL ) == OF_HERO )
+                        counts( had & OF_WHO );
                     char name[56];
                     nameOf( what, false, name, sizeof name );
                     pictureOf( what, name );

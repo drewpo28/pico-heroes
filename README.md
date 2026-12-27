@@ -7,7 +7,7 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
   several persons by turns at one board; towns, battles with spells and sieges, the sea, saved games, high scores.
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, towns
-  where one builds and hires, battles with spells and sieges, heroes who learn skills, against the computer's players, saved games. No sound yet. It needs 16 MB of flash.
+  where one builds and hires, battles with spells and sieges, heroes who learn skills, who wear artifacts, against the computer's players, saved games, sounds and music. It needs 16 MB of flash.
 - **Heroes I**, our own engine as well, plays its scenarios and campaigns: against the computer or several persons by turns at one board, with towns, battles, spells,
   sieges, ships, saved games and high scores. It needs 16 MB of flash too.
 
@@ -102,7 +102,8 @@ will do for the end of a game: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` (11 MB
 
 | | From the game's folder | To the card | |
 |---|---|---|---|
-| **needed** | `Data/*.h4r` but `music.h4r` and `movies.h4r` (806 MB) | `/heroes4/data/` | pictures, texts |
+| **needed** | `Data/*.h4r` but `music.h4r` and `movies.h4r` (806 MB) | `/heroes4/data/` | pictures, texts, sounds |
+| | `Data/music.h4r` (76 MB) | `/heroes4/data/` | the music |
 | **needed** | `Maps/*.h4c` | `/heroes4/maps/` | the maps |
 
 The first start unpacks the towns' pictures, which takes about a minute.
@@ -175,6 +176,8 @@ On the map `C`, or the button with the book, shows what the army's hero knows; a
 Visions, and Mire, which then wants an army near you (the right button takes it back). A click on another hero's ring in the panel opens that hero's book.
 The right button on an army, on the map or in the panel, tells what is known of it: a hero's Scouting or Visions tells more. A click on a town's guild shows what it teaches: heroes learn it when they come in, as far as their skills allow.
 Shrines teach one spell each. The arrows turn the pages.
+`A` opens the army's window: choose a hero, take an artifact with a click and put it where it is worn, or into the pack; the right button tells what it does. Potions are drunk and scrolls read there or in battle, from the spell book. When one of your armies
+goes to another one, both are shown, and troops and artifacts go from one to the other. Smithies, in towns and on the map, sell artifacts: click one, then `B` or the button with the coins buys it for the chosen hero.
 With enough experience a hero reaches a new level and is offered up to three skills: a click, the arrows or `1` to `3` choose one, the tick or Enter takes it, the right button tells what a skill does. What it leads to, a new class or spells, is told.
 Schools, universities, altars and huts teach skills, a town's seminary or university too (click the building): choose the hero and the skill, `B` or the button with the cap buys the lesson, the right button tells what the skill does.
 Before a battle with a much weaker army a hero with Charm or Diplomacy may win some of it over: the window tells who would come and for how much.

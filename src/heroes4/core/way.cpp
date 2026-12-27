@@ -575,7 +575,7 @@ namespace h4
                 }
                 if ( d & 1 )
                     cost += cost / 2;
-                if ( afloat != water )
+                if ( afloat != water && !hat )
                     cost = std::max<uint32_t>( a.left, 1 );
                 const bool ends = in && !( who == SHIP && !water );
                 if ( _node[k].flags & KNOWN && _node[k].cost <= a.cost + cost && ( ends || !( _node[k].flags & ENTERS ) ) )

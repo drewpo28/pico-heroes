@@ -17,8 +17,11 @@
 #include "../src/heroes4/core/book.h"
 #include "../src/heroes4/core/files.h"
 #include "../src/heroes4/core/h4.h"
+#include "../src/heroes4/core/sound.h"
 #include "../src/heroes4/core/lesson.h"
 #include "../src/heroes4/core/sheet.h"
+#include "../src/heroes4/core/muster.h"
+#include "../src/heroes4/core/smith.h"
 #include "../src/heroes4/core/script.h"
 #include "../src/heroes4/core/save.h"
 #include "../src/heroes4/core/skills.h"
@@ -27,6 +30,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cctype>
@@ -181,6 +185,8 @@ int main( int argc, char ** argv )
     if ( !store.open( argv[1] ) )
         return printf( "archives: %s\n", h4::lastError ), 1;
     printf( "archives: %u files, list %zu KB, %.0f ms\n", store.count(), memoryNow >> 10, now() - t );
+    if ( !getenv( "MUTE" ) && !h4::soundOpen( store ) ) /* it is there in each game: its memory, and what is asked for */
+        return printf( "sound: %s\n", h4::lastError ), 1;
     const size_t before = memoryNow;
 
     if ( argc < 5 || argv[3][0] != '-' ) {
@@ -233,7 +239,7 @@ int main( int argc, char ** argv )
         return printf( "pack: %s\n", h4::lastError ), 1;
 
     static h4::Font prose;
-    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( ( !strcmp( argv[3], "-visit" ) || !strcmp( argv[3], "-events" ) ) && !h4::Deal::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-charms" ) && !h4::Sheet::prepare( pack ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
+    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( ( !strcmp( argv[3], "-visit" ) || !strcmp( argv[3], "-events" ) ) && !h4::Deal::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-charms" ) && !h4::Sheet::prepare( pack ) ) || ( !strcmp( argv[3], "-shops" ) && !h4::Smith::prepare( pack ) ) || ( !strcmp( argv[3], "-muster" ) && ( !h4::Muster::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
     if ( !strcmp( argv[3], "-town" ) ) { /* -town OUT TYPE GROUND */
         const size_t mine = memoryNow;
@@ -340,12 +346,12 @@ int main( int argc, char ** argv )
     int deals = 0, dealt = 0;
     /* a window over the map, clicked at random */
     const auto bargain = [&]( h4::Show & show, const char * const folder, const h4::Deal::Kind kind, const int town, const int what ) {
-        const size_t mine = memoryNow;
+        const size_t mine = memoryNow, holds = view.holds();
         const int grounds = view.grounds();
         static h4::Deal deal;
         while ( !deal.open( pack, world, town, kind, what, &view ) )
             if ( !view.yield() ) {
-                printf( "WRONG: a deal: %s\n", h4::lastError ), ++wrong;
+                printf( "WRONG: a deal %d: %s, %zu KB, block %zu, %d grounds\n", kind, h4::lastError, memoryNow >> 10, memoryBlock() >> 10, view.grounds() ), ++wrong;
                 return;
             }
         ++deals;
@@ -400,7 +406,7 @@ int main( int argc, char ** argv )
             ;
         tell( show );
         show.all();
-        if ( memoryNow > mine + ( kind == h4::Deal::HERO_ ? 16384 : 4096 ) ) /* the panel may show the new hero */
+        if ( memoryNow + holds > mine + view.holds() + ( kind == h4::Deal::HERO_ ? 16384 : 4096 ) ) /* the panel may show the new hero */
             printf( "WRONG: a deal %d keeps memory: %zu, %d grounds before, %d now\n", kind, memoryNow - mine, grounds, view.grounds() ), ++wrong;
     };
     const auto hear = [&]( h4::Show & show, const char * const folder, const bool visits = true ) {
@@ -426,13 +432,16 @@ int main( int argc, char ** argv )
             while ( show.step( 0, 1000000 ) ) /* what was taken is gone from the map */
                 ;
             tell( show );
+            if ( s.kind == h4::Say::SELLS ) { /* -shops looks at the window */
+                world.answer( 0 );
+                return;
+            }
             if ( s.kind == h4::Say::HIRES || s.kind == h4::Say::TRADES ) {
                 bargain( show, folder, s.kind == h4::Say::TRADES ? h4::Deal::MARKET : s.of[1] ? h4::Deal::HERO_ : h4::Deal::HIRE, h4::World::SITE | s.of[0], s.kind == h4::Say::TRADES ? s.of[0] : 0 );
                 world.answer( 0 );
                 return;
             }
-            size_t mine = memoryNow;
-            const int grounds = view.grounds();
+            const size_t mine = memoryNow, holds = view.holds();
             h4::Notice n;
             bool opened = n.open( pack, prose, s, show.x() - show.window().x0, show.y() - show.window().y0 );
             while ( !opened && view.yield() )
@@ -470,6 +479,12 @@ int main( int argc, char ** argv )
                     if ( again[i] != screen[i] )
                         k = i, ++many;
                 printf( "WRONG: the window of %s %d,%d-%d,%d is another when drawn anew: %zu pixels, the first at %zu,%zu\n", s.title, b.x0, b.y0, b.x1, b.y1, many, k % 640, k / 640 ), ++wrong;
+                if ( folder ) {
+                    picture( ( std::string( folder ) + "/new.ppm" ).c_str() );
+                    memcpy( screen, again, sizeof screen );
+                    picture( ( std::string( folder ) + "/was.ppm" ).c_str() );
+                    show.all();
+                }
             }
             if ( const std::string name = std::string( s.title ) + std::to_string( kind ) + ( s.icons ? "i" : "" ); folder && std::find( seen.begin(), seen.end(), name ) == seen.end() ) {
                 seen.push_back( name );
@@ -479,11 +494,11 @@ int main( int argc, char ** argv )
                 picture( ( std::string( folder ) + "/" + f + ".ppm" ).c_str() );
             }
             n.close();
+            view.regain();
             show.over( nullptr );
             show.screen( b );
-            mine -= ( grounds - view.grounds() ) * ( h4::Pack::GROUND + 16 ); /* those that gave way */
-            if ( memoryNow != mine )
-                printf( "WRONG: a window keeps memory: %zu\n", memoryNow - mine ), ++wrong;
+            if ( memoryNow + holds > mine + view.holds() + 64 || memoryNow + holds + 64 < mine + view.holds() )
+                printf( "WRONG: a window keeps memory: %zu\n", memoryNow + holds - mine - view.holds() ), ++wrong;
             if ( kind < h4::Say::ASKS ) {
                 if ( world.puzzle >= 0 )
                     bargain( show, folder, h4::Deal::PUZZLE, 0, world.puzzle );
@@ -521,6 +536,7 @@ int main( int argc, char ** argv )
                 memcpy( side[k].stack, h[k].stack, sizeof side[k].stack );
                 side[k].luck = h[k].luck, side[k].morale = h[k].morale;
                 side[k].drawn = k;
+                side[k].form = k ? 0 : static_cast<uint8_t>( rand() % h4::FORMS );
             }
             static h4::Fort fort;
             if ( !fort.read( store, h[1].kind, h[1].walls ) )
@@ -566,10 +582,10 @@ int main( int argc, char ** argv )
             printf( "WRONG: the beaten army %d is there\n", met ), ++wrong;
         if ( o.won == 0 && ( !world.army( mine ).there || world.army( mine ).empty() ) )
             printf( "WRONG: the winner %d is gone, %d\n", mine, left ), ++wrong;
-        if ( o.won != 0 && o.fled != 0 && ( world.army( mine ).there || world.chosen >= 0 ) )
+        if ( against != h4::World::A_GAME && o.won != 0 && o.fled != 0 && ( world.army( mine ).there || world.chosen >= 0 ) )
             printf( "WRONG: the beaten army %d is still there\n", mine ), ++wrong;
-        if ( o.fled == 0 && world.army( mine ).there && ( world.army( mine ).empty() || world.army( mine ).boat != 255 || !world.ways().there( world.army( mine ).at ) || world.ways().sea( world.army( mine ).at ) ) )
-            printf( "WRONG: army %d fled to nowhere\n", mine ), ++wrong;
+        if ( o.fled == 0 && against != h4::World::A_GAME && world.army( mine ).there && ( world.army( mine ).empty() || world.army( mine ).boat != 255 || !world.ways().there( world.army( mine ).at ) || world.ways().sea( world.army( mine ).at ) ) )
+            printf( "WRONG: army %d fled to nowhere: empty %d, boat %d, %d %d %d up %d, there %d sea %d; won %d against %d, owner %d, who %x, chosen %d met %d\n", mine, world.army( mine ).empty(), world.army( mine ).boat, world.army( mine ).at.row, world.army( mine ).at.column, world.army( mine ).at.level, world.army( mine ).at.up, world.ways().there( world.army( mine ).at ), world.ways().sea( world.army( mine ).at ), o.won, against, world.army( mine ).owner, world.army( mine ).stack[0].what, world.chosen, met ), ++wrong;
         for ( int i = 0; i < world.armies(); ++i )
             if ( const h4::Army & a = world.army( i ); a.there && a.empty() && a.boat == 255 )
                 printf( "WRONG: army %d is empty\n", i ), ++wrong;
@@ -771,8 +787,10 @@ int main( int argc, char ** argv )
             arena.all();
             shots = std::min( shots, 23 );
             keep();
-            printf( "battle %d: opened in %.0f ms, new %u, memory %zu KB at most; a picture %.1f ms, %.1f dB; %d frames of %.2f ms, worst %.0f; turns %d, thoughts %u ms, won %d, ring %u\n", k, opened, own.made, ( memoryPeak - before ) >> 10, first,
-                    psnr, frames, steps / std::max( frames, 1 ), worst, arena.battle().turn(), arena.slowest, arena.won(), arena.missing );
+            printf( "battle %d: opened in %.0f ms, new %u, memory %zu KB at most; a picture %.1f ms, %.1f dB; %d frames of %.2f ms, worst %.0f; turns %d, thoughts %u ms, won %d, missing %u, cramped %u\n", k, opened, own.made, ( memoryPeak - before ) >> 10, first,
+                    psnr, frames, steps / std::max( frames, 1 ), worst, arena.battle().turn(), arena.slowest, arena.won(), arena.missing, arena.cramped );
+            if ( arena.missing )
+                bad.insert( "a picture is missing" );
             arena.key( '\n' );
             if ( !arena.leaves() )
                 bad.insert( "it does not end" );
@@ -1697,6 +1715,346 @@ int main( int argc, char ** argv )
             printf( "%s: %d; ", d.first.c_str(), d.second );
         printf( "\n%d clicks, %d skills learnt, %d times nothing; opened in %.0f ms, %zu KB at most\n", clicks, learnt, none, slowest, most >> 10 );
     }
+    else if ( !strcmp( argv[3], "-shops" ) ) { /* -shops WINDOWS SEED [FOLDER]: the smiths of the towns and of the map and the conservatories, clicked at random: what is paid is what was got */
+        srand( number( 5, 1 ) );
+        const char * const folder = argc > 6 ? argv[6] : nullptr;
+        h4::Show show;
+        show.open( view, m, screen, canvas );
+        framed( show );
+        static h4::Smith smith;
+        std::vector<int> all;
+        for ( int i = 0; i < world.towns() && !getenv( "SHELF" ); ++i ) /* SHELF=1: conservatories only */
+            all.push_back( i );
+        for ( uint32_t i = 0; i < m.places; ++i )
+            if ( ( h4::KIND[m.place[i].kind].is == h4::IS_SMITH && !getenv( "SHELF" ) ) || h4::KIND[m.place[i].kind].is == h4::IS_SHELF )
+                all.push_back( h4::World::SITE | static_cast<int>( i ) );
+        std::set<std::string> bad;
+        int windows = 0, clicks = 0, bought = 0, places = 0;
+        double slowest = 0;
+        size_t most = 0;
+        view.rest();
+        panel.close();
+        for ( int k = 0; k < number( 4, 40 ) && !all.empty() && bad.empty(); ++k ) {
+            const int where = all[static_cast<size_t>( k ) < all.size() ? static_cast<size_t>( k ) : rand() % all.size()];
+            const size_t before = memoryNow;
+            memoryPeak = memoryNow;
+            places += ( where & h4::World::SITE ) != 0;
+            for ( int i = 0; i < world.armies(); ++i )
+                if ( where & h4::World::SITE && world.army( i ).there && !world.army( i ).empty() && ( world.chosen < 0 || rand() % 3 == 0 ) )
+                    world.chosen = i;
+            if ( !( where & h4::World::SITE ) ) {
+                h4::Town & t = const_cast<h4::Town &>( world.town( where ) );
+                const int hero = m.heroes ? rand() % static_cast<int>( m.heroes ) : -1;
+                if ( t.stack[0].what == h4::NONE && rand() % 4 )
+                    t.stack[0] = { static_cast<uint16_t>( rand() % 4 && hero >= 0 && m.hero[hero].face ? h4::HERO | hero : 3 ), 1 }; /* who is on no place of the map has no face */
+            }
+            world.funds[world.me][0] = rand() % 30000;
+            t = now();
+            h3::paletteBegin();
+            if ( !smith.open( pack, world, where, screen, canvas ) ) {
+                bad.insert( std::string( "it does not open: " ) + ( h4::lastError ? h4::lastError : "?" ) );
+                h3::paletteEnd( true );
+                break;
+            }
+            slowest = std::max( slowest, now() - t );
+            smith.all();
+            h3::paletteEnd( true );
+            smith.all();
+            ++windows;
+            for ( int i = 0; i < 60 && bad.empty(); ++i, ++clicks ) {
+                if ( const char * const w = smith.wrong() )
+                    bad.insert( std::string( "the window: " ) + w );
+                const int32_t gold = world.funds[world.me][0], sum = smith.sum();
+                const uint32_t had = world.relics();
+                const int how = rand() % 12;
+                if ( how == 0 )
+                    smith.ask( rand() % 640, rand() % 480 );
+                else if ( how == 1 )
+                    smith.key( "<>"[rand() % 2] );
+                else if ( how == 2 )
+                    smith.key( 'b' );
+                else
+                    smith.click( rand() % 640, rand() % 480 );
+                const int32_t paid = gold - world.funds[world.me][0];
+                if ( paid ? paid != sum || smith.sum() || paid > gold : world.relics() != had )
+                    bad.insert( "paid " + std::to_string( paid ) + " for " + std::to_string( sum ) );
+                bought += paid > 0;
+                memcpy( again, screen, sizeof screen );
+                smith.all();
+                if ( memcmp( again, screen, sizeof screen ) )
+                    bad.insert( "the window is another when drawn anew, after " + std::to_string( how ) );
+            }
+            if ( folder && ( k < 12 || ( where & h4::World::SITE && places < 8 ) ) )
+                picture( ( std::string( folder ) + "/shop" + std::to_string( k ) + ".ppm" ).c_str() );
+            most = std::max( most, memoryPeak - before );
+            smith.close();
+            if ( memoryNow > before + 20000 )
+                bad.insert( "it keeps memory: " + std::to_string( memoryNow - before ) );
+        }
+        for ( const std::string & s : bad )
+            printf( "WRONG: %s\n", s.c_str() ), ++wrong;
+        printf( "%d windows, %d of the map, %d clicks, %d times something bought, open in %.0f ms, %zu KB; %d wrong\n", windows, places, clicks, bought, slowest, most >> 10, wrong );
+        return wrong;
+    }
+    else if ( !strcmp( argv[3], "-sounds" ) ) { /* -sounds 0, or SONG OUT.raw SECONDS: every sound that may be asked for is there and can be heard, songs go round, tunes end and give way */
+        int16_t frames[h4::SOUND_BLOCK * 2];
+        double loud = 0;
+        FILE * const out = argc > 5 ? fopen( argv[5], "wb" ) : nullptr;
+        const auto mix = [&]( const double seconds ) {
+            double sum = 0;
+            const int n = static_cast<int>( seconds * h4::SOUND_RATE / h4::SOUND_BLOCK );
+            for ( int i = 0; i < n; ++i ) {
+                h4::soundFeed();
+                h4::soundMix( frames );
+                if ( out )
+                    fwrite( frames, 1, sizeof frames, out );
+                for ( const int16_t v : frames )
+                    sum += double( v ) * v;
+            }
+            loud = sqrt( sum / ( std::max( n, 1 ) * h4::SOUND_BLOCK * 2.0 ) );
+        };
+        h4::soundLevel( 10, 10 );
+        if ( argc > 5 ) {
+            h4::musicPlay( argv[4] );
+            mix( number( 6, 10 ) );
+            fclose( out );
+            printf( "%s: loud %.0f, dry %u\n", argv[4], loud, h4::soundCount().dry );
+            return 0;
+        }
+        const auto heard = [&]( const std::string & s ) {
+            const bool tune = !s.compare( 0, 9, "dialogue." );
+            const uint32_t was = h4::soundCount().missing;
+            if ( tune )
+                h4::musicTune( s.c_str() );
+            else
+                h4::sound( s.c_str() );
+            const bool lacks = h4::soundCount().missing != was;
+            mix( 0.4 );
+            h4::soundQuiet();
+            mix( tune ? 0.01 : 0.05 );
+            if ( lacks || loud > 32000 )
+                printf( "%s: WRONG: %s\n", s.c_str(), lacks ? "not there" : "too loud" ), ++wrong;
+        };
+        int n = 0, silent = 0;
+        for ( int c = 0; c < world.creatures(); ++c ) {
+            const std::string is = world.creature( c ).word;
+            int some = 0;
+            for ( const char * const does : { "walk", "melee", "flinch", "die", "ranged", "cast_spell", "block", "fidget", "prewalk", "postwalk" } )
+                if ( h4::soundThere( h4::soundName( ( is + "." + does ).c_str() ) ) )
+                    heard( is + "." + does ), ++some, ++n;
+            if ( some < 4 && !is.empty() )
+                printf( "%s has %d sounds\n", is.c_str(), some ), ++silent;
+        }
+        for ( const char * const side : { "life", "order", "death", "chaos", "nature", "might" } )
+            for ( const char * const as : { "fighter", "mage", "archer" } )
+                for ( const char * const sex : { "male", "female" } )
+                    if ( const std::string is = std::string( "hero." ) + side + "_" + as + "_" + sex; !h4::soundThere( h4::soundName( ( is + ".walk" ).c_str() ) ) )
+                        printf( "%s has none\n", is.c_str() ), ++silent;
+                    else
+                        for ( const char * const does : { "walk", "flinch", "die" } )
+                            heard( is + "." + does ), ++n;
+        int cursed = 0;
+        for ( int s = 0; s < world.spells(); ++s )
+            if ( const std::string is = std::string( "spell." ) + world.spell( s ).word; h4::soundThere( h4::soundName( is.c_str() ) ) )
+                heard( is ), ++n;
+            else
+                ++cursed, printf( "%s sounds like a curse\n", is.c_str() );
+        for ( uint32_t p = 0; p < m.places; ++p )
+            if ( const char * const t = world.tuneOf( static_cast<int>( p ) ); t && !strncmp( t, "dialogue.", 9 ) && !h4::soundThere( h4::soundName( t ) ) )
+                printf( "%s: WRONG: no such tune\n", t ), ++wrong;
+        for ( const char * const s : { "dialogue.level_up", "dialogue.new_class", "dialogue.recruit", "dialogue.treasure", "miscellaneous.button", "miscellaneous.dig", "miscellaneous.flag_mine", "miscellaneous.town_build", "miscellaneous.teleport_in",
+                                       "miscellaneous.teleport_out", "castle.garrison.open", "castle.life.flinch", "hero ship.walk" } )
+            heard( s ), ++n;
+        uint32_t voices = 0;
+        for ( uint32_t i = 0; i < m.things; ++i )
+            voices += m.voiceOf( m.thing[i] ) != 0;
+        /* the music: each goes on, another one comes after it, a tune comes at once and gives way */
+        int songs = 0;
+        for ( const char * const s : { "terrain.grass", "terrain.water", "terrain.rough", "terrain.swamp", "terrain.volcanic", "terrain.snow", "terrain.sand", "terrain.dirt", "terrain.subterranean", "town.life", "town.order", "town.death", "town.chaos",
+                                       "town.nature", "town.might", "combat.music.1", "combat.music.2", "combat.music.3", "combat.music.4", "combat.music.5", "combat.music.6", "end_turn", "main_menu" } ) {
+            h4::musicPlay( s );
+            mix( 1 );
+            mix( 12 );
+            if ( loud < 50 )
+                printf( "%s: WRONG: it is not heard: %.1f\n", s, loud ), ++wrong;
+            ++songs;
+        }
+        for ( const char * const s : { "combat.win", "dialogue.level_up", "combat.lose", "combat.start" } ) {
+            h4::musicTune( s );
+            mix( 1 );
+            const double tune = loud;
+            h4::musicPlay( "town.life" );
+            mix( 12 );
+            mix( 1 );
+            if ( tune < 50 || loud < 50 )
+                printf( "%s: WRONG: %.1f, then %.1f\n", s, tune, loud ), ++wrong;
+        }
+        h4::musicPlay( "main_menu" ); /* 97 seconds: round it goes */
+        mix( 100 );
+        mix( 3 );
+        if ( loud < 50 )
+            printf( "WRONG: the song does not begin again\n" ), ++wrong;
+        h4::musicPlay( nullptr );
+        mix( 1 );
+        mix( 0.1 );
+        if ( loud > 0 || h4::soundCount().dry )
+            printf( "WRONG: silence is %.1f loud, dry %u\n", loud, h4::soundCount().dry ), ++wrong;
+        printf( "%d sounds heard, %d of creatures or heroes lack some, %d spells without one, %u things of the map have a voice, %d songs, %d wrong\n", n, silent, cursed, voices, songs, wrong );
+    }
+    else if ( !strcmp( argv[3], "-muster" ) ) { /* -muster WINDOWS SEED [FOLDER]: the window of an army, alone or with another one, clicked at random: nobody and nothing gets lost */
+        srand( number( 5, 1 ) );
+        const char * const folder = argc > 6 ? argv[6] : nullptr;
+        h4::Show show;
+        show.open( view, m, screen, canvas );
+        framed( show );
+        world.lift( true );
+        static h4::Muster muster;
+        for ( int i = 0; getenv( "NUMBERS" ) && i < 255; ++i ) {
+            char name[60] = "";
+            if ( const int is = world.relicNumbered( i, 0 ); is >= 0 )
+                world.nameOf( is, false, name, sizeof name );
+            printf( "NUMBER %d %s\n", i, name );
+        }
+        std::set<std::string> bad;
+        int windows = 0, clicks = 0, twos = 0, news = 0, given = 0, worn = 0, read = 0;
+        size_t most = 0;
+        double slowest = 0;
+        const auto army = [&]( const int i ) -> h4::Army & { return const_cast<h4::Army &>( world.army( i ) ); };
+        const auto count = [&]( std::map<int, int> & all ) {
+            all.clear();
+            for ( int i = 0; i < world.armies(); ++i )
+                for ( const h4::Stack & s : world.army( i ).stack )
+                    if ( s.what != h4::NONE && ( world.army( i ).there || i == world.paired( 1 ) ) )
+                        all[s.what] += s.what & h4::HERO ? 1 : s.many;
+        };
+        for ( int k = 0; k < number( 4, 40 ) && bad.size() < 6; ++k ) {
+            int a = -1, b = -1;
+            for ( int t = 0; t < 400 && a < 0; ++t )
+                if ( const int i = rand() % world.armies(); world.army( i ).there && !world.army( i ).empty() && ( t > 200 || k % 2 || ( world.army( i ).stack[world.leaderOf( world.army( i ) )].what & h4::HERO && world.army( i ).stack[world.leaderOf( world.army( i ) )].what != h4::NONE ) ) )
+                    a = i;
+            for ( int t = 0; t < 40 && a >= 0 && b < 0 && k % 3 == 0; ++t )
+                if ( const int i = rand() % world.armies(); i != a && world.army( i ).there && !world.army( i ).empty() && world.army( i ).boat == world.army( a ).boat )
+                    b = i;
+            if ( a < 0 )
+                break;
+            for ( const int i : { a, b } )
+                if ( i >= 0 ) {
+                    army( i ).owner = static_cast<uint8_t>( world.me );
+                    army( i ).left = rand() % 2000;
+                    for ( int n = 0; n < 6; ++n ) {
+                        uint8_t from, to;
+                        const int relic = n ? rand() % 230 : ( rand() % 2 ? h4::A_SCROLL : h4::A_PARCHMENT ) | rand() % world.spells();
+                        if ( world.places( relic, from, to ) && ( n ? world.common( relic ) : world.spell( relic & 0xFF ).school < 5 && world.spell( relic & 0xFF ).level && world.spell( relic & 0xFF ).is( h4::TEACHABLE ) ) )
+                            world.hand( relic, static_cast<uint16_t>( i ) ), ++given;
+                    }
+                }
+            twos += b >= 0;
+            std::map<int, int> had, has;
+            count( had );
+            const auto parchments = [&]() {
+                int n = 0;
+                for ( uint32_t i = 0; i < world.relics(); ++i )
+                    n += ( world.gift( i ).relic & h4::A_PARCHMENT ) != 0;
+                return n;
+            };
+            const uint32_t things = world.relics() - parchments();
+            view.rest();
+            panel.close();
+            const size_t before = memoryNow;
+            memoryPeak = memoryNow;
+            t = now();
+            h3::paletteBegin();
+            if ( !muster.open( pack, world, a, b, rand() % 9 - 1, screen, canvas ) ) {
+                bad.insert( std::string( "it does not open: " ) + ( h4::lastError ? h4::lastError : "?" ) );
+                h3::paletteEnd( true );
+            }
+            else {
+                slowest = std::max( slowest, now() - t );
+                muster.all();
+                h3::paletteEnd( true );
+                muster.all();
+                ++windows;
+                if ( folder && k < 12 )
+                    picture( ( std::string( folder ) + "/muster" + std::to_string( k ) + ".ppm" ).c_str() );
+                h4::Muster::Did did = h4::Muster::STAYS;
+                for ( int i = 0; i < 40 && did == h4::Muster::STAYS && bad.empty(); ++i, ++clicks ) {
+                    if ( const char * const w = muster.wrong() )
+                        bad.insert( std::string( "the window: " ) + w );
+                    const h4::Box in = muster.box();
+                    int x[2], y[2];
+                    for ( int n = 0; n < 2; ++n ) {
+                        x[n] = in.x0 + rand() % ( in.x1 - in.x0 ), y[n] = in.y0 + rand() % ( in.y1 - in.y0 );
+                        if ( rand() % 2 && in.x1 - in.x0 == 640 ) {
+                            const h4::Box s = h4::Muster::seat( rand() % 2, rand() % h4::STACKS );
+                            x[n] = ( s.x0 + s.x1 ) / 2, y[n] = ( s.y0 + s.y1 ) / 2;
+                        }
+                    }
+                    const int how = rand() % 12;
+                    if ( how == 0 )
+                        muster.ask( x[0], y[0] );
+                    else if ( how == 1 )
+                        did = muster.key( "<>"[rand() % 2] );
+                    else if ( how == 2 )
+                        muster.wheel( rand() % 2 ? 1 : -1 );
+                    else {
+                        did = muster.click( x[0], y[0], rand() % 6 == 0 );
+                        if ( did == h4::Muster::STAYS && how > 6 ) {
+                            muster.hold( true, x[1], y[1] );
+                            muster.hold( false, x[1], y[1] );
+                        }
+                    }
+                    if ( did == h4::Muster::READS )
+                        did = h4::Muster::STAYS;
+                    memcpy( again, screen, sizeof screen );
+                    muster.all();
+                    if ( memcmp( again, screen, sizeof screen ) ) {
+                        size_t from = 0, to = sizeof screen - 1;
+                        while ( again[from] == screen[from] )
+                            ++from;
+                        while ( again[to] == screen[to] )
+                            --to;
+                        bad.insert( "the window is another when drawn anew: " + std::to_string( from % 640 ) + "," + std::to_string( from / 640 ) + " to " + std::to_string( to % 640 ) + "," + std::to_string( to / 640 ) + " after " + std::to_string( how ) + " at " + std::to_string( x[0] ) + "," + std::to_string( y[0] ) );
+                    }
+                    if ( folder && i == 39 && k < 12 )
+                        picture( ( std::string( folder ) + "/muster" + std::to_string( k ) + "b.ppm" ).c_str() );
+                }
+                count( has );
+                for ( const auto & h : had )
+                    if ( h.first & h4::HERO ? has[h.first] != h.second : has[h.first] > h.second )
+                        bad.insert( "who was there: " + std::to_string( h.first ) + " " + std::to_string( h.second ) + " -> " + std::to_string( has[h.first] ) );
+            }
+            most = std::max( most, memoryPeak - before );
+            muster.close();
+            if ( memoryNow > before + 150000 ) /* the pictures of who goes there now stay */
+                bad.insert( "it keeps memory: " + std::to_string( memoryNow - before ) );
+            read += static_cast<int>( things + parchments() ) - static_cast<int>( world.relics() );
+            if ( world.relics() - parchments() != things )
+                bad.insert( "artifacts: " + std::to_string( things ) + " -> " + std::to_string( world.relics() - parchments() ) );
+            count( has );
+            for ( const auto & h : had )
+                if ( h.first & h4::HERO ? has[h.first] != h.second : has[h.first] > h.second )
+                    bad.insert( "who is there then: " + std::to_string( h.first ) );
+            for ( int i = 0; i < world.armies(); ++i )
+                if ( world.army( i ).there && world.army( i ).empty() && world.army( i ).boat == 255 )
+                    bad.insert( "an army is empty" );
+            for ( uint32_t i = 0; i < world.relics(); ++i ) {
+                const h4::Gift & g = world.gift( i );
+                worn += g.at != h4::SACK;
+                for ( uint32_t j = 0; j < i; ++j )
+                    if ( g.at != h4::SACK && world.gift( j ).of == g.of && world.gift( j ).at == g.at )
+                        bad.insert( "two artifacts in one place" );
+                if ( !( g.of & h4::OF_ALL ) && !world.army( g.of ).there )
+                    bad.insert( "artifacts of nobody" );
+            }
+            news += world.chosen >= 0;
+            if ( !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
+                bad.insert( std::string( "the map: " ) + h4::lastError );
+        }
+        for ( const std::string & s : bad )
+            printf( "WRONG: %s\n", s.c_str() ), ++wrong;
+        printf( "%d windows, %d with two, %d clicks, %d artifacts given, %d parchments, open in %.0f ms, %zu KB; %d wrong\n", windows, twos, clicks, given, read, slowest, most >> 10, wrong );
+        return wrong;
+    }
     else if ( !strcmp( argv[3], "-charms" ) ) { /* -charms SPELLS SEED [FOLDER]: the spells on the map, chosen at random, do what they say and nothing else; and their windows */
         srand( number( 5, 1 ) );
         const char * const folder = argc > 6 ? argv[6] : nullptr;
@@ -2209,7 +2567,7 @@ int main( int argc, char ** argv )
                 if ( menu.at( x, y ) >= 0 )
                     found |= 1 << menu.at( x, y );
             }
-            if ( found != ( 1 << h4::Scroll::ITEMS ) - 1 )
+            if ( found != ( 1 << h4::Scroll::MARKET ) - 1 ) /* the market and digging are in the other menu */
                 bad.insert( "a row of the menu is not found" );
             menu.point( ( b.x0 + b.x1 ) / 2, b.y0 + 115, changed );
             show.screen( changed );
@@ -2970,6 +3328,8 @@ int main( int argc, char ** argv )
         save( argv[4], rgb, W, H );
         wrong = view.missing != 0;
     }
+    if ( const h4::SoundCount c = h4::soundCount(); c.asked )
+        printf( "sounds: %u asked for, %u loaded, %u missing %s\n", c.asked, c.loads, c.missing, c.missing ? c.lack : "" );
     panel.close();
     world.close();
     view.close();

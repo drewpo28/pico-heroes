@@ -68,12 +68,14 @@ namespace h4
             bigFree( h );
             h3::alive();
         };
-        for ( const char * const g : { FRAME, RINGS, SLOTS_, TOWNS_, DAY, BAR, END, SYSTEM, GAME_, SPELL, UNDER, OVER, CREATURES } )
+        for ( const char * const g : { FRAME, RINGS, SLOTS_, TOWNS_, DAY, BAR, END, SYSTEM, GAME_, SPELL, UNDER, OVER, CREATURES, "layers.icons.creatures.52", "layers.icons.creatures.82" } )
             group( g );
         for ( const char * const s : SCHOOL ) {
             char name[48];
-            snprintf( name, sizeof name, "layers.icons.hero.%s.52", s );
-            group( name );
+            for ( const int size : { 52, 82 } ) { /* the large ones for other windows: with a map there may be no memory to unpack them */
+                snprintf( name, sizeof name, "layers.icons.hero.%s.%d", s, size );
+                group( name );
+            }
             snprintf( name, sizeof name, "layers.town.%s.adventure", s );
             group( name );
         }

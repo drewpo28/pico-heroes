@@ -20,7 +20,7 @@ namespace h4
         const char * const ICON[] = { "layers.icons.materials.64", "layers.icons.stats.82", "layers.icons.morale.82", "layers.icons.artifacts.item", "layers.icons.artifacts.armor", "layers.icons.artifacts.weapon", "layers.icons.creatures.82",
                                       "layers.icons.spells.life.52", "layers.icons.spells.order.52", "layers.icons.spells.death.52", "layers.icons.spells.chaos.52", "layers.icons.spells.nature.52",
                                       "layers.icons.skills.tactics.82", "layers.icons.skills.combat.82", "layers.icons.skills.scouting.82", "layers.icons.skills.nobility.82", "layers.icons.skills.life.82", "layers.icons.skills.order.82",
-                                      "layers.icons.skills.death.82", "layers.icons.skills.chaos.82", "layers.icons.skills.nature.82" };
+                                      "layers.icons.skills.death.82", "layers.icons.skills.chaos.82", "layers.icons.skills.nature.82", "layers.icons.artifacts.special" };
         static_assert( sizeof ICON / sizeof *ICON == Say::SETS );
         /* a frame's parts: the corners come last, over the sides */
         enum { FILL, TOP, LEFT, RIGHT, BOTTOM, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT };
@@ -84,7 +84,7 @@ namespace h4
             Head * const h = p.group( g, NUM, DEN );
             for ( int i = 0; h && i < h->refs; ++i ) {
                 const Ref & r = h->ref()[i];
-                uint8_t * const data = r.bytes ? static_cast<uint8_t *>( bigAlloc( r.bytes + 4 ) ) : nullptr;
+                uint8_t * const data = r.bytes ? static_cast<uint8_t *>( h3::roomAlloc( r.bytes + 4 ) ) : nullptr;
                 if ( data && p.read( r.at, data, r.bytes ) ) {
                     memset( canvas, 0, c.w * c.h * sizeof *canvas );
                     skinDraw( c, c.box(), r, data, true, -r.x0, -r.y0 );
@@ -108,7 +108,7 @@ namespace h4
         to.ref = *r;
         if ( !r->bytes )
             return true;
-        to.data = static_cast<uint8_t *>( bigAlloc( r->bytes + 4 ) );
+        to.data = static_cast<uint8_t *>( h3::roomAlloc( r->bytes + 4 ) );
         if ( !to.data )
             lastError = "no memory for a picture of the game's panels";
         return to.data && const_cast<Pack &>( p ).read( r->at, to.data, r->bytes );
@@ -194,7 +194,7 @@ namespace h4
         _pack = &p;
         _font = &f;
         _say = &s;
-        _p = static_cast<Pictures *>( bigAlloc( sizeof( Pictures ) ) );
+        _p = static_cast<Pictures *>( h3::roomAlloc( sizeof( Pictures ) ) );
         bool ok = _p != nullptr;
         if ( !ok )
             lastError = "no memory for a window";
@@ -233,7 +233,7 @@ namespace h4
                         if ( const Ref * const r = s.icon[i].set == set ? find( h, s.icon[i].name ) : nullptr; r && r->bytes ) {
                             Part & to = _p->icon[i];
                             to.ref = *r;
-                            to.data = static_cast<uint8_t *>( bigAlloc( r->bytes + 4 ) );
+                            to.data = static_cast<uint8_t *>( h3::roomAlloc( r->bytes + 4 ) );
                             if ( !to.data || !p.read( r->at, to.data, r->bytes ) )
                                 return false;
                         }

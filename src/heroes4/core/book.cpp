@@ -79,10 +79,9 @@ namespace h4
         const int who = b ? b->acting() : -1;
         _points = b ? ( who >= 0 ? b->fighter( who ).points : 0 ) : w.deeds( hero ).points;
         for ( int i = 0; i < w.spells() && i < SPELL_ROOM; ++i ) {
-            const Spell & s = w.spell( i );
-            if ( b ? who < 0 || !( b->fighter( who ).book[i >> 3] >> ( i & 7 ) & 1 ) : !w.knows( hero, i ) )
+            if ( b ? who < 0 || !( b->fighter( who ).book[i >> 3] >> ( i & 7 ) & 1 ) : !w.knows( hero, i ) && !w.bottles( hero, i ) )
                 continue;
-            const int cost = b ? b->costOf( who, i ) : s.cost;
+            const int cost = b ? b->costOf( who, i ) : w.knows( hero, i ) ? w.asks( hero, i ) : 0;
             _r->entry[_all++] = { static_cast<uint8_t>( i ), static_cast<uint8_t>( std::clamp( cost, 0, 255 ) ), b ? b->canCast( i ) : w.castable( hero, i ) };
         }
         /* school by school, the lower levels first */

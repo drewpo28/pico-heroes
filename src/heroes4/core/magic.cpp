@@ -50,6 +50,10 @@ namespace h4
             { "illusionary ally", COPIES }, { "clone", COPIES }, { "sacrifice", SACRIFICES }, { "summon demon", SUMMONS },
             { "dispel", ENDS }, { "mass dispel", ENDS }, { "cancellation", ENDS, BLESSED }, { "mass cancellation", ENDS, BLESSED }, { "exorcism", ENDS, CURSED }, { "mass exorcism", ENDS, CURSED },
             { "steal enchantment", STEALS }, { "steal all enchantments", STEALS }, { "displacement", SHOVES, ILLS, 255, 8 }, { "teleport", TELEPORTS },
+            /* of potions; TONIC: turns is the bit */
+            { "acid", PUTS, RAYED }, { "despair", BURSTS, SAD, 255, 3 }, { "speed", PUTS, HASTED }, { "strength", PUTS, LUSTY }, { "quickness", PUTS, QUICK, 2 }, { "immortality", PUTS, GUARDED }, { "mana", FILLS_UP },
+            { "simple healing", HEALS }, { "holy water", HALLOWS }, { "health boost", TONIC, ILLS, HARDY }, { "freeze", TONIC, ILLS, ICY }, { "fire resistance", TONIC, ILLS, FIREPROOF }, { "poison attack", TONIC, ILLS, VENOMOUS },
+            { "magic resistance", TONIC, ILLS, WARDED }, { "smoke", TONIC, ILLS, SMOKED, 3 }, { "bind flyer", TONIC, ILLS, GROUNDED }, { "choking gas", TONIC, ILLS, CHOKED },
         };
 
         /* The maps count the spells by the letters of their names, which the game changed for some afterwards; those of the end came later. 187 is the last a map can have */
@@ -167,7 +171,7 @@ namespace h4
     }
     int World::mostPoints( const int hero ) const
     {
-        int is = 10 + _deeds[hero].more;
+        int is = 10 + _deeds[hero].more + boon( hero, B_WELL );
         for ( const int k : WELLS )
             is += 10 * _map->hero[hero].skill[k];
         return is;
@@ -180,13 +184,13 @@ namespace h4
     {
         const Hero & h = _map->hero[hero];
         const Spell & s = _spell[spell];
-        const int is = s.power( _deeds[hero].level, 100 + ( s.school < 5 ? 20 * h.skill[POWERS[s.school]] : 0 ) + ( s.is( DAMAGE ) ? 20 * h.skill[SORCERY] : 0 ) );
+        const int is = s.power( _deeds[hero].level, 100 + ( s.school < 5 ? 20 * h.skill[POWERS[s.school]] : 0 ) + ( s.is( DAMAGE ) ? 20 * h.skill[SORCERY] : 0 ) + mightOf( hero, spell ) );
         /* of a summoning it is the experience the creatures are worth */
         return s.is( SUMMONING ) && s.summons >= 0 ? std::max( 1, is / std::max<int>( _creature[s.summons].experience, 1 ) ) : is;
     }
     bool World::knows( const int hero, const int spell ) const
     {
-        return ( _deeds[hero].known[spell >> 3] >> ( spell & 7 ) & 1 ) && schoolLevel( hero, _spell[spell].school ) >= _spell[spell].level;
+        return ( ( learned( hero, spell ) || booked( hero, spell ) ) && schoolLevel( hero, _spell[spell].school ) >= _spell[spell].level ) || scrolled( hero, spell );
     }
     World::Told World::told( const int spell ) const
     {

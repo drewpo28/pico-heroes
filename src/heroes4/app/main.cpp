@@ -29,12 +29,16 @@
 #include "../../heroes3/app/input.h"
 #include "../../heroes3/board/receive.h"
 #include "../../heroes3/board/screen.h"
+#include "../../heroes3/board/speaker.h"
 #include "../../heroes3/two/two.h"
 #include "../core/arena.h"
 #include "../core/book.h"
 #include "../core/files.h"
 #include "../core/lesson.h"
+#include "../core/muster.h"
+#include "../core/smith.h"
 #include "../core/sheet.h"
+#include "../core/sound.h"
 #include "../core/skills.h"
 #include "../core/h4.h"
 #include "../core/save.h"
@@ -48,9 +52,10 @@
 #include "hardware/clocks.h"
 #include "pico/stdlib.h"
 
-/* for flash.cpp: core 1 reads neither the flash nor the PSRAM here, there is no sound yet */
-void h2displayHold( bool )
+/* for flash.cpp: core 1 reads the flash and the PSRAM for the sound */
+void h2displayHold( const bool on )
 {
+    speakerHold( on );
 }
 
 namespace
@@ -92,6 +97,8 @@ namespace
     h4::Choice choice H3_COLD; /* instead of the map or of a town */
     h4::Lesson lesson H3_COLD; /* the same: where skills are taught, and who would join */
     h4::Sway sway H3_COLD; /* what that is about */
+    h4::Muster muster H3_COLD; /* an army and who is in it */
+    h4::Smith smith H3_COLD; /* a shop: over a town or instead of the map */
     h4::Sheet sheet H3_COLD; /* the same: whom a spell heals, and what is known of an army */
     h4::Deal deal H3_COLD; /* over the map: hiring there, the market, the oracles' map */
     bool wasLifted H3_COLD;
@@ -104,6 +111,7 @@ namespace
     int cards;
     uint32_t newest; /* 0: the card was not looked through yet */
     bool isOver; /* its results are shown */
+    uint32_t fightSong; /* which of the six */
     uint32_t battleFrames, battleMs, battleWorst; /* what a picture of it takes */
     h4::Font font;
     uint64_t turnFrom H3_COLD; /* the others' turns: what they take, and where the picture was */
@@ -235,7 +243,13 @@ namespace
         show.screen( b );
     }
 
+    void press()
+    {
+        h4::sound( "miscellaneous.button" );
+    }
+
     void lessonShow( int where, bool joins );
+    void smithShow( int where );
     void dealShow( h4::Deal::Kind k, int town, int what );
 
     /* a window over the map; the largest maps leave little memory: the grounds give way */
@@ -256,10 +270,14 @@ namespace
         if ( s.kind != h4::Say::NOTHING && bare )
             tellPurse();
         panelTell();
+        if ( s.kind > h4::Say::RISES && s.tune )
+            h4::musicTune( s.tune );
         if ( s.kind == h4::Say::LEARNS )
             lessonShow( -1, false );
         else if ( s.kind == h4::Say::HIRES )
             dealShow( s.of[1] ? h4::Deal::HERO_ : h4::Deal::HIRE, h4::World::SITE | s.of[0], 0 );
+        else if ( s.kind == h4::Say::SELLS )
+            smithShow( h4::World::SITE | s.of[0] );
         else if ( s.kind == h4::Say::TRADES )
             dealShow( h4::Deal::MARKET, 0, s.of[0] );
         else if ( s.kind == h4::Say::NOTE )
@@ -341,6 +359,8 @@ namespace
     void dealDid( const h4::Deal::Answer what, const h4::Box & changed )
     {
         const h4::Deal::Kind k = deal.kind();
+        if ( what == h4::Deal::SHUT || what == h4::Deal::DEALT )
+            press();
         if ( what == h4::Deal::SHUT || ( what == h4::Deal::DEALT && k != h4::Deal::MARKET ) ) {
             show.deal( nullptr );
             deal.close();
@@ -403,11 +423,13 @@ namespace
     {
         if ( choice < 0 )
             return;
+        press();
         if ( ( asking == LEAVING && choice ) || world.ending != h4::World::GOES_ON )
             startPageStart();
         const bool asked = world.say->kind >= h4::Say::ASKS;
         const h4::Box b = notice.box();
         notice.close();
+        view.regain();
         show.over( nullptr );
         paintOver( b );
         if ( const Asking what = asking; what != NO || !asked ) {
@@ -618,6 +640,7 @@ namespace
     {
         if ( what == h4::Files::STAYS )
             return;
+        press();
         char name[h4::SaveCard::NAME];
         snprintf( name, sizeof name, "%s", files.name() );
         const bool saving = files.saves(), takes = what == h4::Files::TAKES;
@@ -641,6 +664,7 @@ namespace
     }
     void menuDid( const h4::Scroll::Item what )
     {
+        press();
         menuClose();
         if ( what == h4::Scroll::MARKET )
             dealShow( h4::Deal::MARKET, 0, 3 );
@@ -664,6 +688,7 @@ namespace
             panel.close(); /* there is no memory for both */
         }
         rising = hero;
+        h4::musicTune( "dialogue.level_up" );
         if ( !h3::paletteBegin() || !choice.open( pack, world, hero, h3screen, canvas ) ) {
             printf( "h4: %s\n", h4::lastError );
             choice.close();
@@ -686,6 +711,7 @@ namespace
     /* one was chosen: the next hero or level, else what was there before */
     void choiceDid()
     {
+        press();
         world.levelUp( rising, choice.chosen(), true );
         choice.close();
         if ( const int next = world.ripe(); next >= 0 )
@@ -737,6 +763,7 @@ namespace
     {
         if ( what == h4::Lesson::STAYS )
             return;
+        press();
         lesson.close();
         plain();
         if ( inTown )
@@ -748,6 +775,47 @@ namespace
         world.answer( 0 );
         mapShow( true );
         if ( world.chosen >= 0 )
+            tellArmy();
+    }
+
+    /* a shop: a town's smith, or a place's */
+    void smithShow( const int where )
+    {
+        const uint64_t t = time_us_64();
+        plain();
+        if ( !inTown ) {
+            view.rest();
+            panel.close();
+        }
+        if ( !h3::paletteBegin() || !smith.open( pack, world, where, h3screen, canvas ) ) {
+            const char * const why = h4::lastError;
+            printf( "h4: %s\n", why );
+            h3::paletteEnd( true );
+            if ( inTown )
+                return townPaint();
+            world.answer( 0 );
+            mapShow( true );
+            return tell( "%s", why );
+        }
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        smith.all();
+        h3::paletteEnd( true );
+        smith.all();
+        screenPalette( h3::palette );
+        printf( "h4: a shop: %lu ms, palette %.1f dB, PSRAM free %u KB\n", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    void smithDid( const h4::Smith::Did what )
+    {
+        if ( what == h4::Smith::STAYS )
+            return;
+        press();
+        smith.close();
+        plain();
+        if ( inTown )
+            return townPaint();
+        world.answer( 0 );
+        if ( mapShow( true ) && world.chosen >= 0 )
             tellArmy();
     }
 
@@ -820,6 +888,8 @@ namespace
         deal.close();
         choice.close();
         sheet.close();
+        muster.close();
+        smith.close();
         miring = -1;
         gated = false;
         rising = -1;
@@ -908,6 +978,7 @@ namespace
         printf( "h4: town %s: loaded in %lu ms, a picture %lu ms, palette %.1f dB, PSRAM free %u KB\n", name, loaded, since( t2 ), h3::palettePsnr(),
                 static_cast<unsigned>( frank_psram_free() / 1024 ) );
         screenPalette( h3::palette );
+        town.greets();
     }
 
     void townLeave()
@@ -971,6 +1042,7 @@ namespace
             memcpy( foe[k].army.stack, h[k].stack, sizeof h[k].stack );
             foe[k].army.luck = h[k].luck;
             foe[k].army.morale = h[k].morale;
+            foe[k].army.form = h[k].form;
             foe[k].player = h[k].player;
             foe[k].mine = h[k].player == world.eye;
             foe[k].army.drawn = k;
@@ -995,6 +1067,7 @@ namespace
             return;
         }
         isOver = false;
+        fightSong = static_cast<uint32_t>( time_us_64() >> 8 );
         battleFrames = battleMs = battleWorst = 0;
         const uint32_t loaded = since( t );
         arena->count();
@@ -1066,6 +1139,44 @@ namespace
             return;
         }
         hear();
+    }
+    /* the army's window; other: one of the same player's that it came to, slot: who is looked at, -1 */
+    void musterShow( const int army, const int other = -1, const int slot = -1 )
+    {
+        const uint64_t t = time_us_64();
+        plain();
+        view.rest();
+        panel.close();
+        if ( !h3::paletteBegin() || !muster.open( pack, world, army, other, slot, h3screen, canvas ) ) {
+            const char * const why = h4::lastError;
+            printf( "h4: %s\n", why );
+            h3::paletteEnd( true );
+            mapShow( true );
+            return tell( "%s", why );
+        }
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        muster.all();
+        h3::paletteEnd( true );
+        muster.all();
+        screenPalette( h3::palette );
+        printf( "h4: an army's window: %lu ms, palette %.1f dB, PSRAM free %u KB\n", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    bool bookShow( int hero );
+    void musterDid( const h4::Muster::Did what )
+    {
+        if ( what == h4::Muster::STAYS )
+            return;
+        press();
+        const int hero = what == h4::Muster::READS ? muster.whom() : -1;
+        muster.close();
+        if ( hero >= 0 && bookShow( hero ) )
+            return;
+        plain();
+        if ( mapShow( true ) && world.chosen >= 0 ) {
+            panel.reveal( world.chosen );
+            tellArmy();
+        }
     }
     void sheetDid( const h4::Sheet::Did what )
     {
@@ -1139,6 +1250,7 @@ namespace
     {
         if ( what == h4::Book::STAYS )
             return;
+        press();
         const uint64_t t = time_us_64();
         const int spell = what == h4::Book::CASTS ? book.chosen() : -1;
         book.close();
@@ -1217,6 +1329,8 @@ namespace
 
     void townDid( const h4::TownScreen::Click what )
     {
+        if ( town.sells() )
+            return smithShow( town.town() );
         if ( town.learns() )
             return lessonShow( town.town(), false );
         if ( town.reads() ) {
@@ -1229,10 +1343,39 @@ namespace
             printf( "h4: the guild: %d spells, %lu ms, palette %.1f dB, PSRAM free %u KB\n", guild.spells(), since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
             return;
         }
+        if ( what != h4::TownScreen::STAYS )
+            press();
         if ( what == h4::TownScreen::LEAVES )
             townLeave();
         else if ( what == h4::TownScreen::ELSEWHERE )
             townShow( town.other() );
+    }
+
+    /* what is heard where one is: the music, and what lies around the army */
+    void listen()
+    {
+        static uint32_t heard;
+        h4::soundFeed();
+        if ( const uint32_t t = static_cast<uint32_t>( time_us_64() / 1000 ); t - heard >= 60 )
+            heard = t;
+        else
+            return;
+        h4::Around near[h4::MOST_AROUND];
+        const bool onMap = !arena && !inTown && !world.turning();
+        h4::soundAround( near, onMap ? world.around( near, h4::MOST_AROUND ) : 0 );
+        if ( arena )
+            return isOver ? h4::musicPlay( nullptr ) : h4::musicBattle( fightSong );
+        if ( inTown ) {
+            static const char * const SONG[h4::TOWNS] = { "town.life", "town.order", "town.death", "town.chaos", "town.nature", "town.might" };
+            return h4::musicPlay( SONG[world.town( town.town() ).type % h4::TOWNS] );
+        }
+        if ( world.turning() )
+            return h4::musicPlay( "end_turn" );
+        if ( world.chosen >= 0 ) {
+            const h4::Spot & at = world.army( world.chosen ).at;
+            if ( const h4::Cell * const c = map.cell( at.row, at.column, at.level ) )
+                h4::musicGround( c->ground & 31 );
+        }
     }
 
     /* scrolled as a hand does it, and what it costs */
@@ -1333,6 +1476,8 @@ namespace
             return false;
         miring = -1;
         const h4::Box on = show.window();
+        if ( p.hit > h4::Panel::MINI )
+            press();
         switch ( p.hit ) {
         case h4::Panel::MINI: {
             int mx, my;
@@ -1341,6 +1486,10 @@ namespace
             break;
         }
         case h4::Panel::ARMY:
+            if ( p.which == world.chosen ) { /* once more on it */
+                musterShow( p.which );
+                return true;
+            }
             choose( p.which );
             break;
         case h4::Panel::TOWN: {
@@ -1365,13 +1514,11 @@ namespace
         case h4::Panel::SPELLS:
             readSpells();
             return true;
-        case h4::Panel::SLOT: /* a hero's own book */
-            if ( const h4::Stack & s = world.army( world.chosen ).stack[p.which]; s.what != h4::NONE && s.what & h4::HERO && world.reads( s.what & ~h4::HERO ) ) {
-                if ( !bookShow( s.what & ~h4::HERO ) )
-                    mapShow( true );
-                return true;
-            }
-            break;
+        case h4::Panel::SLOT:
+            if ( world.chosen < 0 )
+                break;
+            musterShow( world.chosen, -1, p.which );
+            return true;
         case h4::Panel::LEAVE:
         case h4::Panel::GAME:
             menuShow( p.hit == h4::Panel::GAME );
@@ -1427,6 +1574,10 @@ namespace
             return lessonDid( lesson.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k >= KEY_1 && k < KEY_1 + 4 ? static_cast<uint8_t>( '1' + k - KEY_1 ) : k == KEY_B ? 'b' : letter ) );
         if ( book.is() )
             return bookDid( book.key( letter ) );
+        if ( muster.is() )
+            return musterDid( muster.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : letter ) );
+        if ( smith.is() )
+            return smithDid( smith.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k == KEY_B ? 'b' : letter ) );
         if ( sheet.is() )
             return sheetDid( sheet.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : letter ) );
         if ( guild.is() ) {
@@ -1469,6 +1620,8 @@ namespace
             choose( world.nextArmy( world.chosen ) );
         else if ( k == KEY_E )
             endDay();
+        else if ( k == KEY_A && world.chosen >= 0 )
+            musterShow( world.chosen );
         else if ( k == KEY_C )
             readSpells();
         else if ( k == KEY_M )
@@ -1519,8 +1672,8 @@ int main()
         say( "no card" );
     else {
         f_mkdir( OWN );
-        int icon = 1, brightness = 5, mouse = 5; /* as they are set on the start page */
-        const h2sharedLine options[] = { { "card icon", &icon, 0, 1 }, { "brightness", &brightness, 1, 9 }, { "mouse speed", &mouse, 1, 9 } };
+        int icon = 1, brightness = 5, mouse = 5, hdmi = 0; /* as they are set on the start page */
+        const h2sharedLine options[] = { { "card icon", &icon, 0, 1 }, { "brightness", &brightness, 1, 9 }, { "mouse speed", &mouse, 1, 9 }, { "hdmi sound", &hdmi, 0, 1 } };
         h2sharedRead( options, std::size( options ) );
         screenIcon( icon );
         screenBrightness( brightness );
@@ -1533,13 +1686,19 @@ int main()
             say( "archives: %lu files, %lu ms", store.count(), since( t ) );
         else
             say( "%s: %s", DATA, h4::lastError );
+        if ( data && !h4::soundOpen( store ) )
+            say( "%s", h4::lastError );
+        else if ( data ) {
+            h4::soundLevel( 8, 7 );
+            speakerStart( hdmi, h4::soundMix );
+        }
         char figures_[40];
         snprintf( figures_, sizeof figures_, "%s/heroes4b.bin", OWN );
         if ( data && ( !pack.open( file, store ) || !own.open( figures_, store, h3::SWAP_BYTES ) ) )
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -1547,7 +1706,7 @@ int main()
             mapNumber = -1; /* there is one to begin with */
         if ( mapNumber != -1 ) {
             say( "Copy from the original game to the card:" );
-            say( " Data/*.h4r but music and movies to %s", DATA );
+            say( " Data/*.h4r but movies to %s", DATA );
             say( " Maps/*.h4c to %s", MAPS );
         }
     }
@@ -1570,6 +1729,10 @@ int main()
                 lesson.all();
             else if ( book.is() )
                 book.all();
+            else if ( muster.is() )
+                muster.all();
+            else if ( smith.is() )
+                smith.all();
             else if ( sheet.is() )
                 sheet.all();
             else if ( guild.is() )
@@ -1598,6 +1761,7 @@ int main()
         screenPointer( true, px, py );
         const uint64_t t = time_us_64();
         const uint32_t clock = static_cast<uint32_t>( now / 1000 );
+        listen();
         if ( choice.is() ) {
             choice.point( px, py );
             if ( input.ask )
@@ -1618,6 +1782,23 @@ int main()
             book.point( px, py );
             if ( input.click )
                 bookDid( book.click( px, py ) );
+            last = time_us_64();
+        }
+        else if ( muster.is() ) {
+            muster.hold( input.held, px, py );
+            if ( input.wheel )
+                muster.wheel( input.wheel );
+            if ( input.ask )
+                muster.ask( px, py );
+            else if ( input.click )
+                musterDid( muster.click( px, py, input.shift ) );
+            last = time_us_64();
+        }
+        else if ( smith.is() ) {
+            if ( input.ask )
+                smith.ask( px, py );
+            else if ( input.click )
+                smithDid( smith.click( px, py ) );
             last = time_us_64();
         }
         else if ( sheet.is() ) {
@@ -1735,8 +1916,14 @@ int main()
                     continue;
                 }
                 if ( e == h4::World::MET && world.met >= 0 ) {
-                    if ( !world.challenge() )
-                        tellArmy(); /* one's own: they do not meet yet */
+                    if ( !world.challenge() ) { /* one's own */
+                        if ( world.army( world.met ).owner == world.me && !world.army( world.met ).empty() ) {
+                            musterShow( world.chosen, world.met );
+                            last = time_us_64();
+                            continue;
+                        }
+                        tellArmy();
+                    }
                     else if ( world.sways( sway ) ) {
                         lessonShow( -1, true );
                         last = time_us_64();
@@ -1750,7 +1937,7 @@ int main()
                     hear();
                     if ( !notice.is() )
                         taken = -1;
-                    if ( lesson.is() ) { /* the map is not drawn over it */
+                    if ( lesson.is() || smith.is() ) { /* the map is not drawn over it */
                         last = time_us_64();
                         continue;
                     }

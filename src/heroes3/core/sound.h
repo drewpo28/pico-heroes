@@ -13,6 +13,7 @@
 namespace h3
 {
     struct Pipe;
+    class Mp3;
 
     constexpr int SOUND_RATE = 22050, SOUND_BLOCK = 64; /* frames of one go */
     constexpr int SOUND_LEVELS = 9;                     /* the original's sliders: 0 is silence */
@@ -48,6 +49,9 @@ namespace h3
     const char * musicNow(); /* "" when none plays or waits */
 
     void soundFeed(); /* the first core, often: brings the music from the card. Also in alive() and reading */
+    /* for the images of the other games, which have a mixer of their own: the player's memory, and what feeds their music instead */
+    Mp3 & soundMp3();
+    void soundFeeder( void ( *feed )() );
     void soundFilm( Pipe * p ); /* a film's own sound, 16 bits, stereo; nullptr: ends */
 
     void soundMix( int16_t * frames ); /* the second core: SOUND_BLOCK frames, left and right by turns */

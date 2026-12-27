@@ -5,6 +5,7 @@
  */
 #include "skills.h"
 #include "table.h"
+#include "sound.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -379,6 +380,8 @@ namespace h4
         for ( int k = 0; k < MATERIALS; ++k )
             gain( me, k, -static_cast<int32_t>( costOf( t.type, b )[k] ) );
         add( t, b );
+        if ( me == eye )
+            sound( "miscellaneous.town_build" );
         t.today = 1;
         if ( b == FORT || b == CITADEL || b == CASTLE )
             ++owns; /* the panel shows its walls */
@@ -499,6 +502,11 @@ namespace h4
                 more += i == town ? 100 : 25;
         if ( const int lord = governor( town ); lord >= 0 )
             more += 10 * _map->hero[lord].skill[skill::NOBILITY];
+        if ( const int level = _creature[c].level; level >= 1 && level <= 4 ) /* the statue of legion, or a part of it, in the town or before the gate */
+            for ( const Stack * const s : { _town[town].stack, gateOf( town ) >= 0 ? _army[gateOf( town )].stack : nullptr } )
+                for ( int i = 0; s && i < STACKS; ++i )
+                    if ( s[i].what != NONE && s[i].what & HERO )
+                        more += boon( s[i].what & ~HERO, B_GROWS + level - 1 );
         return _creature[c].growth * ( 100 + more ) / fine;
     }
     void World::summon( const int town, const int creature )
@@ -515,15 +523,24 @@ namespace h4
                 return true;
         return false;
     }
+    /* a hero who does the hiring may have a purse for it */
+    void World::prices( const int town, const int creature, uint16_t ( &to )[MATERIALS] ) const
+    {
+        const int gate = town & SITE ? -1 : gateOf( town ), less = std::max( boonOf( hirersOf( town ), B_THRIFT ), gate < 0 ? 0 : boonOf( _army[gate].stack, B_THRIFT ) );
+        for ( int k = 0; k < MATERIALS; ++k )
+            to[k] = static_cast<uint16_t>( _creature[creature].cost[k] - _creature[creature].cost[k] * less / 100 );
+    }
     int World::payable( const int town, const int d ) const
     {
         const int c = livesIn( town, d );
         if ( c < 0 || ( town & SITE ? _map->thing[_map->place[town & ~SITE].thing] : where( _town[town] ) ).owner != me || !roomFor( town, c ) )
             return 0;
         int n = waiting( town, d );
+        uint16_t price[MATERIALS];
+        prices( town, c, price );
         for ( int k = 0; k < MATERIALS; ++k )
-            if ( _creature[c].cost[k] )
-                n = std::min<int>( n, funds[me][k] / _creature[c].cost[k] );
+            if ( price[k] )
+                n = std::min<int>( n, funds[me][k] / price[k] );
         return n;
     }
     bool World::into( Stack ( &s )[STACKS], const uint16_t what, const int n ) const
@@ -545,6 +562,8 @@ namespace h4
         if ( n < 1 || n > payable( town, d ) )
             return false;
         const int c = livesIn( town, d );
+        uint16_t price[MATERIALS];
+        prices( town, c, price );
         if ( town & SITE ) {
             State & s = _state[town & ~SITE];
             into( _army[chosen].stack, static_cast<uint16_t>( c ), n );
@@ -557,7 +576,7 @@ namespace h4
             t.pool[d] -= n * ONE * ( d == SUMMONED ? std::max<int>( _creature[c].experience, 1 ) : 1 );
         }
         for ( int k = 0; k < MATERIALS; ++k )
-            gain( me, k, -static_cast<int32_t>( _creature[c].cost[k] ) * n );
+            gain( me, k, -static_cast<int32_t>( price[k] ) * n );
         return true;
     }
     bool World::hireAll( const int town ) /* the highest level first, the portal last */
@@ -634,6 +653,8 @@ namespace h4
     }
     Stack World::stackOf( const int town, const int row, const int slot ) const
     {
+        if ( town == PAIR )
+            return _pair[row] < 0 ? Stack{ NONE, 0 } : _army[_pair[row]].stack[slot];
         const int at = row ? gateOf( town ) : 0;
         return at < 0 ? Stack{ NONE, 0 } : row ? _army[at].stack[slot] : _town[town].stack[slot];
     }
@@ -656,15 +677,17 @@ namespace h4
     }
     void World::quarters( const int army, const int town )
     {
-        const uint16_t inside = static_cast<uint16_t>( HERO | town );
+        const uint16_t inside = static_cast<uint16_t>( OF_TOWN | town );
         const bool left = _army[army].empty();
         for ( uint32_t i = 0; i < _gifts; ++i )
-            if ( _gift[i].a == ( left ? static_cast<uint16_t>( army ) : inside ) )
-                _gift[i].a = left ? inside : static_cast<uint16_t>( army );
+            if ( _gift[i].of == ( left ? static_cast<uint16_t>( army ) : inside ) )
+                _gift[i].of = left ? inside : static_cast<uint16_t>( army );
     }
     /* make: an army that is not there comes to be before the gate */
     Stack * World::rowOf( const int town, const int row, const bool make )
     {
+        if ( town == PAIR )
+            return _pair[row] < 0 ? nullptr : _army[_pair[row]].stack;
         if ( !row )
             return _town[town].stack;
         if ( const int at = gateOf( town ); at >= 0 )
@@ -733,13 +756,18 @@ namespace h4
     bool World::mayMove( const int town, const int row, const int slot, const int row2, const int slot2, const int n ) const
     {
         const Stack from = stackOf( town, row, slot ), to = stackOf( town, row2, slot2 );
-        if ( where( _town[town] ).owner != me || from.what == NONE || ( row == row2 && slot == slot2 ) || n < 0 || n > from.many )
+        if ( ( town == PAIR ? _pair[0] < 0 || _pair[row2] < 0 : where( _town[town] ).owner != me ) || from.what == NONE || ( row == row2 && slot == slot2 ) || n < 0 || n > from.many )
             return false;
         const bool part = n && n < from.many;
         if ( part && ( from.what & HERO || ( to.what != NONE && to.what != from.what ) ) )
             return false;
         if ( to.what == from.what && from.many + to.many > 65535 )
             return false;
+        if ( town == PAIR ) { /* the last one stays, and who goes over needs the time for it */
+            const Army & a = _army[_pair[row]];
+            const bool alone = std::count_if( a.stack, a.stack + STACKS, []( const Stack & s ) { return s.what != NONE; } ) == 1;
+            return row == row2 || ( a.left >= passage() && ( to.what == NONE || to.what == from.what || _army[_pair[row2]].left >= passage() ) && !( alone && !part && _army[_pair[row2]].boat != a.boat ) );
+        }
         Spot out{};
         return ( !row && !row2 ) || gateOf( town ) >= 0 || exitOf( where( _town[town] ), false, out );
     }
@@ -747,14 +775,20 @@ namespace h4
     {
         if ( !mayMove( town, row, slot, row2, slot2, n ) )
             return false;
-        const int gate = gateOf( town );
+        const int gate = town == PAIR ? -1 : gateOf( town );
         Stack * const a = rowOf( town, row, false );
         Stack * const b = rowOf( town, row2, true );
         if ( !a || !b )
             return false;
-        Town & t = _town[town];
         Stack &from = a[slot], &to = b[slot2];
-        if ( row != row2 && gate >= 0 && ( row || to.what != NONE ) ) { /* who comes in has walked today */
+        if ( town == PAIR && row != row2 ) {
+            Army &one = _army[_pair[row]], &other = _army[_pair[row2]];
+            const int32_t l[2] = { one.left - passage(), other.left - passage() };
+            if ( to.what != NONE && to.what != from.what )
+                one.left = std::min( one.left, l[1] );
+            other.left = other.empty() ? l[0] : std::min( other.left, l[0] );
+        }
+        if ( Town & t = _town[town == PAIR ? 0 : town]; row != row2 && gate >= 0 && ( row || to.what != NONE ) ) { /* who comes in has walked today */
             const int most = std::max( 1, mostOf( _army[gate], false ) );
             t.spent = std::max<uint8_t>( t.spent, static_cast<uint8_t>( std::clamp<int32_t>( 100 - _army[gate].left * 100 / most, 0, 100 ) ) );
         }
@@ -771,10 +805,93 @@ namespace h4
             std::swap( from, to );
         if ( !from.many )
             from = { NONE, 0 };
-        if ( row || row2 )
+        if ( town == PAIR )
+            ++changes;
+        else if ( row || row2 )
             settled( town );
         return true;
     }
+    /* ---- two armies of the map ---- */
+    int World::passage() const /* from the one to the other: a step */
+    {
+        const Spot &a = _army[_pair[0]].at, &b = _army[_pair[1]].at;
+        const int is = Ways::costOf( _map->cell( b.row, b.column, b.level )->ground & 31 );
+        return a.row != b.row && a.column != b.column ? is * 3 / 2 : is;
+    }
+    bool World::couple( const int army, const int other )
+    {
+        _pair[0] = static_cast<int16_t>( army );
+        _pair[1] = static_cast<int16_t>( other );
+        const Army & a = _army[army];
+        int mine = 0;
+        for ( int i = 0; i < _armies; ++i )
+            mine += _army[i].there && _army[i].owner == a.owner && !_army[i].empty();
+        if ( other >= 0 || mine >= 8 || a.boat != 255 )
+            return other >= 0;
+        for ( int d = 0; d < DIRECTIONS; ++d ) {
+            Spot to;
+            if ( !_ways.next( a.at, d, to ) || _ways.sea( to ) || _ways.held( to ) != Ways::FREE || _ways.enters( to ) || _ways.blocked( to ) )
+                continue;
+            const uint8_t owner = a.owner, facing = a.facing;
+            const int i = newArmy();
+            if ( i < 0 )
+                return false;
+            _army[i].at = to;
+            _army[i].owner = owner;
+            _army[i].facing = facing;
+            _pair[1] = static_cast<int16_t>( i );
+            return true;
+        }
+        return false;
+    }
+    int World::uncouple()
+    {
+        const int p[2] = { _pair[0], _pair[1] };
+        _pair[0] = _pair[1] = -1;
+        int is = -1;
+        for ( int k = 2; k--; ) {
+            if ( p[k] < 0 )
+                continue;
+            Army & a = _army[p[k]];
+            if ( a.empty() ) { /* what it carried is the other's */
+                if ( p[1 - k] >= 0 && a.there )
+                    vanish( p[k], p[1 - k] );
+                for ( uint32_t i = 0; i < _gifts && !a.there; ++i )
+                    if ( _gift[i].of == p[k] )
+                        _gift[i].of = static_cast<uint16_t>( p[1 - k] );
+                continue;
+            }
+            a.there = true;
+            a.left = std::clamp<int32_t>( a.left, 0, mostOf( a, a.boat != 255 ) );
+            reshape( p[k] );
+            _ways.hold( a.at, heldBy( a ) );
+            _ways.guard( a.at.level );
+            stand( p[k] );
+            is = p[k];
+        }
+        choose( is );
+        _fog.begin();
+        watch();
+        ++changes;
+        ++owns;
+        return is;
+    }
+    void World::dismiss( const int slot )
+    {
+        Stack & s = _army[_pair[0]].stack[slot];
+        int n = 0;
+        for ( const Stack & k : _army[_pair[0]].stack )
+            n += k.what != NONE;
+        if ( n > 1 && s.what != NONE && !( s.what & HERO ) ) {
+            s = { NONE, 0 };
+            ++changes;
+        }
+    }
+    void World::forms( const int army, const int how )
+    {
+        _march[army].form = static_cast<uint8_t>( how );
+    }
+
     /* as many as there is room for */
     bool World::moveAll( const int town, const int to )
     {
@@ -824,6 +941,8 @@ namespace h4
             return;
         const auto has = [&t]( const int b ) { return ( t.built >> b & 1 ) != 0; };
         const int gate = gateOf( town );
+        if ( me != eye ) /* a person is asked */
+            houses( town );
         for ( int row = 0; row < ( gate < 0 ? 1 : 2 ); ++row ) {
             Stack( &s )[STACKS] = row ? _army[gate].stack : t.stack;
             if ( has( ACADEMY ) )

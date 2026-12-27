@@ -191,7 +191,7 @@ namespace h4
         *this = {};
     }
 
-    bool Battle::open( const World & w, const Side & first, const Side & second, const Ground ground, const bool sea, const uint32_t seed, const Fort * const fort )
+    bool Battle::open( const World & w, const Side & first, const Side & second, const Ground ground, const bool sea, const uint32_t seed, const Fort * const fort, const bool goes )
     {
         close();
         constexpr uint32_t CELLS = SIZE * SIZE, SUMS = SIZE * ( SIZE + 1 );
@@ -199,11 +199,11 @@ namespace h4
         _who = static_cast<uint8_t *>( bigAlloc( CELLS ) );
         _sum = static_cast<uint8_t *>( bigAlloc( SUMS ) );
         _slow = static_cast<uint8_t *>( bigAlloc( SUMS ) );
-        _node = static_cast<Node *>( bigAlloc( CELLS * sizeof( Node ) ) );
-        _heap = static_cast<uint32_t *>( bigAlloc( HEAP * sizeof( uint32_t ) ) );
+        _node = goes ? static_cast<Node *>( bigAlloc( CELLS * sizeof( Node ) ) ) : nullptr;
+        _heap = goes ? static_cast<uint32_t *>( bigAlloc( HEAP * sizeof( uint32_t ) ) ) : nullptr;
         _act = static_cast<Act *>( bigAlloc( ACTS * sizeof( Act ) ) );
         _step = static_cast<Cell2 *>( bigAlloc( STEPS * sizeof( Cell2 ) ) );
-        if ( !_cell || !_who || !_sum || !_slow || !_node || !_heap || !_act || !_step ) {
+        if ( !_cell || !_who || !_sum || !_slow || ( goes && ( !_node || !_heap ) ) || !_act || !_step ) {
             lastError = "no memory for a battle";
             close();
             return false;
@@ -218,7 +218,10 @@ namespace h4
         _world = &w;
         if ( fort )
             stands( *fort );
-        return add( w, first, 0 ) && add( w, second, 1 );
+        if ( !add( w, first, 0 ) || !add( w, second, 1 ) )
+            return false;
+        hexes( w );
+        return true;
     }
 
     void Battle::become( const World & w, Fighter & f, const Stack & k )
@@ -230,6 +233,8 @@ namespace h4
         f.origin = -1;
         f.tower = -1;
         f.foot = 4;
+        f.brings[0] = f.brings[1] = ILLS;
+        f.wand = -1;
         if ( k.what & HERO ) {
             const Deeds & d = w.deeds( k.what & ~HERO );
             const int over = std::max<int>( d.level, 1 ) - 1;
@@ -271,9 +276,105 @@ namespace h4
             f.leads[Fighter::SPIRITS] = knows[skill::LEADERSHIP];
             f.worth = ( d.level + 1 ) * 100u;
             f.points = d.points;
-            for ( int i = 0; i < w.spells(); ++i )
+            /* what it wears */
+            w.worn( k.what & ~HERO, [&]( const Boon & b ) {
+                const float by = static_cast<float>( b.n ) * 0.1f;
+                const auto adds = []( int16_t & v, const int n ) { v = static_cast<int16_t>( v + n ); };
+                switch ( b.what ) {
+                case B_STRIKE:
+                    f.offence[0] += by;
+                    break;
+                case B_SHOT:
+                    f.offence[1] += by;
+                    break;
+                case B_GUARD:
+                    f.defence[1] += by;
+                    [[fallthrough]];
+                case B_GUARD_NEAR:
+                    f.defence[0] += by;
+                    break;
+                case B_SPEED:
+                    f.speed = static_cast<int16_t>( std::max( 1, f.speed + b.n ) );
+                    break;
+                case B_MOVE:
+                    adds( f.move, b.n * 300 );
+                    break;
+                case B_HEALTH:
+                    f.health = static_cast<int16_t>( f.health + f.health * b.n / 100 );
+                    break;
+                case B_WARD:
+                    f.ward = static_cast<uint8_t>( 100 - ( 100 - f.ward ) * ( 100 - b.n ) / 100 );
+                    break;
+                case B_ROBE:
+                    f.robe = static_cast<uint8_t>( b.n );
+                    break;
+                case B_CAN:
+                    f.can |= of( static_cast<Can>( b.n ) );
+                    break;
+                case B_BLOW_PUTS:
+                case B_SHOT_PUTS:
+                    f.brings[b.what == B_SHOT_PUTS] = static_cast<uint8_t>( b.n );
+                    break;
+                case B_FIRE:
+                case B_BOLT:
+                    adds( b.what == B_FIRE ? f.burns : f.bolts, b.n );
+                    break;
+                case B_FIRE_MORE:
+                case B_BOLT_MORE:
+                    adds( b.what == B_FIRE_MORE ? f.burns : f.bolts, b.n * f.level );
+                    break;
+                case B_SLIPS:
+                    f.slips = true;
+                    break;
+                case B_PIERCES:
+                    f.pierces = true;
+                    break;
+                case B_READS_MINDS:
+                    f.reads = true;
+                    break;
+                case B_BARES:
+                    f.bares = true;
+                    break;
+                case B_CHAINS:
+                    f.chains = true;
+                    break;
+                case B_HAS:
+                    f.ill[b.n] = 255;
+                    if ( const int s = b.word ? spellOf( w, b.word ) : -1; s >= 0 )
+                        f.power[b.n] = static_cast<int16_t>( std::max( w.powerOf( k.what & ~HERO, s ), 1 ) );
+                    break;
+                case B_WAND:
+                    f.wand = static_cast<int16_t>( spellOf( w, b.word ) );
+                    f.gains = b.n;
+                    if ( f.wand >= 0 ) /* enough for once */
+                        f.charge = static_cast<int16_t>( ( w.spell( f.wand ).cost + b.n - 1 ) / b.n * b.n );
+                    break;
+                default:
+                    break;
+                }
+            } );
+            if ( f.ward == 100 )
+                f.can |= of( NO_MAGIC );
+            if ( f.is( SHOOTS ) && !f.shots )
+                f.shots = 12;
+            f.own = f.can;
+            for ( const auto & p : { std::pair<int, Ill>( LUCKY_, LUCKY ), { MERRY_, GLAD }, { ANGEL_, GUARDED } } )
+                if ( d.spells & p.first )
+                    f.ill[p.second] = 255;
+            f.power[GUARDED] = d.spells & ANGEL_ ? 1 : 0;
+            f.tonic = d.spells & ICY_ ? 1 << ICY : 0;
+            f.can |= d.spells & ICY_ ? of( FREEZES ) : 0;
+            const auto sets = []( uint8_t ( &b )[26], const int i ) { b[i >> 3] = static_cast<uint8_t>( b[i >> 3] | 1 << ( i & 7 ) ); };
+            for ( int i = 0; i < w.spells(); ++i ) {
                 if ( w.knows( k.what & ~HERO, i ) )
-                    f.book[i >> 3] = static_cast<uint8_t>( f.book[i >> 3] | 1 << ( i & 7 ) );
+                    sets( f.learnt, i ), sets( f.book, i );
+                if ( f.wand == i )
+                    sets( f.book, i );
+            }
+            for ( uint32_t i = 0; i < w.relics(); ++i )
+                if ( const Boon * const b = w.gift( i ).of == ( OF_HERO | ( k.what & ~HERO ) ) ? w.boons( w.gift( i ).relic ) : nullptr; b && b->what == B_BOTTLE )
+                    if ( const int s = spellOf( w, b->word ); s >= 0 && w.spell( s ).is( COMBAT ) )
+                        sets( f.flask, s ), sets( f.book, s );
         }
         else {
             const Creature & c = w.creature( k.what );
@@ -285,6 +386,7 @@ namespace h4
                     for ( const char * const word : a.spell )
                         if ( const int i = word ? spellOf( w, word ) : -1; i >= 0 )
                             f.book[i >> 3] = static_cast<uint8_t>( f.book[i >> 3] | 1 << ( i & 7 ) );
+            memcpy( f.learnt, f.book, sizeof f.learnt );
             f.level = c.level;
             f.alignment = c.alignment;
             f.least = c.least;
@@ -322,7 +424,7 @@ namespace h4
         for ( Stack & k : none.stack )
             k = { NONE, 0 };
         memset( static_cast<void *>( to ), 0, sizeof to );
-        if ( !open( w, s, none, static_cast<Ground>( sizeof HARD ), sea, 1 ) ) /* on no ground anybody is at home on */
+        if ( !open( w, s, none, static_cast<Ground>( sizeof HARD ), sea, 1, nullptr, false ) ) /* on no ground anybody is at home on */
             return false;
         led();
         const auto tens = []( const float v ) { return static_cast<int16_t>( v * 10 + 0.5f ); };
@@ -337,12 +439,15 @@ namespace h4
     }
     bool Battle::add( const World & w, const Side & s, const int side )
     {
-        /* the middles, as the loose order has them */
-        static const uint8_t AT[2][STACKS][2] = { { { 76, 51 }, { 85, 55 }, { 76, 60 }, { 85, 64 }, { 76, 69 }, { 85, 73 }, { 76, 78 } }, { { 33, 32 }, { 24, 37 }, { 33, 41 }, { 24, 46 }, { 33, 50 }, { 24, 55 }, { 33, 59 } } };
+        /* the middles: the loose order, the tight one, the square */
+        static const uint8_t AT[FORMS][2][STACKS][2] = { { { { 76, 51 }, { 85, 55 }, { 76, 60 }, { 85, 64 }, { 76, 69 }, { 85, 73 }, { 76, 78 } }, { { 33, 32 }, { 24, 37 }, { 33, 41 }, { 24, 46 }, { 33, 50 }, { 24, 55 }, { 33, 59 } } },
+                                                         { { { 77, 54 }, { 84, 57 }, { 77, 61 }, { 84, 64 }, { 77, 68 }, { 84, 71 }, { 77, 75 } }, { { 32, 35 }, { 25, 39 }, { 32, 42 }, { 25, 46 }, { 32, 49 }, { 25, 53 }, { 32, 56 } } },
+                                                         { { { 77, 57 }, { 84, 57 }, { 77, 64 }, { 84, 64 }, { 77, 71 }, { 84, 71 }, { 91, 64 } }, { { 32, 39 }, { 25, 39 }, { 32, 46 }, { 25, 46 }, { 32, 53 }, { 25, 53 }, { 18, 46 } } } };
+        _form[side] = s.form;
         /* the garrison of a fort or a citadel, and of a castle: three on its towers */
         static const uint8_t BEHIND[2][STACKS][2] = { { { 43, 23 }, { 43, 31 }, { 43, 40 }, { 43, 49 }, { 43, 57 }, { 43, 67 }, { 43, 74 } }, { { 43, 23 }, { 36, 38 }, { 43, 40 }, { 25, 50 }, { 43, 57 }, { 36, 61 }, { 43, 74 } } };
         static const uint8_t ORDER[2][STACKS] = { { 2, 4, 0, 6, 3, 1, 5 }, { 3, 1, 5, 2, 4, 0, 6 } }; /* who strikes, who shoots */
-        const uint8_t( &place )[STACKS][2] = side && _level ? BEHIND[_level == 3] : AT[side];
+        const uint8_t( &place )[STACKS][2] = side && _level ? BEHIND[_level == 3] : AT[s.form][side];
         uint32_t taken = 0;
         /* who marches together: at one with their own, less so with others; nobody likes the undead */
         bool there_[TOWNS + 1] = {}, undead = false;
@@ -381,7 +486,76 @@ namespace h4
             f.column = place[k_][1];
             ++_n;
         }
+        equips( w, side );
         return true;
+    }
+    void Battle::equips( const World & w, const int side )
+    {
+        for ( int h = 0; h < _n; ++h ) {
+            if ( _f[h].side != side || !_f[h].hero() )
+                continue;
+            w.worn( _f[h].what & ~HERO, [&]( const Boon & b ) {
+                for ( int i = 0; i < _n; ++i ) {
+                    Fighter & f = _f[i];
+                    if ( f.side != side )
+                        continue;
+                    const float by = 1 + static_cast<float>( b.n ) * 0.01f;
+                    if ( b.what == B_MORALE && !f.is( UNDEAD ) && !f.is( MACHINE ) )
+                        f.morale = static_cast<int16_t>( f.morale + b.n );
+                    if ( b.what == B_FEARS_NO_DEATH )
+                        f.hunts = static_cast<uint8_t>( b.n );
+                    if ( b.what == B_LUCK )
+                        f.luck = static_cast<int16_t>( std::min( f.luck + b.n, 10 ) );
+                    if ( b.what == B_SAFE ) {
+                        f.safe = static_cast<uint8_t>( f.safe | b.n );
+                        if ( b.n == SAFE_BLIND )
+                            f.own |= of( SEES_NOT ), f.can |= of( SEES_NOT );
+                    }
+                    if ( f.hero() )
+                        continue;
+                    switch ( b.what ) {
+                    case B_ALL_GUARD:
+                        f.defence[0] *= by;
+                        f.defence[1] *= by;
+                        break;
+                    case B_ALL_HARM:
+                        f.offence[0] *= by;
+                        f.offence[1] *= by;
+                        break;
+                    case B_ALL_SPEED:
+                        f.speed = static_cast<int16_t>( f.speed + b.n );
+                        break;
+                    case B_ALL_MOVE:
+                        f.move = static_cast<int16_t>( f.move + 300 * b.n );
+                        break;
+                    case B_ALL_WARD:
+                        f.ward = static_cast<uint8_t>( std::max<int>( f.ward, b.n ) );
+                        break;
+                    case B_ALL_CAN:
+                        if ( b.n == HAND_TO_HAND && f.is( SHOOTS ) && !f.is( HAND_TO_HAND ) )
+                            f.offence[0] *= 2;
+                        f.own |= of( static_cast<Can>( b.n ) );
+                        f.can = f.own;
+                        break;
+                    case B_ALL_CUT:
+                        f.thrift = static_cast<uint8_t>( b.n );
+                        break;
+                    default:
+                        break;
+                    }
+                }
+            } );
+        }
+    }
+    void Battle::hexes( const World & w )
+    {
+        for ( int h = 0; h < _n; ++h )
+            if ( _f[h].hero() )
+                w.worn( _f[h].what & ~HERO, [&]( const Boon & b ) {
+                    for ( int i = 0; b.what == B_FOES_HAVE && i < _n; ++i )
+                        if ( _f[i].side != _f[h].side && !_f[i].is( NO_MAGIC ) )
+                            _f[i].ill[b.n] = 255;
+                } );
     }
 
     /* the feet are known to who has the pictures: feet( i, n ) comes before begin() */
@@ -414,11 +588,47 @@ namespace h4
             if ( !_level || !f.side )
                 mark( i, true );
         }
+        for ( int k = 0; k < 2; ++k )
+            if ( _form[k] && !( _level && k ) )
+                closes( k );
         led();
         if ( _level )
             musters();
         _turn = 1;
         next();
+    }
+
+    /* in the tight order and in the square all go to each other as far as they can */
+    void Battle::closes( const int side )
+    {
+        const auto of_ = [&]( const int slot ) {
+            for ( int i = 0; i < _n; ++i )
+                if ( _f[i].side == side && _f[i].slot == slot )
+                    return i;
+            return -1;
+        };
+        const auto to = [&]( const int slot, const int other, int steps ) {
+            const int a = of_( slot ), b = of_( other );
+            bool some = false;
+            while ( a >= 0 && b >= 0 && steps-- ) {
+                Fighter & f = _f[a];
+                const int down = _f[b].row + _f[b].foot / 2 - f.row - f.foot / 2, right = _f[b].column + _f[b].foot / 2 - f.column - f.foot / 2;
+                const int r = down ? down / std::abs( down ) : 0, c = right ? right / std::abs( right ) : 0;
+                if ( ( !r && !c ) || !fits( f.foot, f.row + r, f.column + c, a ) )
+                    break;
+                mark( a, false );
+                f.row = static_cast<int16_t>( f.row + r );
+                f.column = static_cast<int16_t>( f.column + c );
+                mark( a, true );
+                some = true;
+            }
+            return some;
+        };
+        static const uint8_t WHO[2][8][2] = { { { 0, 2 }, { 6, 4 }, { 1, 3 }, { 5, 3 } }, { { 2, 3 }, { 0, 2 }, { 4, 2 }, { 1, 3 }, { 5, 3 }, { 6, 3 }, { 0, 1 }, { 4, 5 } } };
+        while ( _form[side] == TIGHT && to( 2, 4, 1 ) && to( 4, 2, 1 ) )
+            ;
+        for ( const auto & w : WHO[_form[side] == SQUARE] )
+            to( w[0], w[1], w[0] == w[1] ? 0 : SIZE );
     }
 
     void Battle::mark( const int who, const bool is )
@@ -501,6 +711,8 @@ namespace h4
         const float r = middle( row, f.foot ), c = middle( column, f.foot );
         const int side = commander( _acting );
         uint8_t is = 0;
+        if ( f.slips )
+            return 0;
         bool some = false;
         for ( int i = 0; i < _n; ++i ) {
             const Fighter & e = _f[i];
@@ -693,6 +905,10 @@ namespace h4
             v *= 0.75f;
         if ( f.ill[LUSTY] && !shot )
             v *= 1.25f;
+        if ( f.tonic >> CHOKED & 1 )
+            v *= 0.85f;
+        if ( f.tonic >> SMOKED & 1 && shot )
+            v *= 0.5f;
         if ( f.ill[PRECISE] && shot )
             v *= 1.25f;
         if ( f.ill[GIANT] )
@@ -720,6 +936,8 @@ namespace h4
             v *= f.ill[i] ? 1.25f : 1;
         if ( f.ill[RAYED] )
             v *= 0.8f;
+        if ( f.tonic >> CHOKED & 1 )
+            v *= 0.85f;
         if ( f.ill[UNHOLY] && f.alignment == 0 )
             v *= 0.8f;
         if ( f.ill[DEFENDER] && f.defends )
@@ -750,6 +968,8 @@ namespace h4
             damage = damage * ( far * 10 / 350 + 85 ) / 100;
         if ( by.is( SLAYS_GIANTS ) && to.level == 4 && !to.hero() )
             damage *= 2;
+        if ( by.hunts && to.alignment == 2 && !to.hero() )
+            damage += damage * by.hunts / 100;
         if ( by.ill[SLAYING] && to.level == 4 && !to.hero() )
             damage += damage / 2;
         if ( const int is = shot ? 0 : over( by, to ) ) {
@@ -1082,6 +1302,12 @@ namespace h4
                 did[i] = 0;
                 continue;
             }
+            if ( t.robe ) { /* it has turned so many away then */
+                --t.robe;
+                tell( Act::BLOCKED, b.whom, b.who ).word = "block";
+                did[i] = 0;
+                continue;
+            }
             did[i] = hurt( b.who, b.whom, b.damage, true, i > 0 );
         }
         for ( int i = 0; i < n; ++i ) {
@@ -1100,9 +1326,13 @@ namespace h4
                 continue;
             if ( !shot && f.ill[FLAMING] && !t.is( NO_FIRE ) )
                 hurt( who, whom, f.power[FLAMING], false, false, "firebreathing" );
+            if ( !shot && f.burns && t.alive() && !t.is( NO_FIRE ) )
+                hurt( who, whom, f.burns, false, false, "firebreathing" );
+            if ( !shot && f.bolts && t.alive() )
+                hurt( who, whom, f.bolts, false, false, "lightning" );
             if ( !t.alive() )
                 continue;
-            if ( f.is( POISONS ) && t.living() && !resists( t ) ) {
+            if ( ( f.is( POISONS ) || f.brings[shot] == POISONED ) && t.living() && !resists( t ) ) {
                 const int32_t sick = ( t.is( DEATH_WARD ) ? did[i] / 2 : did[i] ) / 4;
                 if ( sick > t.poison ) {
                     t.poison = sick;
@@ -1124,7 +1354,13 @@ namespace h4
             }
             if ( t.alive() && f.is( WEAKENS ) && t.living() && !t.ill[WEAK] )
                 infect( who, whom, WEAK, 255, "weakness" );
-            if ( t.alive() && !shot && f.is( STUNS ) && t.living() && chance( 100 ) < did[i] * 100 / ( t.hits() + did[i] ) - 5 )
+            if ( const uint8_t with = f.brings[shot]; t.alive() && ( with == SAD || with == SLOWED ) && !t.ill[with] && !( with == SAD && !t.living() ) )
+                infect( who, whom, static_cast<Ill>( with ), 255, with == SAD ? "sorrow" : "slow" );
+            else if ( t.alive() && with == BOUND && t.is( FLIES ) && !resists( t ) ) {
+                t.tonic |= 1 << GROUNDED;
+                renew( t );
+            }
+            if ( t.alive() && ( shot ? f.brings[1] == STUNNED : f.is( STUNS ) ) && !( t.safe & SAFE_STUN ) && t.living() && chance( 100 ) < did[i] * 100 / ( t.hits() + did[i] ) - 5 )
                 infect( who, whom, STUNNED, 1, "stun" );
             if ( shot || !t.alive() )
                 continue;
@@ -1183,7 +1419,7 @@ namespace h4
             return canShoot( who ) && harms( who, by ) > 0;
         if ( a.is( NO_ANSWER ) || ( a.range() > f.range() && away( a, f ) >= static_cast<float>( f.range() + 1 ) ) )
             return false;
-        return !( ( a.is( FRIGHTENS ) || a.ill[DREADED] ) && f.living() && !f.is( DEATH_WARD ) );
+        return !( ( a.is( FRIGHTENS ) || a.ill[DREADED] ) && f.living() && !f.is( DEATH_WARD ) && !( f.safe & ( SAFE_FEAR | SAFE_MIND ) ) );
     }
 
     bool Battle::walk( const int row, const int column )
@@ -1397,6 +1633,9 @@ namespace h4
     {
         if ( _over != GOES_ON )
             return false;
+        for ( int i = 0; i < _n; ++i )
+            if ( _f[i].chains && _f[i].alive() )
+                return false;
         _over = side ? FIRST_WON : SECOND_WON;
         _fled = side;
         _acting = -1;
@@ -1412,12 +1651,16 @@ namespace h4
             std::fill( side, side + STACKS, -1 );
         for ( auto & side : o.points )
             std::fill( side, side + STACKS, static_cast<int16_t>( -1 ) );
+        for ( auto & d : o.drunk )
+            d = { NONE, 0 };
+        std::copy( _drink, _drink + _drunk, o.drunk );
         for ( int i = 0; i < _n; ++i ) {
             const Fighter & f = _f[i];
             if ( f.slot >= STACKS )
                 continue;
             o.left[f.side][f.slot] = f.many;
             o.hurt[f.side][f.slot] = static_cast<int16_t>( !f.alive() ? 0 : _fled == f.side ? f.flesh - 1 : std::min<int32_t>( f.hurt, f.flesh - 1 ) );
+            o.angel[f.side] = static_cast<uint8_t>( o.angel[f.side] | ( f.ill[GUARDED] ? 1 << f.slot : 0 ) );
             o.points[f.side][f.slot] = f.hero() ? std::max<int16_t>( f.points, 0 ) : static_cast<int16_t>( -1 );
         }
         return o;
@@ -1459,6 +1702,8 @@ namespace h4
         for ( int i = 0; i < _n; ++i ) {
             Fighter & f = _f[i];
             f.moved = f.waits = f.mended = f.sick = f.answered = false;
+            if ( f.wand >= 0 && _turn > 1 )
+                f.charge = static_cast<int16_t>( std::min( f.charge + f.gains, 30 ) );
             f.roll = static_cast<int8_t>( chance( 10 ) );
         }
     }

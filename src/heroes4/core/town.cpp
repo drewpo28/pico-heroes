@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "table.h"
+#include "sound.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -709,7 +710,10 @@ namespace h4
             return tells( _name, text );
         }
         if ( b >= DWELLING && b < DWELLING + DWELLINGS )
+        {
+            musicTune( "dialogue.recruit" );
             return deals( Deal::HIRE, b - DWELLING );
+        }
         if ( ( b >= GUILD && b < GUILD + 5 ) || b == LIBRARY || b == LIBRARY + 1 ) {
             _reads = true;
             return;
@@ -719,6 +723,14 @@ namespace h4
         if ( ( b == SEMINARY || b == UNIVERSITY ) && mine ) {
             _learns = true;
             return;
+        }
+        if ( b == SMITHY && mine ) {
+            for ( int i = 0; i < 2 * STACKS && !_sells; ++i )
+                _sells = _world->customer( _town, i / STACKS, i % STACKS ).what != NONE;
+            if ( _sells )
+                return;
+            _world->phrase( "no_armies_for_blacksmith.text", text, sizeof text );
+            return tells( _name, text );
         }
         _world->titleOf( t.type, b, name, sizeof name, text, sizeof text );
         if ( b == TAVERN && mine ) {
@@ -753,6 +765,27 @@ namespace h4
         tells( name, text );
     }
 
+    /* the grail is brought: shall it stay? */
+    void TownScreen::greets()
+    {
+        const int gift = _x && _world->where( _world->town( _town ) ).owner == _world->me ? _world->brings( _town ) : -1;
+        if ( gift < 0 )
+            return;
+        const bool has = _world->town( _town ).built >> GRAIL & 1;
+        Say & s = _x->say;
+        memset( static_cast<void *>( &s ), 0, sizeof s );
+        char name[56], house[40];
+        _world->phrase( has ? "grail_already_built.text" : "grail_offer.text", s.text, sizeof s.text );
+        _world->nameOf( _world->gift( static_cast<uint32_t>( gift ) ).relic, false, name, sizeof name );
+        snprintf( s.title, sizeof s.title, "%s", name );
+        _world->titleOf( _type, GRAIL, house, sizeof house );
+        while ( strstr( s.text, "%artifact" ) )
+            replaced( s.text, sizeof s.text, "%artifact", name );
+        while ( strstr( s.text, "%building_name" ) )
+            replaced( s.text, sizeof s.text, "%building_name", house );
+        _asked = has ? 0 : GRAIL;
+        ask( has ? Say::TELLS : Say::ASKS );
+    }
     void TownScreen::answer( const int choice )
     {
         if ( choice < 0 )
@@ -765,6 +798,11 @@ namespace h4
         paint( b );
         if ( of >= 0 )
             visit( of );
+        else if ( asked == GRAIL && choice ) {
+            _world->houses( _town );
+            houses();
+            all();
+        }
         else if ( asked == SHIPYARD && choice ) {
             char name[40], text[100];
             if ( !_world->buyShip( _town ) )
@@ -898,6 +936,8 @@ namespace h4
                 row( "town_hire_hero.misc", TAVERN );
             if ( built >> SHIPYARD & 1 )
                 row( "town_build_ship.misc", SHIPYARD );
+            if ( built >> SMITHY & 1 )
+                row( "town_use_blacksmith.misc", SMITHY );
             ask( Say::CHOOSES );
             return STAYS;
         }

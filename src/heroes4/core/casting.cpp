@@ -57,7 +57,13 @@ namespace h4
         gives( CLOSED, of( NO_MAGIC ) );
         gives( BERSERK, of( RAGES ) );
         gives( PRECISE, of( FAR_SHOT, OVER_ALL ) );
-        const int is = f.flesh * ( 100 + ( f.ill[GIANT] ? 25 : 0 ) + ( f.ill[DRAGON] ? 100 : 0 ) + ( f.ill[PRAYED] && f.alignment == 0 ? 25 : 0 ) ) / 100;
+        const auto drank = [&f]( const Tonic t, const uint64_t can ) { f.can |= f.tonic >> t & 1 ? can : 0; };
+        drank( ICY, of( FREEZES ) );
+        drank( FIREPROOF, of( NO_FIRE ) );
+        drank( VENOMOUS, of( POISONS ) );
+        if ( f.tonic >> GROUNDED & 1 )
+            f.can &= ~of( FLIES );
+        const int is = f.flesh * ( 100 + ( f.ill[GIANT] ? 25 : 0 ) + ( f.ill[DRAGON] ? 100 : 0 ) + ( f.ill[PRAYED] && f.alignment == 0 ? 25 : 0 ) + ( f.tonic >> HARDY & 1 ? 25 : 0 ) ) / 100;
         f.health = static_cast<int16_t>( std::min( is, 30000 ) );
         f.hurt = std::min<int32_t>( f.hurt, f.health - 1 );
         if ( !f.ill[POISONED] )
@@ -116,7 +122,10 @@ namespace h4
     int Battle::costOf( const int who, const int spell ) const
     {
         const Fighter & f = _f[who];
-        const int basic = _world->spell( spell ).cost;
+        const Pays with = pays( who, spell );
+        if ( with != OWN_POINTS )
+            return 0;
+        const int most = _world->spell( spell ).cost, basic = f.hero() ? _world->asks( f.what & ~HERO, spell ) : std::max( 1, most - most * f.thrift / 100 );
         int is = basic + ( f.ill[DRAINED] ? basic : 0 ) + ( f.ill[LEECHED] ? basic : 0 );
         for ( int i = 0; i < _n; ++i )
             if ( _f[i].alive() && _f[i].ill[FLARING] ) {
@@ -124,6 +133,15 @@ namespace h4
                 break;
             }
         return std::max( is, 1 );
+    }
+    Battle::Pays Battle::pays( const int who, const int spell ) const
+    {
+        const Fighter & f = _f[who];
+        const auto has = [spell]( const uint8_t ( &b )[26] ) { return b[spell >> 3] >> ( spell & 7 ) & 1; };
+        const int cost = _world->spell( spell ).cost;
+        if ( f.wand == spell && f.charge >= cost )
+            return A_WAND;
+        return has( f.flask ) && ( !has( f.learnt ) || f.points < cost ) ? A_BOTTLE : OWN_POINTS;
     }
     int32_t Battle::powerOf( const int who, const int spell ) const
     {
@@ -152,8 +170,11 @@ namespace h4
     int Battle::guard( const Spell & s, const Fighter & f ) const
     {
         static const Can WARDS[5] = { LIFE_WARD, ORDER_WARD, DEATH_WARD, CHAOS_WARD, NATURE_WARD };
-        const int is = f.is( NO_MAGIC ) ? 0 : f.is( MOST_MAGIC ) ? 25 : f.is( HALF_MAGIC ) ? 50 : 100 - f.ward;
-        return s.school < 5 && f.is( WARDS[s.school] ) ? ( is + 1 ) / 2 : is;
+        for ( int i = 0; i < _n; ++i )
+            if ( _f[i].bares && _f[i].alive() )
+                return 100;
+        const int is = f.is( NO_MAGIC ) ? 0 : f.tonic >> WARDED & 1 ? 50 - f.ward / 2 : f.is( MOST_MAGIC ) ? 25 : f.is( HALF_MAGIC ) ? 50 : 100 - f.ward;
+        return s.school < 5 && f.is( WARDS[s.school] ) && !( _acting >= 0 && _f[_acting].pierces ) ? ( is + 1 ) / 2 : is;
     }
     int32_t Battle::raised( const int spell, const int whom ) const
     {
@@ -195,7 +216,20 @@ namespace h4
             return false;
         if ( ( s.is( COLD_ONE ) && t.is( NO_COLD ) ) || ( s.is( FIRE_ONE ) && t.is( NO_FIRE ) ) || ( s.is( FEAR_ONE ) && t.is( DEATH_WARD ) ) )
             return false;
+        if ( ( s.is( OF_MIND ) && t.safe & SAFE_MIND && !f.reads ) || ( s.is( FEAR_ONE ) && t.safe & SAFE_FEAR ) || ( s.ill == BLIND && t.safe & SAFE_BLIND ) || ( s.ill == FORGETS && t.safe & SAFE_FORGET ) ||
+             ( ( s.does == ENDS || s.does == STEALS ) && t.safe & SAFE_ENDS && s.ill != CURSED ) )
+            return false;
         switch ( s.does ) {
+        case TONIC:
+            if ( !s.aims() && !s.is( TO_ALL ) && whom != _acting )
+                return false;
+            if ( ( s.turns == CHOKED && !t.living() ) || ( s.turns == GROUNDED && !t.is( FLIES ) ) || ( s.turns == SMOKED && !t.is( SHOOTS ) ) )
+                return false;
+            return !( t.tonic >> s.turns & 1 );
+        case FILLS_UP:
+            return whom == _acting;
+        case HALLOWS:
+            return is > 0 || ( !t.hero() && ( t.alignment == 2 || t.is( UNDEAD ) ) );
         case PUTS:
             if ( !s.is( ONE_TARGET ) && !s.is( TO_ALL ) )
                 return whom == _acting; /* a shield for oneself */
@@ -284,7 +318,7 @@ namespace h4
         if ( !suits( spell, whom ) )
             return false;
         const Fighter & t = _f[whom];
-        if ( s.does == BURSTS && row >= _inside && guards( t ) )
+        if ( s.bursts() && row >= _inside && guards( t ) )
             return false;
         const float y = middle( t.row, t.foot ) - static_cast<float>( row ) - 0.5f, x = middle( t.column, t.foot ) - static_cast<float>( column ) - 0.5f, half = static_cast<float>( t.foot ) * 0.5f;
         if ( s.does == SPARKS ) {
@@ -306,7 +340,7 @@ namespace h4
             return false;
         const Fighter & f = _f[_acting];
         const Spell & s = _world->spell( spell );
-        if ( !( f.book[spell >> 3] >> ( spell & 7 ) & 1 ) || !s.is( COMBAT ) || s.does == NOTHING_YET || f.points < costOf( _acting, spell ) || f.ill[PEACEFUL] || rages( _acting ) )
+        if ( !( f.book[spell >> 3] >> ( spell & 7 ) & 1 ) || !s.is( COMBAT ) || s.does == NOTHING_YET || f.points < costOf( _acting, spell ) || f.ill[PEACEFUL] || ( pays( _acting, spell ) == OWN_POINTS && !( f.learnt[spell >> 3] >> ( spell & 7 ) & 1 ) ) || rages( _acting ) )
             return false;
         if ( s.does == SUMMONS )
             return s.summons >= 0 && _n < FIGHTERS && _footOf;
@@ -451,6 +485,23 @@ namespace h4
                 break;
             put( by, whom, s.ill, s.turns, power );
             break;
+        case TONIC:
+            t.tonic = static_cast<uint8_t>( t.tonic | 1u << s.turns );
+            renew( t );
+            break;
+        case FILLS_UP:
+            t.points = static_cast<int16_t>( std::min<int32_t>( t.points + power, 30000 ) );
+            break;
+        case HALLOWS:
+            if ( friendly( by, whom ) > 0 ) {
+                put( by, whom, BLESSED, 255, power );
+                put( by, whom, DEATH_SAFE, 255, power );
+            }
+            else {
+                const int word_ = spellOf( *_world, "holy word" );
+                singe( by, whom, s, word_ < 0 ? power : _world->spell( word_ ).power( _f[by].level, 100 ), true );
+            }
+            break;
         case HARMS:
         case BURSTS:
         case ENCIRCLES:
@@ -540,7 +591,7 @@ namespace h4
             a.row = _f[a.whom].row + _f[a.whom].foot / 2;
             a.column = _f[a.whom].column + _f[a.whom].foot / 2;
         }
-        const bool area = s.does == BURSTS || s.does == SPARKS;
+        const bool area = s.bursts() || s.does == SPARKS;
         if ( s.aims() ) {
             if ( area ? a.row < 0 || !there( a.row, a.column ) : a.whom < 0 || !suits( spell, a.whom ) )
                 return false;
@@ -565,6 +616,7 @@ namespace h4
                     hit[n++] = i;
         const int32_t power = powerOf( who, spell );
         const int cost = costOf( who, spell );
+        const Pays with = pays( who, spell );
         Fighter & f = _f[who];
         acts_( f );
         if ( a.row >= 0 && a.whom != who ) { /* it looks there */
@@ -702,6 +754,19 @@ namespace h4
         }
         }
         f.points = static_cast<int16_t>( f.points - cost );
+        if ( with == A_WAND )
+            f.charge = static_cast<int16_t>( f.charge - s.cost );
+        else if ( with == A_BOTTLE && _drunk < sizeof _drink / sizeof *_drink ) {
+            _drink[_drunk++] = { static_cast<uint16_t>( f.what & ~HERO ), static_cast<uint8_t>( spell ) };
+            int left = f.hero() ? _world->bottles( f.what & ~HERO, spell ) : 0;
+            for ( int i = 0; i < _drunk; ++i )
+                left -= _drink[i].hero == ( f.what & ~HERO ) && _drink[i].spell == spell;
+            const uint8_t bit = static_cast<uint8_t>( 1 << ( spell & 7 ) );
+            if ( left <= 0 || _drunk == sizeof _drink / sizeof *_drink )
+                f.flask[spell >> 3] = static_cast<uint8_t>( f.flask[spell >> 3] & ~bit );
+            if ( left <= 0 && !( f.learnt[spell >> 3] & bit ) && f.wand != spell )
+                f.book[spell >> 3] = static_cast<uint8_t>( f.book[spell >> 3] & ~bit );
+        }
         if ( f.ill[LEECHED] && f.leech >= 0 && _f[f.leech].alive() )
             _f[f.leech].points = static_cast<int16_t>( std::min( _f[f.leech].points + cost / 2, 30000 ) );
         if ( f.ill[SHACKLED] && f.alive() )
@@ -748,6 +813,14 @@ namespace h4
                     v += all * w.is / 100 * ( BAD >> w.ill & 1 ? is : -is );
             return v * 0.8;
         }
+        case TONIC: {
+            const bool bad = s.turns == SMOKED || s.turns == GROUNDED || s.turns == CHOKED;
+            return ( bad ? -is : is ) * all * ( s.turns == WARDED || s.turns == FIREPROOF ? 0.04 : 0.12 );
+        }
+        case FILLS_UP:
+            return t.points < 10 && _world->mostPoints( t.what & ~HERO ) > 20 ? all * 0.15 : 0;
+        case HALLOWS:
+            return is > 0 ? all * 0.08 : value( whom, power );
         case PUTS:
             break;
         default:
@@ -783,7 +856,7 @@ namespace h4
     {
         const int who = _acting;
         const Fighter & f = _f[who];
-        if ( !f.points || !f.casts() || f.ill[PEACEFUL] )
+        if ( ( !f.points && !f.hero() ) || !f.casts() || f.ill[PEACEFUL] )
             return false;
         double best = std::max( than, static_cast<double>( f.worth ) * 0.02 );
         int is = -1;
@@ -824,7 +897,7 @@ namespace h4
                 Aim a;
                 a.whom = i;
                 double v = 0;
-                if ( s.does == BURSTS || s.does == ENCIRCLES || s.does == SPARKS ) {
+                if ( s.bursts() || s.does == ENCIRCLES || s.does == SPARKS ) {
                     if ( !_f[i].alive() || commander( i ) == commander( who ) || ( s.does == ENCIRCLES && !suits( k, i ) ) )
                         continue;
                     for ( int j = 0; j < _n; ++j )

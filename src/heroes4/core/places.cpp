@@ -6,6 +6,7 @@
  */
 #include "script.h"
 #include "table.h"
+#include "sound.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -81,9 +82,10 @@ namespace h4
                            { "eye_of_the_magi", IS_EYE },
                            { "hut_of_the_magi", IS_WINDOW },
                            { "garrison", IS_GARRISON },
-                           { "conservatory", IS_OTHER },
+                           { "conservatory", IS_SHELF },
+                           { "random_conservatory", IS_ANY_SHELF },
                            { "shipyard", IS_YARD },
-                           { "blacksmith", IS_OTHER },
+                           { "blacksmith", IS_SMITH },
                            { "trading_post", IS_MARKET },
                            { "seers_hut", IS_HUT },
                            { "quest_gate", IS_QUEST_GATE },
@@ -317,17 +319,17 @@ namespace h4
     /* the files know them by a number: that is the order of the alphabet, but for those that came later, were renamed or are no more */
     void World::numbers( const Store & s )
     {
-        static const char * const NONE_OF[] = { "blowgun", "hiking_boots", "rangers_mocassins", "padded_helm" };
+        static const char * const NONE_OF[] = { "blowgun", "hiking_boots", "rangers_mocassins", "padded_helm", "emerald", "pearl", "box" };
         static const struct
         {
             const char * word;
             uint8_t number;
-        } OWN[] = { { "binding_liquid", 19 }, { "barbarian_throwing_club", 21 }, { "ogs_sandals", 121 }, { "breeze_the_falcon", 123 }, { "parchment", 124 }, { "nomad_blackbow", 125 }, { "deadwood_staff", 146 },
+        } OWN[] = { { "barbarian_throwing_club", 21 }, { "breeze_the_falcon", 123 }, { "nomad_blackbow", 125 }, { "deadwood_staff", 146 },
                     { "true_gryphonheart_blade", 229 }, { "false_gryphonheart_blade", 230 }, { "grail", 231 }, { "cloak_of_darkness", 232 }, { "ring_of_light", 233 }, { "tiger_armor", 234 }, { "tiger_helm", 235 },
                     { "frost_hammer", 236 }, { "harmonic_chainmail", 237 }, { "necklace_of_muses", 238 }, { "aiffes_mandolin", 239 }, { "necklace_of_balance", 240 }, { "flame_of_chaos", 241 }, { "ice_scales", 242 },
                     { "archmages_hat", 243 }, { "staff_of_disruption", 244 }, { "wayfaring_boots", 245 }, { "ring_of_flares", 246 }, { "angelfeather_cloak", 247 } };
-        /* numbers that have no artifact, or one of those above */
-        static const uint8_t GAP[] = { 11, 18, 19, 20, 21, 22, 35, 37, 38, 39, 40, 48, 49, 54, 63, 67, 84, 89, 92, 93, 97, 98, 99, 109, 121, 122, 123, 124, 125, 145, 146, 147, 148, 149, 157, 159, 160, 162, 164, 168, 175, 187, 203, 208, 213 };
+        /* of those above, where they stand among the others */
+        static const uint8_t GAP[] = { 21, 123, 125, 146 };
         Word * const word = static_cast<Word *>( bigAlloc( ( _relics + 1 ) * sizeof( Word ) ) );
         Table t( s, RELICS );
         if ( !word )
@@ -336,6 +338,8 @@ namespace h4
         t.row();
         for ( int i = 0; i < _relics && t.row(); ++i ) {
             word[i] = t.cell( 0 );
+            if ( memchr( word[i].s, ' ', word[i].n ) ) /* a heading */
+                word[i].n = 0;
             for ( const char * const w : NONE_OF )
                 if ( word[i].is( w ) )
                     word[i].n = 0;
@@ -383,7 +387,8 @@ namespace h4
         while ( t.row() ) {
             Relic & r = _relic[_relics++];
             const Word word = t.cell( 0 ), name = t.cell( 2 );
-            r = { Store::hash( word.s, word.n ), 0, 255, 0, static_cast<uint8_t>( t.cell( 1 ).is( "armor" ) ? Say::ARMOR : t.cell( 1 ).is( "weapon" ) ? Say::WEAPON : Say::ITEM ), 255 };
+            r = { Store::hash( word.s, word.n ), 0, 255, 255, {}, 255, 0, static_cast<uint8_t>( t.cell( 1 ).is( "armor" ) ? Say::ARMOR : t.cell( 1 ).is( "weapon" ) ? Say::WEAPON : t.cell( 1 ).is( "special" ) ? Say::SPECIAL : Say::ITEM ), 255 };
+            fitted( r, word, t.cell( 4 ) );
             for ( int i = 0; i < 4; ++i )
                 if ( t.cell( 6 ).is( RELIC_LEVEL[i] ) )
                     r.level = static_cast<uint8_t>( i );
@@ -609,6 +614,19 @@ namespace h4
                 picture( t, file );
                 break;
             }
+            case IS_ANY_SHELF:
+                p.linked = p.linked < 5 ? p.linked : static_cast<uint8_t>( chance( 5 ) );
+                becomes( "conservatory", hashed( SCHOOLS[p.linked] ) );
+                snprintf( file, sizeof file, "mage_guilds.%s", SCHOOLS[p.linked] );
+                picture( t, file );
+                [[fallthrough]];
+            case IS_SHELF:
+                for ( uint8_t k = 0; k < 5; ++k )
+                    p.linked = p.sort == hashed( SCHOOLS[k] ) ? k : p.linked;
+                [[fallthrough]];
+            case IS_SMITH:
+                is.what[0] = static_cast<uint16_t>( chance( 65536 ) );
+                break;
             case IS_ANY_SHRINE:
                 p.linked = p.linked < 5 ? p.linked : static_cast<uint8_t>( chance( 5 ) );
                 becomes( "shrine", p.sort );
@@ -902,19 +920,40 @@ namespace h4
 
     void World::pictureOf( const int relic, const char * const name )
     {
+        Say::Set set;
+        uint32_t layer;
+        looks( relic, set, layer );
+        icon( set, layer, name );
+    }
+    void World::looks( const int relic, Say::Set & set, uint32_t & layer ) const
+    {
         if ( relic & ( A_SCROLL | A_PARCHMENT ) ) {
             const Told is = told( relic & 0xFF );
-            icon( static_cast<Say::Set>( Say::SPELL + is.school ), is.icon, name );
+            set = static_cast<Say::Set>( Say::SPELL + is.school );
+            layer = is.icon;
+            return;
         }
-        else
-            icon( static_cast<Say::Set>( _relic[relic].set ), _relic[relic].word, name );
+        set = static_cast<Say::Set>( _relic[relic].set );
+        layer = _relic[relic].word;
     }
-    /* an artifact is the army's: nobody wears it yet */
+    void World::describe( const int relic, Say & s )
+    {
+        nameOf( relic, false, s.title, sizeof s.title );
+        looks( relic, s.icon[0].set, s.icon[0].name );
+        s.icons = 1;
+        if ( relic & ( A_SCROLL | A_PARCHMENT ) ) {
+            phrase( relic & A_SCROLL ? "scroll_help.artifact" : "parchment_help.artifact", s.text, sizeof s.text );
+            replaced( s.text, sizeof s.text, "%spell_name", told( relic & 0xFF ).name );
+            return;
+        }
+        Table t( *_store, RELICS );
+        for ( int i = -2; t.row(); ++i )
+            if ( i == relic )
+                copy( s.text, sizeof s.text, t.cell( 7 ) );
+    }
     void World::give( const int relic, const uint16_t to )
     {
-        const Pair p{ to == NONE ? static_cast<uint16_t>( chosen ) : to, static_cast<uint16_t>( relic ) };
-        if ( !more( _gift, _gifts, p ) )
-            return;
+        hand( relic, to == NONE ? static_cast<uint16_t>( chosen ) : to );
         char name[56];
         nameOf( relic, false, name, sizeof name );
         pictureOf( relic, name );
@@ -1061,6 +1100,10 @@ namespace h4
         Spot to{};
         if ( !exitOf( _map->thing[_map->place[place].thing], a.boat != 255, to ) )
             return tells( "denied_no_room" );
+        if ( me == eye ) {
+            sound( "miscellaneous.teleport_out" );
+            sound( "miscellaneous.teleport_in" );
+        }
         _ways.hold( a.at, Ways::FREE );
         const uint8_t level = a.at.level;
         a.at = to;
@@ -1104,6 +1147,7 @@ namespace h4
         say->icons = say->rows = 0;
         say->poor = false;
         say->title[0] = say->text[0] = say->left[0] = say->right[0] = 0;
+        say->tune = nullptr;
         jumped = false;
         const Thing * const on = thingAt( entered );
         if ( on && chosen >= 0 && ( on->kind == A_TOWN || on->kind == ANY_TOWN ) && on->owner != me && enterTown( _map->thing[on - _map->thing] ) )
@@ -1121,7 +1165,10 @@ namespace h4
         say->y = static_cast<int16_t>( _map->y( t.row, t.column ) - _view->highOf( t ) + ( h ? h->y0 : 0 ) );
         say->level = t.level;
         const Is is = KIND[p.kind].is;
+        say->tune = me == eye ? tuneOf( _at ) : nullptr;
         if ( is == IS_PILE ) { /* no window for them */
+            if ( me == eye )
+                soundPick();
             gain( me, s.kind, s.many );
             say->kind = Say::RISES;
             snprintf( say->text, sizeof say->text, "+%d %s", s.many, _word[s.kind] );
@@ -1169,6 +1216,8 @@ namespace h4
             }
             t.owner = static_cast<uint8_t>( me );
             owned( t );
+            if ( me == eye )
+                sound( "miscellaneous.flag_mine" );
             return true;
         };
         /* the other ends, of its own colour: chosen when there are several */

@@ -67,6 +67,7 @@ namespace h4
             return _battle.acts() > 0;
         }
         uint32_t missing = 0, slowest = 0; /* pictures; ms of the computer's thoughts */
+        uint32_t cramped = 0; /* there was no memory for so many movements of a figure: it stands still */
         const char * wrong() const;        /* for tests */
 
     private:
@@ -177,6 +178,7 @@ namespace h4
         };
         int model( const char * name );
         bool ringOpen(); /* as large as there is room for */
+        Head * figure( uint32_t hash, uint32_t before = 0 ); /* of the game's file: also when there is little memory left */
         Head * head( Model & m, int doing, int facing );
         bool figures();
         bool scatter( const Map & map, const Spot & at );
@@ -208,6 +210,9 @@ namespace h4
         void start( int who, Doing d, uint32_t ms, bool once );
         uint32_t lasts( Model & m, int doing, int facing );
         bool busy( int who ) const;
+        void voice( int who, const char * does );
+        void doorSounds( const char * does ) const;
+        uint32_t _walker = 0; /* the sound of who walks */
         void play( uint32_t ms );
         void begin( const Act & a, uint32_t ms );
         void launch( const Act & a, uint32_t from, const char * what = nullptr );
@@ -257,6 +262,6 @@ namespace h4
         int _pointer = 0, _button = -1, _target = -1, _row = 0, _column = 0, _do = 0;
         int _spell = -1, _first = -1; /* what the player casts, and on whom, when there is more to choose */
         Box _mark[MARKS] = {};
-        bool _auto = false, _hand = false, _shade = false, _leaves = false, _ends = false, _asks = false, _opens = false;
+        bool _auto = false, _hand = false, _shade = false, _leaves = false, _ends = false, _asks = false, _opens = false, _lent = false;
     };
 }

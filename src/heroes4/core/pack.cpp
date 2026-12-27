@@ -98,7 +98,7 @@ namespace h4
     struct Pack::Out
     {
         uint8_t * p = nullptr;
-        uint32_t n = 0, room = 0;
+        uint32_t n = 0, room = 0, gone = 0; /* gone: so much of n is in the file already */
         bool ok = true;
         ~Out()
         {
@@ -107,13 +107,14 @@ namespace h4
         uint8_t * more( const uint32_t bytes ) /* in fours */
         {
             const uint32_t need = ( bytes + 3 ) & ~3u;
-            if ( ok && n + need > room ) {
-                room = std::max( n + need, room + room / 2 );
+            const uint32_t here = n - gone;
+            if ( ok && here + need > room ) {
+                room = std::max( here + need, room + room / 2 );
                 uint8_t * q = static_cast<uint8_t *>( bigAlloc( room ) );
                 if ( !q ) /* then without any to spare */
-                    q = static_cast<uint8_t *>( bigAlloc( room = n + need ) );
-                if ( q && n )
-                    memcpy( q, p, n );
+                    q = static_cast<uint8_t *>( bigAlloc( room = here + need ) );
+                if ( q && here )
+                    memcpy( q, p, here );
                 bigFree( p );
                 p = q;
                 ok = q;
@@ -123,8 +124,8 @@ namespace h4
                 return nullptr;
             }
             n += need;
-            memset( p + n - need, 0, need );
-            return p + n - need;
+            memset( p + here, 0, need );
+            return p + here;
         }
 
         bool layer( const Layer & l, Ref & r, const int dx, const int dy )
@@ -214,7 +215,7 @@ namespace h4
                 }
                 if ( from >= to )
                     from = to = 0;
-                uint8_t * const q = p + rows + y * 8;
+                uint8_t * const q = p + rows - gone + y * 8;
                 q[0] = static_cast<uint8_t>( from );
                 q[1] = static_cast<uint8_t>( from >> 8 );
                 q[2] = static_cast<uint8_t>( to );
@@ -328,11 +329,28 @@ namespace h4
         return &_slot[i];
     }
 
-    bool Pack::add( const uint32_t hash, const uint8_t * const p, const uint32_t n, const uint32_t headAt, const uint32_t headBytes )
+    /* between two layers: a big figure would not fit beside its file, so what is done goes into the file */
+    bool Pack::leave( Out & o )
+    {
+        const uint32_t n = ( o.n - o.gone ) & ~511u;
+        if ( n < 48 * 1024 )
+            return true;
+        _unsaved = true;
+        if ( _end + o.n > _size || !fileWrite( _file, _end + o.gone, o.p, n ) ) {
+            lastError = _end + o.n > _size ? "the file of the pictures is full: begin the map anew" : "the card does not take a picture";
+            return false;
+        }
+        o.gone += n;
+        memmove( o.p, o.p + n, o.n - o.gone );
+        return true;
+    }
+
+    /* gone: so much of the n bytes is in the file already, p has the rest */
+    bool Pack::add( const uint32_t hash, const uint8_t * const p, const uint32_t n, const uint32_t headAt, const uint32_t headBytes, const uint32_t gone )
     {
         _unsaved = true; /* behind what the table knows: if it ends here, only the new ones are lost */
         const bool full = _count >= SLOTS - 64 || _end + n > _size;
-        if ( full || !fileWrite( _file, _end, p, n ) ) {
+        if ( full || !fileWrite( _file, _end + gone, p, n - gone ) ) {
             lastError = full ? "the file of the pictures is full: begin the map anew" : "the card does not take a picture";
             return false;
         }
@@ -353,7 +371,7 @@ namespace h4
 
     Head * Pack::head( const Slot & s )
     {
-        Head * const h = static_cast<Head *>( bigAlloc( s.bytes ) );
+        Head * const h = static_cast<Head *>( h3::roomAlloc( s.bytes ) );
         if ( !h )
             lastError = "no memory for a picture";
         else if ( read( s.at, h, s.bytes ) )
@@ -405,6 +423,8 @@ namespace h4
             Layer moved = l;
             moved.box = l.box.moved( o.dx, o.dy );
             if ( num == den ? !m.out.layer( l, r, o.dx, o.dy ) : !m.out.smaller( moved, r, num, den ) )
+                return false;
+            if ( !leave( m.out ) )
                 return false;
             r.what = what;
             r.name = Store::hash( l.name.s, l.name.n );
@@ -514,7 +534,7 @@ namespace h4
             put( o->walls, walls, walls );
             put( o->heights, heights, heights );
         }
-        Head * const made_ = add( hash, m.out.p, m.out.n, headAt, bytes ) ? static_cast<Head *>( bigAlloc( bytes ) ) : nullptr;
+        Head * const made_ = add( hash, m.out.p, m.out.n, headAt, bytes, m.out.gone ) ? static_cast<Head *>( bigAlloc( bytes ) ) : nullptr;
         if ( made_ )
             memcpy( made_, q, bytes );
         return made_;
@@ -630,7 +650,7 @@ namespace h4
         Head h = {};
         Bytes b( from, size );
         const uint32_t layers = b.u16();
-        Ref * const ref = both.r = static_cast<Ref *>( bigAlloc( ( layers + 1 ) * sizeof( Ref ) ) );
+        Ref * const ref = both.r = static_cast<Ref *>( h3::roomAlloc( ( layers + 1 ) * sizeof( Ref ) ) );
         Box all = {};
         for ( uint32_t i = 0; i < layers && ref; ++i ) {
             Layer l;
@@ -680,7 +700,7 @@ namespace h4
             ref[i].at += _end;
         memcpy( q, &h, sizeof h );
         memcpy( q + sizeof h, ref, h.refs * sizeof( Ref ) );
-        Head * const made_ = add( hash, out.p, out.n, headAt, bytes ) ? static_cast<Head *>( bigAlloc( bytes ) ) : nullptr;
+        Head * const made_ = add( hash, out.p, out.n, headAt, bytes, out.gone ) ? static_cast<Head *>( bigAlloc( bytes ) ) : nullptr;
         if ( made_ )
             memcpy( made_, q, bytes );
         return made_;

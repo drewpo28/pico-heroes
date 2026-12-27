@@ -7,6 +7,7 @@
 #include "h4.h"
 #include "save.h"
 #include "table.h"
+#include "sound.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -522,6 +523,23 @@ namespace h4
             say->kind = Say::TRADES;
             say->of[0] = 2;
             return true;
+        case IS_SMITH:
+        case IS_SHELF: {
+            uint16_t has[WARES];
+            char list[400] = "";
+            wares( _at, has );
+            for ( const uint16_t w : has )
+                if ( w != NONE ) {
+                    const size_t n = strlen( list );
+                    snprintf( list + n, sizeof list - n, "%s", n ? ", " : "" );
+                    nameOf( w, true, list + strlen( list ), static_cast<uint32_t>( sizeof list - strlen( list ) ) );
+                }
+            tells( "Help" );
+            put( "%artifact_list", list );
+            say->kind = Say::SELLS;
+            say->of[0] = static_cast<int16_t>( _at );
+            return true;
+        }
         default:
             return false;
         }
@@ -600,7 +618,7 @@ namespace h4
             s.kind = a.boat;
             t.owner = static_cast<uint8_t>( me );
             memcpy( _map->band[p.band].stack, a.stack, sizeof a.stack );
-            vanish( chosen, IN_BAND | p.band );
+            vanish( chosen, OF_BAND | p.band );
             flags();
             _fog.begin();
             watch();
@@ -799,6 +817,8 @@ namespace h4
             return says( "dig_denied.dialog" );
         a.left = 0;
         ++changes;
+        if ( me == eye )
+            sound( "miscellaneous.dig" );
         says( "dig_failed.dialog" );
         for ( int c = 0; c < COLOURS; ++c ) {
             if ( _sites->laid[c] != 1 || !_sites->buried[c].is( a.at ) )
@@ -869,8 +889,8 @@ namespace h4
         for ( Stack & k : in )
             k = { NONE, 0 };
         for ( uint32_t k = 0; k < _gifts; ++k )
-            if ( _gift[k].a == ( IN_BAND | p.band ) )
-                _gift[k].a = static_cast<uint16_t>( i );
+            if ( _gift[k].of == ( OF_BAND | p.band ) )
+                _gift[k].of = static_cast<uint16_t>( i );
         a.at = to;
         a.owner = t.owner;
         a.boat = s.kind;

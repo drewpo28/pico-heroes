@@ -489,7 +489,7 @@ namespace h4
                 hires();
                 choice = 0;
             }
-            else if ( say->kind == Say::TRADES || is == IS_REFUGE || is == IS_HAVEN )
+            else if ( say->kind == Say::TRADES || say->kind == Say::SELLS || is == IS_REFUGE || is == IS_HAVEN )
                 choice = 0;
             else if ( is == IS_YARD )
                 choice = _sails >> me & 1;

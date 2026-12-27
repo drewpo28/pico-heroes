@@ -18,27 +18,10 @@ namespace h4
         const char *const TARGET = "layers.dialog.healing_target", *const KNOWN = "layers.dialog.army_right_click", *const GENERIC = "layers.dialog.generic", *const RINGS = "layers.icons.creature_rings",
                           *const SEATS_ = "layers.control.creature_select", *const FACES = "layers.icons.creatures.52", *const MOODS = "layers.icons.morale.34", *const GIFTS = "layers.icons.skills.creature.52",
                           *const OK = "layers.button.ok", *const CANCEL = "layers.button.cancel";
-        const char * const SCHOOL[TOWNS] = { "life", "order", "death", "chaos", "nature", "might" }; /* of the heroes' faces */
         const char * const SIDE[TOWNS] = { "Life", "Order", "Death", "Chaos", "Nature", "Might" };
-        const char * const FAMILY[FAMILIES] = { "tactics", "combat", "scouting", "nobility", "life", "order", "death", "chaos", "nature" };
-        const char * const WELL[] = { "Advanced", "Expert", "Master", "Grandmaster" };
         /* the window has a box for each of these numbers */
         enum { DAMAGE_, STRIKES, STANDS_, HEALTH, MORALE, SPEED_, MOVES, SHOTS_HIT, SHOTS_STAND, SHOTS, POINTS, LUCK, LEARNT };
         const char * const NUMBER[] = { "Damage_Text", "Melee_Attack_Text", "Melee_Defense_Text", "Hit_Points_Text", "Morale_Text", "Speed_Text", "Movement_Text", "Ranged_Attack_Text", "Ranged_Defense_Text", "Shots_Text", "Spell_Points_Text", "Luck_Text", "Experience_Text" };
-        /* what a creature can do, and how its picture is called */
-        constexpr struct
-        {
-            Can can;
-            const char * layer;
-        } GIFT[] = { { SHOOTS, "Ranged" },         { FAR_SHOT, "Long_Range" },      { SHORT_SHOT, "Short_Range" },      { ENDLESS, "Unlimited_Shots" }, { TWO_SHOTS, "Shoots_Twice" },   { SHOT_FIRST, "Ranged_First_Strike" }, { AREA, "Area_Effect" },
-                     { GREAT_AREA, "large_area_effect" }, { HAND_TO_HAND, "Normal_Melee" }, { FLIES, "Flying" },         { JUMPS, "Teleport" },          { RETURNS, "Strike_And_Return" }, { CHARGES, "Charging" },          { STRIKES_FIRST, "First_Strike" },
-                     { NEVER_SECOND, "First_Strike_Immunity" }, { TWO_BLOWS, "Strikes_Twice" }, { NO_ANSWER, "No_Retaliation" }, { ALWAYS_ANSWERS, "Unlimited_Retaliation" }, { LONG_WEAPON, "Long_Weapon" }, { THREE_HEADS, "3_Headed_Attack" }, { ALL_AROUND, "Hydra_Strike" },
-                     { BREATH, "Breath_Attack" },  { WIDE_BREATH, "arc_breath_attack" }, { GHOSTLY, "Insubstantial" }, { BONES, "Skeletal" },         { UNDEAD, "Undead" },            { MACHINE, "Mechanical" },         { ELEMENTAL, "Elemental" },
-                     { STONE_SKIN, "Stone_skin" }, { BLOCKS, "Block" },             { MENDS, "Regeneration" },       { DRINKS, "Vampire" },          { AT_SEA, "Sea_Bonus" },         { AGES, "Aging" },                 { CURSES, "Curse" },
-                     { WEAKENS, "Weakness" },      { POISONS, "Poison" },           { FREEZES, "Freezing_Attack" },  { STUNS, "Stunning" },          { BLINDS, "Blinding" },          { STONES, "Stone_Gaze" },          { BINDS, "Binding" },
-                     { FRIGHTENS, "Terror" },      { DEVOURS, "Devouring" },        { LIGHTNING, "Lightning" },      { FIRE_SHIELD, "Fire_Shield" }, { SLAYS_GIANTS, "Giantslayer" }, { HYPNOTIZES, "Hypnotize" },       { RAGES, "Berserk" },
-                     { FIRE, "Fire_Attack" },      { COLD, "Cold_Attack" },         { NO_FIRE, "Fire_Resistance" },  { NO_COLD, "Cold_Resistance" }, { LIFE_WARD, "Life_Protection" }, { DEATH_WARD, "Death_Protection" }, { CHAOS_WARD, "Chaos_Protection" },
-                     { NO_MAGIC, "Magic_Immunity" }, { HALF_MAGIC, "Magic_Resistance" }, { MOST_MAGIC, "Magic_Resistance" }, { REBORN, "Rebirth" } };
         constexpr int BY = 58; /* from ring to ring */
         constexpr uint16_t PALE = 0xCE59;
         int to( const int v )

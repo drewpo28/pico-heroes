@@ -38,6 +38,7 @@ namespace h4
         float offence[2], defence[2]; /* hand to hand, from far */
         float skin, pierce[2]; /* what of its defence is its own nature's; how much of that in others this one overcomes */
         uint8_t ward;          /* of a hero: by 100 how often no magic does anything to it */
+        uint8_t hunts;         /* so much more harm by 100 to the creatures of Death */
         uint8_t finds;         /* and how well it knows the ways, 0..5 */
         uint8_t leads[4];      /* and what the creatures with it have from it: Lead, 0..5 */
         int16_t speed, move, shots;
@@ -54,6 +55,11 @@ namespace h4
         int8_t leech, saviour; /* who gets of the points it uses; who takes its wounds; -1 */
         int8_t bound; /* by whom, -1 */
         int8_t roll;  /* of this turn, against the morale */
+        /* what artifacts and potions do: see Boon and Tonic */
+        uint8_t brings[2], safe, tonic, robe, thrift; /* Ills that come with a blow, with a shot; Safe; the first blows do nothing; its spells cost so much less, by 100 */
+        bool slips, pierces, reads, bares, chains;    /* past who stands in its way; through wards; the minds of those who have none; nobody has a ward; nobody flees */
+        int16_t burns, bolts, wand, charge, gains;    /* harm of fire and lightning with each blow; a wand's spell, -1, its points, and how many come each turn */
+        uint8_t learnt[26], flask[26];                /* what of its book is its own; what is in bottles */
         bool moved, waits, defends, answered, mended, sick, rose;
         enum Lead : uint8_t { TACTICS, OFFENCE, DEFENCE, SPIRITS };
         bool is( const Can c ) const
@@ -155,6 +161,7 @@ namespace h4
         {
             Stack stack[STACKS];
             int8_t luck = 0, morale = 0; /* of the whole army */
+            uint8_t form = 0;            /* Form */
             bool drawn = false;          /* the computer puts everybody where he is best */
         };
         enum Over : uint8_t { GOES_ON, FIRST_WON, SECOND_WON, NOBODY_LEFT };
@@ -165,7 +172,7 @@ namespace h4
             _footOf = foot;
             _asked = whom;
         }
-        bool open( const World & w, const Side & first, const Side & second, Ground ground, bool sea, uint32_t seed, const Fort * fort = nullptr );
+        bool open( const World & w, const Side & first, const Side & second, Ground ground, bool sea, uint32_t seed, const Fort * fort = nullptr, bool goes = true /* false: nobody will walk, less memory */ );
         void close();
         static bool there( int row, int column ); /* a cell of the field */
         void feet( int i, int cells ); /* how large it is, before begin() */
@@ -324,6 +331,8 @@ namespace h4
         bool add( const World & w, const Side & s, int side );
         void become( const World & w, Fighter & f, const Stack & k ); /* its numbers */
         void mark( int who, bool is );
+        void closes( int side );
+        uint8_t _form[2] = {};
         bool fits( int foot, int row, int column, int but ) const;
         void rows(); /* what bars the way of who acts, summed up along the rows */
         int inTheWay( int foot, int row, int column, const uint8_t * sums ) const;
@@ -421,6 +430,12 @@ namespace h4
         int _towers = 0, _level = 0, _inside = 0, _high = HIGH; /* _inside: the first row that is not */
         bool _within = false;                     /* angle() looks only behind the wall */
         bool _sacred = false; /* nobody is raised */
+        uint8_t _drunk = 0;
+        decltype( World::Outcome::drunk ) _drink = {};
+        enum Pays : uint8_t { OWN_POINTS, A_WAND, A_BOTTLE };
+        Pays pays( int who, int spell ) const; /* with what it casts that now */
+        void equips( const World & w, int side ); /* what the heroes of the side wear, for all */
+        void hexes( const World & w );            /* and for the others */
         int _n = 0, _acting = -1, _turn = 0, _acts = 0, _steps = 0, _last = 1, _far = 0, _blows = 0, _fled = -1;
         Over _over = GOES_ON;
         Ground _ground = GRASS;

@@ -8,6 +8,7 @@
  */
 #include "skills.h"
 #include "arena.h"
+#include "sound.h"
 #include "table.h"
 
 #include <algorithm>
@@ -121,12 +122,30 @@ namespace h4
         Part & to = _r->part[i];
         if ( _r->id[i] )
             return &to;
-        Head * const h = _pack->group( group, 4, 5 );
-        if ( !h || !partRead( *_pack, to, h, name ) ) {
-            ++missing;
+        Head * h = nullptr;
+        const auto fetch = [&]() {
+            h = _pack->group( group, 4, 5 );
+            if ( h && partRead( *_pack, to, h, name ) )
+                return true;
+            bigFree( h );
             bigFree( to.data );
+            h = nullptr;
             to = {};
+            return false;
+        };
+        bool ok = fetch();
+        if ( !ok ) { /* no room for it: that of the pictures, which are read again, or of the sounds */
+            const bool had = _ring.size();
+            _ring.close();
+            if ( !( ok = fetch() ) ) {
+                soundLend( _lent = true );
+                ok = fetch();
+                soundLend( false );
+            }
+            if ( had )
+                ringOpen();
         }
+        missing += !ok;
         bigFree( h );
         _r->id[i] = id;
         return &to;
@@ -200,6 +219,21 @@ namespace h4
         }
         return _ring.open( RING_ / 4 );
     }
+    Head * Arena::figure( const uint32_t hash, const uint32_t before )
+    {
+        Head * h = _own->sequence( hash, NUM, DEN, before );
+        if ( !h && _ring.size() && _own->store().find( hash ) ) { /* no room to unpack it: that of the pictures, which are read again */
+            _ring.close();
+            h = _own->sequence( hash, NUM, DEN, before );
+            if ( !h ) {
+                soundLend( _lent = true );
+                h = _own->sequence( hash, NUM, DEN, before );
+                soundLend( false );
+            }
+            ringOpen();
+        }
+        return h;
+    }
     Head * Arena::head( Model & m, const int doing, const int facing )
     {
         Head *& h = m.head[doing][facing];
@@ -208,14 +242,9 @@ namespace h4
             for ( int d = 0; d < DIRECTIONS; ++d ) /* two directions may have the same pictures */
                 if ( d != facing && m.head[doing][d] && m.sequence[doing][d] == hash )
                     return m.head[doing][d];
-            h = _own->sequence( hash, NUM, DEN );
-            if ( !h && _own->store().find( hash ) ) { /* no room to unpack it: that of the pictures, which are read again */
-                _ring.close();
-                h = _own->sequence( hash, NUM, DEN );
-                ringOpen();
-            }
+            h = figure( hash );
             if ( !h ) {
-                ++missing;
+                ++( _own->store().find( hash ) ? cramped : missing );
                 hash = 0;
             }
         }
@@ -244,10 +273,7 @@ namespace h4
 
     int Arena::nameOf( char * const to, const size_t room, const uint16_t what ) const
     {
-        if ( !( what & HERO ) )
-            return snprintf( to, room, "%s", _world->creature( what ).word );
-        const Hero & h = _world->hero( what & ~HERO );
-        return snprintf( to, room, "hero.%s_%s_%s", SCHOOL[_world->schoolOf( what & ~HERO ) % TOWNS], _world->casts( what & ~HERO ) ? "mage" : h.skill[skill::ARCHERY] ? "archer" : "fighter", h.man ? "male" : "female" );
+        return _world->called( to, room, what );
     }
     int Arena::comes( const uint16_t what )
     {
@@ -261,7 +287,7 @@ namespace h4
         for ( int k = 0; k < 2; ++k )
             if ( foot < 8 && !_r->mark[k][foot] ) {
                 snprintf( file, sizeof file, "combat_object.%s_shadow.%d.h4d", k ? "target" : "active", foot );
-                _r->mark[k][foot] = _own->sequence( hashed( file ), NUM, DEN, 14 );
+                _r->mark[k][foot] = figure( hashed( file ), 14 );
             }
         return foot;
     }
@@ -463,7 +489,7 @@ namespace h4
                     w->taken[( row + r ) * Battle::SIZE + column + c] = 2;
             w->is[bushes] = static_cast<uint8_t>( kind );
             w->bush[bushes++] = bush;
-            Head * const h = _own->sequence( Store::hash( ".h4d", 4, Store::hash( m->name.s, m->name.n, hashed( "combat_object." ) ) ), NUM, DEN, 14 );
+            Head * const h = figure( Store::hash( ".h4d", 4, Store::hash( m->name.s, m->name.n, hashed( "combat_object." ) ) ), 14 );
             if ( !h ) {
                 ++missing;
                 continue;
@@ -563,7 +589,7 @@ namespace h4
                 if ( floor && !drop( floor ) )
                     return false;
                 is = p.name;
-                floor = _own->sequence( is, NUM, DEN, 14 );
+                floor = figure( is, 14 );
                 missing += !floor;
             }
             show( land_, land_.box(), seen( floor, p ), SHADOW );
@@ -581,7 +607,7 @@ namespace h4
             if ( p.kind == Fort::GATE ) {
                 Door & d = _r->door;
                 for ( int k = 0; k < 4; ++k )
-                    if ( !d.head[k] && !( d.head[k] = _own->sequence( f.gate[k], NUM, DEN, 14 ) ) )
+                    if ( !d.head[k] && !( d.head[k] = figure( f.gate[k], 14 ) ) )
                         ++missing;
                 h = d.head[3];
                 same = true;
@@ -595,7 +621,7 @@ namespace h4
                         for ( int t = 0; t < _things && !h; ++t )
                             if ( _r->thing[t].tower == -2 - k )
                                 h = _r->thing[t].head, same = true;
-                if ( !h && !( h = _own->sequence( p.name, NUM, DEN, 14 ) ) )
+                if ( !h && !( h = figure( p.name, 14 ) ) )
                     ++missing;
             }
             if ( !h )
@@ -692,7 +718,7 @@ namespace h4
                 for ( int i = 0; i < _battle.fighters(); ++i )
                     used = used || _battle.fighter( i ).foot == foot;
                 snprintf( name, sizeof name, "combat_object.%s_shadow.%d.h4d", k ? "target" : "active", foot );
-                if ( used && !( _r->mark[k][foot] = own.sequence( hashed( name ), NUM, DEN, 14 ) ) )
+                if ( used && !( _r->mark[k][foot] = figure( hashed( name ), 14 ) ) )
                     ++missing;
             }
         if ( ok ) {
@@ -752,6 +778,10 @@ namespace h4
         _font.close();
         _small.close();
         _large.close();
+        if ( _lent ) { /* to where it was: what is free stays in one piece */
+            soundLend( true );
+            soundLend( false );
+        }
         *this = {};
     }
 
@@ -1050,6 +1080,25 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         l.doing = d;
         l.since = ms;
         l.till = once ? ms + lasts( _r->model[l.model], d, l.facing ) : 0;
+        static const char * const DOES[DOINGS] = { nullptr, nullptr, "fidget", "prewalk", "walk", "postwalk", "melee", "ranged", "flinch", "die", "block", "cast_spell" };
+        if ( once && DOES[d] )
+            voice( who, DOES[d] );
+    }
+    void Arena::voice( const int who, const char * const does )
+    {
+        char name[64];
+        nameOf( name, sizeof name, _battle.fighter( who ).what );
+        if ( strcmp( does, "walk" ) )
+            soundOf( name, does );
+        else if ( !( _walker = soundOf( name, does, true ) ) )
+            soundOf( name, "prewalk" );
+    }
+    void Arena::doorSounds( const char * const does ) const
+    {
+        const int kind = _foe[1].walls ? _foe[1].kind : _foe[0].kind;
+        char name[24];
+        snprintf( name, sizeof name, "castle.%s", kind < TOWNS ? SCHOOL[kind] : "garrison" );
+        soundOf( name, does );
     }
     bool Arena::busy( const int who ) const
     {
@@ -1266,6 +1315,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         const int pose = head( m, CONJURES, l.facing ) ? CONJURES : head( m, RANGED, l.facing ) ? RANGED : MELEE;
         start( a.who, static_cast<Doing>( pose ), ms, true );
         tells( a.who, "cast_spell", ms, a.spell );
+        soundSpell( s.word );
         const uint32_t from = ms + std::max<uint32_t>( 200, m.key[pose] * 2000u / ( std::max<uint32_t>( m.fps[pose], 1 ) * 3 ) );
         _hold = std::max( _hold, from );
         if ( s.missile && a.whom != a.who )
@@ -1363,6 +1413,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             l.doing = WALKS;
             l.since = ms;
             l.till = ms + l.time[0] + l.time[1] + l.time[2];
+            voice( a.who, "walk" );
             break;
         }
         case Act::STRIKE:
@@ -1462,12 +1513,14 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             if ( a.dead ) {
                 d.moves = static_cast<uint8_t>( a.dead );
                 d.open = a.dead == 1;
+                doorSounds( "open" );
                 d.since = ms;
                 _hold = std::max( _hold, ms + doorLasts() );
             }
             else {
                 snprintf( s, sizeof s, "%ld", static_cast<long>( a.n ) );
                 const Box b = boxOf( doorAt( ms ) );
+                doorSounds( a.left > 0 ? "flinch" : "die" );
                 rises( ( b.x0 + b.x1 ) / 2, b.y0 + ( b.y1 - b.y0 ) / 3, "damage", s, ms );
                 mark( b );
                 d.left = static_cast<int16_t>( a.left );
@@ -1481,6 +1534,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             if ( a.word ) {
                 tells( a.who, a.word, ms, a.spell ? a.spell : -1 );
                 glow( a.who, a.word, ms );
+                soundOf( "spell", a.word );
             }
             _hold = std::max( _hold, ms + 250 );
         }
@@ -1592,6 +1646,11 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                     mark( boxOf( l.seen ) ); /* it is drawn below the others now */
                 }
                 else if ( l.doing == WALKS ) {
+                    if ( _walker )
+                        soundStop( _walker );
+                    else
+                        voice( i, "postwalk" );
+                    _walker = 0;
                     move( l, l.till );
                     l.row = _battle.step( l.from + l.steps - 1 ).row;
                     l.column = _battle.step( l.from + l.steps - 1 ).column;
@@ -1780,7 +1839,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                     if ( whom >= 0 && _battle.seconds( _spell, _first, whom ) )
                         _do = 4, _target = whom, _pointer = s.does == SACRIFICES ? P_SECOND : P_CLIENT;
                 }
-                else if ( s.does == BURSTS || s.does == SPARKS ) {
+                else if ( s.bursts() || s.does == SPARKS ) {
                     _row = on >= 0 ? _battle.fighter( on ).row + _battle.fighter( on ).foot / 2 : y;
                     _column = on >= 0 ? _battle.fighter( on ).column + _battle.fighter( on ).foot / 2 : x;
                     if ( Battle::there( _row, _column ) )
@@ -1909,7 +1968,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             }
             a.whom = _first >= 0 ? _first : _target;
             a.other = _first >= 0 ? _target : -1;
-            if ( s.does == BURSTS || s.does == SPARKS || s.does == SHOVES || s.does == TELEPORTS )
+            if ( s.bursts() || s.does == SPARKS || s.does == SHOVES || s.does == TELEPORTS )
                 a.row = _row, a.column = _column;
             done = _battle.cast( _spell, a );
             if ( done )
@@ -1937,6 +1996,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         if ( _button < 0 )
             return does();
         static const uint8_t LETTER[BUTTONS] = { 'c', 'd', 'w', 'm', 'a', 0, 'r', 0 };
+        sound( "miscellaneous.button" );
         key( LETTER[_button] );
     }
     bool Arena::key( const uint8_t letter )

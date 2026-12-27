@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "arena.h"
+#include "sound.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -34,8 +35,16 @@ namespace h4
                 }
         }
         const int won_ = won(), mine = _foe[0].mine ? 0 : 1;
+        soundQuiet();
+        musicTune( won_ == mine ? "combat.win" : "combat.lose" );
         /* its pictures are many: those of the battle go */
         _ring.close();
+        for ( Model & m : _r->model ) /* small, but they stand between the free pieces */
+            for ( auto & d : m.head )
+                for ( Head *& h : d ) {
+                    bigFree( h );
+                    h = nullptr;
+                }
         _ends = true;
         _button = -1;
         _pointer = 0;

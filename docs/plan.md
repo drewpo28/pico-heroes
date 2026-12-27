@@ -666,7 +666,7 @@ Wanted for all parts, both ways (2026-12-27); not begun, no date. A game begun o
 - **Heroes II**: the file is fheroes2's own (version 1190), so it ought to be so already with fheroes2 on the PC; carrying one over is NOT tried. The game of 1996 has another format, which fheroes2 does not read either.
 - **Heroes I**: our own format so far. The original's are `GAMES/*.GM1` and, for campaigns, `*.CGM`; the CD has one of each to learn from.
 - **Heroes III**: our own format (`src/heroes3/core/save.h`). The original's are `Games/*.GM1`; a folder of an installed game has some to learn from. By far the largest of these. VCMI has a third one, which changes with its versions.
-- **Heroes IV**: no saved games yet; the format is to be looked at before one of our own is made.
+- **Heroes IV**: our own format so far (`src/heroes4/core/save.cpp`).
 - What this asks of our formats: nothing may be left out that the original's file holds; so reading theirs first, then writing.
 
 ## Heroes IV
@@ -693,7 +693,9 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.12 (done, hw-confirmed 2026-12-27 on DV but a ship that comes) | spells on the map, what is known of an army |
 | 3.13 (done on the PC, 2026-12-27) | the maps' scripts: events, quests, Pandora's boxes, prisons |
 | 3.14 (done on the PC, 2026-12-27) | creature banks and the other places, hiring on the map, the market, the oracles' map |
-| 3.15 and on | artifacts that are worn, scrolls, potions; sound; Stealth, class gifts, governors, caravans; difficulty, allies, surrender |
+| 3.15 (done on the PC, 2026-12-28) | artifacts that are worn, scrolls and potions, the army's window, two armies meet, smithies and conservatories |
+| 3.16 (done on the PC, 2026-12-28) | sound and music |
+| 3.17 and on | what is told of towns, governors, caravans, Stealth, class gifts; difficulty, allies, surrender, options |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1030,8 +1032,29 @@ On the PC with a limit of 7.75 MB: `-events 2` over 105 maps, 0 wrong. The firmw
 - Saved games have version 6: those before are refused.
 - Checks: `h4map DATA MAP -visit SEED [FOLDER]` visits all of this, clicks the windows at random and compares them with pictures drawn anew.
 
-On the PC with a limit of 7.75 MB: `-walk 40` over 105 maps, `-visit` on 6 maps and `-save 8` on the 7 maps looked at again after the fault above, 0 wrong. The firmware is built for DV (SRAM of the fullest image 97.7 %). NOT hw-tested.
-The rest of the list and the other boards were not through when this was committed.
+As it was committed it had faults, found when the whole list was run afterwards and mended with 3.15: visits ended the program on 11 of the 105 maps, and the numbers by which the map's files name artifacts were wrong, so that a place gave another
+artifact than the map's maker meant. NOT hw-tested.
+
+### Stage 3.15: artifacts
+
+- `muster.cpp` is the army's window: its troops, the chosen hero's figure with what is worn, the pack, the skills; when two armies of one player meet, both, and troops and artifacts go from one to the other. `relics.cpp` is what each artifact does,
+  in battle and on the map; potions are drunk, scrolls and wands cast. `smith.cpp` and `shops.cpp`: the smithies of the towns and on the map, the conservatories.
+- Artifacts are taken up, given by places and scripts, won from a beaten hero, and saved. Saved games have version 7: those before are refused.
+- Left out: the boots of levitation (walking on water), the blowgun's stab in the back, the moccasins; what a fallen hero's artifacts gave the army stays until the battle ends; shackles do hinder a retreat, but the button does not say why; the
+  computer's players do not buy in shops; the list of a visited shop's wares under the right button.
+- One picture is not drawn anew quite as it was: 17 pixels of a wood pile's window on the map The Dragon's Wrath, seen by the check only.
+- Checks: `-muster ROUNDS` and `-shops ROUNDS` open the windows, click at random, and compare what is there before and after.
+
+### Stage 3.16: sound and music
+
+- `sound.cpp` plays the archives' sounds (packed, 22050 or 44100 Hz, one or two channels) over the loudspeaker code of Heroes III; the MP3 of `music.h4r`, and those among the sounds, go through Heroes III's decoder. The second core mixes. 104 bytes of SRAM
+  more than before.
+- `around.cpp` says what is heard where: the loops of the map near the chosen army, five at once, softer with each cell; the steps of the leader by what he is; what a place plays. Battles: each creature's walking, blow, shot, pain and death, spells, the gate, the winner's and
+  the loser's tune. Grounds, towns, battles and the others' turns have their music; a window's tune comes once, then the ground's goes on from its beginning, as in the original.
+- The memory: 410 KB of PSRAM for good, 256 KB of them for the sounds last heard, 64 KB for the music. On the largest map (304x304, two levels) that was too much for a battle. So the files are unpacked by pieces when there is little room, and a big figure
+  goes into the file of the pictures while it is made; the ring of the pictures and, if need be, the sounds lend their memory for that moment. What still finds no room, a movement of a very big creature seen for the first time, is left out: the creature stands still. The check counts these as `cramped`.
+- Of the names the game asks for only the might heroes of Order (`hero.might_mage`) have no sounds: those of the fighter stand for them. 35 spells have none of their own and sound like a curse, as in the original.
+- Checks: every mode of `h4map` asks for the sounds and counts what is not there; `-sounds 0` walks over a map and through all names, `-sounds SONG OUT.raw SECONDS` writes what is heard. One song was compared with ffmpeg's: the same.
 
 ### The start page with four games
 

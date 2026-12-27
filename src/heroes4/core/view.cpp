@@ -38,6 +38,8 @@ namespace h4
     {
         constexpr int NEARS = 1400, PIECES = 3500, SETS = 20, SIDE = 10, SLOTS = 40;
         constexpr uint32_t LEFT = 512 * 1024; /* two tables of texts at once, too, and a window */
+        constexpr uint32_t RING_LEAST = 384 * 1024;
+        H3_COLD View * awake_; /* who gives way to what is loaded, for h3::roomAlloc() */
         uint16_t flat_[2][64 * 32]; /* fast memory: the rhombus, column by column */
         uint8_t ends[64 * 31];
 
@@ -229,8 +231,13 @@ namespace h4
                 rest_ = bigAlloc( left );
             }
             bigFree( rest_ );
-            if ( is && rest_ && _slots >= 4 )
+            if ( is && rest_ && _slots >= 4 ) {
+                _most = static_cast<uint8_t>( _slots );
+                _ringMost = ring;
+                awake_ = this;
+                h3::makeRoom = []( const int step ) { return step >= 0 && awake_ && awake_->yield( 1 ); };
                 break;
+            }
             if ( ring <= ringBytes / 2 && left < LEFT ) {
                 rest();
                 lastError = "no memory for the pictures of the map";
@@ -248,6 +255,7 @@ namespace h4
     }
     void View::rest()
     {
+        awake_ = nullptr;
         _ring.close();
         for ( int i = 0; _slot && i < SLOTS; ++i ) {
             bigFree( _slot[i].data );
@@ -256,9 +264,29 @@ namespace h4
         _slots = 0;
     }
 
-    bool View::yield()
+    void View::regain()
     {
-        if ( _slots <= 6 )
+        if ( !_slots )
+            return;
+        const char * const why = lastError;
+        if ( _ring.size() < ( _ringMost & ~7u ) )
+            for ( uint32_t n = _ringMost; !_ring.open( n ) && n > _ringMost / 8; n -= _ringMost / 8 )
+                ;
+        lastError = why;
+        while ( _slots && _slots < _most && ( _slot[_slots].data = static_cast<uint8_t *>( bigAlloc( Pack::GROUND ) ) ) )
+            ++_slots;
+    }
+    bool View::yield( const int least )
+    {
+        if ( _slots <= least ) { /* at last the objects' pictures: they are read more often then */
+            const uint32_t n = _ring.size() / 2;
+            if ( least != 1 || _held || !n )
+                return false;
+            if ( n < RING_LEAST ) /* nothing of them till regain(): a window is over the map */
+                _ring.close();
+            return n < RING_LEAST || _ring.open( n );
+        }
+        if ( _held )
             return false;
         bigFree( _slot[--_slots].data );
         _slot[_slots] = {};
@@ -292,8 +320,10 @@ namespace h4
         char name[64];
         nameOf( name, what, road, texture );
         uint32_t at, n = 0;
+        _held = true; /* oldest is not to go now */
         if ( !_pack->ground( name, at, n ) )
             n = 0;
+        _held = false;
         oldest->hash = 0;
         if ( !n || n > Pack::GROUND || !_pack->read( at, oldest->data, n ) ) {
             ++missing;
@@ -673,6 +703,8 @@ namespace h4
 
     void View::put( const int place, const Actor & a )
     {
+        if ( place >= _actors )
+            return;
         Actor & is = _actor[place];
         if ( is.head == a.head && is.x == a.x && is.y == a.y && is.depth == a.depth && is.level == a.level && ( is.frame == a.frame || a.runs ) )
             return;

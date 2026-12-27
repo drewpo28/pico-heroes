@@ -5,9 +5,27 @@
 #pragma once
 
 #include "battle.h"
+#include "skills.h"
 
 namespace h4
 {
+    inline const char * const SCHOOL[TOWNS] = { "life", "order", "death", "chaos", "nature", "might" }; /* of the heroes' faces */
+    inline const char * const FAMILY[skill::FAMILIES] = { "tactics", "combat", "scouting", "nobility", "life", "order", "death", "chaos", "nature" };
+    inline const char * const WELL[] = { "Advanced", "Expert", "Master", "Grandmaster" };
+    /* what a creature can do, and how its picture is called */
+    inline constexpr struct
+    {
+        Can can;
+        const char * layer;
+    } GIFT[] = { { SHOOTS, "Ranged" },         { FAR_SHOT, "Long_Range" },      { SHORT_SHOT, "Short_Range" },      { ENDLESS, "Unlimited_Shots" }, { TWO_SHOTS, "Shoots_Twice" },   { SHOT_FIRST, "Ranged_First_Strike" }, { AREA, "Area_Effect" },
+                 { GREAT_AREA, "large_area_effect" }, { HAND_TO_HAND, "Normal_Melee" }, { FLIES, "Flying" },         { JUMPS, "Teleport" },          { RETURNS, "Strike_And_Return" }, { CHARGES, "Charging" },          { STRIKES_FIRST, "First_Strike" },
+                 { NEVER_SECOND, "First_Strike_Immunity" }, { TWO_BLOWS, "Strikes_Twice" }, { NO_ANSWER, "No_Retaliation" }, { ALWAYS_ANSWERS, "Unlimited_Retaliation" }, { LONG_WEAPON, "Long_Weapon" }, { THREE_HEADS, "3_Headed_Attack" }, { ALL_AROUND, "Hydra_Strike" },
+                 { BREATH, "Breath_Attack" },  { WIDE_BREATH, "arc_breath_attack" }, { GHOSTLY, "Insubstantial" }, { BONES, "Skeletal" },         { UNDEAD, "Undead" },            { MACHINE, "Mechanical" },         { ELEMENTAL, "Elemental" },
+                 { STONE_SKIN, "Stone_skin" }, { BLOCKS, "Block" },             { MENDS, "Regeneration" },       { DRINKS, "Vampire" },          { AT_SEA, "Sea_Bonus" },         { AGES, "Aging" },                 { CURSES, "Curse" },
+                 { WEAKENS, "Weakness" },      { POISONS, "Poison" },           { FREEZES, "Freezing_Attack" },  { STUNS, "Stunning" },          { BLINDS, "Blinding" },          { STONES, "Stone_Gaze" },          { BINDS, "Binding" },
+                 { FRIGHTENS, "Terror" },      { DEVOURS, "Devouring" },        { LIGHTNING, "Lightning" },      { FIRE_SHIELD, "Fire_Shield" }, { SLAYS_GIANTS, "Giantslayer" }, { HYPNOTIZES, "Hypnotize" },       { RAGES, "Berserk" },
+                 { FIRE, "Fire_Attack" },      { COLD, "Cold_Attack" },         { NO_FIRE, "Fire_Resistance" },  { NO_COLD, "Cold_Resistance" }, { LIFE_WARD, "Life_Protection" }, { DEATH_WARD, "Death_Protection" }, { CHAOS_WARD, "Chaos_Protection" },
+                 { NO_MAGIC, "Magic_Immunity" }, { HALF_MAGIC, "Magic_Resistance" }, { MOST_MAGIC, "Magic_Resistance" }, { REBORN, "Rebirth" } };
     class Sheet
     {
     public:

@@ -141,6 +141,7 @@ namespace h4
                     s = { NONE, 0 };
         h[0].luck = _march[chosen].luck;
         h[0].morale = _march[chosen].morale;
+        h[0].form = _march[chosen].form;
         h[0].player = a.owner;
         h[1].player = NOBODY;
         at = entered;
@@ -149,6 +150,7 @@ namespace h4
             const Army & b = _army[met];
             h[1].luck = _march[met].luck;
             h[1].morale = _march[met].morale;
+            h[1].form = _march[met].form;
             h[1].player = b.owner;
             at = b.at;
             sea = _ways.sea( at );
@@ -180,10 +182,10 @@ namespace h4
         Army & a = _army[army];
         orphans( army, false );
         for ( uint32_t i = 0; i < _gifts; )
-            if ( _gift[i].a != army )
+            if ( _gift[i].of != army )
                 ++i;
             else if ( heir >= 0 )
-                _gift[i++].a = static_cast<uint16_t>( heir );
+                _gift[i++].of = static_cast<uint16_t>( heir );
             else
                 _gift[i] = _gift[--_gifts];
         a.there = false;
@@ -261,6 +263,8 @@ namespace h4
             return false;
         Stack( *const side[2] )[STACKS] = { &_army[chosen].stack, &defenders() };
         const int who[2] = { chosen, was == AN_ARMY ? met : -1 }, town = refuge( me );
+        const Thing * const gate_ = was == A_CASTLE ? thingAt( entered ) : nullptr;
+        const int at_ = gate_ ? townOf( *gate_ ) : -1;
         _against = PEACE;
         say->kind = Say::NOTHING;
         jumped = false;
@@ -279,7 +283,7 @@ namespace h4
                     continue;
                 if ( s.what & HERO ) {
                     Deeds & d = _deeds[s.what & ~HERO];
-                    d.spells &= SIGHT;
+                    d.spells = static_cast<uint8_t>( ( d.spells & SIGHT ) | ( o.angel[k] >> i & 1 && d.spells & ANGEL_ ? int( ANGEL_ ) : 0 ) );
                     d.dead = !left;
                     d.hurt = left ? o.hurt[k][i] : 0;
                     if ( o.points[k][i] >= 0 )
@@ -295,6 +299,9 @@ namespace h4
                 if ( !s.many )
                     s = { NONE, 0 };
             }
+        for ( const auto & d : o.drunk )
+            if ( d.hero != NONE )
+                drink( d.hero, d.spell );
         for ( const int i : who )
             if ( i >= 0 && was != A_GAME )
                 _march[i].blessed = 0, _march[i].luck = _march[i].morale = 0;
@@ -322,10 +329,16 @@ namespace h4
         for ( int k = 0; k < 2; ++k ) {
             if ( o.won == k )
                 continue;
-            if ( who[k] < 0 )
+            const int heir = o.won >= 0 && who[o.won] >= 0 ? who[o.won] : -1;
+            if ( who[k] < 0 ) {
+                if ( heir >= 0 )
+                    spoils( was == A_PLACE ? static_cast<uint16_t>( OF_BAND | _map->place[_at].band ) : at_ >= 0 ? static_cast<uint16_t>( OF_TOWN | at_ ) : static_cast<uint16_t>( NONE ), *side[k], heir );
                 none( *side[k] );
-            else if ( o.fled != k || !flees( who[k], k ? refuge( _army[who[k]].owner ) : town ) )
+            }
+            else if ( o.fled != k || !flees( who[k], k ? refuge( _army[who[k]].owner ) : town ) ) {
+                spoils( static_cast<uint16_t>( who[k] ), _army[who[k]].stack, heir );
                 vanish( who[k], o.won >= 0 && who[o.won] >= 0 ? who[o.won] : -1 );
+            }
         }
         if ( o.won >= 0 && who[o.won] >= 0 ) {
             reshape( who[o.won] );
