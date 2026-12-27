@@ -26,7 +26,7 @@ namespace h4
                           *const FACES = "layers.icons.creatures.52", *const BUTTON = "layers.button.combat";
         const char * const COLOUR[PLAYERS + 1] = { "red", "blue", "green", "orange", "purple", "teal", "gray" };
         const char * const SCHOOL[TOWNS] = { "life", "order", "death", "chaos", "nature", "might" };
-        const char * const DOING[] = { "base_frame", "wait", "fidget", "prewalk", "walk", "postwalk", "melee", "ranged", "flinch", "die", "block" };
+        const char * const DOING[] = { "base_frame", "wait", "fidget", "prewalk", "walk", "postwalk", "melee", "ranged", "flinch", "die", "block", "cast_spell" };
         const char * const PLACE[] = { "cast_spell", "defend", "wait", "melee", "auto_attack", "combat_options", "retreat", "surrender" };
         const char * const KIND_[] = { "cast_spell", "defend", "wait", "melee", "auto", "options", "retreat", "surrender" };
         /* what flies from whom */
@@ -41,7 +41,8 @@ namespace h4
         const char * const POINTER_LAYER[] = { "Layer 1", "1", "2", "3", "4", "1", "2", "3", "4", "1", "2", "4", "8" };
         const char * const WINDS[16] = { "north", "north_northeast", "northeast", "east_northeast", "east", "east_southeast", "southeast", "south_southeast",
                                          "south", "south_southwest", "southwest", "west_southwest", "west", "west_northwest", "northwest", "north_northwest" };
-        enum { P_NORMAL, P_WALK, P_FLY = 5, P_SHOOT = 9, P_STRIKE = 13 };
+        enum { P_NORMAL, P_WALK, P_FLY = 5, P_SHOOT = 9, P_STRIKE = 13, P_CAST = 29, P_NO_CAST, P_TELEPORT, P_DISPLACE, P_SACRIFICE, P_SECOND, P_MARTYR, P_CLIENT, POINTERS };
+        const char * const CASTS_[] = { "cast_spell", "no_cast", "teleport", "displacement", "sacrifice", "sacrifice_client", "martyr", "martyr_client" };
         constexpr int PANEL_X = 531; /* its edge lies over the field */
         constexpr int LAND_W = Arena::LAND_WIDE, LAND_H = 480;
         constexpr int LABEL_UP = 52, RISES_MS = 1100;
@@ -221,17 +222,35 @@ namespace h4
         return { h, static_cast<int16_t>( x + m.x * NUM / DEN ), static_cast<int16_t>( y ), static_cast<int16_t>( frame ) };
     }
 
+    int Arena::nameOf( char * const to, const size_t room, const uint16_t what ) const
+    {
+        if ( !( what & HERO ) )
+            return snprintf( to, room, "%s", _world->creature( what ).word );
+        const Hero & h = _world->hero( what & ~HERO );
+        return snprintf( to, room, "hero.%s_%s_%s", SCHOOL[_world->schoolOf( what & ~HERO ) % TOWNS], _world->casts( what & ~HERO ) ? "mage" : "fighter", h.man ? "male" : "female" );
+    }
+    int Arena::comes( const uint16_t what )
+    {
+        char name[64];
+        nameOf( name, sizeof name, what );
+        const int is = model( name );
+        if ( is < 0 )
+            return 0;
+        const int foot = _r->model[is].foot;
+        char file[60];
+        for ( int k = 0; k < 2; ++k )
+            if ( foot < 8 && !_r->mark[k][foot] ) {
+                snprintf( file, sizeof file, "combat_object.%s_shadow.%d.h4d", k ? "target" : "active", foot );
+                _r->mark[k][foot] = _own->sequence( hashed( file ), NUM, DEN, 14 );
+            }
+        return foot;
+    }
     bool Arena::figures()
     {
         for ( int i = 0; i < _battle.fighters(); ++i ) {
             const Fighter & f = _battle.fighter( i );
             char name[64];
-            if ( f.hero() ) {
-                const Hero & h = _world->hero( f.what & ~HERO );
-                snprintf( name, sizeof name, "hero.%s_%s_%s", SCHOOL[f.alignment % TOWNS], _world->casts( f.what & ~HERO ) ? "mage" : "fighter", h.man ? "male" : "female" );
-            }
-            else
-                snprintf( name, sizeof name, "%s", _world->creature( f.what ).word );
+            nameOf( name, sizeof name, f.what );
             const int is = model( name );
             if ( is < 0 ) {
                 lastError = "a figure for the battle is missing";
@@ -240,6 +259,7 @@ namespace h4
             _battle.feet( i, _r->model[is].foot );
             Look & l = _r->look[i];
             l.model = static_cast<int8_t>( is );
+            l.there = true;
             if ( !head( _r->model[is], IDLE, f.facing ) && !head( _r->model[is], STAND, f.facing ) )
                 return false;
             h3::alive();
@@ -529,6 +549,9 @@ namespace h4
                     ++missing;
             }
         if ( ok ) {
+            _battle.asks( []( void * const a, const uint16_t what ) { return static_cast<Arena *>( a )->comes( what ); }, this );
+            for ( int i = _battle.fighters(); i < FIELD; ++i )
+                _r->look[i].dead = true;
             _battle.begin();
             for ( int i = 0; i < _battle.fighters(); ++i ) {
                 const Fighter & f = _battle.fighter( i );
@@ -565,6 +588,8 @@ namespace h4
                 for ( Head * h : k )
                     bigFree( h );
             for ( Head * h : _r->label )
+                bigFree( h );
+            for ( Head * h : _r->light )
                 bigFree( h );
             for ( Part & p : _r->part )
                 bigFree( p.data );
@@ -660,7 +685,9 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             return _battle.over() != Battle::GOES_ON;
         case RETREAT:
             return !mine;
-        default: /* there is no magic yet, and nobody to surrender to */
+        case CAST:
+            return !mine || !_battle.fighter( who ).casts();
+        default: /* there is nobody to surrender to */
             return true;
         }
     }
@@ -677,8 +704,10 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             const char * name = KIND_[i];
             if ( i == HAND && ours() && _battle.canShoot( _battle.acting() ) && !_hand )
                 name = "shoot";
+            if ( i == CAST && _spell >= 0 )
+                name = "cancel_spell";
             snprintf( group, sizeof group, "%s.%s", BUTTON, name );
-            put( c, part( group, dead( i ) ? "Disabled" : i == AUTO && _auto ? "Pressed" : i == _button ? "Highlighted" : "Released" ), b.x0, b.y0 );
+            put( c, part( group, dead( i ) ? ( i == CAST && _spell >= 0 ? "disabled" : "Disabled" ) : i == CAST && _spell >= 0 ? ( i == _button ? "highlighted" : "released" ) : i == AUTO && _auto ? "Pressed" : i == _button ? "Highlighted" : "Released" ), b.x0, b.y0 );
         }
         const int who = _battle.acting();
         if ( who < 0 || c.y + c.h <= fifths( 430 ) )
@@ -724,19 +753,22 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             for ( int i = 0; i < n; ++i ) /* who fell lies below the others */
                 if ( _r->look[i].dead )
                     show( c, field, _r->look[i].seen, PICTURE );
-            for ( int i = 0; i < n + _things; ++i ) {
+            for ( int i = 0; i < FIELD + _things; ++i ) {
                 const int is = _order[i];
-                if ( is >= n )
-                    show( c, field, { _r->thing[is - n].head, _r->thing[is - n].x, _r->thing[is - n].y, 0 }, PICTURE );
+                if ( is >= FIELD )
+                    show( c, field, { _r->thing[is - FIELD].head, _r->thing[is - FIELD].x, _r->thing[is - FIELD].y, 0 }, PICTURE );
                 else if ( !_r->look[is].dead )
                     show( c, field, _r->look[is].seen, PICTURE );
             }
             for ( const Missile & m : _r->missile )
                 if ( m.on )
                     show( c, field, m.seen, PICTURE );
-            for ( int i = 0; i < n + _things; ++i ) {
+            for ( const Glow & g : _r->glow )
+                if ( g.on )
+                    show( c, field, g.seen, PICTURE );
+            for ( int i = 0; i < FIELD + _things; ++i ) {
                 const int is = _order[i];
-                if ( is >= n || _r->look[is].dead )
+                if ( is >= FIELD || _r->look[is].dead )
                     continue;
                 const Look & l = _r->look[is];
                 const Box b = labelAt( l );
@@ -833,7 +865,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     bool Arena::busy( const int who ) const
     {
         const Look & l = _r->look[who];
-        return !l.dead && l.till && l.doing != FIDGET;
+        return l.there && !l.dead && l.till && l.doing != FIDGET;
     }
 
     /* where it is now, and what of it is seen */
@@ -936,11 +968,23 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         f->on = true;
         snprintf( f->s, sizeof f->s, "%s", s );
     }
-    void Arena::tells( const int who, const char * const key, const uint32_t ms )
+    void Arena::tells( const int who, const char * const key, const uint32_t ms, const int spell )
     {
-        char name[48], s[40];
-        snprintf( name, sizeof name, "combat_action.%s", key );
-        if ( !_world->phrase( name, s, sizeof s ) ) {
+        char name[48], s[64];
+        const auto told = [&]( const char * const form ) {
+            snprintf( name, sizeof name, form, key );
+            return _world->phrase( name, s, sizeof s );
+        };
+        if ( const int is = spell < 0 ? spellOf( *_world, key ) : -1; is >= 0 ) /* it speaks for itself */
+            return rise( who, nullptr, _world->spell( is ).name, ms );
+        if ( told( "combat_action.%s" ) || told( "combat_action.%s_effect" ) ) {
+            if ( char * const at = strstr( s, "%Spell" ); at && spell >= 0 ) {
+                char all[64];
+                snprintf( all, sizeof all, "%.*s%s%s", static_cast<int>( at - s ), s, _world->spell( spell ).name, at + 6 );
+                snprintf( s, sizeof s, "%s", all );
+            }
+        }
+        else {
             snprintf( name, sizeof name, "%s.spells", key ); /* the harm that a spell does */
             if ( !_world->phrase( name, s, sizeof s ) ) {
                 snprintf( s, sizeof s, "%s", key );
@@ -952,13 +996,107 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         rise( who, nullptr, s, ms );
     }
 
-    void Arena::launch( const Act & a, const uint32_t from )
+    /* ---- spells ---- */
+    Arena::Glow * Arena::glows( const float row, const float column, const uint32_t from )
+    {
+        for ( Glow & g : _r->glow )
+            if ( !g.on ) {
+                g = {};
+                g.on = true;
+                g.model = -1;
+                g.row = row;
+                g.column = column;
+                g.since = from;
+                return &g;
+            }
+        return nullptr;
+    }
+    void Arena::glow( const int who, const char * word, const uint32_t from )
+    {
+        static const char * const AS[][2] = { { "mass healing", "heal" }, { "bloodfrenzy", "bloodlust" }, { "divine aura", "holy armor" }, { "divine retribution", "holy word" }, { "steal all enchantments", "steal enchantment" },
+                                              { "cloud of confusion", "confusion" }, { "chain lightning", "lightning" }, { "evil hour", "evil hour" }, { "magic_resistance", "resist_spell" } };
+        for ( const auto & a : AS )
+            if ( !strcmp( a[0], word ) )
+                word = a[1];
+        if ( !strncmp( word, "mass ", 5 ) )
+            word += 5;
+        if ( !strncmp( word, "summon ", 7 ) && strcmp( word, "summon stinkbug" ) )
+            word = strcmp( word, "summon imps" ) && strcmp( word, "summon demon" ) ? "summon leprechaun" : "summon imps";
+        char name[64];
+        snprintf( name, sizeof name, "animation.spell.%s.h4d", word );
+        const uint32_t is = hashed( name );
+        int i = 0;
+        while ( i < LIGHTS && _r->lightOf[i] && _r->lightOf[i] != is )
+            ++i;
+        if ( i == LIGHTS )
+            return;
+        if ( !_r->lightOf[i] ) {
+            _r->lightOf[i] = is;
+            _r->light[i] = _own->moving( name, NUM, DEN ); /* some have none */
+        }
+        Head * const h = _r->light[i];
+        const Look & l = _r->look[who];
+        const float half = static_cast<float>( _battle.fighter( who ).foot ) * 0.5f;
+        if ( Glow * const g = h ? glows( l.row + half, l.column + half, from ) : nullptr ) {
+            g->head = h;
+            g->fps = std::max<uint8_t>( h->fps, 1 );
+            g->till = from + std::max<uint32_t>( h->frames, 1 ) * 1000 / g->fps * 2 / 3;
+            _hold = std::max( _hold, from + ( g->till - from ) / 2 );
+        }
+    }
+    void Arena::bursts( const char * const figure, const int doing, const int facing, const float row, const float column, const uint32_t from )
+    {
+        const int is = model( figure );
+        if ( is < 0 )
+            return;
+        Model & m = _r->model[is];
+        Head * const h = head( m, doing, facing );
+        if ( Glow * const g = h ? glows( row, column, from ) : nullptr ) {
+            g->model = static_cast<int8_t>( is );
+            g->doing = static_cast<uint8_t>( doing );
+            g->facing = static_cast<uint8_t>( facing );
+            g->head = h;
+            g->fps = m.fps[doing];
+            g->till = from + lasts( m, doing, facing );
+            _hold = std::max( _hold, from + ( g->till - from ) / 2 );
+        }
+    }
+    /* the caster's pose, what flies from it and what it does where it falls */
+    void Arena::casts( const Act & a, const uint32_t ms )
+    {
+        const Spell & s = _world->spell( a.spell );
+        Look & l = _r->look[a.who];
+        Model & m = _r->model[l.model];
+        l.facing = a.facing;
+        const int pose = head( m, CONJURES, l.facing ) ? CONJURES : head( m, RANGED, l.facing ) ? RANGED : MELEE;
+        start( a.who, static_cast<Doing>( pose ), ms, true );
+        tells( a.who, "cast_spell", ms, a.spell );
+        const uint32_t from = ms + std::max<uint32_t>( 200, m.key[pose] * 2000u / ( std::max<uint32_t>( m.fps[pose], 1 ) * 3 ) );
+        _hold = std::max( _hold, from );
+        if ( s.missile && a.whom != a.who )
+            launch( a, from, s.missile );
+        const uint32_t at = _hold;
+        const float row = static_cast<float>( a.row ), column = static_cast<float>( a.column );
+        if ( s.does == BURSTS && s.ill == ILLS )
+            bursts( "spells.fireball", STOPS, 0, row, column, at );
+        else if ( s.does == BURSTS )
+            bursts( "spells.cloud of confusion", CONJURES, 0, row, column, at );
+        else if ( s.does == ENCIRCLES )
+            bursts( "spells.fire ring", CONJURES, 0, row, column, at );
+        else if ( s.does == SPARKS ) {
+            const float half = static_cast<float>( _battle.fighter( a.who ).foot ) * 0.5f;
+            bursts( "spells.sparks", MELEE, a.facing, l.row + half, l.column + half, at );
+        }
+    }
+
+    void Arena::launch( const Act & a, const uint32_t from, const char * what )
     {
         const Fighter & f = _battle.fighter( a.who );
         Look & l = _r->look[a.who];
         const Model & m = _r->model[l.model];
-        const char * what = "arrow";
-        if ( !f.hero() )
+        const bool shot = !what;
+        what = what ? what : "arrow";
+        if ( shot && !f.hero() )
             for ( const auto & s : SHOTS )
                 if ( !strcasecmp( s.who, _world->creature( f.what ).word ) )
                     what = s.what;
@@ -976,7 +1114,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         to->on = is >= 0;
         to->model = static_cast<int8_t>( is );
         to->facing = a.facing;
-        to->arcs = f.is( AREA ) || f.is( GREAT_AREA );
+        to->arcs = shot && ( f.is( AREA ) || f.is( GREAT_AREA ) );
         to->from[0] = l.row + static_cast<float>( o[0] ) / 16;
         to->from[1] = l.column + static_cast<float>( o[1] ) / 16;
         to->from[2] = o[2];
@@ -1076,6 +1214,44 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             l.many = 0;
             _hold = std::max( _hold, ms + 200 );
             break;
+        case Act::CASTS:
+            casts( a, ms );
+            break;
+        case Act::GLOWS:
+            glow( a.who, _world->spell( a.spell ).word, ms );
+            break;
+        case Act::COMES:
+        case Act::RISES: {
+            char name[64];
+            nameOf( name, sizeof name, _battle.fighter( a.who ).what );
+            l.model = static_cast<int8_t>( std::max( 0, model( name ) ) );
+            l.dead = false;
+            l.there = true;
+            l.row = a.row;
+            l.column = a.column;
+            l.facing = a.facing;
+            l.many = a.left;
+            l.hits = a.kind == Act::COMES ? a.left * _battle.fighter( a.who ).health : a.n;
+            start( a.who, IDLE, ms, false );
+            if ( a.kind == Act::RISES ) {
+                snprintf( s, sizeof s, "%ld", static_cast<long>( a.n ) );
+                rise( a.who, "heal", s, ms );
+            }
+            move( l, ms );
+            mark( labelAt( l ) );
+            _hold = std::max( _hold, ms + 250 );
+            break;
+        }
+        case Act::GOES:
+            mark( boxOf( l.seen ) );
+            l.there = false;
+            l.seen = {};
+            break;
+        case Act::MOVES:
+            l.row = a.row;
+            l.column = a.column;
+            _hold = std::max( _hold, ms + 250 );
+            break;
         case Act::BLOCKED:
             if ( !busy( a.who ) )
                 start( a.who, GUARDS, ms, true );
@@ -1086,9 +1262,11 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             l.facing = a.facing;
             break;
         default:
-            if ( a.word )
-                tells( a.who, a.word, ms );
-            _hold = ms + 250;
+            if ( a.word ) {
+                tells( a.who, a.word, ms, a.spell ? a.spell : -1 );
+                glow( a.who, a.word, ms );
+            }
+            _hold = std::max( _hold, ms + 250 );
         }
     }
 
@@ -1097,7 +1275,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     {
         while ( _next < _battle.acts() && static_cast<int32_t>( ms - _hold ) >= 0 ) {
             const Act & a = _battle.act( _next );
-            const bool at_once = a.kind == Act::HURT || a.kind == Act::TELLS || a.kind == Act::MENDED || a.kind == Act::BLOCKED;
+            const bool at_once = a.kind == Act::HURT || a.kind == Act::TELLS || a.kind == Act::MENDED || a.kind == Act::BLOCKED || ( a.kind >= Act::GLOWS && a.kind != Act::MOVES );
             if ( !at_once && ( busy( a.who ) || ( a.whom < _battle.fighters() && a.kind != Act::FALLS && busy( a.whom ) ) ) )
                 return;
             begin( a, ms );
@@ -1123,6 +1301,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             if ( !l.dead )
                 l.facing = f.facing;
         }
+        _spell = _first = -1;
         turns();
     }
 
@@ -1197,7 +1376,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                     start( i, IDLE, ms, false );
                 l.till = 0;
             }
-            if ( !l.dead || l.seen.head == nullptr )
+            if ( l.there && ( !l.dead || l.seen.head == nullptr ) )
                 move( l, ms );
         }
         /* now and then one of those who stand does something */
@@ -1224,6 +1403,25 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             m.seen = seenAt( is, h, m.from[0] + ( m.to[0] - m.from[0] ) * k, m.from[1] + ( m.to[1] - m.from[1] ) * k, up, static_cast<int>( h ? ( ms - m.since ) * is.fps[WALKS] / 1000 % std::max<uint32_t>( h->frames, 1 ) : 0 ) );
             mark( boxOf( m.seen ) );
         }
+        for ( Glow & g : _r->glow ) {
+            if ( !g.on || static_cast<int32_t>( ms - g.since ) < 0 )
+                continue;
+            Seen now;
+            g.on = static_cast<int32_t>( ms - g.till ) < 0;
+            const int frame = std::min<int>( ( ms - g.since ) * g.fps * 3 / 2000, std::max<int>( g.head->frames, 1 ) - 1 );
+            if ( g.on && g.model >= 0 )
+                now = seenAt( _r->model[g.model], g.head, g.row - static_cast<float>( _r->model[g.model].foot ) * 0.5f, g.column - static_cast<float>( _r->model[g.model].foot ) * 0.5f, 0, frame );
+            else if ( g.on ) {
+                int x, y;
+                place( g.row, g.column, 0, x, y );
+                now = { g.head, static_cast<int16_t>( x ), static_cast<int16_t>( std::max( y, -g.head->y0 - 40 ) ), static_cast<int16_t>( frame ) };
+            }
+            if ( !( now == g.seen ) ) {
+                mark( boxOf( g.seen ) );
+                g.seen = now;
+                mark( boxOf( g.seen ) );
+            }
+        }
         for ( Float & f : _r->rise ) {
             if ( !f.on )
                 continue;
@@ -1239,18 +1437,18 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         }
         /* the far ones first */
         const auto depth = [&]( const int i ) {
-            return i >= n ? static_cast<float>( _r->thing[i - n].depth ) * 0.25f : depthOf( _r->look[i].row, _r->look[i].column, _battle.fighter( i ).foot, _battle.fighter( i ).foot );
+            return i >= FIELD ? static_cast<float>( _r->thing[i - FIELD].depth ) * 0.25f : depthOf( _r->look[i].row, _r->look[i].column, _battle.fighter( i ).foot, _battle.fighter( i ).foot );
         };
         if ( _acts == 0 ) {
             _acts = 1;
-            for ( int i = 0; i < n + _things; ++i )
+            for ( int i = 0; i < FIELD + _things; ++i )
                 _order[i] = static_cast<int16_t>( i );
         }
-        for ( int i = 1; i < n + _things; ++i )
+        for ( int i = 1; i < FIELD + _things; ++i )
             for ( int k = i; k && depth( _order[k - 1] ) > depth( _order[k] ); --k ) {
                 std::swap( _order[k - 1], _order[k] );
                 for ( const int is : { _order[k - 1], _order[k] } ) /* it may stand where it stood, but before another */
-                    if ( is < n ) {
+                    if ( is < FIELD && _r->look[is].there ) {
                         mark( boxOf( _r->look[is].seen ) );
                         mark( labelAt( _r->look[is] ) );
                     }
@@ -1269,15 +1467,18 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         for ( const Float & f : _r->rise )
             if ( f.on )
                 return true;
+        for ( const Glow & g : _r->glow )
+            if ( g.on )
+                return true;
         return false;
     }
 
     /* ---- the player's orders ---- */
     int Arena::under( const int x, const int y )
     {
-        for ( int i = _battle.fighters() + _things; i--; ) {
+        for ( int i = FIELD + _things; i--; ) {
             const int is = _order[i];
-            if ( is >= _battle.fighters() || _r->look[is].dead )
+            if ( is >= FIELD || _r->look[is].dead )
                 continue;
             const Look & l = _r->look[is];
             for ( int k = 0; l.seen.head && k < l.seen.head->refs; ++k ) {
@@ -1306,6 +1507,35 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             const int on = under( _x, _y );
             const float gx = static_cast<float>( _x ) * DEN / NUM - 590, gy = static_cast<float>( _y ) * DEN / NUM + 304;
             const float column = ( gy / 8 + gx / 16 ) / 2, row = ( gy / 8 - gx / 16 ) / 2;
+            if ( _spell >= 0 ) {
+                const Spell & s = _world->spell( _spell );
+                const int y = static_cast<int>( floorf( row ) ), x = static_cast<int>( floorf( column ) );
+                const bool bodies = s.does == RAISES || s.does == REVIVES || ( s.does == SACRIFICES && _first >= 0 );
+                int whom = on;
+                if ( bodies && ( whom < 0 || !( _first < 0 ? _battle.suits( _spell, whom ) : _battle.seconds( _spell, _first, whom ) ) ) )
+                    whom = corpse( y, x );
+                _pointer = P_NO_CAST;
+                if ( _first >= 0 && ( s.does == SHOVES || s.does == TELEPORTS ) ) {
+                    _row = y - _battle.fighter( _first ).foot / 2;
+                    _column = x - _battle.fighter( _first ).foot / 2;
+                    _target = _first;
+                    if ( _battle.places( _spell, _first, _row, _column ) )
+                        _do = 4, _pointer = s.does == SHOVES ? P_DISPLACE : P_TELEPORT;
+                }
+                else if ( _first >= 0 ) {
+                    if ( whom >= 0 && _battle.seconds( _spell, _first, whom ) )
+                        _do = 4, _target = whom, _pointer = s.does == SACRIFICES ? P_SECOND : P_CLIENT;
+                }
+                else if ( s.does == BURSTS || s.does == SPARKS ) {
+                    _row = on >= 0 ? _battle.fighter( on ).row + _battle.fighter( on ).foot / 2 : y;
+                    _column = on >= 0 ? _battle.fighter( on ).column + _battle.fighter( on ).foot / 2 : x;
+                    if ( Battle::there( _row, _column ) )
+                        _do = 4, _target = on, _pointer = P_CAST;
+                }
+                else if ( whom >= 0 && _battle.suits( _spell, whom ) )
+                    _do = 4, _target = whom, _pointer = s.does == SACRIFICES ? P_SACRIFICE : s.does == PUTS && s.ill == PROTECTED ? P_MARTYR : P_CAST;
+            }
+            else
             if ( on >= 0 && on != who && _battle.commander( on ) != _battle.commander( who ) ) {
                 const int by = _hand ? 0 : _battle.harms( who, on );
                 const Look & l = _r->look[on];
@@ -1363,6 +1593,35 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         else
             aim();
     }
+    int Arena::corpse( const int row, const int column ) const
+    {
+        for ( int i = 0; i < _battle.fighters(); ++i ) {
+            const Fighter & f = _battle.fighter( i );
+            if ( !f.alive() && _r->look[i].there && Battle::covers( f.foot, row - f.row, column - f.column ) && row >= f.row && column >= f.column && row < f.row + f.foot && column < f.column + f.foot &&
+                 ( _first < 0 ? _battle.suits( _spell, i ) : _battle.seconds( _spell, _first, i ) ) )
+                return i;
+        }
+        return -1;
+    }
+    void Arena::mind( const int spell )
+    {
+        _spell = spell;
+        _first = -1;
+        redraw();
+        aim();
+    }
+    /* what was chosen in the book */
+    void Arena::choose( const int spell )
+    {
+        if ( spell < 0 || !ours() || plays() || !_battle.canCast( spell ) )
+            return;
+        if ( _world->spell( spell ).aims() )
+            return mind( spell );
+        if ( _battle.cast( spell, {} ) ) {
+            _shade = false;
+            _hold = _now;
+        }
+    }
     void Arena::does()
     {
         bool done = false;
@@ -1372,6 +1631,21 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             done = _battle.strike( _target, _row, _column );
         else if ( _do == 3 )
             done = _battle.walk( _row, _column );
+        else if ( _do == 4 ) {
+            const Spell & s = _world->spell( _spell );
+            Battle::Aim a;
+            if ( Battle::twice( s ) && _first < 0 ) {
+                _first = _target;
+                return aim();
+            }
+            a.whom = _first >= 0 ? _first : _target;
+            a.other = _first >= 0 ? _target : -1;
+            if ( s.does == BURSTS || s.does == SPARKS || s.does == SHOVES || s.does == TELEPORTS )
+                a.row = _row, a.column = _column;
+            done = _battle.cast( _spell, a );
+            if ( done )
+                mind( -1 );
+        }
         if ( done ) {
             _shade = false;
             _hold = _now;
@@ -1393,7 +1667,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         }
         if ( _button < 0 )
             return does();
-        static const uint8_t LETTER[BUTTONS] = { 0, 'd', 'w', 'm', 'a', 0, 'r', 0 };
+        static const uint8_t LETTER[BUTTONS] = { 'c', 'd', 'w', 'm', 'a', 0, 'r', 0 };
         key( LETTER[_button] );
     }
     bool Arena::key( const uint8_t letter )
@@ -1407,7 +1681,17 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             _leaves = letter == '\n' || letter == 27;
             return true;
         }
+        if ( letter == 27 && _spell >= 0 ) {
+            mind( -1 );
+            return true;
+        }
         switch ( letter ) {
+        case 'c':
+            if ( _spell >= 0 )
+                mind( -1 );
+            else if ( !dead( CAST ) )
+                _opens = true;
+            return true;
         case 'd':
         case 'w':
             if ( dead( letter == 'd' ? DEFEND : WAIT ) )
@@ -1480,21 +1764,24 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     /* ---- the pointers ---- */
     bool Arena::pointerRead( const int which, uint8_t * const to, const int room, int & w, int & h, int & x, int & y )
     {
-        if ( which < 0 || which >= P_STRIKE + 16 )
+        if ( which < 0 || which >= POINTERS )
             return false;
         char file[64];
         if ( which < P_STRIKE )
             snprintf( file, sizeof file, "layers.cursor.combat.%s", POINTER[which] );
-        else
+        else if ( which < P_CAST )
             snprintf( file, sizeof file, "layers.cursor.combat.arrow.%s", WINDS[which - P_STRIKE] );
-        const Part * const p = part( file, which < P_STRIKE ? POINTER_LAYER[which] : "1" );
-        const Part * const spot = part( file, "hot_spot" );
+        else
+            snprintf( file, sizeof file, "layers.cursor.combat.%s", CASTS_[which - P_CAST] );
+        const Part * const p = part( file, which < P_STRIKE ? POINTER_LAYER[which] : which == P_CAST ? "frame_01" : which == P_DISPLACE ? "northeast" : "1" );
+        const Part * const spot = part( file, which == P_NO_CAST ? "Hot_Spot" : "hot_spot" );
         if ( !p || !p->data )
             return false;
         w = std::min( p->ref.x1 - p->ref.x0, room );
         h = std::min( p->ref.y1 - p->ref.y0, room );
-        x = which ? std::clamp( spot->ref.x0 - p->ref.x0, 0, w - 1 ) : 0;
-        y = which ? std::clamp( spot->ref.y0 - p->ref.y0, 0, h - 1 ) : 0;
+        const bool none = !which || !spot; /* the end of the wand is its corner */
+        x = none ? 0 : std::clamp( spot->ref.x0 - p->ref.x0, 0, w - 1 );
+        y = none ? 0 : std::clamp( spot->ref.y0 - p->ref.y0, 0, h - 1 );
         /* over a colour that no picture has: what stays is not there */
         constexpr uint16_t NONE_ = 0xF81F;
         const Canvas c{ _canvas, 0, 0, w, h };
@@ -1517,7 +1804,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         for ( int i = 0; i < _battle.fighters() && !plays(); ++i ) {
             const Fighter & f = _battle.fighter( i );
             const Look & l = _r->look[i];
-            if ( l.many != f.many || l.dead == f.alive() )
+            if ( l.many != f.many || l.dead == f.alive() || ( f.alive() && !l.there ) )
                 return "it is not seen who lives";
             if ( f.alive() && ( l.row != static_cast<float>( f.row ) || l.column != static_cast<float>( f.column ) || l.facing != f.facing ) )
                 return "it stands elsewhere";

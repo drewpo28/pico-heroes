@@ -52,7 +52,7 @@ namespace h4
         }
         /* in 800 x 600 */
         constexpr Box MINI_AT{ 552, 25, 700, 172 }, ARMIES_AT{ 538, 183, 622, 424 }, TOWNS_AT{ 623, 197, 761, 428 }, SLOTS_AT{ 522, 414, 757, 540 }, DAY_AT{ 515, 553, 715, 601 }, END_AT{ 726, 502, 794, 592 },
-            LEVEL_AT{ 739, 101, 782, 138 }, SYSTEM_AT{ 740, 21, 782, 64 };
+            LEVEL_AT{ 739, 101, 782, 134 }, SPELL_AT{ 739, 138, 784, 180 }, SYSTEM_AT{ 740, 21, 782, 64 };
         constexpr int ARMY_BY = 77, TOWN_BY = 72, BAR_A = 502, BAR_T = 752, BAR_Y = 183, BAR_T_Y = 201, BAR_END = 415;
         constexpr int FULL = 1500;
     }
@@ -567,7 +567,7 @@ namespace h4
         button( SYSTEM, _over.hit == LEAVE ? "highlighted" : "released", 739, 20 );
         button( GAME, "disabled", 741, 58 );
         button( level ? OVER : UNDER, _map->levels < 2 ? "disabled" : _over.hit == LEVEL ? "highlighted" : "released", 739, 101 );
-        button( SPELL, "disabled", 738, 135 );
+        button( SPELL, w.caster( w.chosen ) < 0 ? "disabled" : _over.hit == SPELLS ? "highlighted" : "released", 738, 135 );
         button( END, _over.hit == END_TURN ? "highlighted" : "released", END_AT.x0, END_AT.y0 );
         /* the lists and the army */
         for ( int i = 0; i < ROWS; ++i ) {
@@ -641,6 +641,8 @@ namespace h4
             return { LEAVE, -1 };
         if ( in( to( LEVEL_AT ), x, y ) )
             return _map->levels > 1 ? Point{ LEVEL, -1 } : Point{};
+        if ( in( to( SPELL_AT ), x, y ) )
+            return _world->caster( _world->chosen ) >= 0 ? Point{ SPELLS, -1 } : Point{};
         const auto bar = [&]( const int bx, const int by, const int n, const Hit up ) {
             const Box b = to( Box{ bx, by, bx + 39, BAR_END } );
             return n > ROWS && in( b, x, y ) ? Point{ static_cast<Hit>( up + ( y > ( b.y0 + b.y1 ) / 2 ) ), -1 } : Point{};

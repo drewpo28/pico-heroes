@@ -68,7 +68,7 @@ namespace h4
         uint32_t rows;
 
     private:
-        static constexpr uint32_t MOST = 40, HELP = 26;
+        static constexpr uint32_t MOST = 42, HELP = 26;
         uint32_t _size = 0, _done = 0, _cells = 0;
         uint8_t * _p;
         Bytes _b;

@@ -678,7 +678,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.3 (done, hw-confirmed 2026-12-26 on DV) | the fog, the game's own panel around the map |
 | 3.4 (done, hw-confirmed 2026-12-27 on DV) | towns: building, hiring, the garrison, the tavern, ships |
 | 3.5 (done, hw-confirmed 2026-12-27 on DV) | battles: with armies, guards, garrisons and towns, but without magic and walls |
-| 3.6 and on | magic, sieges, the computer's players |
+| 3.6 (done, hw-confirmed 2026-12-27 on DV) | magic: spells in battle, the spell book, the guilds, shrines |
+| 3.7 and on | spells for the map, sieges, the computer's players |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -830,8 +831,28 @@ On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27 with A
 figures are unpacked for the first time, in 2.2 later; 0.5 to 2.1 ms for a picture on the average, up to 0.5 s once when a figure does something for the first time ever; 1 s before the window at the end; the computer thinks
 14 ms at most; 3.6 MB of PSRAM stay free. NOT hw-tested: the guards of a place and their question, a garrison, a town, a battle at sea, large armies, the other boards.
 
-Not there yet: magic, walls and towers, prisoners (heroes who lose are gone), who joins or runs away, creature banks, the options and the surrender in the panel, the creature's window on the right button, words when a hero's level rises, the
+Not there yet: walls and towers, prisoners (heroes who lose are gone), who joins or runs away, creature banks, the options and the surrender in the panel, the creature's window on the right button, words when a hero's level rises, the
 difficulty, one's own two armies that meet.
+
+### Stage 3.6: magic
+
+- `magic.cpp`: the game's own table of 194 spells, what a hero can do with his skills and how strong he is in it, points by day and level, guilds of 27 spells with the two libraries, what the maps demand and allow.
+- `casting.cpp`: who may cast what on whom, what comes of it and what stays on somebody; 57 ills and blessings, summoned creatures, the raised and the copied, and how the computer chooses. Creatures cast too. Not there: quicksand,
+  the town gate in a battle.
+- `book.cpp`: the game's spell book with its 13 chapters, and the other book, of the guilds. Both take the whole screen and 0.9 to 1.4 MB, and the palette is counted for them.
+- The five kinds of shrines teach a spell, as do guilds when a hero comes in. The points left after a battle go back to the hero.
+- The abilities of creatures are the bits of 64: the wards of this stage made them 65, and the phoenix's rebirth fell on the first one. The compiler watches it now.
+- Checks: `h4map DATA MAP -spells`, `-book CLICKS SEED [FOLDER]` (the books of heroes who know all, every guild with all built); `-battle` and `-arena` cast at random.
+
+On the PC with a limit of 7.75 MB, 105 maps: 0 wrong in each of `-visit` (510 battles), `-army 30` (232), `-seat 60`, `-towns 16`, `-walk`, and the six towns; 96 battles of `-arena` on twelve maps,
+400 of `-battle` on four; `-book`, `-battle`, `-arena` and `-visit` on some maps under the sanitizers. Found by `-arena`: the window at the end
+counted summoned creatures as losses and crashed with more than seven of them.
+SRAM of the fullest image: OL 94.2 %, M2 94.4, M1 97.7, DV 97.8, Z0 99.9.
+
+On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27 with A Land Without a King: the book on the map and in a battle (0.9 s to open, 0.7 back to the battle, 2.4 MB of PSRAM left), Fortune cast by a leprechaun, a guild's
+book over its town (0.6 s, 3.2 MB left). NOT hw-tested: the shrines, all other spells and how they look, the other boards.
+
+Not there yet: spells for the map, scrolls and potions, a spell's own page with its description.
 
 ### The start page with four games
 

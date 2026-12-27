@@ -104,6 +104,8 @@ namespace h4
             const char * why = nullptr;
             Band band = {};
             Hero last = {};
+            uint8_t may[24] = {}, must[24] = {}; /* the spells of a town or a shrine */
+            bool taught = false;
 
             void no( const char * const reason )
             {
@@ -138,10 +140,17 @@ namespace h4
             {
                 b.take( ( n + 7 ) / 8 );
             }
-            void spells()
+            void spells( uint8_t * const to = nullptr ) /* 24 bytes, a bit for each of World::spell() */
             {
                 const uint32_t v = b.u8();
-                bits( v == 0 ? 184 : v == 1 ? 186 : 188 );
+                const uint32_t n = v == 0 ? 184 : v == 1 ? 186 : 188;
+                const uint8_t * const from = b.take( ( n + 7 ) / 8 );
+                if ( !to )
+                    return;
+                memset( to, 0, 24 );
+                for ( uint32_t i = 0; from && i < n; ++i )
+                    if ( const uint32_t is = v == 0 && i >= 37 ? i + 2 : i; from[i >> 3] >> ( i & 7 ) & 1 ) /* two came between them */
+                        to[is >> 3] = static_cast<uint8_t>( to[is >> 3] | 1 << ( is & 7 ) );
             }
             void skills()
             {
@@ -291,8 +300,12 @@ namespace h4
                 const Word called = word( b );
                 snprintf( one.name, sizeof one.name, "%.*s", static_cast<int>( called.n ), called.s ? called.s : "" );
                 if ( flag() )
-                    b.take( 36 );
-                spells();
+                    if ( const uint8_t * const s = b.take( sizeof one.skill ) ) {
+                        one.skilled = true;
+                        for ( size_t i = 0; i < sizeof one.skill; ++i ) /* none is less than nothing there */
+                            one.skill[i] = static_cast<uint8_t>( s[i] < 5 ? s[i] + 1 : 0 );
+                    }
+                spells( one.known );
                 for ( int i = 0; i < 14 && b.ok; ++i )
                     if ( flag() )
                         artifact();
@@ -402,6 +415,9 @@ namespace h4
                 garrison();
                 site.held = manned;
                 memcpy( site.stack, band.stack, sizeof site.stack );
+                site.taught = taught;
+                memcpy( site.may, may, sizeof site.may );
+                memcpy( site.must, must, sizeof site.must );
                 /* its walls: 0 none, 1 a fort, 2 a citadel, 3 a castle, by the set of what is built there */
                 t.boat = 0;
                 if ( flag() ) {
@@ -434,11 +450,12 @@ namespace h4
             void object( const Kind kind, const uint32_t v, const bool spell, Thing & t )
             {
                 if ( kind == TOWN ) {
-                    if ( v >= 4 )
-                        spells(), spells();
+                    if ( ( taught = v >= 4 ) )
+                        spells( must ), spells( may );
                     return town( b.u16(), t );
                 }
                 if ( kind == RANDOM_TOWN ) {
+                    taught = false;
                     if ( v == 6 )
                         return town( 6, t );
                     if ( v != 7 )
@@ -812,7 +829,7 @@ namespace h4
                 b.u16();
                 const Word more = word( b );
                 b.u16();
-                word( b );
+                const Word third = word( b );
                 const uint32_t v = b.u16();
                 for ( const auto & k : KINDS )
                     if ( is.is( k.word ) )
@@ -833,6 +850,8 @@ namespace h4
                 if ( const uint8_t kind = kindOf( is ); kind && b.ok ) {
                     const char * const digit = std::find_if( more.s, more.s + more.n, []( const char c ) { return c >= '1' && c <= '9'; } );
                     Place p{ i, Store::hash( more.s, more.n ), 0, kind, static_cast<uint8_t>( digit < more.s + more.n ? *digit - '0' : 0 ), r.linked, r.guarded, NONE };
+                    if ( t.kind == SHRINE )
+                        p.linked = alignment( third );
                     if ( r.manned && ( t.kind == OLD_MINE || t.kind == GARRISON ) ) {
                         r.band.least = r.band.most = 0;
                         p.band = static_cast<uint16_t>( bands );

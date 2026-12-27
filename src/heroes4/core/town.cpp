@@ -710,6 +710,10 @@ namespace h4
         }
         if ( b >= DWELLING && b < DWELLING + DWELLINGS )
             return deals( Deal::HIRE, b - DWELLING );
+        if ( ( b >= GUILD && b < GUILD + 5 ) || b == LIBRARY || b == LIBRARY + 1 ) {
+            _reads = true;
+            return;
+        }
         if ( b == PORTAL )
             return deals( Deal::HIRE, SUMMONED );
         _world->titleOf( t.type, b, name, sizeof name, text, sizeof text );

@@ -67,7 +67,8 @@ namespace h4
                            { "creature_bank", IS_OTHER },
                            { "coliseum", IS_OTHER },
                            { "school", IS_OTHER },
-                           { "shrine", IS_OTHER },
+                           { "shrine", IS_SHRINE },
+                           { "random_shrine", IS_ANY_SHRINE },
                            { "teacher", IS_OTHER },
                            { "tower", IS_TOWER },
                            { "sphinx", IS_OTHER },
@@ -125,6 +126,7 @@ namespace h4
         const char * const PILE_FILE[MATERIALS] = { "Gold", "Wood", "Ore", "Crystal", "Sulfur", "Mercury", "Gem" };
         const char * const WEEKLY_FILE[MATERIALS] = { "Water Wheel", "woodcutters_cottage", "Miner's Guilds", "Crystal Pool", "Imp Pit", "Apprentice's Lab", "Leprechaun" };
         const char * const TEMPLES = "life|order|death|chaos|nature";
+        const char * const SCHOOLS[5] = { "life", "order", "death", "chaos", "nature" };
         const char * const TEMPLE_FILE[5] = { "Light", "Order", "Darkness", "Chaos", "Nature" };
         const uint16_t A_DAY[MATERIALS] = { 1000, 2, 2, 1, 1, 1, 1 }, A_WEEK[MATERIALS] = { 1000, 10, 10, 5, 5, 5, 5 };
         /* at the start of a game of the usual difficulty */
@@ -404,7 +406,6 @@ namespace h4
             Deeds & d = _deeds[i];
             d.level = std::max<uint8_t>( m.hero[i].level, 1 );
             d.experience = h4::needs( d.level );
-            d.points = 10;
         }
         char file[80];
         for ( uint32_t i = 0; i < m.places; ++i ) {
@@ -537,6 +538,17 @@ namespace h4
                 picture( t, file );
                 break;
             }
+            case IS_ANY_SHRINE:
+                p.linked = p.linked < 5 ? p.linked : static_cast<uint8_t>( chance( 5 ) );
+                becomes( "shrine", p.sort );
+                snprintf( file, sizeof file, "shrines.%s %d", SCHOOLS[p.linked], std::clamp<int>( p.number, 1, 5 ) );
+                picture( t, file );
+                [[fallthrough]];
+            case IS_SHRINE: {
+                const int k = oneOf( p.linked, std::clamp<int>( p.number, 1, 5 ) );
+                is.many = k < 0 ? NONE : static_cast<uint16_t>( k );
+                break;
+            }
             case IS_TREE:
                 is.kind = chance( 2 ) ? GEMS : GOLD;
                 break;
@@ -666,6 +678,19 @@ namespace h4
             if ( sort.n )
                 break;
         }
+        if ( KIND[p.kind].is == IS_SHRINE && _state[&p - _map->place].many < _spells ) {
+            const Told taught_ = told( _state[&p - _map->place].many );
+            char name[24], s[40];
+            snprintf( name, sizeof name, "%d", taught_.level );
+            change( to, room, "%spell_level", name );
+            change( to, room, "%spell_name", taught_.name );
+            snprintf( name, sizeof name, "%s.town", SCHOOLS[taught_.school] );
+            phrase( name, s, sizeof s );
+            change( to, room, "%magic_type", s );
+            snprintf( name, sizeof name, "%s_magic.skill", SCHOOLS[taught_.school] );
+            phrase( name, s, sizeof s );
+            change( to, room, "%skill_name", s );
+        }
         spellless( to, room );
         return some;
     }
@@ -683,7 +708,10 @@ namespace h4
         if ( KIND[p->kind].is == IS_ARTIFACT && _state[p - _map->place].what[0] != NONE )
             nameOf( _state[p - _map->place].what[0], false, to, room );
         else
-            words( *p, "name", to, room );
+            /* what it teaches is told where there is room for it: not in a window's title */
+            words( *p, KIND[p->kind].is == IS_SHRINE && room >= 96 && _state[p - _map->place].kind >> me & 1 ? "name_visited" : "name", to, room );
+        for ( char * c = to; ( c = strchr( c, '\n' ) ); )
+            *c = ' ';
         if ( mine ) {
             mine->~Table();
             bigFree( mine );
@@ -798,8 +826,10 @@ namespace h4
     {
         Deeds & d = _deeds[hero];
         d.experience += experience;
+        const int was = d.level;
         while ( d.level < 60 && d.experience >= h4::needs( d.level + 1 ) )
             ++d.level;
+        ripens( hero, was );
     }
     void World::learn( const int hero, const uint32_t experience )
     {
@@ -1294,7 +1324,7 @@ namespace h4
             bool some = false;
             for ( int i = 0; i < heroes && !( vortex && s.left ); ++i ) {
                 Deeds & d = _deeds[who[i]];
-                const int most = 10 + d.more, to = vortex ? most * 2 : most * FILLS[std::clamp( k, 0, 4 )] / 100;
+                const int most = mostPoints( who[i] ), to = vortex ? most * 2 : most * FILLS[std::clamp( k, 0, 4 )] / 100;
                 if ( d.points >= to )
                     continue;
                 namesOf( who + i, 1, names, sizeof names );
@@ -1322,6 +1352,27 @@ namespace h4
                 iconOf( "damage", 3, DAMAGE, _map->hero[hero].name );
             } );
             break;
+        case IS_SHRINE: {
+            if ( s.many >= _spells )
+                return;
+            const Told k = told( s.many );
+            uint16_t anew[STACKS];
+            int n = 0;
+            bool some = false;
+            for ( int i = 0; i < heroes; ++i )
+                if ( _deeds[who[i]].known[s.many >> 3] >> ( s.many & 7 ) & 1 )
+                    some = true;
+                else if ( learnSpell( who[i], s.many ) )
+                    anew[n++] = who[i];
+            s.kind = static_cast<uint8_t>( s.kind | 1 << me );
+            tells( n ? "initial" : some ? "empty" : "denied" );
+            namesOf( anew, n, names, sizeof names );
+            if ( n && strlen( names ) < sizeof say->icon[0].words )
+                icon( static_cast<Say::Set>( Say::SPELL + k.school ), k.icon, names );
+            else
+                icon( static_cast<Say::Set>( Say::SPELL + k.school ), k.icon, k.name );
+            break;
+        }
         case IS_STONE:
             once( [this]( const int hero ) { learn( hero, 1000 ); } );
             break;

@@ -259,6 +259,7 @@ namespace h4
                 built |= bit( DWELLING + static_cast<int>( chance( 2 ) ) );
             }
             to.legal = legal & ~bit( GRAIL ); /* that one is not bought */
+            guilds( to, from.taught ? from.must : nullptr, from.taught ? from.may : nullptr );
             for ( int b = 0; b < BUILDINGS; ++b )
                 if ( built >> b & 1 )
                     add( to, b );
@@ -588,7 +589,7 @@ namespace h4
                         for ( int k = 0; k < STACKS; ++k )
                             if ( s[k].what != NONE && s[k].what & HERO ) {
                                 Deeds & h = _deeds[s[k].what & ~HERO];
-                                h.points = std::max<int16_t>( h.points, static_cast<int16_t>( 10 + h.more ) );
+                                h.points = std::max<int16_t>( h.points, static_cast<int16_t>( mostPoints( s[k].what & ~HERO ) ) );
                             }
         }
     }
@@ -815,13 +816,14 @@ namespace h4
             for ( const Stack & k : s ) /* the dead live again */
                 if ( k.what != NONE && k.what & HERO )
                     _deeds[k.what & ~HERO].dead = false, _deeds[k.what & ~HERO].hurt = 0;
+            study( town, s );
             int guild = -1;
             while ( guild < 4 && has( GUILD + guild + 1 ) )
                 ++guild;
             for ( const Stack & k : s )
                 if ( guild >= 0 && k.what != NONE && k.what & HERO ) {
                     Deeds & d = _deeds[k.what & ~HERO];
-                    d.points = std::max<int16_t>( d.points, static_cast<int16_t>( ( 10 + d.more ) * FILLS[guild] / 100 ) );
+                    d.points = std::max<int16_t>( d.points, static_cast<int16_t>( mostPoints( k.what & ~HERO ) * FILLS[guild] / 100 ) );
                 }
         }
         if ( gate < 0 )
@@ -905,8 +907,7 @@ namespace h4
         if ( !more( _map->hero, _map->heroes, h ) )
             return false;
         _deeds[is] = {};
-        _deeds[is].level = 1;
-        _deeds[is].points = 10;
+        taught( static_cast<int>( is ) );
         gain( me, GOLD, -o.cost );
         _hired[o.row / 8] = static_cast<uint8_t>( _hired[o.row / 8] | 1 << o.row % 8 );
         t.tavern = WEEK;

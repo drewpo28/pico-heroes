@@ -28,6 +28,7 @@
 #include "../../heroes3/board/screen.h"
 #include "../../heroes3/two/two.h"
 #include "../core/arena.h"
+#include "../core/book.h"
 #include "../core/h4.h"
 #include "frank/input.h"
 #include "frank/platform.h"
@@ -74,6 +75,8 @@ namespace
     bool bare; /* the panel is away */
     h4::Pack own; /* the figures of battles */
     h4::Arena * arena; /* while there is a battle */
+    h4::Book book H3_COLD; /* over the battle, or instead of the map */
+    h4::GuildBook guild H3_COLD; /* over the town */
     bool isOver; /* its results are shown */
     uint32_t battleFrames, battleMs, battleWorst; /* what a picture of it takes */
     h4::Font font;
@@ -488,6 +491,58 @@ namespace
             taken = -1;
     }
 
+    /* the book of who acts, or of a hero on the map */
+    bool bookShow( const int hero )
+    {
+        const uint64_t t = time_us_64();
+        if ( arena )
+            screenPointerShape( nullptr );
+        else {
+            plain();
+            view.rest();
+            panel.close();
+        }
+        if ( !h3::paletteBegin() || !book.open( pack, world, arena ? &arena->battle() : nullptr, hero, h3screen, canvas ) ) {
+            printf( "h4: %s\n", h4::lastError );
+            book.close();
+            h3::paletteEnd( true );
+            return false;
+        }
+        const uint32_t loaded = since( t );
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        book.all();
+        h3::paletteEnd( true );
+        const uint64_t t2 = time_us_64();
+        book.all();
+        const uint32_t drawn = since( t2 );
+        screenPalette( h3::palette );
+        if ( arena )
+            pointerShow( 0 );
+        printf( "h4: the book: %d spells, loaded in %lu ms, all in %lu ms, a picture %lu ms, palette %.1f dB, PSRAM free %u KB\n", book.entries(), loaded, since( t ), drawn, h3::palettePsnr(),
+                static_cast<unsigned>( frank_psram_free() / 1024 ) );
+        return true;
+    }
+    /* the battle or the map again */
+    void bookDid( const h4::Book::Click what )
+    {
+        if ( what == h4::Book::STAYS || ( what == h4::Book::CASTS && !arena ) )
+            return;
+        const uint64_t t = time_us_64();
+        const int spell = what == h4::Book::CASTS ? book.chosen() : -1;
+        book.close();
+        if ( !arena ) {
+            plain();
+            mapShow( true );
+            return;
+        }
+        h3::paletteBegin();
+        arena->count();
+        battlePaint();
+        printf( "h4: the battle again after %lu ms, the spell %d\n", since( t ), spell );
+        arena->choose( spell );
+    }
+
     /* once in the loop */
     void battleStep( const int px, const int py, const uint32_t clock, const bool click )
     {
@@ -514,12 +569,49 @@ namespace
         }
         if ( arena->leaves() )
             return battleLeave();
+        if ( arena->opens() ) {
+            if ( !bookShow( -1 ) ) {
+                h3::paletteBegin();
+                arena->count();
+                battlePaint();
+            }
+            return;
+        }
         if ( arena->pointer() != was )
             pointerShow( arena->pointer() );
     }
 
+    /* a town in its colours, or the guild's book over it */
+    void townPaint()
+    {
+        static const uint8_t black[256][3] = {};
+        const auto all = []() { guild.is() ? guild.all() : town.all(); };
+        const bool counts = h3::paletteBegin();
+        screenPalette( black );
+        if ( counts )
+            all();
+        h3::paletteEnd( true );
+        all();
+        screenPalette( h3::palette );
+    }
+    void guildClose()
+    {
+        guild.close();
+        townPaint();
+    }
+
     void townDid( const h4::TownScreen::Click what )
     {
+        if ( town.reads() ) {
+            const uint64_t t = time_us_64();
+            if ( !guild.open( pack, world, town.town(), h3screen, canvas ) ) {
+                printf( "h4: %s\n", h4::lastError );
+                return;
+            }
+            townPaint();
+            printf( "h4: the guild: %d spells, %lu ms, palette %.1f dB, PSRAM free %u KB\n", guild.spells(), since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+            return;
+        }
         if ( what == h4::TownScreen::LEAVES )
             townLeave();
         else if ( what == h4::TownScreen::ELSEWHERE )
@@ -615,7 +707,13 @@ namespace
             show.go( show.x(), show.y(), ( show.level() + 1 ) % map.levels );
     }
 
-    /* a click on the panel; true: into a town */
+    void readSpells()
+    {
+        if ( const int hero = world.caster( world.chosen ); hero >= 0 && !bookShow( hero ) )
+            mapShow( true );
+    }
+
+    /* a click on the panel; true: away from the map */
     bool panelClick( const int x, const int y )
     {
         const h4::Panel::Point p = panel.at( x, y );
@@ -651,6 +749,9 @@ namespace
         case h4::Panel::LEVEL:
             otherLevel();
             break;
+        case h4::Panel::SPELLS:
+            readSpells();
+            return true;
         case h4::Panel::LEAVE:
             leave();
             break;
@@ -673,8 +774,16 @@ namespace
                 answer( notice.key( k != KEY_ESC ) );
             return;
         }
+        const uint8_t letter = k == KEY_LEFT || k == KEY_PAGE_UP ? '<' : k == KEY_RIGHT || k == KEY_PAGE_DOWN ? '>' : k == KEY_ESC || k == KEY_ENTER || k == KEY_C ? 27 : 0;
+        if ( book.is() )
+            return bookDid( book.key( letter ) );
+        if ( guild.is() ) {
+            if ( !guild.key( letter ) )
+                guildClose();
+            return;
+        }
         if ( arena ) {
-            static const uint8_t KEYS[][2] = { { KEY_D, 'd' }, { KEY_W, 'w' }, { KEY_A, 'a' }, { KEY_M, 'm' }, { KEY_R, 'r' }, { KEY_ENTER, '\n' }, { KEY_ESC, 27 } };
+            static const uint8_t KEYS[][2] = { { KEY_C, 'c' }, { KEY_D, 'd' }, { KEY_W, 'w' }, { KEY_A, 'a' }, { KEY_M, 'm' }, { KEY_R, 'r' }, { KEY_ENTER, '\n' }, { KEY_ESC, 27 } };
             for ( const auto & to : KEYS )
                 if ( to[0] == k )
                     arena->key( to[1] );
@@ -702,6 +811,8 @@ namespace
             choose( world.nextArmy( world.chosen ) );
         else if ( k == KEY_E )
             endDay();
+        else if ( k == KEY_C )
+            readSpells();
         else if ( k == KEY_TAB ) {
             const h4::Box was = show.window();
             const int x = show.x() + ( was.x1 - was.x0 ) / 2, y = show.y() + ( was.y1 - was.y0 ) / 2;
@@ -762,7 +873,7 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -787,7 +898,11 @@ int main()
         h3::alive();
         screenAlive();
         if ( receive() && ready ) {
-            if ( arena )
+            if ( book.is() )
+                book.all();
+            else if ( guild.is() )
+                guild.all();
+            else if ( arena )
                 arena->all();
             else if ( inTown )
                 town.all();
@@ -809,7 +924,19 @@ int main()
         screenPointer( true, px, py );
         const uint64_t t = time_us_64();
         const uint32_t clock = static_cast<uint32_t>( now / 1000 );
-        if ( arena ) {
+        if ( book.is() ) {
+            book.point( px, py );
+            if ( input.click )
+                bookDid( book.click( px, py ) );
+            last = time_us_64();
+        }
+        else if ( guild.is() ) {
+            guild.point( px, py );
+            if ( input.click && !guild.click( px, py ) )
+                guildClose();
+            last = time_us_64();
+        }
+        else if ( arena ) {
             battleStep( px, py, clock, input.click );
             last = time_us_64();
         }

@@ -7,7 +7,7 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
   several persons by turns at one board; towns, battles with spells and sieges, the sea, saved games, high scores.
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, towns
-  where one builds and hires, battles without spells. No computer's players, no sound and no saved games yet. It needs 16 MB of flash.
+  where one builds and hires, battles with spells. No computer's players, no sound and no saved games yet. It needs 16 MB of flash.
 - **Heroes I**, our own engine as well, plays its scenarios and campaigns: against the computer or several persons by turns at one board, with towns, battles, spells,
   sieges, ships, saved games and high scores. It needs 16 MB of flash too.
 
@@ -167,7 +167,9 @@ town in the panel goes to it, one more into it, Esc comes back. The panel's top 
 In a town the scroll button, or a building, opens the game's windows: building, hiring, the tavern. The upper row is the garrison, the lower one the army at the gate: a click takes a
 troop, another puts it down, Shift divides it, the two buttons move all. Enter and Esc answer a window; `1` to `9` open your towns.
 A battle begins with an army one goes to, and with guards when one says yes. In it a click walks, strikes from the side of the pointer or shoots; `D` defends, `W` waits, `M` strikes hand to hand instead of shooting,
-`A` lets the computer lead on, `R` retreats to a town: the buttons on the right do the same.
+`A` lets the computer lead on, `R` retreats to a town: the buttons on the right do the same. `C` opens the spell book of the hero or the creature whose turn it is: a click on a spell, then on whom it is for; Esc takes it back.
+On the map `C`, or the button with the book, shows what the army's hero knows (spells for the map cannot be cast yet). A click on a town's guild shows what it teaches: heroes learn it when they come in, as far as their skills allow.
+Shrines teach one spell each. The arrows turn the pages.
 `N` and `P` are the next map and the one before, Tab shows the map on the whole screen, `V` lifts the fog.
 
 ## Heroes I, as far as it is

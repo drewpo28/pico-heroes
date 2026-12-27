@@ -255,6 +255,8 @@ namespace h4
                     d.spells = 0;
                     d.dead = !left;
                     d.hurt = left ? o.hurt[k][i] : 0;
+                    if ( o.points[k][i] >= 0 )
+                        d.points = o.points[k][i];
                     worth[k] += left ? 0 : ( d.level + 1 ) * 100u;
                     continue;
                 }

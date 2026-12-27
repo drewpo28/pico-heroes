@@ -125,7 +125,7 @@ namespace h4
             const Box rings = box( k ? "Loser_Rings" : "Winner_Rings" );
             const auto gone = [&]( const int i ) {
                 const Fighter & f = _battle.fighter( i );
-                return f.side != side ? 0 : f.first - ( _battle.fled() == side && !f.hero() ? 0 : std::min( f.many, f.first ) );
+                return f.side != side || f.slot >= STACKS /* called by a spell */ ? 0 : f.first - ( _battle.fled() == side && !f.hero() ? 0 : std::min( f.many, f.first ) );
             };
             int slot = 0, all_ = 0;
             for ( int i = 0; i < _battle.fighters(); ++i )

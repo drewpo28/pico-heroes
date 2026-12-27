@@ -1,7 +1,7 @@
 /*
  * pico-heroes - see battle.h: the rules of a battle.
  *
- * Not yet: magic (and the creatures that cast), skills and artifacts of the heroes, walls, a river with a bridge.
+ * Not yet: skills (but for the schools of magic) and artifacts of the heroes, walls, a river with a bridge. Magic is in casting.cpp.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "battle.h"
@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <strings.h>
 
 namespace h4
 {
@@ -21,11 +22,12 @@ namespace h4
         {
             return ( ( uint64_t{ 1 } << c ) | ... );
         }
-        const struct
+        struct Able
         {
             const char * word;
             uint64_t can;
-        } CREATURES[] = {
+        };
+        constexpr Able CREATURES[] = {
             { "orc", of( SHOOTS, HAND_TO_HAND, SHORT_SHOT ) },
             { "pirate", of( AT_SEA ) },
             { "troglodyte", of( SEES_NOT ) },
@@ -38,7 +40,7 @@ namespace h4
             { "hydra", of( ALL_AROUND, NO_ANSWER ) },
             { "imp", of( FLIES ) },
             { "skeleton", of( BONES, UNDEAD ) },
-            { "zombie", of( TOUGH, UNDEAD ) },
+            { "zombie", of( UNDEAD ) },
             { "cerberus", of( THREE_HEADS, NO_ANSWER ) },
             { "gargoyle", of( FLIES, STONE_SKIN, ELEMENTAL ) },
             { "ghost", of( AGES, FLIES, GHOSTLY, UNDEAD ) },
@@ -62,7 +64,6 @@ namespace h4
             { "mermaid", of( HYPNOTIZES ) },
             { "nomad", of( STRIKES_FIRST ) },
             { "cyclops", of( SHOOTS, AREA ) },
-            { "behemoth", of( STRONG ) },
             { "sea monster", of( DEVOURS ) },
             { "thunderbird", of( FLIES, LIGHTNING ) },
             { "sprite", of( FLIES, NO_ANSWER ) },
@@ -94,6 +95,23 @@ namespace h4
             { "frenzied gnasher", of( NO_MAGIC, RAGES ) },
             { "mega dragon", of( HALF_MAGIC, WIDE_BREATH, FLIES ) },
         };
+
+        /* who can cast what, besides the heroes */
+        const struct
+        {
+            const char *word, *spell[6];
+        } CASTERS[] = { { "archangel", { "resurrection" } },
+                        { "archdevil", { "summon demon" } },
+                        { "faerie dragon", { "lightning", "confusion", "fire ring", "fireball" } },
+                        { "genie", { "ice bolt", "order slow", "cowardice", "illusionary ally", "song of peace", "spiritual fervor" } },
+                        { "leprechaun", { "fortune" } },
+                        { "mage", { "magic fist", "curse", "poison", "raise skeletons", "blur" } },
+                        { "nightmare", { "terror" } },
+                        { "dark champion", { "terror" } },
+                        { "ogre mage", { "bloodlust" } },
+                        { "satyr", { "spiritual fervor" } },
+                        { "water elemental", { "ice bolt", "quicksand", "slow", "weakness" } },
+                        { "evil sorceress", { "implosion", "mass cancellation", "banish", "mass slow" } } };
 
         /* the ground each of the towns is at home on */
         constexpr uint8_t HOME[TOWNS] = { GRASS, SNOW, LAVA, SWAMP, GRASS, ROUGH };
@@ -196,9 +214,78 @@ namespace h4
         _chance = seed ? seed : 1;
         _ground = ground;
         _sea = sea;
+        _world = &w;
         return add( w, first, 0 ) && add( w, second, 1 );
     }
 
+    void Battle::become( const World & w, Fighter & f, const Stack & k )
+    {
+        f = {};
+        f.what = k.what;
+        f.many = f.first = k.many;
+        f.bound = f.leech = f.saviour = -1;
+        f.origin = -1;
+        f.foot = 4;
+        if ( k.what & HERO ) {
+            const Deeds & d = w.deeds( k.what & ~HERO );
+            const int over = std::max<int>( d.level, 1 ) - 1;
+            f.level = d.level;
+            f.many = f.first = 1;
+            f.alignment = static_cast<uint8_t>( w.schoolOf( k.what & ~HERO ) );
+            f.least = static_cast<int16_t>( 16 + 16 * over / 10 );
+            f.most = static_cast<int16_t>( 24 + 24 * over / 10 );
+            f.health = static_cast<int16_t>( 100 + 10 * over );
+            if ( d.spells & 1 ) { /* what the fountains gave till this battle */
+                f.least = static_cast<int16_t>( f.least + ( f.least + 3 ) / 4 );
+                f.most = static_cast<int16_t>( f.most + ( f.most + 3 ) / 4 );
+            }
+            if ( d.spells & 4 )
+                f.health = static_cast<int16_t>( f.health + ( f.health + 2 ) / 4 );
+            f.hurt = std::min<int32_t>( d.hurt, f.health - 1 );
+            f.speed = static_cast<int16_t>( std::max( 1, 6 + d.speed + ( d.spells & 2 ? 3 : 0 ) ) );
+            f.move = 2400;
+            f.offence[0] = std::max( 0.5f, 1 + d.attack * 0.1f );
+            f.offence[1] = std::max( 0.5f, 1 + d.attack * 0.07f );
+            f.defence[0] = f.defence[1] = std::max( 0.5f, 1 + d.defence * 0.1f );
+            f.worth = ( d.level + 1 ) * 100u;
+            f.points = d.points;
+            for ( int i = 0; i < w.spells(); ++i )
+                if ( w.knows( k.what & ~HERO, i ) )
+                    f.book[i >> 3] = static_cast<uint8_t>( f.book[i >> 3] | 1 << ( i & 7 ) );
+        }
+        else {
+            const Creature & c = w.creature( k.what );
+            f.can = f.own = abilities( c.word );
+            f.points = c.points;
+            f.mind = c.mind;
+            for ( const auto & a : CASTERS )
+                if ( !strcasecmp( a.word, c.word ) )
+                    for ( const char * const word : a.spell )
+                        if ( const int i = word ? spellOf( w, word ) : -1; i >= 0 )
+                            f.book[i >> 3] = static_cast<uint8_t>( f.book[i >> 3] | 1 << ( i & 7 ) );
+            f.level = c.level;
+            f.alignment = c.alignment;
+            f.least = c.least;
+            f.most = c.most;
+            f.health = static_cast<int16_t>( std::max<int>( c.health, 1 ) );
+            f.speed = c.speed;
+            f.move = static_cast<int16_t>( c.move * 100 );
+            f.shots = f.is( ENDLESS ) ? 1 : c.shots;
+            f.offence[0] = f.offence[1] = c.attack * 0.1f;
+            if ( f.is( SHOOTS ) && !f.is( HAND_TO_HAND ) )
+                f.offence[0] *= 0.5f;
+            f.defence[0] = f.defence[1] = std::max<int>( c.defence, 1 ) * 0.1f * ( f.is( GHOSTLY ) ? 2 : 1 ) * ( f.is( STONE_SKIN ) ? 1.25f : 1 );
+            if ( f.is( BONES ) )
+                f.defence[1] *= 2;
+            if ( _sea && f.is( AT_SEA ) ) {
+                for ( float * const v : { &f.offence[0], &f.offence[1], &f.defence[0], &f.defence[1] } )
+                    *v *= 1.5f;
+                f.move = static_cast<int16_t>( f.move + 600 );
+            }
+            f.worth = c.experience;
+        }
+        f.flesh = f.health;
+    }
     bool Battle::add( const World & w, const Side & s, const int side )
     {
         /* the middles, as the loose order has them */
@@ -225,60 +312,9 @@ namespace h4
             if ( k.what == NONE || !k.many || ( k.what & HERO && w.deeds( k.what & ~HERO ).dead ) )
                 continue;
             Fighter & f = _f[_n];
-            f = {};
-            f.what = k.what;
+            become( w, f, k );
             f.side = static_cast<uint8_t>( side );
             f.slot = static_cast<uint8_t>( i );
-            f.many = f.first = k.many;
-            f.bound = -1;
-            f.foot = 4;
-            if ( k.what & HERO ) {
-                const Deeds & d = w.deeds( k.what & ~HERO );
-                const int over = std::max<int>( d.level, 1 ) - 1;
-                f.level = d.level;
-                f.many = f.first = 1;
-                f.alignment = static_cast<uint8_t>( w.schoolOf( k.what & ~HERO ) );
-                f.least = static_cast<int16_t>( 16 + 16 * over / 10 );
-                f.most = static_cast<int16_t>( 24 + 24 * over / 10 );
-                f.health = static_cast<int16_t>( 100 + 10 * over );
-                if ( d.spells & 1 ) { /* what the fountains gave till this battle */
-                    f.least = static_cast<int16_t>( f.least + ( f.least + 3 ) / 4 );
-                    f.most = static_cast<int16_t>( f.most + ( f.most + 3 ) / 4 );
-                }
-                if ( d.spells & 4 )
-                    f.health = static_cast<int16_t>( f.health + ( f.health + 2 ) / 4 );
-                f.hurt = std::min<int32_t>( d.hurt, f.health - 1 );
-                f.speed = static_cast<int16_t>( std::max( 1, 6 + d.speed + ( d.spells & 2 ? 3 : 0 ) ) );
-                f.move = 2400;
-                f.offence[0] = std::max( 0.5f, 1 + d.attack * 0.1f );
-                f.offence[1] = std::max( 0.5f, 1 + d.attack * 0.07f );
-                f.defence[0] = f.defence[1] = std::max( 0.5f, 1 + d.defence * 0.1f );
-                f.worth = ( d.level + 1 ) * 100u;
-            }
-            else {
-                const Creature & c = w.creature( k.what );
-                f.can = abilities( c.word );
-                f.level = c.level;
-                f.alignment = c.alignment;
-                f.least = c.least;
-                f.most = c.most;
-                f.health = static_cast<int16_t>( std::max<int>( c.health, 1 ) );
-                f.speed = c.speed;
-                f.move = static_cast<int16_t>( c.move * 100 );
-                f.shots = f.is( ENDLESS ) ? 1 : c.shots;
-                f.offence[0] = f.offence[1] = c.attack * 0.1f;
-                if ( f.is( SHOOTS ) && !f.is( HAND_TO_HAND ) )
-                    f.offence[0] *= 0.5f;
-                f.defence[0] = f.defence[1] = std::max<int>( c.defence, 1 ) * 0.1f * ( f.is( GHOSTLY ) ? 2 : 1 ) * ( f.is( STONE_SKIN ) ? 1.25f : 1 );
-                if ( f.is( BONES ) )
-                    f.defence[1] *= 2;
-                if ( _sea && f.is( AT_SEA ) ) {
-                    for ( float * const v : { &f.offence[0], &f.offence[1], &f.defence[0], &f.defence[1] } )
-                        *v *= 1.5f;
-                    f.move = static_cast<int16_t>( f.move + 600 );
-                }
-                f.worth = c.experience;
-            }
             f.luck = static_cast<int16_t>( std::clamp<int>( s.luck, -10, 10 ) );
             f.morale = f.is( UNDEAD ) || f.is( MACHINE ) ? 0 : static_cast<int16_t>( s.morale + spirit( f.alignment ) );
             f.facing = side ? 4 : 0;
@@ -415,9 +451,10 @@ namespace h4
         for ( int i = 0; i < SIZE * SIZE; ++i )
             _node[i] = { AFAR, AFAR };
         const bool above = f.is( FLIES ) || f.is( JUMPS );
+        const bool sure = f.ill[SURE_FOOTED] != 0;
         const int move = moveOf( f ), more = f.is( JUMPS ) ? 0 : move / 4;
         int bare = STEP, brush = STEP;
-        if ( !above && _ground < static_cast<int>( sizeof HARD ) ) {
+        if ( !above && !sure && _ground < static_cast<int>( sizeof HARD ) ) {
             const int less = f.alignment < TOWNS && HOME[f.alignment] == _ground ? 25 : 0;
             bare = std::max( STEP, HARD[_ground] - less );
             brush = std::max( STEP, HARD[_ground] + 50 - less );
@@ -479,7 +516,8 @@ namespace h4
     }
     int Battle::moveOf( const Fighter & f ) const
     {
-        return f.ill[AGED] ? f.move / 2 : f.move;
+        const int is = f.move + ( f.ill[HASTED] ? 300 : 0 );
+        return f.ill[AGED] || f.ill[SLOWED] ? is / 2 : is;
     }
     int Battle::costTo( const int row, const int column ) const
     {
@@ -512,7 +550,7 @@ namespace h4
 
     bool Battle::angle( const int whom, const int asked, int & row, int & column, int & is ) const
     {
-        if ( _acting < 0 || whom == _acting || !_f[whom].alive() )
+        if ( _acting < 0 || whom == _acting || !_f[whom].alive() || barred( _acting, whom ) )
             return false;
         const Fighter &f = _f[_acting], &t = _f[whom];
         const int reach = f.range() + 1;
@@ -549,9 +587,19 @@ namespace h4
             v *= 0.75f;
         if ( f.ill[WEAK] )
             v *= 0.75f;
-        if ( f.roll < f.morale )
+        if ( f.ill[LUSTY] && !shot )
             v *= 1.25f;
-        else if ( f.roll < -f.morale )
+        if ( f.ill[PRECISE] && shot )
+            v *= 1.25f;
+        if ( f.ill[GIANT] )
+            v *= 1.25f;
+        if ( f.ill[DRAGON] )
+            v *= 2;
+        if ( f.alignment == 0 )
+            v *= ( f.ill[PRAYED] ? 1.25f : 1 ) * ( f.ill[UNHOLY] ? 0.8f : 1 );
+        if ( f.roll < moraleOf( f ) )
+            v *= 1.25f;
+        else if ( f.roll < -moraleOf( f ) )
             v *= 0.8f;
         return v;
     }
@@ -562,6 +610,16 @@ namespace h4
             v *= 1.25f;
         if ( f.ill[AGED] )
             v *= 0.8f;
+        for ( const Ill i : { ARMOURED, STONY, HARDENED } )
+            v *= f.ill[i] ? 1.25f : 1;
+        if ( f.ill[RAYED] )
+            v *= 0.8f;
+        if ( f.ill[UNHOLY] && f.alignment == 0 )
+            v *= 0.8f;
+        if ( f.ill[DEFENDER] && f.defends )
+            v *= 1.5f;
+        if ( f.ill[BLURRED] && shot )
+            v *= 1.5f;
         if ( _ground < static_cast<int>( sizeof HARD ) && f.alignment < TOWNS && HOME[f.alignment] == _ground && !f.is( FLIES ) && inTheWay( f.foot, f.row, f.column, _slow ) )
             v *= 1.25f; /* at home in the brush */
         return v;
@@ -572,8 +630,11 @@ namespace h4
             damage = damage * ( far * 10 / 350 + 85 ) / 100;
         if ( by.is( SLAYS_GIANTS ) && to.level == 4 && !to.hero() )
             damage *= 2;
+        if ( by.ill[SLAYING] && to.level == 4 && !to.hero() )
+            damage += damage / 2;
         damage = static_cast<int32_t>( static_cast<float>( damage ) * std::clamp( offenceOf( by, shot ) / defenceOf( to, shot ), 0.05f, 20.0f ) );
-        if ( ( by.alignment == 0 && to.is( LIFE_WARD ) ) || ( by.alignment == 2 && to.is( DEATH_WARD ) ) || ( by.alignment == 3 && to.is( CHAOS_WARD ) ) )
+        if ( ( by.alignment == 0 && to.is( LIFE_WARD ) ) || ( by.alignment == 2 && to.is( DEATH_WARD ) ) || ( by.alignment == 3 && to.is( CHAOS_WARD ) ) || ( by.alignment == 1 && to.is( ORDER_WARD ) ) ||
+             ( by.alignment == 4 && to.is( NATURE_WARD ) ) )
             damage = damage * 2 / 3;
         if ( ( by.is( FIRE ) || by.is( BREATH ) || by.is( WIDE_BREATH ) || ( by.is( GREAT_AREA ) && shot ) ) && to.is( NO_FIRE ) )
             damage /= 2;
@@ -583,7 +644,7 @@ namespace h4
     }
     int32_t Battle::roll( const Fighter & by, const Fighter & to, const bool shot, const int far )
     {
-        const int least = by.least, most = by.ill[CURSED] ? by.least : by.most;
+        const int least = by.ill[BLESSED] ? by.most : by.least, most = by.ill[CURSED] ? by.least : by.most;
         const int n = std::min<int32_t>( by.many, 10 );
         int32_t sum = 0;
         for ( int i = 0; i < n; ++i )
@@ -596,7 +657,7 @@ namespace h4
     {
         const Fighter &a = _f[who], &b = _f[whom];
         const int by = shot ? std::max( 1, harms( who, whom ) ) : 1;
-        least = std::max<int32_t>( 1, harm( a.least * a.many, a, b, shot, 0 ) / by );
+        least = std::max<int32_t>( 1, harm( ( a.ill[BLESSED] ? a.most : a.least ) * a.many, a, b, shot, 0 ) / by );
         most = std::max<int32_t>( 1, harm( ( a.ill[CURSED] ? a.least : a.most ) * a.many, a, b, shot, 0 ) / by );
     }
 
@@ -611,12 +672,12 @@ namespace h4
     }
     bool Battle::canShoot( const int who ) const
     {
-        return who >= 0 && _f[who].alive() && _f[who].is( SHOOTS ) && _f[who].shots > 0 && !near( who );
+        return who >= 0 && _f[who].alive() && _f[who].is( SHOOTS ) && _f[who].shots > 0 && !_f[who].ill[FORGETS] && !_f[who].ill[PEACEFUL] && !near( who );
     }
     /* what is between the two: the first enemy catches the shot; behind what hides it does half the harm */
     int Battle::harms( const int who, const int whom ) const
     {
-        if ( who == whom || !_f[whom].alive() || !canShoot( who ) )
+        if ( who == whom || !_f[whom].alive() || barred( who, whom ) || !canShoot( who ) )
             return 0;
         const Fighter & t = _f[whom];
         int hidden = 0;
@@ -770,13 +831,40 @@ namespace h4
             return 0;
         if ( lucky ) {
             const int is = chance( 10 );
-            if ( is < f.luck )
+            if ( is < luckOf( f ) )
                 damage = std::max<int32_t>( 1, damage * 2 / 3 );
-            else if ( is < -f.luck )
+            else if ( is < -luckOf( f ) )
                 damage += damage / 2;
         }
+        if ( f.ill[PROTECTED] && f.saviour >= 0 && _f[f.saviour].alive() )
+            return hurt( who, f.saviour, damage, false, with, "martyr_protector" );
+        if ( f.ill[SHIELDED] ) {
+            const int32_t kept_ = std::min<int32_t>( f.power[SHIELDED], damage );
+            f.power[SHIELDED] = static_cast<int16_t>( f.power[SHIELDED] - kept_ );
+            damage -= kept_;
+            if ( !f.power[SHIELDED] )
+                f.ill[SHIELDED] = 0;
+            if ( !damage ) {
+                Act & a = tell( Act::TELLS, whom, who );
+                a.with = with;
+                a.word = "celestial armor";
+                return 0;
+            }
+        }
         damage = std::min( damage, f.hits() );
-        const int32_t before_ = f.many, left = f.hits() - damage;
+        const int32_t before_ = f.many;
+        int32_t left = f.hits() - damage;
+        if ( f.ill[GUARDED] ) { /* some of those who would fall live on */
+            const int32_t falls_ = f.many - ( left + f.health - 1 ) / f.health, saved = std::min<int32_t>( falls_, f.power[GUARDED] );
+            if ( saved ) {
+                left = std::min( f.hits(), left + saved * f.health );
+                damage = f.hits() - left;
+                f.power[GUARDED] = static_cast<int16_t>( f.power[GUARDED] - saved );
+                if ( !f.power[GUARDED] )
+                    f.ill[GUARDED] = 0;
+                tell( Act::TELLS, whom, who ).word = "guardian_angel";
+            }
+        }
         f.many = ( left + f.health - 1 ) / f.health;
         f.hurt = f.many ? f.many * f.health - left : 0;
         f.ill[BLIND] = 0;
@@ -798,7 +886,7 @@ namespace h4
             f.many = std::max<int32_t>( 1, f.first / 5 );
             f.hurt = 0;
             memset( f.ill, 0, sizeof f.ill );
-            f.poison = 0;
+            renew( f );
             Act & a = tell( Act::MENDED, who );
             a.n = f.many * f.health;
             a.left = f.many;
@@ -807,6 +895,11 @@ namespace h4
         }
         mark( who, false );
         tell( Act::FALLS, who );
+        for ( Fighter & o : _f )
+            if ( o.saviour == who ) {
+                o.saviour = -1;
+                take( o, PROTECTED );
+            }
         for ( int i = 0; i < _n; ++i )
             if ( _f[i].ill[BOUND] && _f[i].bound == who ) {
                 _f[i].ill[BOUND] = 0;
@@ -838,6 +931,14 @@ namespace h4
                 continue;
             if ( !shot && t.is( FIRE_SHIELD ) && f.alive() && !f.is( NO_FIRE ) && !f.is( NO_MAGIC ) )
                 hurt( whom, who, f.is( CHAOS_WARD ) ? ( ( did[i] + 3 ) / 4 + 1 ) / 2 : ( did[i] + 3 ) / 4, false, false, "fire_shield" );
+            if ( !shot && t.ill[RETRIBUTES] && f.alive() && commander( who ) != commander( whom ) )
+                hurt( whom, who, t.power[RETRIBUTES], false, false, "holy retribution" );
+            if ( t.ill[PAINFUL] && f.alive() )
+                hurt( whom, who, ( did[i] + 1 ) / 2, false, false, "pain_mirror" );
+            if ( !t.alive() )
+                continue;
+            if ( !shot && f.ill[FLAMING] && !t.is( NO_FIRE ) )
+                hurt( who, whom, f.power[FLAMING], false, false, "firebreathing" );
             if ( !t.alive() )
                 continue;
             if ( f.is( POISONS ) && t.living() && !resists( t ) ) {
@@ -914,13 +1015,13 @@ namespace h4
     bool Battle::answers( const int who, const int by, const bool shot ) const
     {
         const Fighter &f = _f[who], &a = _f[by];
-        if ( !f.awake() || f.answered || commander( who ) == commander( by ) )
+        if ( !f.awake() || f.answered || commander( who ) == commander( by ) || barred( who, by ) )
             return false;
         if ( shot )
             return canShoot( who ) && harms( who, by ) > 0;
         if ( a.is( NO_ANSWER ) || ( a.range() > f.range() && away( a, f ) >= static_cast<float>( f.range() + 1 ) ) )
             return false;
-        return !( a.is( FRIGHTENS ) && f.living() && !f.is( DEATH_WARD ) );
+        return !( ( a.is( FRIGHTENS ) || a.ill[DREADED] ) && f.living() && !f.is( DEATH_WARD ) );
     }
 
     bool Battle::walk( const int row, const int column )
@@ -933,7 +1034,7 @@ namespace h4
     }
     bool Battle::strike( const int whom, const int row, const int column )
     {
-        if ( _acting < 0 || whom < 0 || whom >= _n || whom == _acting || !_f[whom].alive() || !lands( row, column ) || ( commander( whom ) == commander( _acting ) && !rages( _acting ) ) )
+        if ( _acting < 0 || whom < 0 || whom >= _n || whom == _acting || !_f[whom].alive() || barred( _acting, whom ) || !lands( row, column ) || ( commander( whom ) == commander( _acting ) && !rages( _acting ) ) )
             return false;
         const int who = _acting;
         Fighter &f = _f[who], &t = _f[whom];
@@ -943,8 +1044,9 @@ namespace h4
         if ( away( there_, t ) >= static_cast<float>( f.range() + 1 ) )
             return false;
         const int homeRow = f.row, homeColumn = f.column;
+        acts_( f );
         go( row, column );
-        int left = 1 + f.is( TWO_BLOWS );
+        int left = 1 + f.is( TWO_BLOWS ) + ( f.ill[QUICK] != 0 );
         bool answered = false;
         if ( answers( whom, who, false ) || ( rages( who ) && commander( whom ) == commander( who ) && t.awake() && !t.answered ) ) {
             bool first = f.is( STRIKES_FIRST ) && !t.is( NEVER_SECOND ), second = t.is( STRIKES_FIRST ) && !f.is( NEVER_SECOND );
@@ -1015,6 +1117,7 @@ namespace h4
             a.from = static_cast<int16_t>( begin_ );
             a.steps = static_cast<int16_t>( room ? n + 1 : 0 );
         };
+        take( f, BERSERK );
         if ( f.is( FRIGHTENS ) && f.alive() )
             runs( who, whom );
         else if ( answered && t.is( FRIGHTENS ) && t.alive() )
@@ -1055,7 +1158,8 @@ namespace h4
             return shootAt( t.row + t.foot / 2, t.column + t.foot / 2 );
         if ( !harms( who, whom ) )
             return false;
-        int left = std::min<int>( 1 + f.is( TWO_SHOTS ), f.is( ENDLESS ) ? 9 : f.shots );
+        acts_( f );
+        int left = std::min<int>( 1 + f.is( TWO_SHOTS ) + ( f.ill[QUICK] != 0 ), f.is( ENDLESS ) ? 9 : f.shots );
         const bool answer = answers( whom, who, true ), first = f.is( SHOT_FIRST ) && !t.is( SHOT_FIRST );
         fire( who, whom, false );
         --left;
@@ -1088,7 +1192,8 @@ namespace h4
         int hidden = 0;
         aimed( who, y, x, -1, hidden );
         const int by = farther( f, far, hidden );
-        for ( int left = 1 + f.is( TWO_SHOTS ); left-- > 0 && f.awake() && f.shots > 0; ) {
+        acts_( f );
+        for ( int left = 1 + f.is( TWO_SHOTS ) + ( f.ill[QUICK] != 0 ); left-- > 0 && f.awake() && f.shots > 0; ) {
             f.facing = static_cast<uint8_t>( static_cast<int>( degrees( y - r, x - c ) / 45 + 0.5f ) & 7 );
             --f.shots;
             Act & a = tell( Act::SHOT, who );
@@ -1096,7 +1201,7 @@ namespace h4
             a.column = static_cast<int16_t>( column );
             for ( int i = 0; i < _n; ++i ) {
                 const Fighter & t = _f[i];
-                if ( !t.alive() )
+                if ( !t.alive() || t.ill[HALLOWED] )
                     continue;
                 const float dy = middle( t.row, t.foot ) - y, dx = middle( t.column, t.foot ) - x, d = sqrtf( dy * dy + dx * dx ) - static_cast<float>( t.foot ) * 0.5f;
                 if ( d < radius && !( f.is( GREAT_AREA ) && t.is( NO_FIRE ) && d > 0 ) )
@@ -1143,10 +1248,15 @@ namespace h4
         o.fled = static_cast<int8_t>( _fled );
         for ( auto & side : o.left )
             std::fill( side, side + STACKS, -1 );
+        for ( auto & side : o.points )
+            std::fill( side, side + STACKS, static_cast<int16_t>( -1 ) );
         for ( int i = 0; i < _n; ++i ) {
             const Fighter & f = _f[i];
+            if ( f.slot >= STACKS )
+                continue;
             o.left[f.side][f.slot] = f.many;
-            o.hurt[f.side][f.slot] = static_cast<int16_t>( !f.alive() ? 0 : _fled == f.side ? f.health - 1 : f.hurt );
+            o.hurt[f.side][f.slot] = static_cast<int16_t>( !f.alive() ? 0 : _fled == f.side ? f.flesh - 1 : std::min<int32_t>( f.hurt, f.flesh - 1 ) );
+            o.points[f.side][f.slot] = f.hero() ? std::max<int16_t>( f.points, 0 ) : static_cast<int16_t>( -1 );
         }
         return o;
     }
@@ -1154,7 +1264,7 @@ namespace h4
     /* ---- whose turn it is ---- */
     int Battle::speedOf( const Fighter & f ) const
     {
-        const int s = ( f.ill[AGED] ? f.speed / 2 : f.speed ) + ( f.roll < -f.morale ? 0 : 1000 ) + ( f.roll < f.morale ? 1000 : 0 );
+        const int s = ( f.speed + ( f.ill[HASTED] ? 3 : 0 ) ) / ( f.ill[AGED] || f.ill[SLOWED] ? 2 : 1 ) + ( f.roll < -moraleOf( f ) ? 0 : 1000 ) + ( f.roll < moraleOf( f ) ? 1000 : 0 );
         return f.waits ? -s : s;
     }
     bool Battle::before( const Fighter & a, const Fighter & b ) const
@@ -1170,10 +1280,15 @@ namespace h4
         const int who = _acting;
         Fighter & f = _f[who];
         f.moved = true;
+        passes( f );
+        next();
+    }
+    void Battle::passes( Fighter & f )
+    {
         for ( uint8_t & t : f.ill )
             if ( t && t < 255 )
                 --t;
-        next();
+        renew( f );
     }
     void Battle::newTurn()
     {
@@ -1188,7 +1303,7 @@ namespace h4
     {
         int64_t now[2] = {};
         for ( int i = 0; i < _n; ++i )
-            now[_f[i].side] += _f[i].hits();
+            now[_f[i].side] += _f[i].origin < 0 ? _f[i].hits() : 0;
         int lost[2];
         for ( int s = 0; s < 2; ++s )
             lost[s] = now[s] >= _hits[s] ? 0 : static_cast<int>( ( now[s] - _hits[s] ) * 10 / _hits[s] );
@@ -1213,26 +1328,26 @@ namespace h4
             a.left = f.many;
             a.word = "regenerate_ability";
         }
+        if ( f.ill[RENEWED] && !f.mended && f.hurt ) {
+            f.mended = true;
+            mend( _acting, f.power[RENEWED], false, "regeneration" );
+        }
         if ( f.poison && !f.sick ) {
             f.sick = true;
-            const bool blind = f.ill[BLIND];
             hurt( _acting, _acting, f.poison, false, false, "poison" );
             if ( !f.alive() )
                 return false;
-            (void)blind;
         }
         static const struct
         {
             Ill ill;
             const char * word;
-        } STOPS_[] = { { BLIND, "blind" }, { STUNNED, "stun" }, { FROZEN, "frozen" }, { SCARED, "terror" } };
+        } STOPS_[] = { { BLIND, "blind" }, { STUNNED, "stun" }, { FROZEN, "frozen" }, { SCARED, "terror" }, { CONFUSED, "confusion" }, { SWARMED, "summon stinkbug" } };
         for ( const auto & s : STOPS_ )
             if ( f.ill[s.ill] ) {
                 tell( Act::TELLS, _acting ).word = s.word;
                 f.moved = true;
-                for ( uint8_t & t : f.ill )
-                    if ( t && t < 255 )
-                        --t;
+                passes( f );
                 return false;
             }
         return true;
@@ -1243,7 +1358,7 @@ namespace h4
         for ( ;; ) {
             bool lives[2] = {};
             for ( int i = 0; i < _n; ++i )
-                if ( _f[i].alive() )
+                if ( _f[i].alive() && _f[i].origin < 0 ) /* who was called goes when the others fell */
                     lives[_f[i].side] = true;
             if ( !lives[0] || !lives[1] || _turn > 400 ) {
                 _over = lives[0] && !lives[1] ? FIRST_WON : lives[1] ? SECOND_WON : NOBODY_LEFT;
@@ -1354,6 +1469,8 @@ namespace h4
         }
         if ( how == 1 && best < 0 )
             how = 0;
+        if ( magic( how ? best : 0 ) )
+            return;
         if ( how == 1 && shoot( whom ) )
             return;
         if ( how == 2 && strike( whom, row, column ) )
@@ -1424,8 +1541,12 @@ namespace h4
                 return "wounds";
             if ( f.shots < 0 )
                 return "shots";
-            if ( f.many > f.first )
+            if ( f.many > f.first || f.fallen() < 0 )
                 return "more than at first";
+            if ( f.points < 0 )
+                return "spell points";
+            if ( const int most = f.flesh * 9 / 4 + 50; f.health < f.flesh || f.health > most )
+                return "health";
             if ( f.ill[BOUND] && ( f.bound < 0 || !_f[f.bound].alive() ) )
                 return "held by nobody";
         }

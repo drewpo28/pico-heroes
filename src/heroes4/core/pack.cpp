@@ -546,9 +546,9 @@ namespace h4
         return m.ok() && frames( m, o, num, den ) ? finish( m, hash, nullptr ) : nullptr;
     }
 
-    Head * Pack::moving( const char * const name )
+    Head * Pack::moving( const char * const name, const int num, const int den )
     {
-        const uint32_t hash = Store::hash( name, static_cast<uint32_t>( strlen( name ) ) );
+        const uint32_t own = Store::hash( name, static_cast<uint32_t>( strlen( name ) ) ), hash = num == den ? own : ( own ^ static_cast<uint32_t>( num << 8 | den ) ) * 16777619u;
         const Slot * const s = slot( hash );
         if ( s->hash )
             return head( *s );
@@ -578,9 +578,9 @@ namespace h4
             return nullptr;
         }
         o.dx = -( x ? px : ( all.x0 + all.x1 ) / 2 );
-        o.dy = -( y ? py : ( all.y0 + all.y1 ) / 2 );
+        o.dy = -( y ? py : num == den ? ( all.y0 + all.y1 ) / 2 : all.y1 );
         m.h.fps = static_cast<uint8_t>( 1000 / std::max<uint32_t>( ms, 10 ) );
-        return m.ok() && frames( m, o ) ? finish( m, hash, nullptr ) : nullptr;
+        return m.ok() && frames( m, o, num, den ) ? finish( m, hash, nullptr ) : nullptr;
     }
 
     bool Pack::has( const char * const name, const int num, const int den )

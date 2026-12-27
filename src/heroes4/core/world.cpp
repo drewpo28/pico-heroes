@@ -64,6 +64,8 @@ namespace h4
             c.defence = static_cast<uint8_t>( t.number( 11 ) );
             c.speed = static_cast<uint8_t>( t.number( 13 ) );
             c.shots = static_cast<uint8_t>( t.number( 14 ) );
+            c.points = static_cast<uint8_t>( std::min<uint32_t>( t.number( 15 ), 255 ) );
+            c.mind = static_cast<uint8_t>( std::min<uint32_t>( t.number( 16 ), 255 ) );
             for ( int m = 0; m < MATERIALS; ++m )
                 c.cost[m] = static_cast<uint16_t>( t.number( 18 + m ) );
             c.level = static_cast<uint8_t>( t.number( 5 ) );
@@ -75,7 +77,7 @@ namespace h4
             c.growth = static_cast<uint8_t>( t.number( 17 ) );
             c.experience = static_cast<uint16_t>( t.number( 25 ) );
         }
-        return true;
+        return spells( s );
     }
 
     /* monsters by their level or their worth: of all that fit each has the same chance; a third of their worth is of another kind */
@@ -203,6 +205,8 @@ namespace h4
         }
         const bool built = found( s, kind );
         christen( s ); /* whose class and sex are known by now */
+        for ( uint32_t i = 0; i < m.heroes; ++i )
+            taught( static_cast<int>( i ) );
         _march = static_cast<March *>( bigAlloc( _room * sizeof( March ) ) );
         if ( !_march || !built ) {
             close();
@@ -325,6 +329,10 @@ namespace h4
         _visit = _gift = nullptr;
         _word = nullptr;
         _visits = _gifts = 0;
+        if ( _spell )
+            bigFree( _spell );
+        _spell = nullptr;
+        _spells = 0;
         _town = nullptr;
         _cost = nullptr;
         _hired = nullptr;

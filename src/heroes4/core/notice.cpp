@@ -17,7 +17,9 @@ namespace h4
         const char *const BOX = "layers.dialog.generic", *const PAPER = "layers.text_background.large", *const TITLE = "layers.dialog.title", *const OK = "layers.button.ok", *const CANCEL = "layers.button.cancel",
                           *const CHEST = "layers.dialog.treasure_chest";
         /* by Say::Set */
-        const char * const ICON[] = { "layers.icons.materials.64", "layers.icons.stats.82", "layers.icons.morale.82", "layers.icons.artifacts.item", "layers.icons.artifacts.armor", "layers.icons.artifacts.weapon", "layers.icons.creatures.82" };
+        const char * const ICON[] = { "layers.icons.materials.64", "layers.icons.stats.82", "layers.icons.morale.82", "layers.icons.artifacts.item", "layers.icons.artifacts.armor", "layers.icons.artifacts.weapon", "layers.icons.creatures.82",
+                                      "layers.icons.spells.life.52", "layers.icons.spells.order.52", "layers.icons.spells.death.52", "layers.icons.spells.chaos.52", "layers.icons.spells.nature.52" };
+        static_assert( sizeof ICON / sizeof *ICON == Say::SETS );
         /* a frame's parts: the corners come last, over the sides */
         enum { FILL, TOP, LEFT, RIGHT, BOTTOM, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT };
         const char * const PART[9] = { "background", "top", "left", "right", "bottom", "top_left", "top_right", "bottom_left", "bottom_right" };
@@ -59,12 +61,16 @@ namespace h4
     bool Notice::prepare( Pack & p )
     {
         bool ok = true;
-        for ( const char * const g : { BOX, PAPER, TITLE, OK, CANCEL, CHEST, ICON[0], ICON[1], ICON[2], ICON[3], ICON[4], ICON[5], ICON[6] } ) {
+        const auto group = [&]( const char * const g ) {
             Head * const h = p.group( g, NUM, DEN );
             ok = ok && h;
             bigFree( h );
             h3::alive();
-        }
+        };
+        for ( const char * const g : { BOX, PAPER, TITLE, OK, CANCEL, CHEST } )
+            group( g );
+        for ( const char * const g : ICON )
+            group( g );
         return p.sync() && ok;
     }
 
@@ -214,7 +220,7 @@ namespace h4
                 group( TITLE, [&]( const Head * const h ) { return partRead( *_pack, _p->banner, h, hashed( "banner" ) ) && partRead( *_pack, _p->title, h, hashed( "text" ) ); } );
             if ( s.kind == Say::ASKS || s.kind == Say::CHOOSES )
                 group( CANCEL, button( _p->cancel ) );
-            for ( int set = 0; set <= Say::CREATURE; ++set ) {
+            for ( int set = 0; set < Say::SETS; ++set ) {
                 bool any = false;
                 for ( int i = 0; i < s.icons; ++i )
                     any = any || s.icon[i].set == set;

@@ -11,6 +11,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "../src/heroes4/core/arena.h"
+#include "../src/heroes4/core/book.h"
 #include "../src/heroes4/core/h4.h"
 #include "platform.h"
 
@@ -106,7 +107,7 @@ int main( int argc, char ** argv )
         return printf( "pack: %s\n", h4::lastError ), 1;
 
     static h4::Font prose;
-    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) )
+    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
     if ( !strcmp( argv[3], "-town" ) ) { /* -town OUT TYPE GROUND */
         const size_t mine = memoryNow;
@@ -342,6 +343,14 @@ int main( int argc, char ** argv )
         panel.close();
         static h4::Arena arena;
         std::set<std::string> bad;
+        std::map<std::string, int> chosen;
+        for ( uint32_t h = 0; h < m.heroes; h += 2 ) { /* half of the heroes know everything there is */
+            std::fill( std::begin( m.hero[h].skill ), std::end( m.hero[h].skill ), static_cast<uint8_t>( 5 ) );
+            for ( int i = 0; i < world.spells(); ++i )
+                if ( world.spell( i ).is( h4::TEACHABLE ) )
+                    world.learnSpell( static_cast<int>( h ), i );
+            world.rests( static_cast<int>( h ) );
+        }
         for ( int k = 0; k < number( 4, 4 ); ++k ) {
             h4::Arena::Foe foe[2];
             const bool plays = k % 2 == 0;
@@ -356,7 +365,7 @@ int main( int argc, char ** argv )
                         continue;
                     const int c = chance( creatures );
                     to = { static_cast<uint16_t>( c ), static_cast<uint16_t>( std::max( 1, 4000 / n / std::max<int>( 1, world.creature( c ).experience ) ) ) };
-                    if ( !chance( 5 ) && m.heroes )
+                    if ( !chance( 3 ) && m.heroes )
                         to = { static_cast<uint16_t>( h4::HERO | chance( static_cast<int>( m.heroes ) ) ), 1 };
                 }
             }
@@ -383,10 +392,10 @@ int main( int argc, char ** argv )
             arena.all();
             const double first = now() - t, psnr = h3::palettePsnr();
             uint32_t ms = 1000;
-            int frames = 0, clicks = 0, shots = 0;
+            int frames = 0, clicks = 0, shots = 0, cast = -1;
             double steps = 0, worst = 0;
             const auto keep = [&]() {
-                if ( folder && shots < 14 )
+                if ( folder && shots < 24 )
                     picture( ( std::string( folder ) + "/a" + std::to_string( k ) + "_" + std::to_string( shots++ ) + ".ppm" ).c_str() );
             };
             for ( ;; ++frames, ms += 40 ) {
@@ -418,6 +427,28 @@ int main( int argc, char ** argv )
                 }
                 if ( plays && !arena.plays() && chance( 3 ) == 0 ) {
                     const int x = chance( 640 ), y = chance( 480 );
+                    /* a spell, as if it came from the book; its target is looked for by clicks */
+                    if ( clicks < 1500 && chance( 3 ) == 0 )
+                        for ( int i = 0, any = chance( world.spells() ); i < world.spells(); ++i ) {
+                            const int spell = ( any + i ) % world.spells();
+                            if ( arena.battle().acting() < 0 || arena.battle().commander( arena.battle().acting() ) || arena.battle().rages( arena.battle().acting() ) || !arena.battle().canCast( spell ) )
+                                continue;
+                            arena.choose( spell );
+                            for ( int n = 0; n < 300 && !arena.plays(); ++n ) {
+                                arena.click( chance( 554 ), chance( 480 ) );
+                                if ( n == 5 )
+                                    keep();
+                            }
+                            chosen[world.spell( spell ).name] += arena.plays();
+                            cast = arena.plays() ? frames : cast;
+                            if ( cast == frames && folder )
+                                printf( "%d: %s, the pictures from %d on\n", k, world.spell( spell ).name, shots );
+                            if ( !arena.plays() )
+                                arena.key( 27 );
+                            break;
+                        }
+                    if ( arena.plays() )
+                        continue;
                     arena.point( x, y );
                     uint8_t px[40 * 40];
                     int w, h, ax, ay;
@@ -427,14 +458,13 @@ int main( int argc, char ** argv )
                     if ( arena.pointer() && chance( 4 ) == 0 ) {
                         ms += 40;
                         arena.step( ms );
-                        keep();
                     }
                     if ( clicks > 1500 )
                         arena.runs( true );
                     else if ( x < 554 || chance( 30 ) == 0 )
                         arena.click( x, y );
                 }
-                if ( frames == 20 || frames % 150 == 30 )
+                if ( folder ? cast >= 0 && ( frames == cast + 14 || frames == cast + 26 || frames == cast + 45 ) : false )
                     keep();
                 if ( const char * const w = arena.wrong() )
                     bad.insert( w );
@@ -445,7 +475,7 @@ int main( int argc, char ** argv )
             arena.all();
             h3::paletteEnd( true );
             arena.all();
-            shots = std::min( shots, 13 );
+            shots = std::min( shots, 23 );
             keep();
             printf( "battle %d: opened in %.0f ms, new %u, memory %zu KB at most; a picture %.1f ms, %.1f dB; %d frames of %.2f ms, worst %.0f; turns %d, thoughts %u ms, won %d, ring %u\n", k, opened, own.made, ( memoryPeak - before ) >> 10, first,
                     psnr, frames, steps / std::max( frames, 1 ), worst, arena.battle().turn(), arena.slowest, arena.won(), arena.missing );
@@ -456,10 +486,187 @@ int main( int argc, char ** argv )
             if ( memoryNow != before )
                 bad.insert( "it keeps memory " + std::to_string( memoryNow - before ) );
         }
+        printf( "cast by hand:" );
+        for ( const auto & c : chosen )
+            printf( " %s %d,", c.first.c_str(), c.second );
+        printf( "\n" );
         for ( const std::string & w : bad )
             printf( "WRONG: %s\n", w.c_str() ), ++wrong;
         printf( "%d wrong\n", wrong );
         return wrong;
+    }
+    if ( !strcmp( argv[3], "-book" ) ) { /* -book CLICKS SEED [FOLDER]: the book of heroes who know all, and of the map's own */
+        uint32_t seed = static_cast<uint32_t>( number( 5, 1 ) );
+        const auto chance = [&seed]( const int n ) {
+            seed = seed * 1664525u + 1013904223u;
+            return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
+        };
+        const char * const folder = argc > 6 ? argv[6] : nullptr;
+        for ( uint32_t h = 0; h < m.heroes; h += 2 ) {
+            std::fill( std::begin( m.hero[h].skill ), std::end( m.hero[h].skill ), static_cast<uint8_t>( 5 ) );
+            for ( int i = 0; i < world.spells(); ++i )
+                if ( world.spell( i ).is( h4::TEACHABLE ) )
+                    world.learnSpell( static_cast<int>( h ), i );
+            world.rests( static_cast<int>( h ) );
+        }
+        panel.close();
+        view.rest(); /* as beside a town */
+        static h4::Book book;
+        static h4::Battle fight;
+        const size_t before = memoryNow;
+        int shots = 0, clicks = 0, casts = 0, books = 0, most = 0;
+        std::set<std::string> bad;
+        for ( int k = 0; k < 6 && m.heroes; ++k ) {
+            const int hero = k < 2 ? 0 : chance( static_cast<int>( m.heroes ) );
+            const bool battle_ = k % 2 == 0;
+            h4::Battle::Side side[2];
+            for ( auto & a : side )
+                std::fill( std::begin( a.stack ), std::end( a.stack ), h4::Stack{ h4::NONE, 0 } );
+            side[0].stack[0] = { static_cast<uint16_t>( h4::HERO | hero ), 1 };
+            side[1].stack[0] = { 0, 20 };
+            if ( battle_ ) {
+                if ( !fight.open( world, side[0], side[1], static_cast<h4::Ground>( 1 ), false, seed | 1 ) )
+                    return printf( "%s\n", h4::lastError ), 1;
+                fight.begin();
+                for ( int n = 0; n < 50 && fight.acting() >= 0 && !fight.fighter( fight.acting() ).hero(); ++n )
+                    fight.defend(), fight.forget();
+                fight.forget();
+                if ( fight.acting() < 0 ) {
+                    fight.close();
+                    continue;
+                }
+            }
+            const size_t beside = memoryNow;
+            memoryPeak = memoryNow;
+            h3::paletteBegin();
+            t = now();
+            if ( !book.open( pack, world, battle_ ? &fight : nullptr, hero, screen, canvas ) )
+                return printf( "%s\n", h4::lastError ), 1;
+            const double opened = now() - t;
+            book.all();
+            h3::paletteEnd( true );
+            t = now();
+            book.all();
+            printf( "book %d: %d spells, opened in %.0f ms, %zu KB, drawn in %.1f ms, %.1f dB\n", k, book.entries(), opened, ( memoryPeak - beside ) >> 10, now() - t, h3::palettePsnr() );
+            ++books;
+            most = std::max( most, book.entries() );
+            const auto keep = [&]() {
+                if ( folder && shots < 40 )
+                    picture( ( std::string( folder ) + "/b" + std::to_string( shots++ ) + ".ppm" ).c_str() );
+            };
+            keep();
+            for ( int n = 0; n < number( 4, 200 ); ++n, ++clicks ) {
+                const int x = chance( 640 ), y = chance( 480 );
+                book.point( x, y );
+                const h4::Book::Click c = chance( 4 ) ? book.click( x, y ) : book.key( chance( 2 ) ? '<' : '>' );
+                if ( c == h4::Book::CASTS ) {
+                    ++casts;
+                    if ( !battle_ || !fight.canCast( book.chosen() ) )
+                        bad.insert( "what cannot be cast is chosen" );
+                }
+                memcpy( again, screen, sizeof screen );
+                book.all();
+                if ( memcmp( again, screen, sizeof screen ) )
+                    bad.insert( "the picture is another when drawn anew" );
+                if ( n % 23 == 0 )
+                    keep();
+            }
+            book.close();
+            if ( battle_ )
+                fight.close();
+        }
+        /* the guilds, with all that can be built */
+        static h4::GuildBook guild;
+        int guilds = 0, taught = 0, drawn = 0;
+        for ( int i = 0; i < world.towns(); ++i ) {
+            h4::Town & to = const_cast<h4::Town &>( world.town( i ) );
+            if ( to.type >= 5 )
+                continue;
+            const uint64_t was = to.built;
+            for ( const bool all : { false, true } ) {
+                if ( all )
+                    for ( int b = 0; b < 7; ++b )
+                        to.built |= static_cast<uint64_t>( 1 ) << ( h4::GUILD + b );
+                if ( !guild.open( pack, world, i, screen, canvas ) )
+                    return printf( "%s\n", h4::lastError ), 1;
+                ++guilds;
+                taught += all ? guild.spells() : 0;
+                if ( const char * const w = guild.wrong() )
+                    bad.insert( w );
+                if ( all && guild.spells() != 27 )
+                    bad.insert( "a guild teaches " + std::to_string( guild.spells() ) + " spells" );
+                guild.key( '>' );
+                if ( const char * const w = guild.wrong() )
+                    bad.insert( w );
+                guild.key( '<' );
+                if ( all && drawn < 5 ) {
+                    h3::paletteBegin();
+                    guild.all();
+                    h3::paletteEnd( true );
+                    for ( int leaf = 0; leaf < 2; ++leaf, guild.key( '>' ) ) {
+                        guild.all();
+                        if ( folder )
+                            picture( ( std::string( folder ) + "/g" + std::to_string( drawn ) + std::to_string( leaf ) + ".ppm" ).c_str() );
+                    }
+                    ++drawn;
+                    for ( int n = 0; n < 60; ++n ) {
+                        const int x = chance( 640 ), y = chance( 480 );
+                        guild.point( x, y );
+                        if ( !guild.click( x, y ) )
+                            guild.key( '<' );
+                        memcpy( again, screen, sizeof screen );
+                        guild.all();
+                        if ( memcmp( again, screen, sizeof screen ) )
+                            bad.insert( "the guild is another when drawn anew" );
+                    }
+                }
+                guild.close();
+            }
+            to.built = was;
+        }
+        printf( "%d guilds, %d spells\n", guilds, taught );
+        if ( memoryNow != before )
+            bad.insert( "it keeps memory " + std::to_string( memoryNow - before ) );
+        for ( const std::string & w : bad )
+            printf( "WRONG: %s\n", w.c_str() ), ++wrong;
+        printf( "%d books, %d spells at most, %d clicks, %d chosen\n%d wrong\n", books, most, clicks, casts, wrong );
+        return wrong;
+    }
+    if ( !strcmp( argv[3], "-spells" ) ) { /* -spells [1]: what the heroes know and the guilds teach; 1: the spells in the order of the maps */
+        h4::World world;
+        if ( !world.open( m, store, m.seed ) )
+            return printf( "%s\n", h4::lastError ), 1;
+        if ( number( 4, 0 ) )
+            for ( int i = 0; i < world.spells(); ++i ) {
+                const h4::Spell & s = world.spell( i );
+                printf( "%3d %-30s %-28s level %d cost %2d school %d power %d+%d/%d does %2d ill %2d summons %s%s%s%s\n", i, s.word, s.name, s.level, s.cost, s.school, s.base, s.more, s.per, s.does, s.ill == h4::ILLS ? -1 : s.ill,
+                        s.summons < 0 ? "-" : world.creature( s.summons ).word, s.is( h4::COMBAT ) ? " combat" : "", s.is( h4::ADVENTURE ) ? " adventure" : "", s.is( h4::TO_ALL ) ? " all" : "" );
+            }
+        int bad = 0, own = 0, taught = 0;
+        for ( uint32_t h = 0; h < m.heroes; ++h ) {
+            const h4::Hero & is = m.hero[h];
+            for ( int i = 0; i < 188 && is.skilled; ++i )
+                if ( is.known[i >> 3] >> ( i & 7 ) & 1 ) {
+                    const h4::Spell & s = world.spell( i );
+                    const bool good = s.is( h4::TEACHABLE ) && s.school < 5 && world.schoolLevel( static_cast<int>( h ), s.school ) >= s.level;
+                    ++own;
+                    bad += !good;
+                    if ( !good )
+                        printf( "hero %s: %d %s, level %d of school %d, which it has at %d\n", is.name, i, s.word, s.level, s.school, world.schoolLevel( static_cast<int>( h ), s.school ) );
+                }
+            for ( int i = 0; i < world.spells(); ++i )
+                taught += world.knows( static_cast<int>( h ), i );
+        }
+        int least = 99, most = 0;
+        for ( int t = 0; t < world.towns(); ++t ) {
+            int n = 0;
+            for ( int i = 0; i < world.spells(); ++i )
+                n += world.town( t ).spells[i >> 3] >> ( i & 7 ) & 1;
+            if ( world.town( t ).type < 5 )
+                least = std::min( least, n ), most = std::max( most, n );
+        }
+        printf( "%d heroes, the map gives %d spells, %d of them odd; %d known; %d towns, %d..%d spells\n", static_cast<int>( m.heroes ), own, bad, taught, world.towns(), least, most );
+        return 0;
     }
     if ( !strcmp( argv[3], "-battle" ) ) { /* -battle BATTLES SEED: armies chosen at random fight by the rules, half of the time played at random */
         h4::World world;
@@ -475,8 +682,16 @@ int main( int argc, char ** argv )
         };
         static h4::Battle b;
         const size_t before = memoryNow;
-        int won[3] = {}, turns = 0, deeds = 0, kinds[12] = {}, mostActs = 0;
-        std::map<std::string, int> words;
+        int won[3] = {}, turns = 0, deeds = 0, kinds[20] = {}, mostActs = 0;
+        std::map<std::string, int> words, magic;
+        /* half of the heroes know everything there is, and can remember it */
+        for ( uint32_t h = 0; h < m.heroes; h += 2 ) {
+            std::fill( std::begin( m.hero[h].skill ), std::end( m.hero[h].skill ), static_cast<uint8_t>( 5 ) );
+            for ( int i = 0; i < world.spells(); ++i )
+                if ( world.spell( i ).is( h4::TEACHABLE ) )
+                    world.learnSpell( static_cast<int>( h ), i );
+            world.rests( static_cast<int>( h ) );
+        }
         std::set<std::string> bad;
         double thinks = 0, longest = 0;
         for ( int k = 0; k < number( 4, 100 ); ++k ) {
@@ -502,6 +717,7 @@ int main( int argc, char ** argv )
                 return printf( "%s\n", h4::lastError ), 1;
             for ( int i = 0; i < b.fighters(); ++i )
                 b.feet( i, 3 + chance( 5 ) );
+            b.asks( []( void *, const uint16_t what ) { return 3 + what % 5; }, nullptr );
             for ( int i = chance( 60 ); i > 0; --i ) {
                 const int r = 26 + chance( 60 ), c = 30 + chance( 50 );
                 bool free = true;
@@ -527,7 +743,7 @@ int main( int argc, char ** argv )
                 for ( int tries = 0; tries < 30 && !did; ++tries ) {
                     const int whom = chance( b.fighters() );
                     int r = 0, c = 0, is;
-                    switch ( chance( 6 ) ) {
+                    switch ( chance( 9 ) ) {
                     case 0:
                     case 1:
                         did = whom != who && b.commander( whom ) != b.commander( who ) && b.angle( whom, chance( 360 ), r, c, is ) && b.strike( whom, r, c );
@@ -542,6 +758,20 @@ int main( int argc, char ** argv )
                         b.wait();
                         did = true;
                         break;
+                    case 5:
+                    case 6:
+                    case 7: {
+                        const int k_ = chance( world.spells() );
+                        if ( !b.canCast( k_ ) )
+                            break;
+                        h4::Battle::Aim a;
+                        a.whom = whom;
+                        a.other = chance( b.fighters() );
+                        if ( world.spell( k_ ).does == h4::SHOVES || world.spell( k_ ).does == h4::TELEPORTS || !chance( 3 ) )
+                            a.row = static_cast<int16_t>( b.fighter( whom ).row + chance( 13 ) - 6 ), a.column = static_cast<int16_t>( b.fighter( whom ).column + chance( 13 ) - 6 );
+                        did = b.cast( k_, a );
+                        break;
+                    }
                     default:
                         if ( chance( 3 ) )
                             break;
@@ -555,6 +785,8 @@ int main( int argc, char ** argv )
                 mostActs = std::max( mostActs, b.acts() );
                 for ( int i = 0; i < b.acts(); ++i ) {
                     ++kinds[b.act( i ).kind];
+                    if ( b.act( i ).kind == h4::Act::CASTS )
+                        ++magic[std::string( world.spell( b.act( i ).spell ).word ) + ( thoughtful ? "!" : "" )];
                     if ( b.act( i ).word )
                         ++words[b.act( i ).word];
                     if ( const h4::Act & a = b.act( i ); a.kind == h4::Act::WALK )
@@ -576,6 +808,9 @@ int main( int argc, char ** argv )
                 static_cast<double>( turns ) / number( 4, 100 ), static_cast<double>( deeds ) / number( 4, 100 ), mostActs );
         printf( "walks %d, blows %d, answers %d, shots %d, wounds %d, falls %d, mended %d; the computer thinks %.2f ms at most, %.0f in all\n", kinds[0], kinds[1], kinds[2], kinds[3], kinds[4], kinds[5], kinds[6], longest, thinks );
         for ( const auto & w : words )
+            printf( "%s %d, ", w.first.c_str(), w.second );
+        printf( "\nspells (!: the computer's): " );
+        for ( const auto & w : magic )
             printf( "%s %d, ", w.first.c_str(), w.second );
         printf( "\n" );
         for ( const std::string & w : bad )

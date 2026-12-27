@@ -7,7 +7,7 @@
  */
 #pragma once
 
-#include "h4.h"
+#include "magic.h"
 
 namespace h4
 {
@@ -16,13 +16,13 @@ namespace h4
     {
         SHOOTS, HAND_TO_HAND /* no worse than from far */, FAR_SHOT, SHORT_SHOT, ENDLESS, TWO_SHOTS, SHOT_FIRST, OVER_ALL /* no harm by what stands in the way */, AREA, GREAT_AREA,
         FLIES, JUMPS, RETURNS, CHARGES, STRIKES_FIRST, NEVER_SECOND, TWO_BLOWS, NO_ANSWER, ALWAYS_ANSWERS, LONG_WEAPON, THREE_HEADS, ALL_AROUND, BREATH, WIDE_BREATH,
-        GHOSTLY, BONES, UNDEAD, MACHINE, ELEMENTAL, STONE_SKIN, STRONG, TOUGH, BLOCKS, MENDS, DRINKS, AT_SEA,
+        GHOSTLY, BONES, UNDEAD, MACHINE, ELEMENTAL, STONE_SKIN, BLOCKS, MENDS, DRINKS, AT_SEA,
         AGES, CURSES, WEAKENS, POISONS, FREEZES, STUNS, BLINDS, STONES, BINDS, FRIGHTENS, DEVOURS, LIGHTNING, FIRE_SHIELD, SLAYS_GIANTS, HYPNOTIZES, RAGES,
-        FIRE, COLD, NO_FIRE, NO_COLD, LIFE_WARD, DEATH_WARD, CHAOS_WARD, NO_MAGIC, HALF_MAGIC, MOST_MAGIC, SEES_NOT, REBORN
+        FIRE, COLD, NO_FIRE, NO_COLD, LIFE_WARD, ORDER_WARD, DEATH_WARD, CHAOS_WARD, NATURE_WARD, NO_MAGIC, HALF_MAGIC, MOST_MAGIC, SEES_NOT, REBORN
+        /* strength and toughness are in the creatures' numbers already */
     };
+    static_assert( REBORN < 64, "they are the bits of a uint64_t" );
     uint64_t abilities( const char * word ); /* of a creature by its word in the tables */
-
-    enum Ill : uint8_t { AGED, CURSED, WEAK, POISONED, FROZEN, STUNNED, BLIND, BOUND, SCARED, CHARMED, ILLS };
 
     struct Fighter
     {
@@ -37,9 +37,15 @@ namespace h4
         int16_t speed, move, shots;
         int16_t luck, morale;
         uint32_t worth; /* experience for one */
-        uint64_t can;
-        uint8_t ill[ILLS]; /* turns; 255: to the end */
-        int32_t poison;
+        uint64_t can, own;   /* own: without what lies on it */
+        int16_t flesh;       /* its health without that */
+        uint8_t ill[ILLS];   /* turns; 255: to the end */
+        int16_t power[ILLS]; /* how strong it is, where that matters */
+        uint8_t book[26];    /* a bit for each spell it can cast */
+        int16_t points, mind; /* for that; and a creature's strength in it, by 100 */
+        int32_t poison, gone; /* gone: of the fallen, whom nobody can raise any more */
+        int16_t origin;       /* the spell that called it, -1; it is of no army then */
+        int8_t leech, saviour; /* who gets of the points it uses; who takes its wounds; -1 */
         int8_t bound; /* by whom, -1 */
         int8_t roll;  /* of this turn, against the morale */
         bool moved, waits, defends, answered, mended, sick, rose;
@@ -63,6 +69,17 @@ namespace h4
         {
             return what & HERO;
         }
+        bool casts() const
+        {
+            for ( const uint8_t b : book )
+                if ( b )
+                    return true;
+            return false;
+        }
+        int32_t fallen() const /* bodies that can be raised */
+        {
+            return first - many - gone;
+        }
         int32_t hits() const
         {
             return many * health - hurt;
@@ -75,7 +92,7 @@ namespace h4
 
     struct Act /* something that is seen */
     {
-        enum Kind : uint8_t { WALK, STRIKE, ANSWER, SHOT, HURT, FALLS, MENDED, TELLS, TURNS, WAITS, DEFENDS, BLOCKED } kind;
+        enum Kind : uint8_t { WALK, STRIKE, ANSWER, SHOT, HURT, FALLS, MENDED, TELLS, TURNS, WAITS, DEFENDS, BLOCKED, CASTS, GLOWS, COMES, RISES, GOES, MOVES } kind;
         uint8_t who, whom; /* 255: nobody */
         uint8_t with;      /* it begins together with the one before it */
         uint8_t facing;
@@ -83,6 +100,7 @@ namespace h4
         int16_t from, steps; /* WALK: of Battle::step() */
         int32_t n, dead, left; /* HURT, MENDED: the harm, who fell by it, who is left */
         const char * word;   /* of the game's words: what is told */
+        int16_t spell;       /* CASTS, GLOWS */
     };
 
     struct Bush /* what stands in the field */
@@ -96,7 +114,7 @@ namespace h4
     class Battle
     {
     public:
-        static constexpr int SIZE = 102, FIGHTERS = 14, ACTS = 160, STEPS = 700, BUSHES = 90;
+        static constexpr int SIZE = 102, FIGHTERS = 22 /* the last ones are called by spells */, ACTS = 200, STEPS = 700, BUSHES = 90;
         static constexpr uint8_t NOT_THERE = 1, BLOCKED = 2, SLOW = 4, HIDES = 8;
         struct Side
         {
@@ -105,6 +123,12 @@ namespace h4
         };
         enum Over : uint8_t { GOES_ON, FIRST_WON, SECOND_WON, NOBODY_LEFT };
 
+        /* how large the feet of a creature are that comes in the battle, 0: it cannot come */
+        void asks( int ( *const foot )( void *, uint16_t ), void * const whom )
+        {
+            _footOf = foot;
+            _asked = whom;
+        }
         bool open( const World & w, const Side & first, const Side & second, Ground ground, bool sea, uint32_t seed );
         void close();
         static bool there( int row, int column ); /* a cell of the field */
@@ -161,6 +185,24 @@ namespace h4
         void wait();
         void defend();
         void think(); /* the computer does it */
+        /* casting.cpp */
+        struct Aim
+        {
+            int whom = -1, row = -1, column = -1, other = -1; /* other: the second one, for a sacrifice and a martyr */
+        };
+        int costOf( int who, int spell ) const;
+        bool canCast( int spell ) const; /* the acting one: it knows it, has the points for it, and there is somebody for it */
+        int32_t powerOf( int who, int spell ) const;
+        bool suits( int spell, int whom ) const; /* one it may be cast on; the second of two: see seconds() */
+        bool seconds( int spell, int first, int whom ) const;
+        bool places( int spell, int whom, int row, int column ) const; /* where the target may be put */
+        bool in( int spell, int row, int column, int whom ) const;     /* it would be hit there */
+        bool cast( int spell, const Aim & a );
+        int32_t raised( int spell, int whom ) const; /* how many a raising would bring */
+        static bool twice( const Spell & s ) /* it needs a second target, or a place for the first */
+        {
+            return s.does == SACRIFICES || s.does == SHOVES || s.does == TELEPORTS || ( s.does == PUTS && s.ill == PROTECTED );
+        }
         bool flee( int side ); /* everything that is left is lost, but for heroes; false: it is over */
         World::Outcome outcome() const;
         int fled() const
@@ -204,6 +246,7 @@ namespace h4
             uint16_t cost, from;
         };
         bool add( const World & w, const Side & s, int side );
+        void become( const World & w, Fighter & f, const Stack & k ); /* its numbers */
         void mark( int who, bool is );
         bool fits( int foot, int row, int column, int but ) const;
         void rows(); /* what bars the way of who acts, summed up along the rows */
@@ -222,6 +265,7 @@ namespace h4
         int farther( const Fighter & f, float far, int hidden ) const;
         bool before( const Fighter & a, const Fighter & b ) const;
         void done();
+        void passes( Fighter & f ); /* a turn of what lies on it */
         Act & tell( Act::Kind k, int who, int whom = 255 );
         void go( int row, int column );
         void face( int who, int whom );
@@ -243,10 +287,37 @@ namespace h4
         void fire( int who, int whom, bool answer );
         bool answers( int who, int by, bool shot ) const;
         bool resists( const Fighter & f );
+        /* casting.cpp */
+        void renew( Fighter & f ); /* what it can and its health, after something came or went */
+        void put( int by, int whom, Ill ill, int turns, int32_t power );
+        void take( Fighter & f, Ill ill );
+        void ends( Fighter & f, bool good, bool bad );
+        int guard( const Spell & s, const Fighter & f ) const; /* of 100, what comes through */
+        int friendly( int a, int b ) const; /* 1; -1: an enemy; 0: neither */
+        int32_t singe( int by, int whom, const Spell & s, int32_t power, bool with );
+        void mend( int whom, int32_t hits, bool raise, const char * word );
+        int calls( int by, uint16_t what, int32_t many, int spell ); /* who came, -1: there is no room */
+        bool works( int by, int spell, int whom, int32_t power, const Aim & a, bool with );
+        double worthOf( int spell, int whom, int32_t power ) const;
+        bool magic( double than ); /* the computer casts something that is worth more */
+        void acts_( Fighter & f );  /* it does something: what ends then */
+        int luckOf( const Fighter & f ) const
+        {
+            return f.ill[UNLUCKY] ? -10 : f.ill[LUCKY] ? 10 : f.luck;
+        }
+        int moraleOf( const Fighter & f ) const
+        {
+            return f.is( UNDEAD ) || f.is( MACHINE ) ? f.morale : f.ill[SAD] ? -10 : f.ill[GLAD] ? 10 : f.morale;
+        }
+        bool barred( int who, int whom ) const; /* it may not strike it */
         void infect( int by, int whom, Ill ill, int turns, const char * word );
         int32_t chance( int32_t below );
         double value( int whom, int32_t damage ) const;
         Fighter _f[FIGHTERS] = {};
+        const World * _world = nullptr;
+        int ( *_footOf )( void *, uint16_t ) = nullptr;
+        void * _asked = nullptr;
+        bool _sacred = false; /* nobody is raised */
         int _n = 0, _acting = -1, _turn = 0, _acts = 0, _steps = 0, _last = 1, _far = 0, _blows = 0, _fled = -1;
         Over _over = GOES_ON;
         Ground _ground = GRASS;

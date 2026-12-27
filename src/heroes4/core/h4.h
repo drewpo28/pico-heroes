@@ -156,6 +156,8 @@ namespace h4
         Stack stack[STACKS]; /* its garrison */
         uint8_t bits[12];    /* six bytes of what is built, six of what may be; for chosen ones */
         bool chosen, held;   /* the map says what is built; who is inside */
+        bool taught;         /* and which spells its guilds may teach, and which they must */
+        uint8_t may[24], must[24];
         char name[28];
     };
     struct Hero
@@ -164,6 +166,9 @@ namespace h4
         uint8_t trade, man, level; /* class, 255: any; 0 a woman, 1 a man, 255: as the portrait is */
         char name[21];
         uint32_t face; /* the hash of the portrait's name */
+        bool skilled;      /* the map says what it can do */
+        uint8_t skill[36]; /* 0..5: four, the five schools of magic, then those of each; and the spells it knows */
+        uint8_t known[24];
     };
 
     /* what is taken, claimed or visited; the order is that of nothing */
@@ -172,7 +177,7 @@ namespace h4
         IS_NOTHING, IS_PILE, IS_ANY_PILE, IS_CAMPFIRE, IS_TREASURE, IS_CORPSE, IS_SURVIVOR, IS_FLOTSAM, IS_ARTIFACT, IS_ANY_ARTIFACT, IS_ANY_POTION, IS_WAGON, IS_GEM, IS_BOTTLE, IS_SIGN,
         IS_MINE, IS_DWELLING, IS_ANY_DWELLING, IS_WINDMILL, IS_WEEKLY, IS_ANY_WEEKLY,
         IS_BOOSTER, IS_LODGE, IS_FOUNTAIN, IS_LUCKY, IS_MANA, IS_ARENA, IS_TRAINING, IS_STONE, IS_SPRING, IS_TREE, IS_TEMPLE, IS_ANY_TEMPLE,
-        IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_TOWER, IS_MAPS, IS_WINDOW, IS_EYE, IS_OLD_MINE, IS_GARRISON, IS_OTHER
+        IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_TOWER, IS_MAPS, IS_WINDOW, IS_EYE, IS_OLD_MINE, IS_GARRISON, IS_SHRINE, IS_ANY_SHRINE, IS_OTHER
     };
     struct Kinds /* places.cpp */
     {
@@ -419,7 +424,7 @@ namespace h4
         Head * group( const char * name, int num, int den ); /* a file of layers or an animation, num / den of its size */
         bool has( const char * name, int num, int den ); /* such a group, unpacked */
         Head * sequence( uint32_t hash, int num = 1, int den = 1, uint32_t before = 0 ); /* of a figure */
-        Head * moving( const char * name );                  /* an animation around its middle */
+        Head * moving( const char * name, int num = 1, int den = 1 ); /* an animation around its middle; smaller, for the battle: over its foot */
         bool ground( const char * name, uint32_t & at, uint32_t & bytes );
         static constexpr uint32_t GROUND = sizeof( Tint ) + 512 + 400 + 110000; /* the most one has */
         bool read( uint32_t at, void * to, uint32_t n );
@@ -842,6 +847,7 @@ namespace h4
         uint8_t growth;
         uint16_t health, cost[7]; /* of each Material */
         uint8_t least, most, attack, defence, speed, shots; /* damage */
+        uint8_t points, mind; /* for its spells, and by 100 how strong one is in them */
         char one[24];
     };
     struct Army
@@ -860,7 +866,7 @@ namespace h4
     struct Say /* what the game answers to a visit, and what it asks */
     {
         enum Kind : uint8_t { NOTHING, NOTE, RISES, TELLS, ASKS, CHEST, CHOOSES }; /* a line in the corner; words that rise from the map; windows */
-        enum Set : uint8_t { MATERIAL, STAT, LUCK, ITEM, ARMOR, WEAPON, CREATURE };
+        enum Set : uint8_t { MATERIAL, STAT, LUCK, ITEM, ARMOR, WEAPON, CREATURE, SPELL /* and the other four schools */, SETS = SPELL + 5 };
         struct Icon
         {
             Set set;
@@ -880,7 +886,7 @@ namespace h4
     {
         uint16_t many;
         uint16_t what[3]; /* artifacts; a creature; the Place at the other end */
-        uint8_t kind;     /* a Material */
+        uint8_t kind;     /* a Material; of a shrine: a bit for each player who has been there, and many is its spell */
         uint8_t left;     /* days */
     };
     struct Deeds /* of a hero */
@@ -891,6 +897,7 @@ namespace h4
         uint8_t level, spells; /* STRENGTH, SPEED, VIGOR till the next battle */
         int16_t hurt;          /* wounds, till the next day */
         bool dead;             /* till it comes to a town */
+        uint8_t known[26];     /* a bit for each spell; it can cast those of the levels its schools have */
     };
     struct March /* what an army has from what it visited */
     {
@@ -925,6 +932,7 @@ namespace h4
         uint32_t pool[DWELLINGS + 1]; /* 700 for each who waits; of the portal 700 for each point of experience */
         Stack stack[STACKS];
         uint16_t summons; /* whom the portal calls */
+        uint8_t spells[26]; /* that its guilds can teach, when they are built */
         uint8_t type, today, tavern, vortex; /* something was built today; days till the next hero, till the vortex is there again */
         uint8_t spent; /* how much of their day, in hundredths, those have behind them who came in today */
         char name[28];
@@ -940,9 +948,32 @@ namespace h4
     };
 
     class Table;
+    struct Spell; /* magic.h */
     class World
     {
     public:
+        /* magic.cpp */
+        int spells() const
+        {
+            return _spells;
+        }
+        const Spell & spell( int i ) const;
+        bool knows( int hero, int spell ) const; /* and can cast it */
+        int powerOf( int hero, int spell ) const;
+        int mostPoints( int hero ) const;
+        void rests( int hero ); /* it has them all again */
+        int schoolLevel( int hero, int school ) const; /* 0..5 */
+        bool learnSpell( int hero, int spell );
+        struct Told /* what the texts say of a spell */
+        {
+            const char * name;
+            uint32_t icon;
+            int school, level;
+        };
+        Told told( int spell ) const;
+        int oneOf( int school, int level ); /* any that is taught; -1 */
+        int caster( int army ) const; /* its first hero with a spell, -1 */
+        bool teaches( int town, int spell ) const; /* its guilds, now */
         /* towns.cpp */
         int towns() const
         {
@@ -1064,6 +1095,7 @@ namespace h4
             int8_t won, fled;        /* the side, -1 */
             int32_t left[2][STACKS]; /* -1: it was not there */
             int16_t hurt[2][STACKS]; /* the wounds of heroes */
+            int16_t points[2][STACKS]; /* their spell points; -1: none */
         };
         Against against() const /* after visit(), answer() and challenge() */
         {
@@ -1125,6 +1157,11 @@ namespace h4
 
     private:
         bool tables( const Store & s );
+        bool spells( const Store & s );
+        void taught( int hero );
+        void ripens( int hero, int from );
+        void guilds( Town & t, const uint8_t * must, const uint8_t * may );
+        void study( int town, const Stack ( &s )[STACKS] );
         void monsters( const Thing & t, Army & a );
         void towns( const int * kind );
         void ready( Stack ( &s )[STACKS], int kind );
@@ -1212,7 +1249,8 @@ namespace h4
         uint16_t _live[TOWNS][DWELLINGS] = {}, _call[8] = {};
         uint8_t * _hired = nullptr; /* a bit for each of table.heroes */
         uint32_t _heroRoom = 0;
-        int _towns = 0, _calls = 0, _room = 0;
+        int _towns = 0, _calls = 0, _room = 0, _spells = 0;
+        Spell * _spell = nullptr;
         int _armies = 0, _creatures = 0, _figures = 0, _steps = 0, _shown = 0;
         uint32_t _chance = 1;
         /* the walk: so many steps of _way today, how long they are, and what is played on the way */
@@ -1301,7 +1339,7 @@ namespace h4
     class Panel
     {
     public:
-        enum Hit : uint8_t { NOTHING, THE_MAP, MINI, ARMY, TOWN, SLOT, END_TURN, LEVEL, LEAVE, UP_ARMIES, DOWN_ARMIES, UP_TOWNS, DOWN_TOWNS };
+        enum Hit : uint8_t { NOTHING, THE_MAP, MINI, ARMY, TOWN, SLOT, END_TURN, LEVEL, SPELLS, LEAVE, UP_ARMIES, DOWN_ARMIES, UP_TOWNS, DOWN_TOWNS };
         struct Point
         {
             Hit hit = NOTHING;
@@ -1510,6 +1548,12 @@ namespace h4
         }
         const Deal & deal() const;
         const Notice & notice() const;
+        bool reads() /* once: the guild was clicked, its book is to open */
+        {
+            const bool is = _reads;
+            _reads = false;
+            return is;
+        }
         static Box slot( int row, int i ); /* where its click is */
         /* all towns' pictures into the file, once: unpacking takes twice the memory that a town needs, and beside a large map there is less */
         static bool prepare( Pack & p, void ( *told )( int done ) = nullptr );
@@ -1573,7 +1617,7 @@ namespace h4
         Panel * _panel = nullptr;
         Extra * _x = nullptr;
         int _type = 0, _town = 0, _pick = -1, _other = -1, _button = 0, _firstTown = 0, _asked = 0;
-        bool _half = false;
+        bool _half = false, _reads = false;
         Group _group[36] = {};
         House _house[32] = {};
         int _groups = 0, _houses = 0, _under = -1, _turn = 0, _frame = 0;

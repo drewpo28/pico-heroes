@@ -39,6 +39,13 @@ namespace h4
         {
             return _battle;
         }
+        bool opens() /* once: the player wants the book of who acts; then choose() */
+        {
+            const bool is = _opens;
+            _opens = false;
+            return is;
+        }
+        void choose( int spell ); /* it is cast, or its target is asked for */
         int won() const /* the side, -1 */
         {
             return _battle.over() == Battle::FIRST_WON ? 0 : _battle.over() == Battle::SECOND_WON ? 1 : -1;
@@ -62,8 +69,8 @@ namespace h4
         const char * wrong() const;        /* for tests */
 
     private:
-        enum Doing : uint8_t { STAND, IDLE, FIDGET, SETS_OFF, WALKS, STOPS, MELEE, RANGED, FLINCH, DIES, GUARDS, DOINGS };
-        enum { MODELS = Battle::FIGHTERS, FLOATS = 24, MARKS = 24, PARTS = 90, MISSILES = 3, SHOT_KINDS = 4, POINTERS = 40 };
+        enum Doing : uint8_t { STAND, IDLE, FIDGET, SETS_OFF, WALKS, STOPS, MELEE, RANGED, FLINCH, DIES, GUARDS, CONJURES, DOINGS };
+        enum { MODELS = Battle::FIGHTERS, FLOATS = 24, MARKS = 24, PARTS = 90, MISSILES = 3, SHOT_KINDS = 10, GLOWS = 20, LIGHTS = 48, FIELD = Battle::FIGHTERS /* where the things begin in _order */ };
         enum Button : uint8_t { CAST, DEFEND, WAIT, HAND, AUTO, OPTIONS, RETREAT, SURRENDER, BUTTONS };
         struct Model /* of a figure */
         {
@@ -88,7 +95,7 @@ namespace h4
         {
             int8_t model;
             uint8_t doing, facing, lit; /* lit: the frame of its label, 0: it does not act */
-            bool dead;
+            bool dead, there; /* there: it can be seen at all */
             uint32_t since, till; /* what it does; till: 0, it goes on */
             float row, column;
             int32_t many, hits; /* as they are told: the acts that are not played yet are not in them */
@@ -116,6 +123,16 @@ namespace h4
             float from[3], to[3]; /* row, column, up */
             Seen seen;
         };
+        struct Glow /* a spell on somebody, or where it bursts */
+        {
+            bool on;
+            uint32_t since, till;
+            float row, column;
+            int8_t model; /* -1: an animation of the game's, else one of the figures */
+            uint8_t doing, facing, fps;
+            Head * head;
+            Seen seen;
+        };
         struct Thing_ /* an obstacle */
         {
             Head * head;
@@ -127,6 +144,9 @@ namespace h4
             Look look[Battle::FIGHTERS];
             Float rise[FLOATS];
             Missile missile[MISSILES];
+            Glow glow[GLOWS];
+            Head * light[LIGHTS];
+            uint32_t lightOf[LIGHTS];
             Thing_ thing[Battle::BUSHES];
             Head *mark[2][8], *label[2];
             Part part[PARTS];
@@ -159,10 +179,18 @@ namespace h4
         bool busy( int who ) const;
         void play( uint32_t ms );
         void begin( const Act & a, uint32_t ms );
-        void launch( const Act & a, uint32_t from );
+        void launch( const Act & a, uint32_t from, const char * what = nullptr );
+        int nameOf( char * to, size_t room, uint16_t what ) const; /* of its figure */
+        int comes( uint16_t what );                               /* the feet of a creature that a spell calls */
+        Glow * glows( float row, float column, uint32_t from );
+        void glow( int who, const char * word, uint32_t from );
+        void bursts( const char * figure, int doing, int facing, float row, float column, uint32_t from );
+        void casts( const Act & a, uint32_t ms );
+        void mind( int spell ); /* the player is to say where, -1: no more */
+        int corpse( int x, int y ) const;
         void move( Look & l, uint32_t ms );
         void rise( int who, const char * icon, const char * s, uint32_t ms );
-        void tells( int who, const char * key, uint32_t ms );
+        void tells( int who, const char * key, uint32_t ms, int spell = -1 );
         void turns();
         void aim();
         void reach( bool is );
@@ -196,8 +224,9 @@ namespace h4
         uint32_t _chance = 1, _now = 0, _hold = 0, _fidget = 0;
         int _models = 0, _things = 0, _next = 0, _marks = 0, _acts = -1, _state = -1, _x = 0, _y = 0;
         int _pointer = 0, _button = -1, _target = -1, _row = 0, _column = 0, _do = 0;
+        int _spell = -1, _first = -1; /* what the player casts, and on whom, when there is more to choose */
         int16_t _order[Battle::FIGHTERS + Battle::BUSHES] = {};
         Box _mark[MARKS] = {};
-        bool _auto = false, _hand = false, _shade = false, _leaves = false, _ends = false, _asks = false;
+        bool _auto = false, _hand = false, _shade = false, _leaves = false, _ends = false, _asks = false, _opens = false;
     };
 }
