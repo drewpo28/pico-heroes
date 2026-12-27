@@ -181,6 +181,8 @@ Before a battle with a much weaker army a hero with Charm or Diplomacy may win s
 What the map tells is shown when it happens; a long text has more than one page, OK turns it. Seer's huts and quest guards say what they want, and take it when an army brings it; whoever sits in a prison joins the army that opens it.
 At the end of the day the computer's players have their turns; what you can see of them is shown, and when one attacks you, you command the right side of the field. Who has neither a town nor an army left has lost;
 the last one left has won, or who alone has held towns for three days.
+`M` opens the market, `O` the oracles' map, `D` digs for the grail where the chosen army stands; the panel's second button opens the game's menu. Lairs are fought for what they have gathered, dwellings and taverns on the map sell whom
+they have, a vein becomes a mine for gold and materials; an army hides in a sanctuary until you click it there.
 `N` and `P` are the next map and the one before, Tab shows the map on the whole screen, `V` lifts the fog.
 
 ## Heroes I, as far as it is

@@ -326,6 +326,7 @@ namespace h4
             _which = 0;
             dawns();
             chosen = -1;
+            _at = -1; /* what the scripts say is about no place */
             talks();
             if ( _phase == FIGHT )
                 return FIGHTS;
@@ -483,9 +484,21 @@ namespace h4
             if ( say->kind == Say::CHEST )
                 choice = funds[me][GOLD] > 5000 || day > 14;
             else if ( say->kind == Say::CHOOSES )
-                choice = is == IS_PORTAL || is == IS_ONE_WAY ? 1 + static_cast<int>( chance( static_cast<uint32_t>( std::max<int>( say->rows, 1 ) ) ) ) : 1;
+                choice = is == IS_PORTAL || is == IS_ONE_WAY || is == IS_FERRY ? 1 + static_cast<int>( chance( static_cast<uint32_t>( std::max<int>( say->rows, 1 ) ) ) ) : 1;
+            else if ( say->kind == Say::HIRES ) {
+                hires();
+                choice = 0;
+            }
+            else if ( say->kind == Say::TRADES || is == IS_REFUGE || is == IS_HAVEN )
+                choice = 0;
+            else if ( is == IS_YARD )
+                choice = _sails >> me & 1;
             else if ( say->poor )
                 choice = 0;
+            if ( is == IS_GAME && say->kind == Say::CHOOSES )
+                choice = 0; /* it is a dangerous game */
+            if ( is == IS_YARD && choice )
+                _sails = static_cast<uint8_t>( _sails & ~( 1 << me ) );
             answer( choice );
         }
         if ( _at < 0 )
@@ -496,6 +509,27 @@ namespace h4
             _mind[chosen].place = static_cast<uint16_t>( _at );
         ++tale.visits;
         say->kind = Say::NOTHING;
+    }
+
+    /* at a dwelling or a tavern on the map */
+    void World::hires()
+    {
+        const int site = SITE | _at;
+        if ( !say->of[1] ) {
+            hire( site, 0, payable( site, 0 ) );
+            return;
+        }
+        Offer * const o = funds[me][GOLD] >= 3000 ? static_cast<Offer *>( bigAlloc( TRADES_ * sizeof( Offer ) ) ) : nullptr;
+        if ( !o )
+            return;
+        offers( site, static_cast<int>( chance( 2 ) ), *reinterpret_cast<Offer( * )[TRADES_]>( o ) );
+        int best = -1;
+        uint32_t n = 0;
+        for ( int i = 0; i < TRADES_; ++i )
+            if ( o[i].name[0] && !chance( ++n ) )
+                best = i;
+        tale.heroes += best >= 0 && hireHero( site, o[best] );
+        bigFree( o );
     }
 
     /* ---- how strong they are ---- */
@@ -590,7 +624,37 @@ namespace h4
         }
         case IS_DWELLING:
         case IS_ANY_DWELLING:
-            return 0; /* nobody can be hired there yet */
+        case IS_LAIR: {
+            const bool held = p.guarded && p.band != NONE, dwelling = is != IS_LAIR;
+            int32_t is_ = 0;
+            if ( dwelling ) {
+                if ( s.what[0] == NONE || ( t.owner != me && !heroes ) )
+                    return 0;
+                const Creature & c = _creature[s.what[0]];
+                const int n = c.cost[GOLD] ? std::min<int>( s.many, funds[me][GOLD] / c.cost[GOLD] ) : 0;
+                is_ = ( roomFor( SITE | i, s.what[0] ) ? n * c.experience : 0 ) + ( t.owner != me ? c.growth * c.experience : 0 );
+                if ( t.owner == me && is_ < strength( _army[chosen].stack ) / 12 )
+                    return 0;
+            }
+            else
+                is_ = held ? hoards( i ) * 2 / 3 : 0;
+            if ( !held || !is_ )
+                return is_;
+            const int32_t mine = strength( _army[chosen].stack ), left = gains( _map->band[p.band].stack, 0, false );
+            return left ? std::max<int32_t>( 0, is_ + strength( _map->band[p.band].stack ) / 2 - ( mine - left ) ) : 0;
+        }
+        case IS_VEIN: /* it is there for the gold, too, that it costs */
+            return funds[me][GOLD] < ( s.kind == GOLD ? 18000 : 8000 ) || funds[me][WOOD] < 24 || funds[me][ORE] < 24 ? 0 : s.many * WORTH[s.kind] * 8;
+        case IS_YARD:
+        case IS_LIGHT:
+            return t.owner == me ? ( is == IS_YARD && _sails >> me & 1 && funds[me][GOLD] >= SHIP_GOLD && funds[me][WOOD] >= SHIP_WOOD ? 1500 : 0 ) : heroes ? 1000 : 0;
+        case IS_ORACLE:
+            return s.kind >> me & 1 ? 0 : 1200;
+        case IS_INN:
+            return !s.left && funds[me][GOLD] >= 5000 && heroes < 3 && roomFor( SITE | i, HERO ) ? 2500 : 0;
+        case IS_REFUGE: /* for its dead */
+        case IS_HAVEN:
+            return std::any_of( _army[chosen].stack, _army[chosen].stack + STACKS, [this]( const Stack & k ) { return k.what != NONE && k.what & HERO && _deeds[k.what & ~HERO].dead; } ) ? 3000 : 0;
         case IS_GARRISON: {
             if ( t.owner == me )
                 return 0;
@@ -599,6 +663,8 @@ namespace h4
             const int32_t mine = strength( _army[chosen].stack ), left = gains( _map->band[p.band].stack, 2, false );
             return left ? std::max<int32_t>( 0, 1500 + strength( _map->band[p.band].stack ) / 2 - ( mine - left ) ) : 0;
         }
+        case IS_DREAM:
+        case IS_CAMP:
         case IS_ARENA:
         case IS_TRAINING:
         case IS_STONE:
@@ -632,6 +698,7 @@ namespace h4
             return been ? 0 : 1200;
         case IS_PORTAL:
         case IS_ONE_WAY:
+        case IS_FERRY:
         case IS_TUNNEL: /* to look around there; later only when there is nothing else, and not back and forth */
             return !been ? 1500 : _mind[chosen].place == i || _mind[chosen].plans > 3 ? 0 : 60;
         default:
@@ -846,6 +913,9 @@ namespace h4
         for ( int i = 0; i < _armies; ++i )
             if ( const Army & a = _army[i]; a.there && a.owner < PLAYERS && strength( a.stack ) > 0 )
                 has = static_cast<uint8_t>( has | 1 << a.owner );
+        for ( uint32_t i = 0; i < _map->places; ++i )
+            if ( const Thing & t = _map->thing[_map->place[i].thing]; sheltered( t ) )
+                has = static_cast<uint8_t>( has | 1 << t.owner );
         const uint8_t gone = static_cast<uint8_t>( _map->playing & ~_outs & ~has );
         for ( int p = 0; p < PLAYERS; ++p )
             if ( gone >> p & 1 )

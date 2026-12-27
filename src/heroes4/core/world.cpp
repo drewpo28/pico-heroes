@@ -354,6 +354,7 @@ namespace h4
         _ring = nullptr;
         say = nullptr;
         _state = nullptr;
+        unsited();
         _deeds = nullptr;
         _march = nullptr;
         _relic = nullptr;
@@ -533,6 +534,11 @@ namespace h4
         int is = some ? slowest : a.empty() ? 0 : points( 24 );
         if ( const int k = _deeds ? bestOf( a.stack, sea ? skill::SEAMANSHIP : skill::PATHFINDING ) : 0; is )
             is = sea ? SAILS[k] : is * FINDS[k] / 100;
+        for ( uint32_t i = 0; is && sea && a.owner < PLAYERS && i < _map->places; ++i ) /* one light is enough */
+            if ( const Place & p = _map->place[i]; KIND[p.kind].is == IS_LIGHT && _map->thing[p.thing].owner == a.owner ) {
+                is += 1000;
+                break;
+            }
         for ( int i = 0; is && _march && i < 4; ++i ) /* and what the boosters give */
             if ( _march[&a - _army].left[i] > ( tomorrow ? 1 : 0 ) )
                 is += FASTER[i];

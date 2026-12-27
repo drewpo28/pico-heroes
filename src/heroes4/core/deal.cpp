@@ -15,10 +15,10 @@ namespace h4
         constexpr int NUM = 4, DEN = 5;
         constexpr uint16_t BLACK = 0x0020, LIGHT = 0xCE59, WHITE = 0xFFFF;
         const char *const LIST = "layers.dialog.buy_building", *const ONE = "layers.dialog.buy_building_detail", *const ALL = "layers.dialog.castle_screen", *const RECRUIT = "layers.dialog.recruit",
-                          *const CALLS = "layers.dialog.creature_portal", *const TAVERN_ = "layers.dialog.hire_hero", *const HALVES = "layers.dialog.split_creatures", *const BOX = "layers.dialog.generic";
+                          *const CALLS = "layers.dialog.creature_portal", *const TAVERN_ = "layers.dialog.hire_hero", *const HALVES = "layers.dialog.split_creatures", *const BOX = "layers.dialog.generic", *const TRADING = "layers.dialog.marketplace", *const RIDDLE = "layers.dialog.puzzle", *const HEAPS = "layers.icons.materials.64";
         const char *const OK = "layers.button.ok", *const CLOSE = "layers.button.close", *const CANCEL = "layers.button.cancel", *const BUY = "layers.button.buy", *const EVERY = "layers.button.max",
                           *const CHECK = "layers.button.checkbox", *const SCROLL = "layers.control.horizontal_scroll", *const COINS = "layers.icons.materials.32", *const FACES = "layers.icons.creatures.82",
-                          *const SMALL = "layers.icons.creatures.52", *const RINGS = "layers.icons.creature_rings", *const MODEL = "layers.control.creature_model.%s";
+                          *const SMALL = "layers.icons.creatures.52", *const GIFTS = "layers.icons.skills.creature.52", *const RINGS = "layers.icons.creature_rings", *const MODEL = "layers.control.creature_model.%s";
         const char * const TYPES[TOWNS] = { "life", "order", "death", "chaos", "nature", "might" };
         const char * const MATERIAL_[MATERIALS] = { "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems" };
         const char * const TRADE[World::TRADES_] = { "knight", "priest", "lord", "mage", "death_knight", "necromancer", "thief", "sorcerer", "archer", "druid", "barbarian" };
@@ -70,7 +70,7 @@ namespace h4
             bigFree( h );
             h3::alive();
         };
-        for ( const char * const g : { LIST, ONE, ALL, RECRUIT, CALLS, TAVERN_, HALVES, BOX, OK, CLOSE, CANCEL, BUY, EVERY, CHECK, SCROLL, COINS, FACES, SMALL, RINGS } )
+        for ( const char * const g : { LIST, ONE, ALL, RECRUIT, CALLS, TAVERN_, HALVES, BOX, OK, CLOSE, CANCEL, BUY, EVERY, CHECK, SCROLL, COINS, FACES, SMALL, GIFTS, RINGS, TRADING, RIDDLE, HEAPS } )
             group( g );
         char name[64];
         for ( const char * const t : TYPES ) {
@@ -121,9 +121,10 @@ namespace h4
         group( name, 1, 1 );
     }
 
-    bool Deal::open( Pack & p, World & w, const int town, const Kind k, const int what )
+    bool Deal::open( Pack & p, World & w, const int town, const Kind k, const int what, View * const gives )
     {
         close();
+        _gives = gives;
         _pack = &p;
         _world = &w;
         _town = town;
@@ -146,7 +147,8 @@ namespace h4
         } words[] = { { "recruit_creatures.recruit", _r->recruit, sizeof _r->recruit }, { "total_cost.recruit", _r->total, sizeof _r->total },       { "available.recruit", _r->available, sizeof _r->available },
                       { "recruit.recruit", _r->hired, sizeof _r->hired },               { "town_hall.title", _r->title, sizeof _r->title },         { "buy_building.title", _r->purchase, sizeof _r->purchase },
                       { "tavern_male.text", _r->male, sizeof _r->male },                { "tavern_female.text", _r->female, sizeof _r->female },    { "weekly_growth.castle_window", _r->growth, sizeof _r->growth },
-                      { "tavern.misc", _r->requires_, sizeof _r->requires_ } };
+                      { "tavern.misc", _r->requires_, sizeof _r->requires_ },        { k == PUZZLE ? "puzzle_title.misc" : what == 2 ? "trading_post.misc" : "market_place.misc", _r->heading, sizeof _r->heading },
+                      { k == PUZZLE ? "puzzle_intro.misc" : "market_place_intro.misc", _r->intro, sizeof _r->intro }, { "not_applicable.misc", _r->no, sizeof _r->no }, { "puzzle_visit.misc", _r->told, sizeof _r->told } };
         for ( Table t( p.store(), "strings.text" ); t.row(); ) {
             for ( const auto & s : words )
                 if ( t.cell( 0 ).is( s.key ) )
@@ -189,7 +191,7 @@ namespace h4
         _group = nullptr;
         _n = _most = _over = _parts = _items = _spots = _letters = 0;
         _man = 1;
-        _trade = -1;
+        _trade = _for = -1;
         _box = _bar = {};
     }
 
@@ -203,9 +205,14 @@ namespace h4
         if ( _parts == PARTS ) { /* those of an earlier state of the window go */
             return nullptr;
         }
-        Head * const h = _group == group ? _head : _pack->group( group, NUM, DEN );
+        Head * h = _group == group ? _head : _pack->group( group, NUM, DEN );
         Part & to = _r->part[_parts];
-        if ( !h || !partRead( *_pack, to, h, name ) ) {
+        while ( !h && _gives && _gives->yield() )
+            h = _pack->group( group, NUM, DEN );
+        bool is = h && partRead( *_pack, to, h, name );
+        while ( h && !is && _gives && _gives->yield() )
+            is = partRead( *_pack, to, h, name );
+        if ( !is ) {
             if ( !lastError )
                 lastError = "a window's pictures cannot be read";
         }
@@ -359,7 +366,7 @@ namespace h4
     /* ---- the windows ---- */
     void Deal::lay()
     {
-        const char * const group = _kind == HALL ? LIST : _kind == STRUCTURE ? ONE : _kind == WALLS ? ALL : _kind == HERO_ ? TAVERN_ : _kind == SPLIT ? HALVES : _what == SUMMONED ? CALLS : RECRUIT;
+        const char * const group = _kind == HALL ? LIST : _kind == STRUCTURE ? ONE : _kind == WALLS ? ALL : _kind == HERO_ ? TAVERN_ : _kind == SPLIT ? HALVES : _kind == MARKET ? TRADING : _kind == PUZZLE ? RIDDLE : _what == SUMMONED ? CALLS : RECRUIT;
         _items = _spots = _letters = 0; /* nothing of it stays when the memory ends */
         _bar = {};
         if ( group != _group || _parts > PARTS - 40 ) {
@@ -369,6 +376,8 @@ namespace h4
             bigFree( _head );
             _group = group;
             _head = _pack->group( group, NUM, DEN );
+            while ( !_head && _gives && _gives->yield() )
+                _head = _pack->group( group, NUM, DEN );
             if ( !_head ) {
                 lastError = lastError ? lastError : "a window's layers cannot be read";
                 _group = nullptr;
@@ -398,6 +407,12 @@ namespace h4
             break;
         case HERO_:
             hero();
+            break;
+        case MARKET:
+            market();
+            break;
+        case PUZZLE:
+            puzzle();
             break;
         default:
             split();
@@ -560,8 +575,7 @@ namespace h4
 
     void Deal::hire()
     {
-        const Town & t = _world->town( _town );
-        const int who = _world->livesIn( _town, _what );
+        const int who = _world->livesIn( _town, _what ), called = _town & World::SITE ? int( NONE ) : _world->town( _town ).summons;
         own( "background" );
         if ( who < 0 )
             return button( NO, CANCEL, "cancel_button", false );
@@ -580,15 +594,41 @@ namespace h4
         put( part( model, "background" ), box.x0 - 40, box.y0 - 40, box );
         middle( part( FACES, c.word ), box );
         own( "animation_frame" );
-        /* what is peculiar to it, in the game's words: from its table */
+        /* what is peculiar to it, in the game's words: from its table. Its picture has the key of the other table */
+        char gifts[160] = "";
         {
             Table list( _pack->store(), "table.creatures" );
             while ( list.row() )
                 if ( list.cell( 0 ).is( c.word ) && list.number( 5 ) )
-                    copy( s, sizeof s, list.last() );
+                    copy( gifts, sizeof gifts, list.last() );
         }
-        const Box frame = at( "abilities_frame" );
-        lines( { frame.x0 + 8, frame.y0 + 6, frame.x1 - 8, frame.y1 - 6 }, s, WHITE );
+        {
+            Table list( _pack->store(), "table.creature_abilities" );
+            int n = 0;
+            for ( char * g = gifts; *g && n < 4; ) {
+                char * const comma = strchr( g, ',' );
+                if ( comma )
+                    *comma = 0;
+                if ( const char * const p = strstr( g, "% " ) ) /* of the resistance */
+                    g += p + 2 - g;
+                uint32_t name = 0;
+                for ( list.again(); !name && list.row(); )
+                    if ( list.cell( 1 ).is( g ) )
+                        name = Store::hash( list.cell( 0 ).s, list.cell( 0 ).n );
+                if ( !name ) { /* the table has a slip of the pen in one of them */
+                    for ( char * p = g; *p; ++p )
+                        *p = *p == ' ' ? '_' : *p;
+                    name = hashed( g );
+                }
+                {
+                    snprintf( s, sizeof s, "ability_%d", ++n );
+                    middle( part( GIFTS, name ), at( s ) );
+                }
+                g = comma ? comma + 1 : g + strlen( g );
+                while ( *g == ' ' )
+                    ++g;
+            }
+        }
         const auto value = [&]( const char * const where, const int v ) { number( where, v ); };
         snprintf( s, sizeof s, c.least == c.most ? "%d" : "%d-%d", c.least, c.most );
         words( at( "damage_text" ), s );
@@ -619,7 +659,7 @@ namespace h4
                 const Box b = at( ring );
                 const Creature & k = _world->creature( call[i] );
                 middle( part( SMALL, k.word ), b );
-                const Part * const r = part( RINGS, call[i] == t.summons ? "middle_highlight" : "middle" );
+                const Part * const r = part( RINGS, call[i] == called ? "middle_highlight" : "middle" );
                 if ( r )
                     put( r, ( b.x0 + b.x1 ) / 2 - ( r->ref.x0 + r->ref.x1 ) / 2, ( b.y0 + b.y1 ) / 2 - ( r->ref.y0 + r->ref.y1 ) / 2 );
                 if ( _spots < SPOTS ) {
@@ -718,6 +758,102 @@ namespace h4
         button( NO, CANCEL, "cancel_button", false );
     }
 
+    void Deal::market()
+    {
+        static const char * const KEY[MATERIALS] = { "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems" };
+        own( "background" );
+        words( at( "title" ), _r->heading, BLACK, 1 );
+        lines( at( "text" ), _r->intro );
+        const int32_t * const has = _world->funds[_world->me];
+        int gives = 1, gets = 0;
+        const bool both = _trade >= 0 && _for >= 0 && _trade != _for;
+        if ( both )
+            World::rate( _trade, _for, _what, gives, gets );
+        _most = both ? static_cast<int>( has[_trade] / gives ) : 0;
+        _n = std::min( _n, _most );
+        const Box first = at( "wood_icon" );
+        char s[40];
+        for ( int k = 0; k < MATERIALS; ++k )
+            for ( int side = 0; side < 2; ++side ) {
+                snprintf( s, sizeof s, side ? "%s_icon_2" : "%s_icon", KEY[k] );
+                const Box b = at( s );
+                middle( part( HEAPS, MATERIAL_[k] ), b );
+                if ( k == ( side ? _for : _trade ) )
+                    own( "frame", b.x0 - first.x0, b.y0 - first.y0 );
+                if ( _spots < SPOTS ) {
+                    Spot_ & spot_ = _r->spot[_spots++];
+                    spot_ = {};
+                    spot_.box = b;
+                    spot_.id = static_cast<uint8_t>( ( side ? THEIRS : OURS ) + k );
+                }
+                snprintf( s, sizeof s, side ? "%s_exchange" : "kingdom_%s", KEY[k] );
+                if ( !side )
+                    number( s, has[k] - ( k == _trade && both ? _n * gives : 0 ) + ( k == _for && both ? _n * gets : 0 ) );
+                else if ( _trade >= 0 ) {
+                    const Box to = at( s );
+                    int a = 1, c = 0;
+                    if ( k != _trade )
+                        World::rate( _trade, k, _what, a, c );
+                    snprintf( s, sizeof s, k == GOLD ? "%d" : "%d / %d", c, a );
+                    words( to, k == _trade ? _r->no : s );
+                }
+            }
+        if ( _trade >= 0 )
+            middle( part( HEAPS, MATERIAL_[_trade] ), at( "selling_icon" ) );
+        if ( _for >= 0 )
+            middle( part( HEAPS, MATERIAL_[_for] ), at( "buying_icon" ) );
+        if ( both ) {
+            number( "qty_selling", _n * gives );
+            number( "exchange_rate", _n * gets );
+        }
+        bar( "scrollbar" );
+        button( UTMOST, EVERY, "max_button", !_most );
+        button( YES, BUY, "sell_button", !_n );
+        button( NO, OK, "close_button", false );
+    }
+
+    void Deal::puzzle()
+    {
+        static const char * const NAME[COLOURS] = { "gold", "red", "blue", "white", "black", "green", "purple", "orange", "yellow", "brown", "silver", "bronze" };
+        own( "background" );
+        words( at( "title" ), _r->heading, BLACK, 1 );
+        char s[80];
+        const int needs = _what >= 0 ? _world->needed( _what ) : 0, seen = needs ? _world->seen( _what ) : 0;
+        if ( needs ) {
+            char n[12];
+            snprintf( s, sizeof s, "%s", _r->told );
+            snprintf( n, sizeof n, "%d", seen );
+            change( s, sizeof s, "%visited", n );
+            snprintf( n, sizeof n, "%d", needs );
+            change( s, sizeof s, "%required", n );
+            words( at( "text" ), s, BLACK, 1 );
+        }
+        else
+            words( at( "text" ), _r->intro, BLACK, 1 );
+        for ( int i = 0; needs && !_world->buried( _what ) && i < std::min( 30, seen * 30 / needs ); ++i ) {
+            snprintf( s, sizeof s, "piece_%d", i + 1 );
+            own( s );
+        }
+        for ( int c = 0; c < COLOURS; ++c ) {
+            if ( !_world->needed( c ) )
+                continue;
+            snprintf( s, sizeof s, "%s_%s", NAME[c], c == _what ? "pressed" : "released" );
+            own( s );
+            if ( _spots < SPOTS ) {
+                Spot_ & spot_ = _r->spot[_spots++];
+                spot_ = {};
+                spot_.box = at( s );
+                spot_.id = static_cast<uint8_t>( ORACLE + c );
+            }
+        }
+        button( NO, OK, "close_button", false );
+    }
+    const Spot * Deal::looks( Box & on ) const
+    {
+        on = _kind == PUZZLE ? at( "puzzle_area" ) : Box{};
+        return _kind == PUZZLE ? _world->buried( _what ) : nullptr;
+    }
+
     /* ---- on the screen ---- */
     void Deal::draw( const Canvas & c ) const
     {
@@ -804,8 +940,18 @@ namespace h4
             return SHUT;
         case YES:
             break;
+        case UTMOST:
+            _n = _most;
+            lay();
+            return STAYS;
         default:
-            if ( id >= CALLED ) {
+            if ( id >= ORACLE )
+                _what = id - ORACLE;
+            else if ( id >= OURS ) {
+                ( id >= THEIRS ? _for : _trade ) = ( id - OURS ) % 10;
+                _n = 0;
+            }
+            else if ( id >= CALLED ) {
                 int n = 0;
                 const uint16_t * const call = _world->summoned( n );
                 if ( id - CALLED < n )
@@ -852,6 +998,13 @@ namespace h4
             return DEALT;
         case HERO_:
             return _trade >= 0 && _world->hireHero( _town, _r->offer[_trade] ) ? DEALT : STAYS;
+        case MARKET:
+            if ( !_world->trade( _trade, _for, _what, _n ) )
+                return STAYS;
+            _trade = _for = -1;
+            _n = 0;
+            lay();
+            return DEALT;
         case SPLIT:
             return _world->move( _town, _what >> 9 & 7, _what >> 6 & 7, _what >> 3 & 7, _what & 7, _n ) ? DEALT : STAYS;
         default:
@@ -882,11 +1035,11 @@ namespace h4
         changed = {};
         if ( !_r || !_head )
             return changed = _box, SHUT;
-        for ( int n = 0; n < _spots && yes; ++n )
+        for ( int n = 0; n < _spots && yes && _kind != MARKET; ++n )
             if ( const Spot_ & s = _r->spot[n]; s.id == YES && s.dead )
                 return STAYS;
         const Box before = _box;
-        const Answer a = does( yes && _kind != HALL ? YES : NO );
+        const Answer a = does( yes && _kind != HALL && _kind != MARKET && _kind != PUZZLE ? YES : NO );
         changed = before.with( _box );
         return a;
     }

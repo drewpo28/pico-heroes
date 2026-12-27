@@ -395,8 +395,7 @@ namespace h4
         }
         case HAS_ARTIFACT: {
             const bool ofPlayer = code[at++] != 0;
-            const int target = code[at++], what = static_cast<int>( s.u( code, at, 2 ) );
-            at += 2;
+            const int target = code[at++], number = static_cast<int>( s.u( code, at, 2 ) ), spell_ = static_cast<int>( s.u( code, at, 2 ) ), what = relicNumbered( number, spell_ );
             if ( !ofPlayer ) /* what a hero has is its army's so far */
                 return holdsRelic( target ? armyFor( c, target - 1 ) : c.own, what );
             const int player = playerFor( c, target );
@@ -769,9 +768,8 @@ namespace h4
             const int target = u8();
             const uint16_t whose = target ? armyFor( c, target - 1 ) : c.own;
             for ( int n = u16(); n--; ) {
-                const int what = u16();
-                at += 2;
-                if ( whose == NONE || whose & IN_BAND || what >= _relics || !stacksOf( whose ) )
+                const int number = u16(), what = relicNumbered( number, u16() );
+                if ( whose == NONE || whose & IN_BAND || what < 0 || !stacksOf( whose ) )
                     continue;
                 const uint16_t to = whose & IN_TOWN ? static_cast<uint16_t>( HERO | ( whose & ~IN_TOWN ) ) : whose;
                 if ( is == GIVE_ARTIFACT )
@@ -780,7 +778,7 @@ namespace h4
                     *g = _gift[--_gifts];
                     char name[56];
                     nameOf( what, false, name, sizeof name );
-                    icon( static_cast<Say::Set>( _relic[what].set ), _relic[what].word, name );
+                    pictureOf( what, name );
                 }
             }
             break;
@@ -1360,6 +1358,7 @@ namespace h4
         if ( open )
             s.left = t.kind;
         t.kind = open ? A_WAY : s.left;
+        ++owns; /* the small map shows where one can go */
         const Head * const h = _view->headOf( t );
         if ( h )
             _ways.renew( t, *h, *_view );

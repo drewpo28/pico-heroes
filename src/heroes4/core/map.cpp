@@ -518,6 +518,7 @@ namespace h4
             }
 
             uint8_t linked = TOWNS; /* the alignment, TOWNS: any */
+            uint32_t radius = 0; /* of a marker */
             bool guarded = false, manned = false; /* somebody is there; the map says who */
             Word text = { nullptr, 0 };
             uint32_t number = NOTHING_; /* of the object */
@@ -658,7 +659,7 @@ namespace h4
                     events( 4, true );
                     return garrison();
                 case MARKER:
-                    b.u16();
+                    radius = b.u16();
                     return;
                 case OUTPOST:
                     t.owner = static_cast<uint8_t>( b.u8() );
@@ -910,17 +911,30 @@ namespace h4
             if ( r.placed(), !b.ok )
                 return fail( "placed event", i );
         }
-        for ( uint32_t i = 0; i < 12; ++i ) { /* obelisks */
+        riches = static_cast<Riches *>( bigAlloc( sizeof( Riches ) ) );
+        if ( !riches )
+            return fail( "no memory for oracles:", 0 );
+        memset( static_cast<void *>( riches ), 0, sizeof *riches );
+        for ( uint32_t i = 0; i < COLOURS; ++i ) {
             r.version( 0, "an obelisk" );
             const bool own = r.flag();
-            b.u16();
+            const uint32_t needed = b.u16();
+            riches->needed[i] = static_cast<uint16_t>( own ? needed : 65535 );
+            if ( !own )
+                riches->reward[riches->rewards++] = { static_cast<uint8_t>( i ), 254, 0, NONE, 1 };
             for ( uint32_t n = own ? b.u16() : 0; n-- && b.ok; ) {
                 b.u16();
-                if ( word( b ).is( "artifact" ) )
-                    r.artifact();
+                Riches::Reward one = { static_cast<uint8_t>( i ), 255, 0, NONE, 0 };
+                if ( word( b ).is( "artifact" ) ) {
+                    one.what = static_cast<uint16_t>( b.u16() );
+                    if ( one.what == 124 || one.what == 166 )
+                        one.spell = static_cast<uint16_t>( b.u16() );
+                }
                 else
-                    b.u8();
-                b.u32();
+                    one.material = static_cast<uint8_t>( b.u8() );
+                one.many = b.u32();
+                if ( riches->rewards < sizeof riches->reward / sizeof *riches->reward )
+                    riches->reward[riches->rewards++] = one;
             }
             if ( !b.ok )
                 return fail( "obelisk", i );
@@ -997,6 +1011,8 @@ namespace h4
                 r.number = i;
                 if ( b.ok )
                     r.object( static_cast<Kind>( t.kind ), v, more.is( "scroll" ) || more.is( "parchment" ), t );
+                if ( t.kind == MARKER && riches->marks < sizeof riches->mark / sizeof *riches->mark )
+                    riches->mark[riches->marks++] = { i, static_cast<uint16_t>( v ? r.radius : 4 ), colourOf( more ) };
                 if ( const uint8_t kind = kindOf( is ); kind && b.ok ) {
                     const char * const digit = std::find_if( more.s, more.s + more.n, []( const char c ) { return c >= '1' && c <= '9'; } );
                     Place p{ i, Store::hash( more.s, more.n ), 0, kind, static_cast<uint8_t>( digit < more.s + more.n ? *digit - '0' : 0 ), r.linked, r.guarded, NONE };
@@ -1117,6 +1133,15 @@ namespace h4
         return true;
     }
 
+    uint8_t colourOf( const Word & w )
+    {
+        static const char * const NAME[COLOURS] = { "gold", "red", "blue", "white", "black", "green", "purple", "orange", "yellow", "brown", "silver", "bronze" };
+        uint8_t i = 0;
+        while ( i < COLOURS && !w.is( NAME[i] ) )
+            ++i;
+        return i;
+    }
+
     const Place * Map::placeOf( const Thing & t ) const
     {
         const uint32_t i = static_cast<uint32_t>( &t - thing );
@@ -1134,7 +1159,7 @@ namespace h4
 
     void Map::close()
     {
-        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( course ), static_cast<void *>( code ), static_cast<void *>( event ), static_cast<void *>( quest ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
+        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( course ), static_cast<void *>( code ), static_cast<void *>( event ), static_cast<void *>( quest ), static_cast<void *>( riches ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
                            static_cast<void *>( _height ) } )
             bigFree( p );
         *this = {};

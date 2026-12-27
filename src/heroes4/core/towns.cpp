@@ -467,6 +467,10 @@ namespace h4
     /* ---- who waits there ---- */
     int World::livesIn( const int town, const int d ) const
     {
+        if ( town & SITE ) {
+            const uint16_t is = _state[town & ~SITE].what[0];
+            return is == NONE ? -1 : is;
+        }
         const Town & t = _town[town];
         const uint16_t c = d == SUMMONED ? t.summons : _live[t.type][d];
         return c == NONE || !( t.built >> ( d == SUMMONED ? int( PORTAL ) : DWELLING + d ) & 1 ) ? -1 : c;
@@ -476,6 +480,8 @@ namespace h4
         const int c = livesIn( town, d );
         if ( c < 0 )
             return 0;
+        if ( town & SITE )
+            return _state[town & ~SITE].many;
         const uint32_t n = _town[town].pool[d] / ONE;
         return static_cast<int>( std::min<uint32_t>( d == SUMMONED ? n / std::max<int>( _creature[c].experience, 1 ) : n, 9999 ) );
     }
@@ -504,7 +510,7 @@ namespace h4
 
     bool World::roomFor( const int town, const int creature ) const
     {
-        for ( const Stack & s : _town[town].stack )
+        for ( const Stack & s : hirersOf( town ) )
             if ( s.what == NONE || ( s.what == creature && !( creature & HERO ) ) )
                 return true;
         return false;
@@ -512,7 +518,7 @@ namespace h4
     int World::payable( const int town, const int d ) const
     {
         const int c = livesIn( town, d );
-        if ( c < 0 || where( _town[town] ).owner != me || !roomFor( town, c ) )
+        if ( c < 0 || ( town & SITE ? _map->thing[_map->place[town & ~SITE].thing] : where( _town[town] ) ).owner != me || !roomFor( town, c ) )
             return 0;
         int n = waiting( town, d );
         for ( int k = 0; k < MATERIALS; ++k )
@@ -539,9 +545,17 @@ namespace h4
         if ( n < 1 || n > payable( town, d ) )
             return false;
         const int c = livesIn( town, d );
-        Town & t = _town[town];
-        into( t.stack, static_cast<uint16_t>( c ), n );
-        t.pool[d] -= n * ONE * ( d == SUMMONED ? std::max<int>( _creature[c].experience, 1 ) : 1 );
+        if ( town & SITE ) {
+            State & s = _state[town & ~SITE];
+            into( _army[chosen].stack, static_cast<uint16_t>( c ), n );
+            s.many = static_cast<uint16_t>( s.many - n );
+            joined();
+        }
+        else {
+            Town & t = _town[town];
+            into( t.stack, static_cast<uint16_t>( c ), n );
+            t.pool[d] -= n * ONE * ( d == SUMMONED ? std::max<int>( _creature[c].experience, 1 ) : 1 );
+        }
         for ( int k = 0; k < MATERIALS; ++k )
             gain( me, k, -static_cast<int32_t>( _creature[c].cost[k] ) * n );
         return true;
@@ -856,7 +870,7 @@ namespace h4
     /* the same ones for a week; who is in the game already comes only when there is nobody else */
     void World::offers( const int town, const int man, Offer ( &to )[TRADES_] ) const
     {
-        const Town & t = _town[town];
+        const int type = town & SITE ? 0 : _town[town].type;
         uint32_t best[TRADES_] = {}, row = 0;
         bool isNew[TRADES_] = {};
         for ( int i = 0; i < TRADES_; ++i ) {
@@ -864,8 +878,10 @@ namespace h4
             o = {};
             o.trade = static_cast<uint8_t>( i );
             o.man = static_cast<uint8_t>( man );
-            const int far = ( i / 2 - t.type + 5 ) % 5;
-            if ( t.type == 5 )
+            const int far = ( i / 2 - type + 5 ) % 5;
+            if ( town & SITE )
+                o.cost = 2000;
+            else if ( type == 5 )
                 o.cost = i == 10 ? 1500 : i & 1 ? -1 : 2500;
             else
                 o.cost = i == 10 ? -1 : !far ? 1500 : far == 1 || far == 4 ? 2000 : -1;
@@ -891,8 +907,10 @@ namespace h4
     }
     bool World::hireHero( const int town, const Offer & o )
     {
-        Town & t = _town[town];
-        if ( where( t ).owner != me || !( t.built >> TAVERN & 1 ) || t.tavern || o.cost < 0 || !o.name[0] || funds[me][GOLD] < o.cost || !roomFor( town, HERO ) || _map->heroes >= HERO - 1u )
+        const bool site = town & SITE;
+        if ( site ? _state[town & ~SITE].left != 0 : where( _town[town] ).owner != me || !( _town[town].built >> TAVERN & 1 ) || _town[town].tavern )
+            return false;
+        if ( o.cost < 0 || !o.name[0] || funds[me][GOLD] < o.cost || !roomFor( town, HERO ) || _map->heroes >= HERO - 1u )
             return false;
         if ( _map->heroes >= _heroRoom ) {
             Deeds * const more_ = static_cast<Deeds *>( bigAlloc( ( _heroRoom + 16 ) * sizeof( Deeds ) ) );
@@ -918,6 +936,13 @@ namespace h4
         taught( static_cast<int>( is ) );
         gain( me, GOLD, -o.cost );
         _hired[o.row / 8] = static_cast<uint8_t>( _hired[o.row / 8] | 1 << o.row % 8 );
+        if ( site ) {
+            _state[town & ~SITE].left = WEEK;
+            into( _army[chosen].stack, static_cast<uint16_t>( HERO | is ), 1 );
+            joined();
+            return true;
+        }
+        Town & t = _town[town];
         t.tavern = WEEK;
         into( t.stack, static_cast<uint16_t>( HERO | is ), 1 );
         settles( town, t.stack );
@@ -927,7 +952,10 @@ namespace h4
     /* ---- ships ---- */
     bool World::shipAt( const int town, Spot & to ) const
     {
-        const Thing & t = where( _town[town] );
+        return shipBy( where( _town[town] ), to );
+    }
+    bool World::shipBy( const Thing & t, Spot & to ) const
+    {
         const Head * const h = _view->headOf( t );
         constexpr int FAR = 3;
         int best = -1;
@@ -947,13 +975,17 @@ namespace h4
         const Town & t = _town[town];
         if ( where( t ).owner != me || !( t.built >> SHIPYARD & 1 ) || funds[me][GOLD] < SHIP_GOLD || funds[me][WOOD] < SHIP_WOOD || !shipAt( town, at ) )
             return false;
+        return launches( at, t.type );
+    }
+    bool World::launches( const Spot & at, const uint8_t kind )
+    {
         const int i = newArmy();
         if ( i < 0 )
             return false;
         Army & a = _army[i];
         a.at = at;
         a.owner = NOBODY;
-        a.boat = t.type;
+        a.boat = kind;
         _march[i].sailor = static_cast<uint8_t>( me + 1 );
         a.facing = 2;
         a.there = true;

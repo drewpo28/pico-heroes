@@ -15,6 +15,7 @@
  *   computer go on, R retreats; Enter or a click at its end: back to the map. The figures go to /pico-heroes/heroes4b.bin
  *   after the end of the day the computer's players have their turns: what one sees of their ways is shown, and a battle when they come to one of the player's;
  *   then the game is saved by itself, that of the day before is kept too
+ *   M: the market, O: the oracles' map, D: dig; the panel's second button has them, too
  *   N, P the next map and the one before, U the level under, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -92,6 +93,8 @@ namespace
     h4::Lesson lesson H3_COLD; /* the same: where skills are taught, and who would join */
     h4::Sway sway H3_COLD; /* what that is about */
     h4::Sheet sheet H3_COLD; /* the same: whom a spell heals, and what is known of an army */
+    h4::Deal deal H3_COLD; /* over the map: hiring there, the market, the oracles' map */
+    bool wasLifted H3_COLD;
     int reader, casting; /* the hero whose book is open; the spell a target is chosen for */
     int miring = -1; /* the hero who looks for an army on the map to cast Mire on; -1 */
     bool gated; /* the army came to the town by magic: the map is not there yet */
@@ -233,6 +236,7 @@ namespace
     }
 
     void lessonShow( int where, bool joins );
+    void dealShow( h4::Deal::Kind k, int town, int what );
 
     /* a window over the map; the largest maps leave little memory: the grounds give way */
     bool noticeOpen( const h4::Say & s )
@@ -254,6 +258,10 @@ namespace
         panelTell();
         if ( s.kind == h4::Say::LEARNS )
             lessonShow( -1, false );
+        else if ( s.kind == h4::Say::HIRES )
+            dealShow( s.of[1] ? h4::Deal::HERO_ : h4::Deal::HIRE, h4::World::SITE | s.of[0], 0 );
+        else if ( s.kind == h4::Say::TRADES )
+            dealShow( h4::Deal::MARKET, 0, s.of[0] );
         else if ( s.kind == h4::Say::NOTE )
             tell( "%s", s.text );
         else if ( s.kind == h4::Say::RISES )
@@ -285,10 +293,10 @@ namespace
         paintOver( notice.box() );
     }
 
-    /* the panel's first button */
-    void menuShow()
+    /* the panel's first button, or the second */
+    void menuShow( const bool game = false )
     {
-        while ( !menu.open( pack, world, 591, 17 ) )
+        while ( !( game ? menu.open( pack, world, 591, 47, h4::Scroll::MARKET, h4::Scroll::DIG ) : menu.open( pack, world, 591, 17 ) ) )
             if ( !view.yield() )
                 return tell( "%s", h4::lastError );
         show.menu( &menu );
@@ -300,6 +308,77 @@ namespace
         menu.close();
         show.menu( nullptr );
         paintOver( b );
+    }
+
+    bool mapShow( bool wake );
+    /* its colours are counted together with those of the map */
+    void dealPaint()
+    {
+        static const uint8_t black[256][3] = {};
+        const bool counts = h3::paletteBegin();
+        screenPalette( black );
+        if ( counts )
+            show.all();
+        h3::paletteEnd( true );
+        show.all();
+        screenPalette( h3::palette );
+    }
+    void dealShow( const h4::Deal::Kind k, const int town_, const int what )
+    {
+        const uint64_t t = time_us_64();
+        while ( !deal.open( pack, world, town_, k, what, &view ) )
+            if ( !view.yield() ) {
+                tell( "%s", h4::lastError );
+                return world.answer( 0 );
+            }
+        wasLifted = world.fog().lifted;
+        if ( k == h4::Deal::PUZZLE )
+            world.lift( true );
+        show.deal( &deal );
+        dealPaint();
+        printf( "h4: a window over the map: %lu ms, palette %.1f dB, PSRAM free %u KB\n", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    void dealDid( const h4::Deal::Answer what, const h4::Box & changed )
+    {
+        const h4::Deal::Kind k = deal.kind();
+        if ( what == h4::Deal::SHUT || ( what == h4::Deal::DEALT && k != h4::Deal::MARKET ) ) {
+            show.deal( nullptr );
+            deal.close();
+            if ( k == h4::Deal::PUZZLE )
+                world.lift( wasLifted );
+            world.answer( 0 );
+            mapShow( false );
+            if ( what == h4::Deal::DEALT && world.chosen >= 0 )
+                tellArmy();
+            return;
+        }
+        if ( changed.empty() )
+            return;
+        if ( k == h4::Deal::PUZZLE ) { /* perhaps there is a land to be seen now */
+            show.deal( &deal );
+            return dealPaint();
+        }
+        if ( what == h4::Deal::DEALT )
+            panelTell();
+        paintOver( changed );
+    }
+    /* the oracles' map; without a colour as long as there is a choice */
+    void puzzleShow()
+    {
+        int one = -1, n = 0;
+        for ( int c = 0; c < h4::COLOURS; ++c )
+            if ( world.needed( c ) && world.seen( c ) )
+                one = c, ++n;
+        if ( !n ) {
+            world.phrase( "no_obelisks_visited.dialog", question.text, sizeof question.text );
+            return tell( "%s", question.text );
+        }
+        dealShow( h4::Deal::PUZZLE, 0, n > 1 ? -1 : one );
+    }
+    void digs()
+    {
+        world.dig();
+        hear();
     }
 
     bool mapLoad( const char * saved = nullptr );
@@ -336,6 +415,10 @@ namespace
             if ( what == RESTARTING && choice ) {
                 mapLoad();
                 return;
+            }
+            if ( const int colour = world.puzzle; what == NO && colour >= 0 && !world.turning() ) {
+                world.puzzle = -1;
+                dealShow( h4::Deal::PUZZLE, 0, colour );
             }
             return;
         }
@@ -559,7 +642,13 @@ namespace
     void menuDid( const h4::Scroll::Item what )
     {
         menuClose();
-        if ( what == h4::Scroll::LOAD || what == h4::Scroll::SAVE )
+        if ( what == h4::Scroll::MARKET )
+            dealShow( h4::Deal::MARKET, 0, 3 );
+        else if ( what == h4::Scroll::PUZZLE )
+            puzzleShow();
+        else if ( what == h4::Scroll::DIG )
+            digs();
+        else if ( what == h4::Scroll::LOAD || what == h4::Scroll::SAVE )
             filesShow( what == h4::Scroll::SAVE );
         else if ( what != h4::Scroll::NOTHING )
             ask( what == h4::Scroll::RESTART ? RESTARTING : LEAVING );
@@ -728,6 +817,7 @@ namespace
         asking = NO;
         taken = -1;
         menu.close();
+        deal.close();
         choice.close();
         sheet.close();
         miring = -1;
@@ -1283,7 +1373,8 @@ namespace
             }
             break;
         case h4::Panel::LEAVE:
-            menuShow();
+        case h4::Panel::GAME:
+            menuShow( p.hit == h4::Panel::GAME );
             break;
         case h4::Panel::UP_ARMIES:
         case h4::Panel::DOWN_ARMIES:
@@ -1319,6 +1410,13 @@ namespace
         }
         if ( menu.is() )
             return k == KEY_ESC ? menuClose() : void();
+        if ( deal.is() ) {
+            if ( k != KEY_ENTER && k != KEY_ESC )
+                return;
+            h4::Box changed;
+            const h4::Deal::Answer a = deal.key( k == KEY_ENTER, changed );
+            return dealDid( a, changed );
+        }
         const uint8_t letter = k == KEY_LEFT || k == KEY_PAGE_UP ? '<' : k == KEY_RIGHT || k == KEY_PAGE_DOWN ? '>' : k == KEY_ESC || k == KEY_ENTER || k == KEY_C ? 27 : 0;
         if ( choice.is() ) {
             if ( choice.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k >= KEY_1 && k < KEY_1 + 3 ? static_cast<uint8_t>( '1' + k - KEY_1 ) : letter ) )
@@ -1373,6 +1471,12 @@ namespace
             endDay();
         else if ( k == KEY_C )
             readSpells();
+        else if ( k == KEY_M )
+            dealShow( h4::Deal::MARKET, 0, 3 );
+        else if ( k == KEY_O )
+            puzzleShow();
+        else if ( k == KEY_D )
+            digs();
         else if ( k == KEY_TAB ) {
             const h4::Box was = show.window();
             const int x = show.x() + ( was.x1 - was.x0 ) / 2, y = show.y() + ( was.y1 - was.y0 ) / 2;
@@ -1542,6 +1646,18 @@ int main()
                 last = time_us_64();
             }
         }
+        else if ( deal.is() ) { /* the map stands meanwhile */
+            h4::Box changed;
+            if ( deal.point( px, py, changed ) )
+                paintOver( changed );
+            if ( input.click ) {
+                const h4::Deal::Answer a = deal.click( px, py, changed );
+                dealDid( a, changed );
+                last = time_us_64();
+            }
+            else if ( input.held && deal.drag( px, py, changed ) )
+                paintOver( changed );
+        }
         else if ( guild.is() ) {
             guild.point( px, py );
             if ( input.click && !guild.click( px, py ) )
@@ -1681,6 +1797,8 @@ int main()
                 h4::Spot to;
                 if ( army < world.armies() && army != world.chosen && world.army( army ).owner == world.me && !world.army( army ).empty() )
                     choose( army );
+                else if ( on && world.knocks( *on ) )
+                    hear();
                 else if ( const int own = world.chosen < 0 ? ownTown( on ) : -1; own >= 0 ) {
                     townShow( own );
                     last = time_us_64();

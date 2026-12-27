@@ -41,6 +41,7 @@ namespace h4
         _look = {};
         _over = nullptr;
         _menu = nullptr;
+        _deal = nullptr;
         _panel = nullptr;
         _rise = {};
     }
@@ -79,6 +80,7 @@ namespace h4
             for ( int x = all.x0; x < all.x1; x += wide ) {
                 const Canvas on{ _canvas, x, y, std::min( wide, all.x1 - x ), std::min( high, all.y1 - y ) };
                 const Canvas c{ _canvas, x + dx, y + dy, on.w, on.h };
+                _to = _screen + y * SHOW_W + x;
                 if ( !_over || !_over->covers( on.box() ) ) {
                     if ( map )
                         _view->draw( c );
@@ -96,9 +98,51 @@ namespace h4
                     _panel->draw( on );
                 if ( _menu )
                     _menu->draw( on );
+                if ( _deal )
+                    _deal->draw( on );
                 if ( _over )
                     _over->draw( on );
-                toPalette( map ? c : on, _screen + y * SHOW_W + x, SHOW_W );
+                given( map ? c : on );
+                h3::alive();
+            }
+    }
+    /* where it is on the screen is told by the canvas: of the map's picture, or of the screen itself */
+    void Show::given( const Canvas & c )
+    {
+        if ( !h3::paletteCounting() )
+            return toPalette( c, _to, SHOW_W );
+        for ( int i = 0; i < c.w * c.h; i += 2 )
+            h3::paletteCount( ( c.px[i] >> 11 ) << 3, ( c.px[i] >> 5 & 63 ) << 2, ( c.px[i] & 31 ) << 3, 1 );
+    }
+    void Show::deal( const Deal * const d )
+    {
+        Box at;
+        if ( _deal && _deal->looks( at ) )
+            _view->look( _look, _level );
+        _deal = d;
+        if ( const Spot * const s = d ? d->looks( at ) : nullptr ) {
+            const int x = _map->x( s->row, s->column ), y = _map->y( s->row, s->column ) + 16, w = at.x1 - at.x0, h = at.y1 - at.y0;
+            _view->look( { x - w / 2 - 96, y - h / 2 - 96, x + w / 2 + 96, y + h / 2 + 96 }, s->level );
+        }
+    }
+    /* the land around what is buried, in grey */
+    void Show::land()
+    {
+        Box at;
+        const Spot * const s = _deal ? _deal->looks( at ) : nullptr;
+        if ( !s )
+            return;
+        const int dx = _map->x( s->row, s->column ) - ( at.x0 + at.x1 ) / 2, dy = _map->y( s->row, s->column ) + 16 - ( at.y0 + at.y1 ) / 2;
+        for ( int y = at.y0; y < at.y1; y += 64 )
+            for ( int x = at.x0; x < at.x1; x += 128 ) {
+                const Canvas c{ _canvas, x + dx, y + dy, std::min( 128, at.x1 - x ), std::min( 64, at.y1 - y ) };
+                _view->draw( c );
+                for ( int i = 0; i < c.w * c.h; ++i ) {
+                    const uint32_t v = c.px[i], g = ( ( v >> 11 ) * 2 * 5 + ( v >> 5 & 63 ) * 9 + ( v & 31 ) * 2 * 2 ) >> 4;
+                    c.px[i] = static_cast<uint16_t>( ( g >> 1 ) << 11 | g << 5 | g >> 1 );
+                }
+                _to = _screen + y * SHOW_W + x;
+                given( c );
                 h3::alive();
             }
     }
@@ -114,6 +158,7 @@ namespace h4
             part( b.cut( window( i ) ), true );
         for ( int i = 0; _panel && i < static_cast<int>( sizeof AROUND / sizeof *AROUND ); ++i )
             part( b.cut( AROUND[i] ), false );
+        land();
     }
 
     Box Show::wordsAt() const

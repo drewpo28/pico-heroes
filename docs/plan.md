@@ -692,7 +692,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.11 (done; the places that teach hw-confirmed 2026-12-27 on DV) | Diplomacy and Charm, places that teach |
 | 3.12 (done, hw-confirmed 2026-12-27 on DV but a ship that comes) | spells on the map, what is known of an army |
 | 3.13 (done on the PC, 2026-12-27) | the maps' scripts: events, quests, Pandora's boxes, prisons |
-| 3.14 and on | creature banks and the other places, hiring on the map; artifacts that are worn, scrolls, potions; sound; Stealth, class gifts, governors, caravans; difficulty, allies, surrender |
+| 3.14 (done on the PC, 2026-12-27) | creature banks and the other places, hiring on the map, the market, the oracles' map |
+| 3.15 and on | artifacts that are worn, scrolls, potions; sound; Stealth, class gifts, governors, caravans; difficulty, allies, surrender |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1015,7 +1016,22 @@ its web over the imps, Town Gate into the town and the map again, Pathfinding, S
 - Saved games have version 5: those before are refused.
 - Checks: `h4map DATA MAP...` walks all scripts to their last byte; `h4map DATA MAP -events ROUNDS SEED [FOLDER]` makes every event of a map happen, visits all huts, gates, boxes and prisons and walks onto the marks.
 
-On the PC with a limit of 7.75 MB: `-events 2` over 105 maps, 0 wrong. The firmware is built for the five boards (SRAM of the fullest image: OL 94.1 %, M2 94.3, M1 97.6, DV 97.7, Z0 99.8). NOT hw-tested. The rest of the list was running when this was committed.
+On the PC with a limit of 7.75 MB: `-events 2` over 105 maps, 0 wrong. The firmware is built for the five boards (SRAM of the fullest image: OL 94.1 %, M2 94.3, M1 97.6, DV 97.7, Z0 99.8). NOT hw-tested. The rest of the list found two faults, both mended with 3.14: see there.
+
+### Stage 3.14: creature banks and the other places
+
+- `sites.cpp`: the lairs of `table.creature_banks` (who is there, how they grow, what they have gathered, what the winner gets), veins that become mines for gold and materials, the sanctuary an army hides in (200 gold a day),
+  the coliseum where one hero fights alone, the sphinx's gifts, campfires, lighthouses (more movement at sea), shipyards, ports and ferries, oracles and the map of the buried grail (`D` digs where the army stands).
+- Hiring on the map: dwellings (one's own grow each week) and taverns; `deal.cpp` has the windows of the towns for them, and two more: the market (rate 3 from the menu, 2 at a trading post) and the oracles' map.
+- The panel's second button opens the game's own menu.
+- Other than in the original: the hole that digging leaves is not drawn. The computer's players do not go into the coliseum. Missing: the grail in a town, the smithy and the conservatory on the map (3.15).
+- Two faults of 3.13 mended: the scripts' artifacts have numbers of their own, not the rows of the table, and a script could give another one; the computer's memory of the places it has seen could differ after a game was loaded.
+- When there is no memory for a window's pictures, the map gives way (`View::yield()`): the market and the tavern had lost some of theirs.
+- Saved games have version 6: those before are refused.
+- Checks: `h4map DATA MAP -visit SEED [FOLDER]` visits all of this, clicks the windows at random and compares them with pictures drawn anew.
+
+On the PC with a limit of 7.75 MB: `-walk 40` over 105 maps, `-visit` on 6 maps and `-save 8` on the 7 maps looked at again after the fault above, 0 wrong. The firmware is built for DV (SRAM of the fullest image 97.7 %). NOT hw-tested.
+The rest of the list and the other boards were not through when this was committed.
 
 ### The start page with four games
 

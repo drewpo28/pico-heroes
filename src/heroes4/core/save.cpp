@@ -138,7 +138,7 @@ namespace h4
         _armies = static_cast<int>( armies );
         if ( !a.all( tag( "RELC" ), _relic, _relics ) || !a.grown( tag( "VIST" ), _visit, _visits, 1u << 20 ) || !a.grown( tag( "GIFT" ), _gift, _gifts, 1u << 20 ) || !a.grown( tag( "DIPL" ), _diploma, _diplomas, 1u << 20 ) )
             return false;
-        if ( !passStage( a ) )
+        if ( !passStage( a ) || !passSites( a ) )
             return a.ok = false;
         uint32_t been = _been ? m.places + 1 : 0; /* what the computer's players remember */
         if ( !a.list( tag( "BEEN" ), 1, been ) || ( been && been != m.places + 1 ) )

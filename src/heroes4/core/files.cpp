@@ -454,7 +454,7 @@ namespace h4
         bigFree( h );
     }
 
-    bool Scroll::open( Pack & p, const World & w, const int right, const int top )
+    bool Scroll::open( Pack & p, const World & w, const int right, const int top, const Item first, const Item last )
     {
         close();
         _r = static_cast<Room *>( bigAlloc( sizeof( Room ) ) );
@@ -485,9 +485,11 @@ namespace h4
         bigFree( h );
         _text = size.ref.box();
         _end = end.ref.y1 - end.ref.y0;
-        const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "main_menu" };
-        for ( int i = 0; i < ITEMS; ++i )
-            w.phrase( WORD[i], _r->word[i], sizeof _r->word[i] );
+        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "main_menu", "marketplace", "view_puzzle", "dig_treasure" };
+        _r->first = first;
+        _r->rows = static_cast<int8_t>( last - first + 1 );
+        for ( int i = 0; i < _r->rows; ++i )
+            w.phrase( WORD[first + i], _r->word[i], sizeof _r->word[i] );
         ok = ok && _font.open( p.store(), "font.prose_antique.16" );
         if ( !ok ) {
             close();
@@ -514,7 +516,7 @@ namespace h4
     }
     int Scroll::high() const
     {
-        return ITEMS * ( _font.height() + 10 ) + _end;
+        return _r->rows * ( _font.height() + 10 ) + _end;
     }
     Box Scroll::row( const int i ) const
     {
@@ -539,13 +541,13 @@ namespace h4
             for ( int y = -1; tile > 1 && y < _open; y += tile - 1 )
                 for ( const Part * const a : { &_r->back, &_r->right, &_r->left } )
                     put( c, on, *a, _x, _y + y );
-            const int end = row( ITEMS ).y0;
+            const int end = row( _r->rows ).y0;
             put( c, on, _r->parchment, _x, end - _r->parchment.ref.y0 );
             put( c, on, _r->border, _x, end - _r->border.ref.y0 );
-            for ( int i = 0; i < ITEMS && row( i ).y1 <= _y + from + _open; ++i ) {
-                if ( i == _over )
+            for ( int i = 0; i < _r->rows && row( i ).y1 <= _y + from + _open; ++i ) {
+                if ( _r->first + i == _over )
                     blue( c, row( i ) );
-                words( c, _font, row( i ), _r->word[i], false, i == _over ? WHITE : BLACK, 0 );
+                words( c, _font, row( i ), _r->word[i], false, _r->first + i == _over ? WHITE : BLACK, 0 );
             }
         }
         const int left = ( high() - _open + STEP - 1 ) / STEP;
@@ -567,9 +569,9 @@ namespace h4
     }
     Scroll::Item Scroll::at( const int x, const int y ) const
     {
-        for ( int i = 0; i < ITEMS; ++i )
+        for ( int i = 0; i < _r->rows; ++i )
             if ( in( row( i ), x, y ) && row( i ).y1 <= _y + _r->back.ref.y0 + _open )
-                return static_cast<Item>( i );
+                return static_cast<Item>( _r->first + i );
         return NOTHING;
     }
     bool Scroll::point( const int x, const int y, Box & changed )
@@ -581,7 +583,7 @@ namespace h4
         changed = {};
         for ( const int i : { was, _over } )
             if ( i >= 0 )
-                changed = changed.with( row( i ) );
+                changed = changed.with( row( i - _r->first ) );
         return true;
     }
 }

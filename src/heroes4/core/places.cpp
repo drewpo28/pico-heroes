@@ -1,7 +1,7 @@
 /*
  * pico-heroes - see h4.h: what is taken, claimed and visited on the map.
  *
- * Not yet: what teaches skills and spells, trade and hiring. For one player so far.
+ * What needs more than a word is in sites.cpp and teach.cpp.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "script.h"
@@ -64,37 +64,37 @@ namespace h4
                            { "chain", IS_CHAIN },
                            /* they have a name, and that is all so far */
                            { "abandoned_mine", IS_OLD_MINE },
-                           { "vein", IS_OTHER },
-                           { "creature_bank", IS_OTHER },
-                           { "coliseum", IS_OTHER },
+                           { "vein", IS_VEIN },
+                           { "creature_bank", IS_LAIR },
+                           { "coliseum", IS_GAME },
                            { "school", IS_SCHOOL },
                            { "shrine", IS_SHRINE },
                            { "random_shrine", IS_ANY_SHRINE },
                            { "teacher", IS_ALTAR },
                            { "random_teacher", IS_ANY_ALTAR },
                            { "tower", IS_TOWER },
-                           { "sphinx", IS_OTHER },
-                           { "sanctuary", IS_OTHER },
-                           { "mercenary_camp", IS_OTHER },
-                           { "obelisk", IS_OTHER },
+                           { "sphinx", IS_DREAM },
+                           { "sanctuary", IS_REFUGE },
+                           { "mercenary_camp", IS_CAMP },
+                           { "obelisk", IS_ORACLE },
                            { "sacred_grove", IS_SPRING },
                            { "eye_of_the_magi", IS_EYE },
                            { "hut_of_the_magi", IS_WINDOW },
                            { "garrison", IS_GARRISON },
                            { "conservatory", IS_OTHER },
-                           { "shipyard", IS_OTHER },
+                           { "shipyard", IS_YARD },
                            { "blacksmith", IS_OTHER },
-                           { "trading_post", IS_OTHER },
+                           { "trading_post", IS_MARKET },
                            { "seers_hut", IS_HUT },
                            { "quest_gate", IS_QUEST_GATE },
                            { "quest_guard", IS_QUEST_GUARD },
-                           { "ferry", IS_OTHER },
+                           { "ferry", IS_FERRY },
                            { "cartographer", IS_MAPS },
-                           { "lighthouse", IS_OTHER },
+                           { "lighthouse", IS_LIGHT },
                            { "pandoras_box", IS_BOX },
                            { "prison", IS_PRISON },
-                           { "tavern", IS_OTHER },
-                           { "port", IS_OTHER },
+                           { "tavern", IS_INN },
+                           { "port", IS_HAVEN },
                            { "town", IS_OTHER },
                            { "event_trigger", IS_TRIGGER },
                            { "deletion_marker", IS_DELETER },
@@ -314,6 +314,62 @@ namespace h4
                 t.model = static_cast<uint16_t>( k );
     }
 
+    /* the files know them by a number: that is the order of the alphabet, but for those that came later, were renamed or are no more */
+    void World::numbers( const Store & s )
+    {
+        static const char * const NONE_OF[] = { "blowgun", "hiking_boots", "rangers_mocassins", "padded_helm" };
+        static const struct
+        {
+            const char * word;
+            uint8_t number;
+        } OWN[] = { { "binding_liquid", 19 }, { "barbarian_throwing_club", 21 }, { "ogs_sandals", 121 }, { "breeze_the_falcon", 123 }, { "parchment", 124 }, { "nomad_blackbow", 125 }, { "deadwood_staff", 146 },
+                    { "true_gryphonheart_blade", 229 }, { "false_gryphonheart_blade", 230 }, { "grail", 231 }, { "cloak_of_darkness", 232 }, { "ring_of_light", 233 }, { "tiger_armor", 234 }, { "tiger_helm", 235 },
+                    { "frost_hammer", 236 }, { "harmonic_chainmail", 237 }, { "necklace_of_muses", 238 }, { "aiffes_mandolin", 239 }, { "necklace_of_balance", 240 }, { "flame_of_chaos", 241 }, { "ice_scales", 242 },
+                    { "archmages_hat", 243 }, { "staff_of_disruption", 244 }, { "wayfaring_boots", 245 }, { "ring_of_flares", 246 }, { "angelfeather_cloak", 247 } };
+        /* numbers that have no artifact, or one of those above */
+        static const uint8_t GAP[] = { 11, 18, 19, 20, 21, 22, 35, 37, 38, 39, 40, 48, 49, 54, 63, 67, 84, 89, 92, 93, 97, 98, 99, 109, 121, 122, 123, 124, 125, 145, 146, 147, 148, 149, 157, 159, 160, 162, 164, 168, 175, 187, 203, 208, 213 };
+        Word * const word = static_cast<Word *>( bigAlloc( ( _relics + 1 ) * sizeof( Word ) ) );
+        Table t( s, RELICS );
+        if ( !word )
+            return;
+        t.row();
+        t.row();
+        for ( int i = 0; i < _relics && t.row(); ++i ) {
+            word[i] = t.cell( 0 );
+            for ( const char * const w : NONE_OF )
+                if ( word[i].is( w ) )
+                    word[i].n = 0;
+            for ( const auto & w : OWN )
+                if ( word[i].is( w.word ) ) {
+                    _relic[i].number = w.number;
+                    word[i].n = 0;
+                }
+        }
+        for ( int i = 0; i < _relics; ++i ) {
+            if ( !word[i].n )
+                continue;
+            int n = 0;
+            for ( int k = 0; k < _relics; ++k )
+                if ( word[k].n && k != i ) {
+                    const int is = strncasecmp( word[k].s, word[i].s, std::min( word[k].n, word[i].n ) );
+                    n += is < 0 || ( !is && word[k].n < word[i].n );
+                }
+            for ( const uint8_t g : GAP )
+                n += g <= n;
+            _relic[i].number = static_cast<uint8_t>( n );
+        }
+        bigFree( word );
+    }
+    int World::relicNumbered( const uint32_t number, const uint32_t spell ) const
+    {
+        if ( number == 124 || number == 166 )
+            return spell < static_cast<uint32_t>( _spells ) ? static_cast<int>( ( number == 166 ? A_SCROLL : A_PARCHMENT ) | spell ) : -1;
+        for ( int i = 0; i < _relics; ++i )
+            if ( _relic[i].number == number && number != 255 )
+                return i;
+        return -1;
+    }
+
     /* The artifacts, and which of them have a picture on the map: the files are called by the name or the word, in one of some folders */
     bool World::relics( const Store & s )
     {
@@ -327,7 +383,7 @@ namespace h4
         while ( t.row() ) {
             Relic & r = _relic[_relics++];
             const Word word = t.cell( 0 ), name = t.cell( 2 );
-            r = { Store::hash( word.s, word.n ), 0, 255, 0, static_cast<uint8_t>( t.cell( 1 ).is( "armor" ) ? Say::ARMOR : t.cell( 1 ).is( "weapon" ) ? Say::WEAPON : Say::ITEM ) };
+            r = { Store::hash( word.s, word.n ), 0, 255, 0, static_cast<uint8_t>( t.cell( 1 ).is( "armor" ) ? Say::ARMOR : t.cell( 1 ).is( "weapon" ) ? Say::WEAPON : Say::ITEM ), 255 };
             for ( int i = 0; i < 4; ++i )
                 if ( t.cell( 6 ).is( RELIC_LEVEL[i] ) )
                     r.level = static_cast<uint8_t>( i );
@@ -353,6 +409,7 @@ namespace h4
                     break;
             }
         }
+        numbers( s );
         return true;
     }
 
@@ -406,7 +463,7 @@ namespace h4
                     if ( t.cell( 0 ).is( KEPT[i] ) )
                         copy( _word[i], sizeof *_word, t.cell( 1 ) );
         }
-        if ( !relics( s ) )
+        if ( !relics( s ) || !sited() )
             return false;
         for ( auto & purse : funds )
             for ( int i = 0; i < MATERIALS; ++i )
@@ -588,7 +645,7 @@ namespace h4
                 is.kind = static_cast<uint8_t>( chance( 2 ) ); /* an idol: luck or morale */
                 break;
             default:
-                break;
+                sets( i );
             }
             h3::alive();
         }
@@ -675,10 +732,12 @@ namespace h4
             }
             else if ( is == IS_MANA )
                 s.left -= s.left > 0;
-            else if ( is == IS_DWELLING && s.what[0] != NONE ) { /* a week's growth, day by day */
+            else if ( is == IS_DWELLING && s.what[0] != NONE && t.owner < PLAYERS ) { /* a week's growth, day by day */
                 const int week = _creature[s.what[0]].growth, d = day % WEEK;
                 s.many = static_cast<uint16_t>( std::min( s.many + week * ( d + 1 ) / WEEK - week * d / WEEK, 9999 ) );
             }
+            else
+                nights( i );
         }
         for ( int i = 0; i < _armies; ++i )
             for ( uint8_t & d : _march[i].left )
@@ -781,6 +840,12 @@ namespace h4
 
     void World::nameOf( const int relic, const bool article, char * const to, const uint32_t room )
     {
+        if ( relic & ( A_SCROLL | A_PARCHMENT ) ) { /* "Fireball Scroll" */
+            const bool sheet = relic & A_PARCHMENT;
+            const Told is = told( relic & 0xFF );
+            snprintf( to, room, "%s%s of %s", !article ? "" : "a ", sheet ? ( article ? "parchment" : "Parchment" ) : article ? "scroll" : "Scroll", is.name );
+            return;
+        }
         Table t( *_store, _mute ? "" : RELICS );
         to[0] = 0;
         for ( int i = -2; t.row(); ++i )
@@ -835,6 +900,15 @@ namespace h4
         icon( word == LUCK || word == MORALE ? Say::LUCK : Say::STAT, hashed( stat ), s );
     }
 
+    void World::pictureOf( const int relic, const char * const name )
+    {
+        if ( relic & ( A_SCROLL | A_PARCHMENT ) ) {
+            const Told is = told( relic & 0xFF );
+            icon( static_cast<Say::Set>( Say::SPELL + is.school ), is.icon, name );
+        }
+        else
+            icon( static_cast<Say::Set>( _relic[relic].set ), _relic[relic].word, name );
+    }
     /* an artifact is the army's: nobody wears it yet */
     void World::give( const int relic, const uint16_t to )
     {
@@ -843,7 +917,7 @@ namespace h4
             return;
         char name[56];
         nameOf( relic, false, name, sizeof name );
-        icon( static_cast<Say::Set>( _relic[relic].set ), _relic[relic].word, name );
+        pictureOf( relic, name );
         put( "%artifact_name", name );
         nameOf( relic, true, name, sizeof name );
         put( "%an_artifact", name );
@@ -1026,6 +1100,7 @@ namespace h4
     {
         _against = PEACE;
         say->kind = Say::NOTHING;
+        puzzle = -1;
         say->icons = say->rows = 0;
         say->poor = false;
         say->title[0] = say->text[0] = say->left[0] = say->right[0] = 0;
@@ -1285,8 +1360,7 @@ namespace h4
         case IS_DWELLING:
         case IS_ANY_DWELLING:
             if ( claims() ) {
-                snprintf( names, sizeof names, "%d %s; nobody can be hired yet", s.many, s.what[0] != NONE ? _creature[s.what[0]].name : "" );
-                note( names );
+                recruits();
             }
             break;
         case IS_WINDMILL:
@@ -1465,6 +1539,9 @@ namespace h4
         case IS_ONE_WAY:
             goes( IS_EXIT );
             break;
+        case IS_FERRY:
+            goes( IS_FERRY );
+            break;
         case IS_WHIRLPOOL:
             goes( IS_WHIRLPOOL );
             break;
@@ -1511,10 +1588,11 @@ namespace h4
         case IS_NOTHING:
             break;
         default:
-            note( "nothing happens here yet" );
+            if ( !calledOn() )
+                note( "nothing happens here yet" );
         }
         _table = nullptr;
-        if ( t.owner == me && _against == PEACE && ( is == IS_MINE || is == IS_OLD_MINE || is == IS_GARRISON ) )
+        if ( t.owner == me && _against == PEACE && ( is == IS_MINE || is == IS_OLD_MINE || is == IS_GARRISON || is == IS_YARD || is == IS_LIGHT ) )
             comes( t );
         settlesDown();
     }
@@ -1535,7 +1613,7 @@ namespace h4
         say->icons = say->rows = 0;
         say->poor = false;
         jumped = false;
-        if ( was < Say::ASKS || _at < 0 || chosen < 0 )
+        if ( was < Say::ASKS || _at < 0 || ( chosen < 0 && !sheltered( _map->thing[_map->place[_at].thing] ) ) )
             return;
         Table texts( *_store, _mute ? "" : TEXTS );
         _table = &texts;
@@ -1587,6 +1665,7 @@ namespace h4
             break;
         case IS_PORTAL:
         case IS_ONE_WAY:
+        case IS_FERRY:
             if ( of >= 0 )
                 jump( static_cast<uint32_t>( of ) );
             break;
@@ -1595,7 +1674,7 @@ namespace h4
                 unchain( _at );
             break;
         default:
-            break;
+            settlesOn( choice, of );
         }
         _table = nullptr;
         settlesDown();

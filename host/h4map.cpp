@@ -233,7 +233,7 @@ int main( int argc, char ** argv )
         return printf( "pack: %s\n", h4::lastError ), 1;
 
     static h4::Font prose;
-    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-charms" ) && !h4::Sheet::prepare( pack ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
+    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( ( !strcmp( argv[3], "-visit" ) || !strcmp( argv[3], "-events" ) ) && !h4::Deal::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-charms" ) && !h4::Sheet::prepare( pack ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
     if ( !strcmp( argv[3], "-town" ) ) { /* -town OUT TYPE GROUND */
         const size_t mine = memoryNow;
@@ -337,6 +337,72 @@ int main( int argc, char ** argv )
         }
     };
     bool own = false; /* the words are the map's own */
+    int deals = 0, dealt = 0;
+    /* a window over the map, clicked at random */
+    const auto bargain = [&]( h4::Show & show, const char * const folder, const h4::Deal::Kind kind, const int town, const int what ) {
+        const size_t mine = memoryNow;
+        const int grounds = view.grounds();
+        static h4::Deal deal;
+        while ( !deal.open( pack, world, town, kind, what, &view ) )
+            if ( !view.yield() ) {
+                printf( "WRONG: a deal: %s\n", h4::lastError ), ++wrong;
+                return;
+            }
+        ++deals;
+        const bool lifted = world.fog().lifted;
+        if ( kind == h4::Deal::PUZZLE )
+            world.lift( true );
+        show.deal( &deal );
+        show.all();
+        const auto worth = [&]() {
+            int64_t n = 0;
+            static const int BY[h4::MATERIALS] = { 1, 125, 125, 250, 250, 250, 250 };
+            for ( int k = 0; k < h4::MATERIALS; ++k )
+                n += int64_t{ world.funds[world.me][k] } * BY[k];
+            return n;
+        };
+        const int64_t had = worth();
+        h4::Deal::Answer a = h4::Deal::STAYS;
+        for ( int i = 0; i < 60 && a != h4::Deal::SHUT && !( a == h4::Deal::DEALT && kind != h4::Deal::MARKET ); ++i ) {
+            h4::Box c;
+            const h4::Box b = deal.box();
+            const int x = b.x0 + rand() % ( b.x1 - b.x0 ), y = b.y0 + rand() % ( b.y1 - b.y0 );
+            if ( deal.point( x, y, c ) )
+                show.screen( c );
+            a = deal.click( x, y, c );
+            dealt += a == h4::Deal::DEALT;
+            if ( a == h4::Deal::SHUT || c.empty() )
+                continue;
+            if ( kind == h4::Deal::PUZZLE )
+                show.deal( &deal ), show.all();
+            else
+                show.screen( c );
+            if ( i % 4 == 0 ) {
+                memcpy( again, screen, sizeof screen );
+                show.all();
+                if ( memcmp( again, screen, sizeof screen ) )
+                    printf( "WRONG: a deal %d is another when drawn anew\n", kind ), ++wrong;
+            }
+        }
+        if ( kind == h4::Deal::MARKET && worth() > had )
+            printf( "WRONG: the market makes one rich\n" ), ++wrong;
+        if ( const std::string name = "deal" + std::to_string( kind ); folder && std::find( seen.begin(), seen.end(), name ) == seen.end() ) {
+            seen.push_back( name );
+            show.all();
+            picture( ( std::string( folder ) + "/" + name + ".ppm" ).c_str() );
+        }
+        show.deal( nullptr );
+        deal.close();
+        if ( kind == h4::Deal::PUZZLE )
+            world.lift( lifted );
+        world.puzzle = -1;
+        while ( show.step( 0, 1000000 ) )
+            ;
+        tell( show );
+        show.all();
+        if ( memoryNow > mine + ( kind == h4::Deal::HERO_ ? 16384 : 4096 ) ) /* the panel may show the new hero */
+            printf( "WRONG: a deal %d keeps memory: %zu, %d grounds before, %d now\n", kind, memoryNow - mine, grounds, view.grounds() ), ++wrong;
+    };
     const auto hear = [&]( h4::Show & show, const char * const folder, const bool visits = true ) {
         learn();
         if ( visits )
@@ -360,6 +426,11 @@ int main( int argc, char ** argv )
             while ( show.step( 0, 1000000 ) ) /* what was taken is gone from the map */
                 ;
             tell( show );
+            if ( s.kind == h4::Say::HIRES || s.kind == h4::Say::TRADES ) {
+                bargain( show, folder, s.kind == h4::Say::TRADES ? h4::Deal::MARKET : s.of[1] ? h4::Deal::HERO_ : h4::Deal::HIRE, h4::World::SITE | s.of[0], s.kind == h4::Say::TRADES ? s.of[0] : 0 );
+                world.answer( 0 );
+                return;
+            }
             size_t mine = memoryNow;
             const int grounds = view.grounds();
             h4::Notice n;
@@ -413,8 +484,11 @@ int main( int argc, char ** argv )
             mine -= ( grounds - view.grounds() ) * ( h4::Pack::GROUND + 16 ); /* those that gave way */
             if ( memoryNow != mine )
                 printf( "WRONG: a window keeps memory: %zu\n", memoryNow - mine ), ++wrong;
-            if ( kind < h4::Say::ASKS )
+            if ( kind < h4::Say::ASKS ) {
+                if ( world.puzzle >= 0 )
+                    bargain( show, folder, h4::Deal::PUZZLE, 0, world.puzzle );
                 return;
+            }
             world.answer( choice );
         }
         printf( "WRONG: it never ends\n" ), ++wrong;
@@ -2802,7 +2876,7 @@ int main( int argc, char ** argv )
                     cells += left - a.left;
                     met += e == h4::World::MET;
                     entered += e == h4::World::ENTERED;
-                    if ( e == h4::World::MET && !world.challenge() && world.army( world.met ).owner != world.me )
+                    if ( e == h4::World::MET && !world.challenge() && world.army( world.met ).owner != world.me && !world.army( world.met ).empty() ) /* a ship is */
                         printf( "WRONG: army %d cannot be fought\n", world.met ), ++wrong;
                     if ( e == h4::World::ENTERED )
                         hear( show, nullptr );
@@ -2852,8 +2926,10 @@ int main( int argc, char ** argv )
             printf( "WRONG: back: %s\n", h4::lastError ), ++wrong;
         tell( show );
         show.all();
-        if ( memcmp( again, screen, sizeof screen ) )
-            printf( "WRONG: another picture after a town\n" ), ++wrong;
+        if ( memcmp( again, screen, sizeof screen ) ) {
+            const int k = static_cast<int>( std::mismatch( screen, screen + sizeof screen, again ).first - screen );
+            printf( "WRONG: another picture after a town: from %d,%d on\n", k % 640, k / 640 ), ++wrong;
+        }
         if ( world.chosen < 0 && world.nextArmy( -1 ) >= 0 ) { /* what is pointed at has a cell */
             world.choose( world.nextArmy( -1 ) );
             int aims = 0;

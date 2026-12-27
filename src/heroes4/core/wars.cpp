@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 
@@ -106,6 +107,12 @@ namespace h4
         tells( key );
         listOf( b.stack, false, list, sizeof list );
         put( "%creatures", list );
+        list[0] = static_cast<char>( toupper( static_cast<unsigned char>( list[0] ) ) );
+        put( "%Creatures", list );
+        listOf( b.stack, true, list, sizeof list );
+        put( "%the_creatures", list );
+        list[0] = static_cast<char>( toupper( static_cast<unsigned char>( list[0] ) ) );
+        put( "%The_creatures", list );
         if ( _state[_at].what[0] != NONE )
             put( "%creature_name", _creature[_state[_at].what[0]].name );
         for ( const Stack & k : b.stack )
@@ -116,7 +123,7 @@ namespace h4
 
     Stack ( &World::defenders() )[STACKS]
     {
-        return _against == A_SCRIPT ? foes() : _against == AN_ARMY ? _army[met].stack : _against == A_CASTLE ? _town[townOf( *thingAt( entered ) )].stack : _map->band[_map->place[_at].band].stack;
+        return _against == A_GAME ? gladiators() : _against == A_SCRIPT ? foes() : _against == AN_ARMY ? _army[met].stack : _against == A_CASTLE ? _town[townOf( *thingAt( entered ) )].stack : _map->band[_map->place[_at].band].stack;
     }
 
     bool World::hosts( Host ( &h )[2], Spot & at, bool & sea )
@@ -128,6 +135,10 @@ namespace h4
         h[1] = {};
         memcpy( h[0].stack, a.stack, sizeof a.stack );
         memcpy( h[1].stack, defenders(), sizeof a.stack );
+        if ( _against == A_GAME )
+            for ( Stack & s : h[0].stack )
+                if ( s.what != ( HERO | champion() ) )
+                    s = { NONE, 0 };
         h[0].luck = _march[chosen].luck;
         h[0].morale = _march[chosen].morale;
         h[0].player = a.owner;
@@ -285,10 +296,10 @@ namespace h4
                     s = { NONE, 0 };
             }
         for ( const int i : who )
-            if ( i >= 0 )
+            if ( i >= 0 && was != A_GAME )
                 _march[i].blessed = 0, _march[i].luck = _march[i].morale = 0;
         if ( o.won >= 0 ) { /* shared by the heroes, the higher ones get more */
-            const Thing * const at = o.won && who[1] < 0 && was != A_SCRIPT ? thingAt( entered ) : nullptr;
+            const Thing * const at = o.won && who[1] < 0 && was != A_SCRIPT && was != A_GAME ? thingAt( entered ) : nullptr;
             const bool ours = ( !o.won ? _army[chosen].owner : who[1] >= 0 ? _army[who[1]].owner : at ? at->owner : NOBODY ) == eye;
             afterwards( *side[o.won], lost[o.won], lost[1 - o.won], ours );
             uint32_t all = 0;
@@ -300,6 +311,12 @@ namespace h4
             share( [&]( const int h ) { all += _deeds[h].level + 2u; } );
             const uint32_t sum = all;
             share( [&]( const int h ) { raise( h, static_cast<uint32_t>( static_cast<uint64_t>( worth[1 - o.won] ) * ( _deeds[h].level + 2u ) / sum ), ours ); } );
+        }
+        if ( was == A_GAME ) { /* the army only looked on */
+            reshape( chosen );
+            stand( chosen );
+            played( o.won == 0 );
+            return true;
         }
         /* who is beaten */
         for ( int k = 0; k < 2; ++k ) {

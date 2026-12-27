@@ -652,6 +652,17 @@ namespace h4
         t.kind = GONE;
         look( _looked, _level );
     }
+    void View::wears( Thing & t, const uint16_t model )
+    {
+        for ( int turn = 0; turn < 2; ++turn ) {
+            if ( const Head * const h = headOf( t ); h && t.level == _level )
+                mark( Box{ h->x0, h->y0, h->x1, h->y1 }.moved( _map->x( t.row, t.column ), _map->y( t.row, t.column ) - highOf( t ) ) );
+            t.model = model;
+        }
+        if ( const Head * const h = headOf( t ) )
+            _high[&t - _map->thing] = static_cast<int16_t>( standsAt( t, *h ) );
+        look( _looked, _level );
+    }
     bool View::dirty( Box & b )
     {
         if ( !_marks )

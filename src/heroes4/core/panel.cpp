@@ -18,7 +18,7 @@ namespace h4
         constexpr int NUM = 4, DEN = 5;
         const char *const FRAME = "layers.adventure.0800", *const RINGS = "layers.control.army_rings", *const SLOTS_ = "layers.icons.creature_rings", *const TOWNS_ = "layers.town.small_list",
                           *const DAY = "layers.adventure.day_scroll", *const BAR = "layers.control.vertical_scroll", *const END = "layers.button.end_turn", *const SYSTEM = "layers.button.system_menu",
-                          *const GAME = "layers.button.game_menu", *const SPELL = "layers.button.spell", *const UNDER = "layers.button.underground", *const OVER = "layers.button.surface",
+                          *const GAME_ = "layers.button.game_menu", *const SPELL = "layers.button.spell", *const UNDER = "layers.button.underground", *const OVER = "layers.button.surface",
                           *const CREATURES = "layers.icons.creatures.52";
         const char * const SCHOOL[TOWNS] = { "life", "order", "death", "chaos", "nature", "might" };
         /* what stays in the memory; those of the frame are drawn always, in this order */
@@ -52,7 +52,7 @@ namespace h4
         }
         /* in 800 x 600 */
         constexpr Box MINI_AT{ 552, 25, 700, 172 }, ARMIES_AT{ 538, 183, 622, 424 }, TOWNS_AT{ 623, 197, 761, 428 }, SLOTS_AT{ 522, 414, 757, 540 }, DAY_AT{ 515, 553, 715, 601 }, END_AT{ 726, 502, 794, 592 },
-            LEVEL_AT{ 739, 101, 782, 134 }, SPELL_AT{ 739, 138, 784, 180 }, SYSTEM_AT{ 740, 21, 782, 64 };
+            LEVEL_AT{ 739, 101, 782, 134 }, SPELL_AT{ 739, 138, 784, 180 }, SYSTEM_AT{ 740, 21, 782, 58 }, GAME_AT{ 741, 60, 784, 100 };
         constexpr int ARMY_BY = 77, TOWN_BY = 72, BAR_A = 502, BAR_T = 752, BAR_Y = 183, BAR_T_Y = 201, BAR_END = 415;
         constexpr int FULL = 1500;
     }
@@ -68,7 +68,7 @@ namespace h4
             bigFree( h );
             h3::alive();
         };
-        for ( const char * const g : { FRAME, RINGS, SLOTS_, TOWNS_, DAY, BAR, END, SYSTEM, GAME, SPELL, UNDER, OVER, CREATURES } )
+        for ( const char * const g : { FRAME, RINGS, SLOTS_, TOWNS_, DAY, BAR, END, SYSTEM, GAME_, SPELL, UNDER, OVER, CREATURES } )
             group( g );
         for ( const char * const s : SCHOOL ) {
             char name[48];
@@ -572,7 +572,7 @@ namespace h4
         /* the buttons: there is nothing yet behind those that are grey */
         const auto button = [&]( const char * const group, const char * const state, const int bx, const int by ) { put( picture( group, hashed( state ) ), hashed( state, hashed( group ) ), to( bx ), to( by ) ); };
         button( SYSTEM, _over.hit == LEAVE ? "highlighted" : "released", 739, 20 );
-        button( GAME, "disabled", 741, 58 );
+        button( GAME_, _over.hit == GAME ? "highlighted" : "released", 741, 58 );
         button( level ? OVER : UNDER, _map->levels < 2 ? "disabled" : _over.hit == LEVEL ? "highlighted" : "released", 739, 101 );
         button( SPELL, w.caster( w.chosen ) < 0 ? "disabled" : _over.hit == SPELLS ? "highlighted" : "released", 738, 135 );
         button( END, _over.hit == END_TURN ? "highlighted" : "released", END_AT.x0, END_AT.y0 );
@@ -646,6 +646,8 @@ namespace h4
             return { END_TURN, -1 };
         if ( in( to( SYSTEM_AT ), x, y ) )
             return { LEAVE, -1 };
+        if ( in( to( GAME_AT ), x, y ) )
+            return { GAME, -1 };
         if ( in( to( LEVEL_AT ), x, y ) )
             return _map->levels > 1 ? Point{ LEVEL, -1 } : Point{};
         if ( in( to( SPELL_AT ), x, y ) )
