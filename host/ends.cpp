@@ -70,6 +70,11 @@ namespace
         check( m.load( file ) && worldStart( m, a->pictures, 7 ), "the map" );
         quiet();
     }
+    bool enemy( const int p )
+    {
+        const int own = world().player;
+        return p < 8 && p != own && ( m.team[p] == 255 || m.team[p] != m.team[own] );
+    }
     Ending judge( const char * what, const bool tells = true )
     {
         const bool heard = worldJudge();
@@ -77,17 +82,22 @@ namespace
         check( !heard || early == GOES_ON, "it ends before it is told" );
         hear();
         const Ending e = worldEnding();
+        bool has[8] = {}; /* who is out has nothing: neither his mines nor his dwellings */
+        for ( int i = 0; i < worldTowns(); ++i )
+            if ( town( i ).owner < 8 )
+                has[town( i ).owner] = true;
+        for ( int i = 0; i < m.things; ++i )
+            if ( const Thing & t = m.thing[i]; t.z != NOWHERE && t.owner < 8 && ( m.kind[t.kind].id == 34 || m.kind[t.kind].id == 70 ) )
+                has[t.owner] = true;
+        for ( int i = 0; i < m.things && heard; ++i )
+            if ( const Thing & t = m.thing[i]; t.z != NOWHERE && enemy( t.owner ) && !has[t.owner] )
+                check( false, "it belongs to one who is out", m.kind[t.kind].id, t.owner );
         if ( e && tells )
             printf( "  %s: %s: %s", what, e == WON ? "won" : "lost", words.c_str() );
         check( !e || heard, "it is told" );
         return e;
     }
 
-    bool enemy( const int p )
-    {
-        const int own = world().player;
-        return p < 8 && p != own && ( m.team[p] == 255 || m.team[p] != m.team[own] );
-    }
     void change() /* something on the map changed */
     {
         worldSelect( world().now );

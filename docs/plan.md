@@ -597,6 +597,8 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       at quite another place, there in the middle of the map. Now as in VCMI: the upper ones in their order take each the nearest lower one that is free, for good; at an exit that is taken nobody comes through:
       his own two heroes meet, an enemy is fought; a gate without a pair has rubble in it. 18 of the 598 gates of the game's maps (8 maps) led elsewhere even with nobody there. `h3places ... gates` tries every
       gate of a map: 597 gone through (before the last one stands a sign), 596 with a hero at the other end, 46 with an enemy. NOT hw-tested.
+      Who is out has nothing any more (2026-12-27): the mines, dwellings, garrisons and lighthouses of a beaten player kept his colour. Now they are nobody's, as in VCMI, and whoever guards them stays; also in games that
+      were saved before, once they are loaded. `h3ends` looks at it after each defeat. NOT hw-tested.
     - Codes (2026-12-26, `cheats.inc`): Tab, a line instead of the one under the map, Enter; the list is in the README. The game is marked (`cheated`, saved from stage 13 on; `Crusade::spare` for a campaign) and
       its result is not among the high scores; none with several persons at the board. `h3cheats` tries them, 0 wrong on all maps of the original. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.

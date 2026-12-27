@@ -4396,6 +4396,17 @@ namespace h3
                 snprintf( place.about[0], sizeof place.about[0], "%d", number );
             snprintf( place.about[number >= 0], sizeof place.about[0], "%s", name );
         }
+        /* who is out has nothing any more: his mines, dwellings and so on are nobody's, their guards stay (as VCMI has it) */
+        void unclaim( const int p )
+        {
+            for ( int i = 0; i < m->things; ++i ) {
+                Thing & t = m->thing[i];
+                if ( t.owner != p || hero( m->kind[t.kind].id ) || townOf( i ) >= 0 )
+                    continue;
+                sceneThing( i );
+                t.owner = 255;
+            }
+        }
         void eliminated( const int p )
         {
             char s[12];
@@ -4405,6 +4416,7 @@ namespace h3
             for ( int i = 0; i < m->things; ++i )
                 if ( m->thing[i].z != NOWHERE && m->thing[i].owner == p && hero( m->kind[m->thing[i].kind].id ) )
                     rivalGone( i );
+            unclaim( p );
         }
 
         bool wears( const int art )
@@ -7014,6 +7026,7 @@ namespace h3
                     while ( w->heroes )
                         dismiss( 0 );
                     outs |= static_cast<uint8_t>( 1 << w->player );
+                    unclaim( w->player );
                     leaves = true;
                 }
             }
@@ -8538,6 +8551,9 @@ namespace h3
         memset( bare, 0, sizeof bare );
         if ( now.stage >= 8 ) {
             outs = now.outs;
+            for ( int p = 0; p < 8; ++p ) /* games saved before they lost what they had */
+                if ( outs >> p & 1 )
+                    unclaim( p );
             memcpy( bare, now.bare, sizeof bare );
             lossHero = now.lossHero;
         }
