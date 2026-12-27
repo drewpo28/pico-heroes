@@ -716,6 +716,10 @@ namespace h4
         }
         if ( b == PORTAL )
             return deals( Deal::HIRE, SUMMONED );
+        if ( ( b == SEMINARY || b == UNIVERSITY ) && mine ) {
+            _learns = true;
+            return;
+        }
         _world->titleOf( t.type, b, name, sizeof name, text, sizeof text );
         if ( b == TAVERN && mine ) {
             if ( !t.tavern )

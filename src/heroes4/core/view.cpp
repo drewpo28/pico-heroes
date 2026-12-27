@@ -57,6 +57,14 @@ namespace h4
         {
             return 15 - ( x < 32 ? x : 63 - x ) / 2;
         }
+        /* the marks of the places where events happen */
+        bool editors( const uint32_t model )
+        {
+            for ( const char * const s : { "adv_object.editor.event trigger.h4d", "adv_object.editor.event trigger 2.h4d", "adv_object.editor.event trigger 3.h4d" } )
+                if ( Store::hash( s, static_cast<uint32_t>( strlen( s ) ) ) == model )
+                    return true;
+            return false;
+        }
         uint32_t noise( const uint32_t seed, const int a, const int b )
         {
             uint32_t h = seed ^ static_cast<uint32_t>( a ) * 0x9E3779B1u ^ static_cast<uint32_t>( b ) * 0x85EBCA77u;
@@ -139,6 +147,8 @@ namespace h4
             return false;
         }
         for ( uint32_t i = 0; i < m.models; ++i ) {
+            if ( editors( m.model[i] ) ) /* nobody sees those when one plays */
+                continue;
             _head[i] = p.object( m.model[i] );
             if ( _head[i] )
                 headBytes += _head[i]->bytes;
@@ -244,6 +254,15 @@ namespace h4
             _slot[i] = {};
         }
         _slots = 0;
+    }
+
+    bool View::yield()
+    {
+        if ( _slots <= 6 )
+            return false;
+        bigFree( _slot[--_slots].data );
+        _slot[_slots] = {};
+        return true;
     }
 
     void View::close()

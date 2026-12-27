@@ -689,7 +689,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.8 (done, hw-confirmed 2026-12-27 on DV) | the computer's players, how the game is won and lost |
 | 3.9 (done, hw-confirmed 2026-12-27 on DV) | saved games, the menu of the panel's first button |
 | 3.10 (done, hw-confirmed 2026-12-27 on DV) | skills: what is offered at a new level, what they do in battle, on the map and in towns |
-| 3.11 and on | Diplomacy and Charm, Stealth, places that teach, spells for the map, creature banks, sound |
+| 3.11 (done; the places that teach hw-confirmed 2026-12-27 on DV) | Diplomacy and Charm, places that teach |
+| 3.12 and on | Stealth, spells for the map, creature banks, map events, sound |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -958,6 +959,29 @@ M2 94.27, M1 97.56, Z0 99.82, OL 94.09.
 hw-confirmed 2026-12-27 on DV at 504 MHz: on A Land Without a King the window over the map and over a town for several levels one after another (the experience was written into the memory by the probe), there after 1.1 s, a picture 80 ms,
 2.9 MB of PSRAM free over a town; choosing by mouse and keys, the help by the right button. Zanfas's Challenge opens (48 s the first time, when 726 pictures are unpacked), a battle there with a hero who shoots, won, and the map again.
 NOT hw-tested: a level reached by a battle or a visit, what is told of spells, the fallen and the raised, the other boards.
+
+### Stage 3.11: Diplomacy, Charm and places that teach
+
+- `teach.cpp`: universities (four courses), schools (two), the library and the guild of the veterans (one step more of what a hero knows), the huts (one skill, for nothing), the altars, the town's seminary and
+  university. What each teaches is drawn when the game begins, of what the map allows (`Map::course`, `World::campus()`); a lesson costs 2000 gold but in a hut. The computer's heroes study too.
+- `joins.cpp`: before a battle with an army only a third as strong some of it may join: by Charm for nothing (15 to 35 % of each kind), by Diplomacy twice as many for half the price. The same skills of the
+  other side work against it; how many there can be is limited by the skill and the hero's level; Diplomacy does not move those of an opposed alignment, Charm neither the undead nor machines.
+- `lesson.cpp`: the game's own five windows for lessons and the one for those who would join; the map rests meanwhile.
+- Saved games have version 3 (who learned what where): those before are refused.
+- The file of the unpacked pictures was full at 96 MB on DV after many maps, and HoMM4 did not start any more. Now it has 256 MB (an old one grows and keeps what it has; if the card has no room for that it stays as it
+  is), and before a map or a battle for which there may not be room it begins anew (`Pack::room()`); so does that of the figures, still 96 MB.
+- Corrected on the way: the marks of the map editor ("Event 1x2") were seen on the maps; the numbers of the army's upper row in the panel lay under the rings of the lower one, and the fourth ring was cut;
+  a window with a large picture had no memory on Nature's Revenge (`View::yield()`: the map's grounds give way); a click on a gap in the picture of a building, on a tree before it, or on a side one cannot come to, now leads to its entry.
+- Missing: the governor shown and chosen in a town, Stealth, the gifts of the higher classes.
+- Checks: `h4map DATA MAP -lessons VISITS SEED [FOLDER]` and `-joins MEETINGS SEED [FOLDER]`: the rules, the money, the windows clicked at random against pictures drawn anew. `OWNMB=40` with `-arena`: a file that is soon full.
+
+- Old mistakes in battles found by the checks: vampires and a phoenix that rises again counted dead of whom nothing was left twice; a movement of a figure had no memory to be unpacked in sieges on Sanral's Charge.
+
+On the PC with a limit of 7.75 MB, 105 maps: 0 wrong in `-lessons 100`, `-joins 60`, `-army`, `-walk 30`, `-visit`, `-towns 16`, `-seat 60`, `-skills 20`, `-save 8`, `-rivals 28` with an odd and an even seed (the last six before the
+corrections of the clicks and of the battles); the six towns, `-battle 100` on six maps, `-book 60` and `-files 100` on three, `-spells`; the HoMM3 list, for the platform's `fileOpen()` has changed: 0 wrong but `h3town`, where some windows of the right button "keep memory" (2 to 7 of them, and as many before this stage: to be looked into). SRAM of the fullest image as before.
+
+hw-confirmed 2026-12-27 on DV at 504 MHz: the School of War on Unhappy Times: the window is there after 1 s, a picture 46 ms, 4.5 MB of PSRAM free; the help by the right button, Basic Tactics learned for 2000 gold, and the map again;
+the file of the pictures has grown from 96 MB and goes on; the marks of events are gone, the panel's numbers are seen. NOT hw-tested: the other windows, those who join before a battle, a file that begins anew, the other boards.
 
 ### The start page with four games
 

@@ -87,6 +87,17 @@ namespace h4
         {
             return trade >= 0 && trade < CLASSES ? MADE[trade] : 0;
         }
+        bool lacks( const uint8_t ( &has )[SKILLS], const int k, const int to, uint8_t & need, uint8_t & well )
+        {
+            Need of_[2];
+            for ( int i = 0, n = needs( k, of_ ); i < n; ++i )
+                if ( const uint8_t at = of_[i].at[to - 1]; has[of_[i].of] < at ) {
+                    need = of_[i].of;
+                    well = at;
+                    return true;
+                }
+            return false;
+        }
         int families( const uint8_t ( &has )[SKILLS] )
         {
             return static_cast<int>( std::count_if( has, has + FAMILIES, []( const uint8_t v ) { return v != 0; } ) );
@@ -347,7 +358,10 @@ namespace h4
         s.kind = Say::TELLS;
         const Hero & h = _map->hero[t.hero];
         const char * const name = h.name[0] ? h.name : "a hero";
-        phrase( t.kind == Tiding::STUDIES ? "hero_learned_spell.misc" : t.kind == Tiding::RETURNS ? "resurrection.misc" : "necromancy.misc", s.text, sizeof s.text );
+        static const char * const TEXT[] = { "hero_learned_spell.misc", "resurrection.misc", "necromancy.misc", "enemy_charm_result", "enemy_diplomacy_result" };
+        phrase( TEXT[t.kind], s.text, sizeof s.text );
+        if ( t.kind == Tiding::CHARMED || t.kind == Tiding::BRIBED )
+            phrase( t.kind == Tiding::CHARMED ? "enemy_charm_result_title" : "enemy_diplomacy_result_title", s.title, sizeof s.title );
         char list[200] = "", word[40], as[48];
         uint32_t at = 0;
         for ( const Stack & k : t.what ) {
@@ -377,6 +391,8 @@ namespace h4
         replaced( s.text, sizeof s.text, "%hero_name", name );
         phrase( h.man ? "his.hero" : "her.hero", word, sizeof word );
         replaced( s.text, sizeof s.text, "%his", word );
+        phrase( h.man ? "him.hero" : "her.accusative.hero", word, sizeof word );
+        replaced( s.text, sizeof s.text, "%him", word[0] ? word : "her" );
         if ( t.kind == Tiding::STUDIES ) {
             nameOfSkill( t.skill, as, sizeof as );
             replaced( s.text, sizeof s.text, "%skill_name", as );

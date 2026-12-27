@@ -342,7 +342,7 @@ namespace h3
     bool swapOpen( const char * name, const Lod & lod )
     {
         if ( !swap )
-            swap = fileOpen( name, true );
+            swap = fileOpen( name, SWAP_BYTES );
         whereCount = lod.count();
         swapStamp = lod.stamp();
         bigFree( where );

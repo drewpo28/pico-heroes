@@ -40,7 +40,7 @@ The USB port takes a mouse and a keyboard (a hub too).
 ## Files on the SD card
 
 The card is FAT32 or exFAT. Each game needs only its own files; the others are then not to be chosen. Capital and
-small letters in names are the same. Leave some 200 MB free: each game makes a swap file of 96 MB on the card.
+small letters in names are the same. Leave some 200 MB free: each game makes a swap file of 96 MB on the card; Heroes IV takes 350 MB.
 
 ```
 /heroes1/
@@ -117,8 +117,8 @@ The first start unpacks the towns' pictures, which takes about a minute.
 | `/pico-heroes/scores.bin`, `triumphs.bin` | high scores, those of campaigns |
 | `/heroes3/maps/random/` | random maps |
 | `/pico-heroes/heroes1/` | Heroes I: saved games (`*.h1s`, `AUTOSAVE` each day, `SCENWNnn` before each next mission of a campaign), the options, the high scores |
-| `/pico-heroes/heroes4.bin` | the unpacked pictures of Heroes IV, 96 MB; made again if deleted |
-| `/pico-heroes/heroes4b.bin` | the same for the figures of its battles |
+| `/pico-heroes/heroes4.bin` | the unpacked pictures of Heroes IV, 256 MB; made again if deleted |
+| `/pico-heroes/heroes4b.bin` | the same for the figures of its battles, 96 MB |
 | `/pico-heroes/heroes4/` | Heroes IV: saved games (`*.h4s`); `Autosave This Turn` and `Autosave Last Turn` are written each morning. The PC's game cannot read them, nor we its |
 | `/pico-heroes/start.page` | the start screen as it was the last time, 1 MB; made again if deleted |
 | `/heroes2/swap.bin`, `/pico-heroes/swap.bin` | the swap files, 96 MB each; made again if deleted |
@@ -174,6 +174,8 @@ A town or a garrison is stormed: a click on the gate strikes it, one on a tower 
 On the map `C`, or the button with the book, shows what the army's hero knows (spells for the map cannot be cast yet). A click on a town's guild shows what it teaches: heroes learn it when they come in, as far as their skills allow.
 Shrines teach one spell each. The arrows turn the pages.
 With enough experience a hero reaches a new level and is offered up to three skills: a click, the arrows or `1` to `3` choose one, the tick or Enter takes it, the right button tells what a skill does. What it leads to, a new class or spells, is told.
+Schools, universities, altars and huts teach skills, a town's seminary or university too (click the building): choose the hero and the skill, `B` or the button with the cap buys the lesson, the right button tells what the skill does.
+Before a battle with a much weaker army a hero with Charm or Diplomacy may win some of it over: the window tells who would come and for how much.
 At the end of the day the computer's players have their turns; what you can see of them is shown, and when one attacks you, you command the right side of the field. Who has neither a town nor an army left has lost;
 the last one left has won, or who alone has held towns for three days.
 `N` and `P` are the next map and the one before, Tab shows the map on the whole screen, `V` lifts the fog.

@@ -1025,6 +1025,7 @@ namespace h4
         if ( f.is( REBORN ) && !f.rose ) { /* it rises from its ashes, once, a fifth of them */
             f.rose = true;
             f.many = std::max<int32_t>( 1, f.first / 5 );
+            f.gone = std::min( f.gone, f.first - f.many ); /* those too of whom nothing was left */
             f.hurt = 0;
             memset( f.ill, 0, sizeof f.ill );
             renew( f );
@@ -1147,6 +1148,7 @@ namespace h4
                 continue;
             f.many = ( left + f.health - 1 ) / f.health;
             f.hurt = f.many * f.health - left;
+            f.gone = std::min( f.gone, f.first - f.many );
             Act & a = tell( Act::MENDED, _blow[i].who );
             a.n = left - before_;
             a.left = f.many;

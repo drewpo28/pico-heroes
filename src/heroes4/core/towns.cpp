@@ -261,6 +261,7 @@ namespace h4
             }
             to.legal = legal & ~bit( GRAIL ); /* that one is not bought */
             guilds( to, from.taught ? from.must : nullptr, from.taught ? from.may : nullptr );
+            campus( to, m.courseOf( from.thing ) );
             for ( int b = 0; b < BUILDINGS; ++b )
                 if ( built >> b & 1 )
                     add( to, b );

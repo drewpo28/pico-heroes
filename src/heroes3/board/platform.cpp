@@ -29,7 +29,6 @@ namespace h3
 #define H3_FILES 7 /* the archives and the swap, a film, the sounds, the music */
 #endif
         File files[H3_FILES] FRANK_PSRAM_BSS;
-        constexpr uint32_t SWAP_BYTES = 96u << 20; /* all of the archive packed is 86 MB */
 
         /* A sprite starts and ends anywhere: read as it lies it is up to three commands to the
          * card, 1 ms each. Whole sectors into this and a copy are one. In SRAM: the SD driver
@@ -38,7 +37,7 @@ namespace h3
         uint8_t bounce[BOUNCE] __attribute__( ( aligned( 8 ) ) );
     }
 
-    File * fileOpen( const char * name, const bool create )
+    File * fileOpen( const char * name, const uint32_t size )
     {
         File * f = nullptr;
         for ( File & i : files )
@@ -47,17 +46,20 @@ namespace h3
         if ( !f )
             return nullptr;
         memset( &f->f, 0, sizeof f->f );
-        FRESULT r = f_open( &f->f, name, create ? FA_READ | FA_WRITE | FA_OPEN_ALWAYS : FA_READ );
+        FRESULT r = f_open( &f->f, name, size ? FA_READ | FA_WRITE | FA_OPEN_ALWAYS : FA_READ );
         if ( r != FR_OK ) {
             printf( "h3: %s: FatFs %d\n", name, r );
             return nullptr;
         }
-        if ( create && f_size( &f->f ) < SWAP_BYTES ) { /* made once, at its full size: the fast seek's table needs that */
-            r = f_lseek( &f->f, SWAP_BYTES );
-            if ( r != FR_OK || f_tell( &f->f ) != SWAP_BYTES || f_sync( &f->f ) != FR_OK ) {
+        if ( const uint32_t was = static_cast<uint32_t>( f_size( &f->f ) ); was < size ) { /* made once, at its full size: the fast seek's table needs that */
+            r = f_lseek( &f->f, size );
+            if ( r != FR_OK || f_tell( &f->f ) != size || f_sync( &f->f ) != FR_OK ) {
                 printf( "h3: no room for %s\n", name );
-                f_close( &f->f );
-                return nullptr;
+                /* one that was there before stays as large as it was: the card is not to be filled up */
+                if ( f_lseek( &f->f, was ) != FR_OK || f_truncate( &f->f ) != FR_OK || f_sync( &f->f ) != FR_OK || was < SWAP_BYTES ) {
+                    f_close( &f->f );
+                    return nullptr;
+                }
             }
         }
         f->pieces[0] = sizeof f->pieces / sizeof f->pieces[0];
@@ -118,7 +120,7 @@ namespace h3
 
     bool fileWrite( File * f, const uint32_t at, const void * from, const uint32_t n )
     {
-        if ( at + n > SWAP_BYTES || f_lseek( &f->f, at ) != FR_OK )
+        if ( at + n > f_size( &f->f ) || f_lseek( &f->f, at ) != FR_OK )
             return false;
         screenCard( true );
         const uint8_t * p = static_cast<const uint8_t *>( from );

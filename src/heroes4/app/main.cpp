@@ -32,6 +32,7 @@
 #include "../core/arena.h"
 #include "../core/book.h"
 #include "../core/files.h"
+#include "../core/lesson.h"
 #include "../core/skills.h"
 #include "../core/h4.h"
 #include "../core/save.h"
@@ -87,6 +88,8 @@ namespace
     h4::Files files H3_COLD; /* instead of the map */
     h4::Scroll menu H3_COLD; /* over it */
     h4::Choice choice H3_COLD; /* instead of the map or of a town */
+    h4::Lesson lesson H3_COLD; /* the same: where skills are taught, and who would join */
+    h4::Sway sway H3_COLD; /* what that is about */
     int rising = -1; /* the hero it is about; -1: none, and the map is awake */
     h4::SaveCard card[MOST_SAVES] H3_COLD;
     char lastName[h4::SaveCard::NAME] H3_COLD; /* of the game that was saved or loaded last */
@@ -224,6 +227,17 @@ namespace
         show.screen( b );
     }
 
+    void lessonShow( int where, bool joins );
+
+    /* a window over the map; the largest maps leave little memory: the grounds give way */
+    bool noticeOpen( const h4::Say & s )
+    {
+        while ( !notice.open( pack, font, s, mapX( 0 ), mapY( 0 ) ) )
+            if ( !view.yield() )
+                return false;
+        return true;
+    }
+
     /* what the game answers to a visit: a line, words over the place or a window */
     void hear()
     {
@@ -233,14 +247,16 @@ namespace
         if ( s.kind != h4::Say::NOTHING && bare )
             tellPurse();
         panelTell();
-        if ( s.kind == h4::Say::NOTE )
+        if ( s.kind == h4::Say::LEARNS )
+            lessonShow( -1, false );
+        else if ( s.kind == h4::Say::NOTE )
             tell( "%s", s.text );
         else if ( s.kind == h4::Say::RISES )
             show.rise( s.x, s.y, s.text );
         else if ( s.kind != h4::Say::NOTHING ) {
             const uint64_t t = time_us_64();
             show.step( static_cast<uint32_t>( t / 1000 ), 0 ); /* what was taken is gone */
-            if ( !notice.open( pack, font, s, mapX( 0 ), mapY( 0 ) ) ) {
+            if ( !noticeOpen( s ) ) {
                 tell( "%s", h4::lastError );
                 return world.answer( 0 );
             }
@@ -257,7 +273,7 @@ namespace
         panel.leaving( question, mapX( SCREEN_W / 2 ), mapY( SCREEN_H / 2 ) );
         if ( what == RESTARTING )
             world.phrase( "restart_game.misc", question.text, sizeof question.text );
-        if ( !notice.open( pack, font, question, mapX( 0 ), mapY( 0 ) ) )
+        if ( !noticeOpen( question ) )
             return tell( "%s", h4::lastError );
         asking = what;
         show.over( &notice );
@@ -267,8 +283,9 @@ namespace
     /* the panel's first button */
     void menuShow()
     {
-        if ( !menu.open( pack, world, 591, 17 ) )
-            return tell( "%s", h4::lastError );
+        while ( !menu.open( pack, world, 591, 17 ) )
+            if ( !view.yield() )
+                return tell( "%s", h4::lastError );
         show.menu( &menu );
         paintOver( menu.box() );
     }
@@ -292,7 +309,7 @@ namespace
             return;
         question.x = static_cast<int16_t>( mapX( SCREEN_W / 2 ) );
         question.y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
-        if ( !notice.open( pack, font, question, mapX( 0 ), mapY( 0 ) ) )
+        if ( !noticeOpen( question ) )
             return tell( "%s", h4::lastError );
         show.over( &notice );
         paintOver( notice.box() );
@@ -582,6 +599,56 @@ namespace
         else
             mapShow( true );
     }
+    /* ---- a school, an altar, a town's university; or creatures that would join before the battle ---- */
+    void lessonShow( const int where, const bool joins )
+    {
+        const uint64_t t = time_us_64();
+        plain();
+        if ( !inTown ) {
+            view.rest();
+            panel.close(); /* there is no memory for both */
+        }
+        if ( !h3::paletteBegin() || !( joins ? lesson.open( pack, world, sway, h3screen, canvas ) : lesson.open( pack, world, where, h3screen, canvas ) ) ) {
+            const char * const why = h4::lastError;
+            printf( "h4: %s\n", why );
+            h3::paletteEnd( true );
+            if ( inTown )
+                return townPaint();
+            world.answer( 0 );
+            if ( world.against() == h4::World::PEACE )
+                mapShow( true );
+            return tell( "%s", why );
+        }
+        const uint32_t loaded = since( t );
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        lesson.all();
+        h4::Notice::count( pack, canvas );
+        h3::paletteEnd( true );
+        const uint64_t t2 = time_us_64();
+        lesson.all();
+        screenPalette( h3::palette );
+        printf( "h4: %s: loaded in %lu ms, all in %lu ms, a picture %lu ms, palette %.1f dB, PSRAM free %u KB\n", joins ? "some would join" : "a school", loaded, since( t ), since( t2 ), h3::palettePsnr(),
+                static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    void lessonDid( const h4::Lesson::Did what )
+    {
+        if ( what == h4::Lesson::STAYS )
+            return;
+        lesson.close();
+        plain();
+        if ( inTown )
+            return townPaint();
+        if ( what == h4::Lesson::CHARMS || what == h4::Lesson::BRIBES )
+            world.sway( sway, what == h4::Lesson::BRIBES );
+        if ( world.against() != h4::World::PEACE )
+            return; /* now the battle */
+        world.answer( 0 );
+        mapShow( true );
+        if ( world.chosen >= 0 )
+            tellArmy();
+    }
+
     /* what came with it is told on the map, one after another; false: nothing */
     bool tidingShow()
     {
@@ -589,7 +656,7 @@ namespace
             return false;
         question.x = static_cast<int16_t>( mapX( SCREEN_W / 2 ) );
         question.y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
-        if ( !notice.open( pack, font, question, mapX( 0 ), mapY( 0 ) ) ) {
+        if ( !noticeOpen( question ) ) {
             tell( "%s", h4::lastError );
             return true;
         }
@@ -667,6 +734,8 @@ namespace
         say( "%s: %dx%d, levels %d, %lu ms", map.name, map.size, map.size, map.levels, since( t ) );
         t = time_us_64();
         pack.made = 0;
+        if ( !pack.room( 64u << 20 ) )
+            say( "the file of the pictures was full: it is made anew" );
         if ( !h3::paletteBegin() || !world.open( map, store, map.seed ) || ( saved && !h4::gameLoad( saved, map, world ) ) || !h4::TownScreen::grounds( pack, world, map ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) {
             say( "%s", h4::lastError );
             return false;
@@ -802,6 +871,8 @@ namespace
         panel.close(); /* there is no memory for both */
         arena = room ? new ( room ) h4::Arena : nullptr;
         own.made = 0;
+        if ( !own.room( 32u << 20 ) )
+            printf( "h4: the figures' file was full: it is made anew\n" );
         ok = ok && h3::paletteBegin() && arena->open( own, pack, view, map, world, foe[0], foe[1], at, sea, static_cast<uint32_t>( time_us_64() ) | 1, h3screen, canvas );
         if ( !ok ) {
             say( "%s", h4::lastError );
@@ -956,6 +1027,8 @@ namespace
 
     void townDid( const h4::TownScreen::Click what )
     {
+        if ( town.learns() )
+            return lessonShow( town.town(), false );
         if ( town.reads() ) {
             const uint64_t t = time_us_64();
             if ( !guild.open( pack, world, town.town(), h3screen, canvas ) ) {
@@ -1140,6 +1213,8 @@ namespace
                 choiceDid();
             return;
         }
+        if ( lesson.is() )
+            return lessonDid( lesson.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k >= KEY_1 && k < KEY_1 + 4 ? static_cast<uint8_t>( '1' + k - KEY_1 ) : k == KEY_B ? 'b' : letter ) );
         if ( book.is() )
             return bookDid( book.key( letter ) );
         if ( guild.is() ) {
@@ -1238,11 +1313,11 @@ int main()
             say( "%s: %s", DATA, h4::lastError );
         char figures_[40];
         snprintf( figures_, sizeof figures_, "%s/heroes4b.bin", OWN );
-        if ( data && ( !pack.open( file, store ) || !own.open( figures_, store ) ) )
+        if ( data && ( !pack.open( file, store ) || !own.open( figures_, store, h3::SWAP_BYTES ) ) )
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -1269,6 +1344,8 @@ int main()
         if ( receive() && ready ) {
             if ( choice.is() )
                 choice.all();
+            else if ( lesson.is() )
+                lesson.all();
             else if ( book.is() )
                 book.all();
             else if ( guild.is() )
@@ -1303,6 +1380,14 @@ int main()
                 choice.ask( px, py );
             else if ( input.click && choice.click( px, py ) )
                 choiceDid();
+            last = time_us_64();
+        }
+        else if ( lesson.is() ) {
+            lesson.point( px, py );
+            if ( input.ask )
+                lesson.ask( px, py );
+            else if ( input.click )
+                lessonDid( lesson.click( px, py ) );
             last = time_us_64();
         }
         else if ( book.is() ) {
@@ -1391,6 +1476,11 @@ int main()
                 if ( e == h4::World::MET && world.met >= 0 ) {
                     if ( !world.challenge() )
                         tellArmy(); /* one's own: they do not meet yet */
+                    else if ( world.sways( sway ) ) {
+                        lessonShow( -1, true );
+                        last = time_us_64();
+                        continue;
+                    }
                 }
                 else if ( e == h4::World::ENTERED ) {
                     world.visit();
@@ -1399,6 +1489,10 @@ int main()
                     hear();
                     if ( !notice.is() )
                         taken = -1;
+                    if ( lesson.is() ) { /* the map is not drawn over it */
+                        last = time_us_64();
+                        continue;
+                    }
                 }
                 else
                     tellArmy();

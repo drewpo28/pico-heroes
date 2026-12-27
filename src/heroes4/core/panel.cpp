@@ -463,7 +463,7 @@ namespace h4
         const char *ring, *lit;
         int8_t column, row; /* half rows */
     } PLACE[STACKS] = { { "top_left", "top_left_highlight", 0, 0 },       { "bottom_left", "bottom_left_highlight", 0, 2 }, { "top", "top_highlight", 1, 0 },     { "bottom", "bottom_highlight", 1, 2 },
-                        { "top", "top_highlight", 2, 0 }, { "bottom_right", "bottom_right_highlight", 2, 2 },   { "top_right", "top_right_highlight", 3, 0 } };
+                        { "top", "top_highlight", 2, 0 }, { "bottom_right", "bottom_right_highlight", 2, 2 },   { "right", "right_highlight", 3, 0 } };
     static Box slotAt( const int i ) /* of its ring's 70 x 73, in 800 x 600 */
     {
         const int x = SLOTS_AT.x0 + PLACE[i].column * 58, y = SLOTS_AT.y0 + PLACE[i].row * 31;
@@ -488,8 +488,15 @@ namespace h4
             }
             const char * const ring = s.what != NONE && _over == Point{ SLOT, i } ? PLACE[i].lit : PLACE[i].ring;
             put( picture( SLOTS_, hashed( ring ) ), hashed( ring ), x, y );
+        }
+        /* the numbers lie over all the rings: those of the upper row reach into the lower one */
+        for ( int i = 0; i < STACKS; ++i ) {
+            const Stack s = a ? a->stack[i] : Stack{ NONE, 0 };
             if ( s.what == NONE )
                 continue;
+            const bool hero = s.what & HERO;
+            const Box b = slotAt( i );
+            const int x = to( b.x0 ), y = to( b.y0 );
             char n[8];
             snprintf( n, sizeof n, "%d", hero ? _world->deeds( s.what & ~HERO ).level : s.many );
             put( &fixed( "inset" ), 1, x, y );

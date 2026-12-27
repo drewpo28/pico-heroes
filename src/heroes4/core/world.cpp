@@ -316,7 +316,7 @@ namespace h4
             for ( Head * h : colour )
                 bigFree( h );
         for ( void * p : { static_cast<void *>( _army ), static_cast<void *>( _creature ), static_cast<void *>( _figure ), static_cast<void *>( _way ), static_cast<void *>( _ring ), static_cast<void *>( say ),
-                           static_cast<void *>( _state ), static_cast<void *>( _deeds ), static_cast<void *>( _march ), static_cast<void *>( _relic ), static_cast<void *>( _visit ), static_cast<void *>( _gift ), static_cast<void *>( _word ), static_cast<void *>( _town ), static_cast<void *>( _cost ), static_cast<void *>( _hired ), static_cast<void *>( _been ), static_cast<void *>( _mind ) } )
+                           static_cast<void *>( _state ), static_cast<void *>( _deeds ), static_cast<void *>( _march ), static_cast<void *>( _relic ), static_cast<void *>( _visit ), static_cast<void *>( _gift ), static_cast<void *>( _diploma ), static_cast<void *>( _word ), static_cast<void *>( _town ), static_cast<void *>( _cost ), static_cast<void *>( _hired ), static_cast<void *>( _been ), static_cast<void *>( _mind ) } )
             bigFree( p );
         dismiss();
         _been = nullptr;
@@ -338,6 +338,8 @@ namespace h4
         _march = nullptr;
         _relic = nullptr;
         _visit = _gift = nullptr;
+        _diploma = nullptr;
+        _diplomas = 0;
         _word = nullptr;
         _visits = _gifts = 0;
         if ( _spell )
@@ -733,13 +735,28 @@ namespace h4
             _ways.easy |= _march[chosen].left[4 + i] ? 1u << EASIER[i] : 0;
         _ways.less = static_cast<uint32_t>( eases( a.stack ) );
         _steps = _ways.find( a.at, a.boat != 255, left, most, to, _way, WAY );
+        _asked = to;
+        if ( const Thing * const t = _steps ? nullptr : thingAt( to ) )
+            if ( const Head * const h = _view->headOf( *t ) ) { /* that side of it cannot be come to: another one? */
+                Spot best;
+                uint32_t least = Ways::NEVER;
+                for ( int i = 0; i < h->rows * h->columns; ++i ) {
+                    const Spot s{ static_cast<int16_t>( t->row + i / h->columns ), static_cast<int16_t>( t->column + i % h->columns ), t->level, false };
+                    if ( s.is( to ) || !Ways::enters( *t, *h, s ) || !_ways.find( a.at, a.boat != 255, left, most, s, _way, WAY ) )
+                        continue;
+                    if ( const uint32_t c = _ways.costTo( s ); c < least )
+                        least = c, best = s;
+                }
+                if ( least != Ways::NEVER )
+                    _steps = _ways.find( a.at, a.boat != 255, left, most, best, _way, WAY );
+            }
         arrows();
         return _steps > 0;
     }
     bool World::planned( const Spot & to ) const
     {
         const Step * const s = _steps ? &_way[_steps - 1] : nullptr;
-        return s && chosen >= 0 && Spot{ s->row, s->column, _army[chosen].at.level, s->up != 0 }.is( to );
+        return s && chosen >= 0 && ( _asked.is( to ) || Spot{ s->row, s->column, _army[chosen].at.level, s->up != 0 }.is( to ) );
     }
 
     /* The way for today is shared among the setting off, some rounds of steps and the stopping; each is so many frames long */
@@ -928,23 +945,40 @@ namespace h4
             return _fog.at( to.row, to.column, level ) != Fog::DARK;
         }
         const bool on = cellAt( x, y, level, to );
+        const auto lit = [&] { return on && _fog.at( to.row, to.column, level ) != Fog::DARK; };
         const Head * const h = t ? _view->headOf( *t ) : nullptr;
-        if ( !h || h->lies || ( on && _ways.enters( to ) ) )
-            return on && _fog.at( to.row, to.column, level ) != Fog::DARK;
+        if ( on && ( _ways.enters( to ) || ( h && h->lies ) || ( !h && !_ways.blocked( to ) ) ) )
+            return lit();
         /* the entry that is the nearest to the army */
-        int least = -1;
-        for ( int i = 0; i < h->rows; ++i )
-            for ( int j = 0; j < h->columns; ++j ) {
-                const Spot s{ static_cast<int16_t>( t->row + i ), static_cast<int16_t>( t->column + j ), t->level, false };
-                if ( !_ways.enters( s ) || _fog.at( s.row, s.column, s.level ) == Fog::DARK )
-                    continue;
-                const int far = chosen < 0 ? 0 : std::max( std::abs( s.row - _army[chosen].at.row ), std::abs( s.column - _army[chosen].at.column ) );
-                if ( least < 0 || far < least ) {
-                    least = far;
-                    to = s;
+        const auto entry = [&]( const Thing & a, const Head & b ) {
+            int least = -1;
+            Spot best;
+            for ( int i = 0; i < b.rows; ++i )
+                for ( int j = 0; j < b.columns; ++j ) {
+                    const Spot s{ static_cast<int16_t>( a.row + i ), static_cast<int16_t>( a.column + j ), a.level, false };
+                    if ( !_ways.enters( s ) || _fog.at( s.row, s.column, s.level ) == Fog::DARK )
+                        continue;
+                    const int far = chosen < 0 ? 0 : std::max( std::abs( s.row - _army[chosen].at.row ), std::abs( s.column - _army[chosen].at.column ) );
+                    if ( least < 0 || far < least ) {
+                        least = far;
+                        best = s;
+                    }
                 }
-            }
-        return least >= 0 || ( on && _fog.at( to.row, to.column, level ) != Fog::DARK );
+            if ( least >= 0 )
+                to = best;
+            return least >= 0;
+        };
+        if ( h && !h->lies && entry( *t, *h ) )
+            return true;
+        /* a gap in the picture of a place, or a tree before it: the ground there is still the place's */
+        const Spot at = to;
+        for ( uint32_t i = 0; on && _ways.blocked( at ) && i < _map->things; ++i ) {
+            const Thing & a = _map->thing[i];
+            const Head * const b = a.level == level ? _view->headOf( a ) : nullptr;
+            if ( b && b->foot & TRIGGERS && !b->lies && at.row >= a.row && at.row < a.row + b->rows && at.column >= a.column && at.column < a.column + b->columns && entry( a, *b ) )
+                return true;
+        }
+        return lit();
     }
 
     const Thing * World::thingAt( const Spot & s ) const

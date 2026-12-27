@@ -13,7 +13,7 @@ namespace h4
 {
     namespace
     {
-        constexpr uint32_t SIGN = 0x56533448, VERSION = 2; /* H4SV */
+        constexpr uint32_t SIGN = 0x56533448, VERSION = 3; /* H4SV */
         const char * const OTHER_VERSION = "This game was saved by another version.";
         uint32_t summed( uint32_t s, const uint8_t * p, uint32_t n )
         {
@@ -89,7 +89,7 @@ namespace h4
     /* the world, and what it has changed of the map */
     bool World::pass( Ark & a )
     {
-        static_assert( sizeof( Thing ) == 12 && sizeof( Place ) == 20 && sizeof( Band ) == 40 && sizeof( Hero ) == 96 && sizeof( Army ) == 44 && sizeof( Town ) == 152 && sizeof( Deeds ) == 48 && sizeof( State ) == 10 && sizeof( March ) == 16, "a saved game would be another: VERSION" );
+        static_assert( sizeof( Thing ) == 12 && sizeof( Place ) == 20 && sizeof( Band ) == 40 && sizeof( Hero ) == 96 && sizeof( Army ) == 44 && sizeof( Town ) == 160 && sizeof( Deeds ) == 48 && sizeof( State ) == 10 && sizeof( Diploma ) == 8 && sizeof( March ) == 16, "a saved game would be another: VERSION" );
         Map & m = *_map;
         uint32_t same[4] = { m.seed, m.things, m.places, m.cells() * m.levels };
         a.one( same );
@@ -140,7 +140,7 @@ namespace h4
                 _army[i] = b;
         }
         _armies = static_cast<int>( armies );
-        if ( !a.all( tag( "RELC" ), _relic, _relics ) || !a.grown( tag( "VIST" ), _visit, _visits, 1u << 20 ) || !a.grown( tag( "GIFT" ), _gift, _gifts, 1u << 20 ) )
+        if ( !a.all( tag( "RELC" ), _relic, _relics ) || !a.grown( tag( "VIST" ), _visit, _visits, 1u << 20 ) || !a.grown( tag( "GIFT" ), _gift, _gifts, 1u << 20 ) || !a.grown( tag( "DIPL" ), _diploma, _diplomas, 1u << 20 ) )
             return false;
         uint32_t been = _been ? m.places + 1 : 0; /* what the computer's players remember */
         if ( !a.list( tag( "BEEN" ), 1, been ) || ( been && been != m.places + 1 ) )

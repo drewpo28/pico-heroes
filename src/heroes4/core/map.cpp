@@ -160,6 +160,15 @@ namespace h4
                     memcpy( to, p, ( 36 + 7 ) / 8 );
             }
 
+            void course()
+            {
+                Course c = { number, {}, {} };
+                skills( c.may );
+                skills( c.must );
+                if ( b.ok && !more( map.course, map.courses, c ) )
+                    no( "no memory for a school" );
+            }
+
             void tree( const Grammar * const words, const int count, const uint32_t version, const int deep )
             {
                 const Word w = word( b );
@@ -436,7 +445,7 @@ namespace h4
                     no( "no memory for a town" );
                 events( 4, false );
                 if ( v >= 7 && flag() )
-                    skills(), skills();
+                    course();
                 if ( v >= 8 )
                     b.u8();
             }
@@ -548,13 +557,17 @@ namespace h4
                         link();
                     return;
                 case RANDOM_TEACHER:
-                    b.u16();
+                {
+                    const uint32_t is = b.u16();
+                    Course c = { number, { static_cast<uint8_t>( is ), static_cast<uint8_t>( is >> 8 & 1 ) }, {} };
+                    if ( b.ok && !more( map.course, map.courses, c ) )
+                        no( "no memory for an altar" );
                     return link();
+                }
                 case RANDOM_TEMPLE:
                     return link();
                 case SCHOOL:
-                    skills();
-                    return skills();
+                    return course();
                 default:
                     break;
                 }
@@ -962,9 +975,17 @@ namespace h4
         return p < place + places && p->thing == i ? p : nullptr;
     }
 
+    const Course * Map::courseOf( const uint32_t of ) const
+    {
+        for ( uint32_t i = 0; i < courses; ++i )
+            if ( course[i].thing == of )
+                return course + i;
+        return nullptr;
+    }
+
     void Map::close()
     {
-        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
+        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( course ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
                            static_cast<void *>( _height ) } )
             bigFree( p );
         *this = {};

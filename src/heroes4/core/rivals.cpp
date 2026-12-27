@@ -343,8 +343,14 @@ namespace h4
                 return WALKS;
             _phase = ARMIES;
             _at = -1; /* not the place that was visited last */
-            if ( e == MET && challenge() )
+            if ( e == MET && challenge() ) {
+                if ( Sway s; sways( s ) ) { /* who is worth more, if there is the gold */
+                    const bool buys = s.any( 1 ) && funds[me][GOLD] >= 2 * s.cost && strength( s.who[1] ) > strength( s.who[0] ) + s.cost / 4;
+                    if ( buys || s.any( 0 ) )
+                        sway( s, buys );
+                }
                 talks();
+            }
             else if ( e == ENTERED ) {
                 const Thing * const t = thingAt( entered );
                 if ( const int town = t && t->owner == me ? townOf( *t ) : -1; town >= 0 )
@@ -558,6 +564,11 @@ namespace h4
             return news( 1000 );
         case IS_TREE:
             return been || funds[me][s.kind] < ( s.kind == GOLD ? 3000 : 15 ) ? 0 : news( 2500 );
+        case IS_SCHOOL:
+        case IS_ALTAR:
+            if ( Class c; classOf( static_cast<int>( i ), -1, c ) && c.pupils )
+                return is == IS_SCHOOL && !been ? ( funds[me][GOLD] >= c.price ? 800 * heroes : 0 ) : studies( c, false ) * 2500;
+            return 0;
         case IS_SHRINE:
             return heroes && !( s.kind >> me & 1 ) ? 500 : 0;
         case IS_TENT:

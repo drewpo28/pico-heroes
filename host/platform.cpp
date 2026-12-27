@@ -8,6 +8,7 @@
 #include <string>
 
 #include <dirent.h>
+#include <unistd.h>
 #include <strings.h>
 
 #include "platform.h"
@@ -65,12 +66,16 @@ namespace h3
         FILE * f;
     };
 
-    File * fileOpen( const char * name, const bool create )
+    File * fileOpen( const char * name, const uint32_t size )
     {
-        FILE * f = fopen( name, create ? "r+b" : "rb" );
-        if ( !f && create )
+        FILE * f = fopen( name, size ? "r+b" : "rb" );
+        if ( !f && size )
             f = fopen( name, "w+b" );
-        if ( !f && !create ) { /* the card's file system does not tell cases apart */
+        if ( f && size && ( fseek( f, 0, SEEK_END ) || ( ftell( f ) < static_cast<long>( size ) && ftruncate( fileno( f ), size ) ) ) ) {
+            fclose( f );
+            f = nullptr;
+        }
+        if ( !f && !size ) { /* the card's file system does not tell cases apart */
             const std::string s = name;
             const size_t cut = s.rfind( '/' );
             if ( DIR * d = opendir( s.substr( 0, cut ).c_str() ) ) {
@@ -102,7 +107,7 @@ namespace h3
     }
     bool fileWrite( File * f, const uint32_t at, const void * from, const uint32_t n )
     {
-        return !fseek( f->f, at, SEEK_SET ) && fwrite( from, 1, n, f->f ) == n;
+        return at + n <= fileSize( f ) && !fseek( f->f, at, SEEK_SET ) && fwrite( from, 1, n, f->f ) == n; /* as on the board */
     }
 
     bool fileSync( File * f )

@@ -109,7 +109,9 @@ namespace h4
             const uint32_t need = ( bytes + 3 ) & ~3u;
             if ( ok && n + need > room ) {
                 room = std::max( n + need, room + room / 2 );
-                uint8_t * const q = static_cast<uint8_t *>( bigAlloc( room ) );
+                uint8_t * q = static_cast<uint8_t *>( bigAlloc( room ) );
+                if ( !q ) /* then without any to spare */
+                    q = static_cast<uint8_t *>( bigAlloc( room = n + need ) );
                 if ( q && n )
                     memcpy( q, p, n );
                 bigFree( p );
@@ -247,7 +249,7 @@ namespace h4
         }
     };
 
-    bool Pack::open( const char * const file, const Store & s )
+    bool Pack::open( const char * const file, const Store & s, const uint32_t size )
     {
         close();
         _store = &s;
@@ -256,7 +258,7 @@ namespace h4
             const Store::Entry & e = s.entry( i );
             _stamp = ( _stamp ^ e.at ^ e.packed ^ e.hash ) * 16777619u;
         }
-        _file = h3::fileOpen( file, true );
+        _file = h3::fileOpen( file, size );
         _slot = static_cast<Slot *>( bigAlloc( SLOTS * sizeof( Slot ) ) );
         if ( !_file || !_slot ) {
             lastError = _file ? "no memory for the pictures' table" : "the file for the pictures cannot be made: is there room on the card?";
@@ -272,7 +274,23 @@ namespace h4
         }
         _end = head[2];
         _count = head[3];
+        _size = fileSize( _file );
         return true;
+    }
+
+    /* Only while nobody holds a Ref to the file */
+    bool Pack::room( const uint32_t bytes )
+    {
+        if ( _end + bytes <= _size && _count < SLOTS / 4 * 3 )
+            return true;
+        const uint32_t none[4] = {}; /* what the card has of the table is over at once: the new pictures go over the old ones */
+        if ( !fileWrite( _file, 0, none, sizeof none ) || !fileSync( _file ) )
+            return true; /* then as it is, as long as it lasts */
+        memset( _slot, 0, SLOTS * sizeof( Slot ) );
+        _end = DATA;
+        _count = 0;
+        _unsaved = true;
+        return false;
     }
 
     void Pack::close()
@@ -313,8 +331,9 @@ namespace h4
     bool Pack::add( const uint32_t hash, const uint8_t * const p, const uint32_t n, const uint32_t headAt, const uint32_t headBytes )
     {
         _unsaved = true; /* behind what the table knows: if it ends here, only the new ones are lost */
-        if ( _count >= SLOTS - 64 || !fileWrite( _file, _end, p, n ) ) {
-            lastError = "no room for a picture on the card";
+        const bool full = _count >= SLOTS - 64 || _end + n > _size;
+        if ( full || !fileWrite( _file, _end, p, n ) ) {
+            lastError = full ? "the file of the pictures is full: begin the map anew" : "the card does not take a picture";
             return false;
         }
         *slot( hash ) = { hash, _end + headAt, headBytes };

@@ -22,7 +22,8 @@ namespace h3
 {
     /* ---- what the platform gives (src/heroes3/board/platform.cpp, host/platform.cpp) ---- */
     struct File;
-    File * fileOpen( const char * name, bool create );
+    File * fileOpen( const char * name, uint32_t size ); /* 0: to read; else made, or grown, to that size at once (fileSize() tells what it got) */
+    constexpr uint32_t SWAP_BYTES = 96u << 20; /* all of the archive packed is 86 MB */
     void fileClose( File * );
     uint32_t fileSize( File * );
     bool fileRead( File *, uint32_t at, void * to, uint32_t n );

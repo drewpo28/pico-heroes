@@ -181,7 +181,8 @@ namespace h4
         IS_NOTHING, IS_PILE, IS_ANY_PILE, IS_CAMPFIRE, IS_TREASURE, IS_CORPSE, IS_SURVIVOR, IS_FLOTSAM, IS_ARTIFACT, IS_ANY_ARTIFACT, IS_ANY_POTION, IS_WAGON, IS_GEM, IS_BOTTLE, IS_SIGN,
         IS_MINE, IS_DWELLING, IS_ANY_DWELLING, IS_WINDMILL, IS_WEEKLY, IS_ANY_WEEKLY,
         IS_BOOSTER, IS_LODGE, IS_FOUNTAIN, IS_LUCKY, IS_MANA, IS_ARENA, IS_TRAINING, IS_STONE, IS_SPRING, IS_TREE, IS_TEMPLE, IS_ANY_TEMPLE,
-        IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_TOWER, IS_MAPS, IS_WINDOW, IS_EYE, IS_OLD_MINE, IS_GARRISON, IS_SHRINE, IS_ANY_SHRINE, IS_OTHER
+        IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_TOWER, IS_MAPS, IS_WINDOW, IS_EYE, IS_OLD_MINE, IS_GARRISON, IS_SHRINE, IS_ANY_SHRINE,
+        IS_SCHOOL, IS_ALTAR, IS_ANY_ALTAR, IS_OTHER
     };
     struct Kinds /* places.cpp */
     {
@@ -215,6 +216,12 @@ namespace h4
         uint8_t linked; /* an alignment, TOWNS: any */
         bool guarded;
         uint16_t band; /* by whom: of Map::band, NONE: the map does not say */
+    };
+
+    struct Course /* what a school of the map, a town's or an altar left open may teach, and what rather: a bit for each skill; of an altar: for each family */
+    {
+        uint32_t thing;
+        uint8_t may[5], must[5];
     };
 
     struct Row
@@ -272,6 +279,9 @@ namespace h4
         Place * place = nullptr;
         char * text = nullptr;
         const Place * placeOf( const Thing & t ) const; /* nullptr: it only stands there */
+        uint32_t courses = 0;
+        Course * course = nullptr;
+        const Course * courseOf( uint32_t thing ) const; /* nullptr: the map does not say */
         int modelOf( uint32_t hash ); /* a new one if need be; -1: there are too many */
 
         static constexpr uint32_t MODELS = 4096;
@@ -424,7 +434,9 @@ namespace h4
     class Pack
     {
     public:
-        bool open( const char * file, const Store & s );
+        static constexpr uint32_t SIZE = 256u << 20; /* all the maps, the towns and the windows are some 130 MB */
+        bool open( const char * file, const Store & s, uint32_t size = SIZE );
+        bool room( uint32_t bytes ); /* false: there was not so much left, and the file has begun anew: all is unpacked again */
         void close();
         ~Pack()
         {
@@ -465,7 +477,7 @@ namespace h4
         const Store * _store = nullptr;
         File * _file = nullptr;
         Slot * _slot = nullptr;
-        uint32_t _end = 0, _count = 0, _stamp = 0;
+        uint32_t _end = 0, _count = 0, _stamp = 0, _size = 0;
         bool _unsaved = false;
     };
 
@@ -588,6 +600,7 @@ namespace h4
         /* fewer grounds where the memory ends before */
         bool wake( uint32_t groundBytes, uint32_t ringBytes ); /* the memory of what is drawn: lent to another screen by rest() */
         void rest();
+        bool yield(); /* memory for a large window: one ground less, till the next wake(); false: there are few enough */
         static constexpr uint32_t SPARE = 8192;
         static uint8_t * spare(); /* so much fast memory, for somebody else while it is at rest */
         void calm() /* only the grounds stay, for land() */
@@ -892,8 +905,8 @@ namespace h4
     enum Material : uint8_t { GOLD, WOOD, ORE, CRYSTAL, SULFUR, MERCURY, GEMS, MATERIALS };
     struct Say /* what the game answers to a visit, and what it asks */
     {
-        enum Kind : uint8_t { NOTHING, NOTE, RISES, TELLS, ASKS, CHEST, CHOOSES }; /* a line in the corner; words that rise from the map; windows */
-        enum Set : uint8_t { MATERIAL, STAT, LUCK, ITEM, ARMOR, WEAPON, CREATURE, SPELL /* and the other four schools */, SETS = SPELL + 5 };
+        enum Kind : uint8_t { NOTHING, NOTE, RISES, TELLS, ASKS, CHEST, CHOOSES, LEARNS }; /* a line in the corner; words that rise from the map; windows; the last: World::lessons(), Lesson */
+        enum Set : uint8_t { MATERIAL, STAT, LUCK, ITEM, ARMOR, WEAPON, CREATURE, SPELL /* and the other four schools */, SKILL = SPELL + 5 /* and the other eight families */, SETS = SKILL + 9 };
         struct Icon
         {
             Set set;
@@ -913,7 +926,7 @@ namespace h4
     {
         uint16_t many;
         uint16_t what[3]; /* artifacts; a creature; the Place at the other end */
-        uint8_t kind;     /* a Material; of a shrine: a bit for each player who has been there, and many is its spell */
+        uint8_t kind;     /* a Material; of a shrine: a bit for each player who has been there, and many is its spell; of a school too: what[] and many are its skills */
         uint8_t left;     /* days */
     };
     struct Deeds /* of a hero */
@@ -962,6 +975,7 @@ namespace h4
         uint16_t summons; /* whom the portal calls */
         uint8_t spells[26]; /* that its guilds can teach, when they are built */
         uint8_t type, today, tavern, vortex; /* something was built today; days till the next hero, till the vortex is there again */
+        uint8_t course[4]; /* the skills its seminary or university teaches */
         uint8_t spent; /* how much of their day, in hundredths, those have behind them who came in today */
         char name[28];
     };
@@ -979,10 +993,44 @@ namespace h4
     void replaced( char * s, uint32_t room, const char * what, const char * by ); /* every such %word of a text */
     struct Tiding /* what the person is told of a hero's skill */
     {
-        enum Kind : uint8_t { STUDIES, RETURNS, RISES } kind; /* spells that came with it; the fallen, who live again; the dead of the enemy */
+        enum Kind : uint8_t { STUDIES, RETURNS, RISES, CHARMED, BRIBED } kind; /* spells that came with it; the fallen, who live again; the dead of the enemy; who left the person's army */
         uint8_t skill;
         uint16_t hero;
         Stack what[STACKS];
+    };
+
+    /* ---- where skills are taught (teach.cpp) ---- */
+    struct Class
+    {
+        enum Form : uint8_t { UNIVERSITY, SCHOOL, GUILD, HUT, ALTAR } form; /* a hero and one of four skills; one of two for some heroes; what they know better; one for nothing; and gone then */
+        int16_t place, town;       /* of Map::place, or -1 and of World::town() */
+        uint8_t skills, skill[4];
+        uint8_t pupils, inside;    /* so many, and of them in the town */
+        uint16_t pupil[2 * STACKS]; /* heroes who live */
+        int32_t price;             /* for each hero and skill */
+    };
+    struct Lesson_ /* one skill for one hero */
+    {
+        enum Fit : uint8_t { YES, KNOWS, LEARNT /* here */, FULL /* it knows five families */, UNREADY } fit;
+        uint8_t skill, to; /* what it is taught, perhaps something that is needed first */
+        uint8_t needs, well; /* UNREADY: that first */
+        bool other;          /* not what the course is called */
+    };
+    struct Diploma /* what a hero was taught at a university */
+    {
+        uint16_t place, hero; /* OF_TOWN | a town */
+        uint8_t course, skill, to, none;
+        static constexpr uint16_t OF_TOWN = 0x8000;
+    };
+    struct Sway /* who would leave the army that was met and join: by Charm, and by Diplomacy for gold (joins.cpp) */
+    {
+        Stack who[2][STACKS];
+        int16_t hero[2]; /* whose skill it is, -1 */
+        int32_t cost;
+        bool any( const int how ) const
+        {
+            return who[how][0].what != NONE;
+        }
     };
 
     class Table;
@@ -1016,6 +1064,14 @@ namespace h4
         int bestOf( const Stack ( &s )[STACKS], int skill, int * who = nullptr ) const; /* how well the best one there knows it, who lives */
         int governor( int town ) const; /* a hero, -1 */
         int playerOf( int hero ) const; /* NOBODY */
+        /* teach.cpp: what is taught at the place that is visited, or in a town */
+        bool lessons( int town, Class & c ) const;
+        Lesson_ lesson( const Class & c, int hero, int i ) const;
+        int teach( const Class & c, int hero, int i ); /* it is paid and learnt: the skill, -1: it was not possible */
+        void told( const Class & c, const char * key, char * to, uint32_t room ) const; /* the place's words */
+        /* joins.cpp: before the battle with an army */
+        bool sways( Sway & s ) const;   /* false: nobody would */
+        bool sway( const Sway & s, int how ); /* 0 Charm, 1 Diplomacy: they are with the chosen army now, and there may be nobody left to fight */
         struct Told /* what the texts say of a spell */
         {
             const char * name;
@@ -1124,7 +1180,7 @@ namespace h4
         int nextArmy( int after ) const; /* of mine, one that can still go first; -1 */
         /* the way there is shown; false: there is none. Then go(): as far as today allows */
         bool plan( const Spot & to );
-        bool planned( const Spot & to ) const;
+        bool planned( const Spot & to ) const; /* by the last plan(): there, or to another entry of what stands there */
         bool go( uint32_t ms );
         bool walking() const
         {
@@ -1235,6 +1291,15 @@ namespace h4
         bool spells( const Store & s );
         bool weights( const Store & s );
         void taught( int hero );
+        bool classOf( int place, int town, Class & c ) const;
+        void draws( const Course * from, uint64_t only, uint64_t usual, int n, uint8_t ( &to )[4] );
+        void campus( Town & t, const Course * from );
+        void campus( Place & p, State & s );
+        void enrols( bool hasHero );
+        static int courseAt( const State & s, int i );
+        int studies( const Class & c, bool now );
+        bool been( int place, int hero, bool now );
+        void remove( Army & a, const Stack ( &s )[STACKS] );
         int weightOf( int hero, int skill ) const;
         int likes( int hero, const uint8_t ( &from )[3], int n );
         void tide( const Tiding & t );
@@ -1383,6 +1448,7 @@ namespace h4
         uint32_t _chance = 1;
         /* the walk: so many steps of _way today, how long they are, and what is played on the way */
         bool _walks = false, _enters = false;
+        Spot _asked = {}; /* of the last plan() */
         int _today = 0, _done = 0, _length = 0, _spent = 0, _frames[3] = {}, _rounds = 0;
         uint32_t _since = 0;
         Spot _from = {};
@@ -1395,7 +1461,8 @@ namespace h4
         March * _march = nullptr;
         Relic * _relic = nullptr;
         Pair *_visit = nullptr, *_gift = nullptr; /* a place, a hero; an army, a relic */
-        uint32_t _visits = 0, _gifts = 0;
+        Diploma * _diploma = nullptr;
+        uint32_t _visits = 0, _gifts = 0, _diplomas = 0;
         int _relics = 0, _at = -1; /* the Place that is visited */
         uint8_t _keys[PLAYERS] = {};
         Against _against = PEACE;
@@ -1676,6 +1743,12 @@ namespace h4
         }
         const Deal & deal() const;
         const Notice & notice() const;
+        bool learns() /* once: its school was clicked */
+        {
+            const bool is = _learns;
+            _learns = false;
+            return is;
+        }
         bool reads() /* once: the guild was clicked, its book is to open */
         {
             const bool is = _reads;
@@ -1745,7 +1818,7 @@ namespace h4
         Panel * _panel = nullptr;
         Extra * _x = nullptr;
         int _type = 0, _town = 0, _pick = -1, _other = -1, _button = 0, _firstTown = 0, _asked = 0;
-        bool _half = false, _reads = false;
+        bool _half = false, _reads = false, _learns = false;
         Group _group[36] = {};
         House _house[32] = {};
         int _groups = 0, _houses = 0, _under = -1, _turn = 0, _frame = 0;

@@ -66,10 +66,11 @@ namespace h4
                            { "vein", IS_OTHER },
                            { "creature_bank", IS_OTHER },
                            { "coliseum", IS_OTHER },
-                           { "school", IS_OTHER },
+                           { "school", IS_SCHOOL },
                            { "shrine", IS_SHRINE },
                            { "random_shrine", IS_ANY_SHRINE },
-                           { "teacher", IS_OTHER },
+                           { "teacher", IS_ALTAR },
+                           { "random_teacher", IS_ANY_ALTAR },
                            { "tower", IS_TOWER },
                            { "sphinx", IS_OTHER },
                            { "sanctuary", IS_OTHER },
@@ -125,6 +126,7 @@ namespace h4
         const char * const OLD_MINES = "abandoned_gold_mine|abandoned_sawmill|abandoned_ore_pit|abandoned_crystal_mine|abandoned_sulfur_mine|abandoned_alchemists_lab|abandoned_gem_mine";
         const char * const PILE_FILE[MATERIALS] = { "Gold", "Wood", "Ore", "Crystal", "Sulfur", "Mercury", "Gem" };
         const char * const WEEKLY_FILE[MATERIALS] = { "Water Wheel", "woodcutters_cottage", "Miner's Guilds", "Crystal Pool", "Imp Pit", "Apprentice's Lab", "Leprechaun" };
+        const char * const ALTARS = "tactician|trainer|scout|noble|priest|scholar|lich|sorcerer|druid";
         const char * const TEMPLES = "life|order|death|chaos|nature";
         const char * const SCHOOLS[5] = { "life", "order", "death", "chaos", "nature" };
         const char * const TEMPLE_FILE[5] = { "Light", "Order", "Darkness", "Chaos", "Nature" };
@@ -552,6 +554,24 @@ namespace h4
                 is.many = k < 0 ? NONE : static_cast<uint16_t>( k );
                 break;
             }
+            case IS_ANY_ALTAR: {
+                static const char * const FILE[9] = { "Tactician", "Combat", "Scout", "Noble", "Priest", "Scholar", "Lich", "Sorcerer", "Druid" };
+                const Course * const c = m.courseOf( p.thing );
+                const int all = 511, own = p.linked < 5 ? 1 << ( 4 + p.linked ) : p.linked == 5 ? 15 : all, may = c ? c->may[0] | c->may[1] << 8 : all;
+                const int of = own & may ? own & may : may ? may : own;
+                int k = 0;
+                for ( int n = static_cast<int>( chance( static_cast<uint32_t>( __builtin_popcount( static_cast<unsigned>( of ) ) ) ) ) + 1; n; ++k )
+                    n -= of >> k & 1;
+                --k;
+                becomes( "teacher", nth( ALTARS, k ) );
+                snprintf( file, sizeof file, "Scholars.%s", FILE[k] );
+                picture( t, file );
+                [[fallthrough]];
+            }
+            case IS_ALTAR:
+            case IS_SCHOOL:
+                campus( p, is );
+                break;
             case IS_TREE:
                 is.kind = chance( 2 ) ? GEMS : GOLD;
                 break;
@@ -704,6 +724,20 @@ namespace h4
             phrase( name, s, sizeof s );
             change( to, room, "%skill_name", s );
         }
+        if ( KIND[p.kind].is == IS_SCHOOL ) {
+            char list[160];
+            uint32_t at = 0;
+            list[0] = 0;
+            for ( int i = 0, k; i < 4 && ( k = courseAt( _state[&p - _map->place], i ) ) >= 0 && at < sizeof list; ++i ) {
+                char name[48];
+                nameOfSkill( k, name, sizeof name );
+                if ( !i )
+                    change( to, room, "%skill_name", name );
+                const bool last = i == 3 || courseAt( _state[&p - _map->place], i + 1 ) < 0;
+                at += static_cast<uint32_t>( snprintf( list + at, sizeof list - at, "%s%s%s%s", !i ? "" : last ? " " : ", ", i && last ? _word[AND] : "", i && last ? " " : "", name ) );
+            }
+            change( to, room, "%skill_list", list );
+        }
         spellless( to, room );
         return some;
     }
@@ -722,7 +756,7 @@ namespace h4
             nameOf( _state[p - _map->place].what[0], false, to, room );
         else
             /* what it teaches is told where there is room for it: not in a window's title */
-            words( *p, KIND[p->kind].is == IS_SHRINE && room >= 96 && _state[p - _map->place].kind >> me & 1 ? "name_visited" : "name", to, room );
+            words( *p, ( KIND[p->kind].is == IS_SHRINE || ( KIND[p->kind].is == IS_SCHOOL && _state[p - _map->place].many == NONE && _state[p - _map->place].what[0] != NONE && _state[p - _map->place].what[1] == NONE ) ) && room >= 96 && _state[p - _map->place].kind >> me & 1 ? "name_visited" : "name", to, room );
         for ( char * c = to; ( c = strchr( c, '\n' ) ); )
             *c = ' ';
         if ( mine ) {
@@ -1380,6 +1414,11 @@ namespace h4
                 icon( static_cast<Say::Set>( Say::SPELL + k.school ), k.icon, k.name );
             break;
         }
+        case IS_SCHOOL:
+        case IS_ALTAR:
+            s.kind = static_cast<uint8_t>( s.kind | 1 << me );
+            enrols( std::any_of( a.stack, a.stack + STACKS, []( const Stack & k ) { return k.what != NONE && k.what & HERO; } ) );
+            break;
         case IS_STONE:
             once( [this]( const int hero ) { learn( hero, 1000 ); } );
             break;
@@ -1499,6 +1538,15 @@ namespace h4
                 snprintf( say->text, sizeof say->text, "+%d %s", s.many, _word[GOLD] );
             }
             take( t );
+            break;
+        case IS_SCHOOL:
+        case IS_ALTAR:
+            if ( Class c; choice > 0 && classOf( _at, -1, c ) ) {
+                if ( was == Say::LEARNS )
+                    studies( c, true ); /* they choose for themselves */
+                else if ( KIND[p.kind].is == IS_ALTAR )
+                    take( t ); /* it is destroyed */
+            }
             break;
         case IS_GEM:
             if ( of >= 0 )

@@ -28,6 +28,8 @@ namespace h4
         }
         /* k may be one better than it is: what else it needs is there */
         bool ripe( const uint8_t ( &has )[SKILLS], int k );
+        /* what it still lacks to know k so well: the first of them */
+        bool lacks( const uint8_t ( &has )[SKILLS], int k, int to, uint8_t & need, uint8_t & well );
         int families( const uint8_t ( &has )[SKILLS] );
         uint16_t familiesOf( int trade ); /* a bit for each that makes the class what it is */
         int tradeOf( const uint8_t ( &has )[SKILLS], int now ); /* the class it is of by what it knows */

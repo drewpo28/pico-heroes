@@ -18,7 +18,9 @@ namespace h4
                           *const CHEST = "layers.dialog.treasure_chest";
         /* by Say::Set */
         const char * const ICON[] = { "layers.icons.materials.64", "layers.icons.stats.82", "layers.icons.morale.82", "layers.icons.artifacts.item", "layers.icons.artifacts.armor", "layers.icons.artifacts.weapon", "layers.icons.creatures.82",
-                                      "layers.icons.spells.life.52", "layers.icons.spells.order.52", "layers.icons.spells.death.52", "layers.icons.spells.chaos.52", "layers.icons.spells.nature.52" };
+                                      "layers.icons.spells.life.52", "layers.icons.spells.order.52", "layers.icons.spells.death.52", "layers.icons.spells.chaos.52", "layers.icons.spells.nature.52",
+                                      "layers.icons.skills.tactics.82", "layers.icons.skills.combat.82", "layers.icons.skills.scouting.82", "layers.icons.skills.nobility.82", "layers.icons.skills.life.82", "layers.icons.skills.order.82",
+                                      "layers.icons.skills.death.82", "layers.icons.skills.chaos.82", "layers.icons.skills.nature.82" };
         static_assert( sizeof ICON / sizeof *ICON == Say::SETS );
         /* a frame's parts: the corners come last, over the sides */
         enum { FILL, TOP, LEFT, RIGHT, BOTTOM, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT };
