@@ -52,7 +52,7 @@ namespace h1
         }
         _x = _y = 0;
         _first[0] = _first[1] = 0;
-        _shown = -1;
+        _shown = _shownTown = -1;
         _tick = 0;
         _pressed = NONE;
         _status = AUTO;
@@ -298,6 +298,14 @@ namespace h1
             if ( _shown >= 0 )
                 _first[0] = std::clamp( _first[0], line - LINES + 1, line );
         }
+        if ( _world->chosenTown != _shownTown ) {
+            _shownTown = _world->chosenTown;
+            int line = 0;
+            for ( int i = 0; i < _shownTown; ++i )
+                line += _world->ownerOf( _map->town[i] ) == _world->me;
+            if ( _shownTown >= 0 )
+                _first[1] = std::clamp( _first[1], line - LINES + 1, line );
+        }
         for ( int i = 0; i < 2; ++i )
             _first[i] = std::clamp( _first[i], 0, most( i ) );
         for ( int y = 0; y < SHELF_H; ++y )
@@ -307,6 +315,14 @@ namespace h1
             const Frame f = _scroll.frame( 4 );
             h1::draw( all, f, STRIP_X[i] + THUMB_X - f.x, SHELF_Y + ARROW + ( most( i ) ? _first[i] * THUMB_WAY / most( i ) : 0 ) - f.y );
         }
+        const auto ring = [this]( const int x, const int y ) {
+            for ( int k = 0; k < LINE + 24; ++k ) {
+                uint8_t * const corner = _screen + ( y - 4 ) * W + x - 4;
+                corner[k] = corner[( LINE - 1 ) * W + k] = CHOSEN;
+                if ( k < LINE )
+                    corner[k * W] = corner[k * W + LINE + 23] = CHOSEN;
+            }
+        };
         for ( int i = 0; i < LINES; ++i ) {
             const int y = LINES_Y + i * LINE;
             if ( const int n = heroOf( i ); n >= 0 ) {
@@ -316,17 +332,14 @@ namespace h1
                 h1::draw( all, _steps.frame( !_world->canGo( h ) ? 0 : steps > 30 ? 25 : steps > 26 ? 24 : std::min( steps, 23 ) ), HEROES_X + 1, y + 1 );
                 h1::draw( all, _faces.frame( h.id ), HEROES_X + 8, y + 1 );
                 if ( n == _world->chosen )
-                    for ( int k = 0; k < LINE + 24; ++k ) {
-                        uint8_t * const corner = _screen + ( y - 4 ) * W + HEROES_X - 4;
-                        corner[k] = corner[( LINE - 1 ) * W + k] = CHOSEN;
-                        if ( k < LINE )
-                            corner[k * W] = corner[k * W + LINE + 23] = CHOSEN;
-                    }
+                    ring( HEROES_X, y );
             }
             if ( const int n = townOf( i ); n >= 0 ) {
                 const Town & t = _map->town[n];
                 const Box b = { TOWNS_X, y, TOWNS_X + LINE_W, y + LINE_H };
                 h1::draw( { _screen + b.y0 * W + b.x0, W, b }, _places.frame( ( t.castle ? 16 : 12 ) + t.side ), b.x0 - 3, b.y0 - 3 );
+                if ( n == _world->chosenTown && _world->chosen < 0 )
+                    ring( TOWNS_X, y );
             }
         }
     }

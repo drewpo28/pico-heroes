@@ -276,7 +276,7 @@ namespace h1
         advised = false;
         _question = NO_QUESTION;
         _jumped = _told = _grown = _hires = _dies = _guarded = _fighting = false;
-        chosen = -1;
+        chosen = chosenTown = -1;
     }
 
     /* ---- days ---- */
@@ -320,10 +320,33 @@ namespace h1
     }
     void World::choose( const int hero )
     {
-        if ( _walking || hero == chosen )
+        if ( _walking )
+            return;
+        chosenTown = -1;
+        if ( hero == chosen )
             return;
         forget();
         chosen = hero;
+    }
+    void World::chooseTown( const int town )
+    {
+        if ( _walking )
+            return;
+        choose( -1 );
+        chosenTown = town;
+    }
+    /* the shut cells right above the gate; the towers behind and the lower walls are walked over */
+    int World::wallsOf( const int x, const int y ) const
+    {
+        if ( !Map::in( x, y ) )
+            return -1;
+        const Cell & c = _map->at( x, y );
+        if ( !( c.second & BLOCKED ) || c.group1 % 16 != TOWNS_ )
+            return -1;
+        for ( int i = 0; i < _map->towns; ++i )
+            if ( _map->town[i].y == y + 1 && x >= _map->town[i].x - 2 && x <= _map->town[i].x + 1 )
+                return i;
+        return -1;
     }
     int World::nextHero( const int after ) const
     {
@@ -547,6 +570,8 @@ namespace h1
                 town = i;
         if ( mine && ( chosen < 0 || who_ == chosen ) )
             return HELMET;
+        if ( const int walls = wallsOf( x, y ); walls >= 0 && _townOwner[walls] == me )
+            return CASTLE;
         if ( chosen < 0 )
             return town >= 0 && _townOwner[town] == me ? CASTLE : ARROW;
         const Hero & h = _hero[chosen];

@@ -402,6 +402,40 @@ namespace
                             s.tell();
                             was = w.lifted;
                         }
+                        if ( plans % 16 == 0 ) /* the walls of my towns, and a town that is chosen instead of him */
+                            for ( int i = 0; i < m.towns; ++i ) {
+                                const Town & town = m.town[i];
+                                const bool own = w.ownerOf( town ) == w.me;
+                                int walls = 0, shut = 0; /* one of them is open on a single map */
+                                for ( int x = town.x - 2; x <= town.x + 1; ++x )
+                                    shut += ( m.at( x, town.y - 1 ).second & BLOCKED ) != 0;
+                                for ( int y = town.y - 3; y <= town.y + 1; ++y )
+                                    for ( int x = town.x - 3; x <= town.x + 2; ++x )
+                                        if ( w.wallsOf( x, y ) == i ) {
+                                            ++walls;
+                                            if ( own && w.pointer( x, y ) != 3 )
+                                                bad( "the pointer over a town of mine", x, y );
+                                        }
+                                if ( walls != shut || shut < 3 || w.wallsOf( town.x, town.y ) >= 0 )
+                                    bad( "the walls of a town", town.x, town.y );
+                                if ( !own )
+                                    continue;
+                                const int he = w.chosen;
+                                w.chooseTown( i );
+                                update();
+                                s.tell();
+                                if ( w.chosen >= 0 || w.chosenTown != i || w.steps() || w.pointer( town.x, town.y - 1 ) != 3 )
+                                    bad( "a town that is chosen", w.chosen, w.chosenTown );
+                                if ( getenv( "RING" ) )
+                                    save( getenv( "RING" ), screen, Show::W, Show::H );
+                                w.choose( he );
+                                update();
+                                s.tell();
+                                for ( int k = 0; k < TOWNS; ++k ) /* the list as it was before */
+                                    s.scroll( 606, 177 );
+                                if ( w.chosenTown >= 0 )
+                                    bad( "two that are chosen", w.chosen, w.chosenTown );
+                            }
                         const double t = now();
                         const bool is = w.plan( gx, gy );
                         planned += now() - t;

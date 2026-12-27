@@ -1073,7 +1073,13 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   - the hero's army beside the map begins with its last slot; the numbers, the name, the date and the hourglass are in their places;
   - a town: the stuffs' places, EXIT below is dim inside a house, OKAY of a plan is dim (and not missing) when it cannot be built, the cost stands under the text and not at the window's foot;
   - a message's text two points higher, its shade, the size of the one with a crest.
+- The pointers, looked for in every second of the whole hour (about 1300 seconds of the map, three battles):
+  - the same already: the horse over ground (with 2, 3, 4+ for the days), the rearing horse over gates, mines and buildings, the sword over enemies, their ships and towns and over guarded cells, the anchor at a shore, the ship, the helmet over the
+    chosen hero, the arrow where nobody can go; in a battle the cross, the runner, the arrow, the "?", the helmet over a tent and the swords;
+  - not the same, and now as there: over the walls of one's own town (the shut row above the gate) the pointer is the castle, whoever is chosen. A click there chooses the town and not a hero: the red frame goes to it in the list, the status
+    shows the funds, MOVE is dim, the ground has the plain arrow. A second click enters it, and it stays chosen when one comes out. The same from the list of towns, where ours had kept the hero chosen;
+  - not seen in the recording: the pointer over another hero of one's own (the meeting) and the red ship.
 - Not compared: the menu, the hero's screen, the meeting of two heroes, the tavern's and the recruits' windows, the sounds, how fast things move.
 - Checks: all of `h1map`'s over the 30 maps: 0 wrong.
-- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the map, the panel with the dim buttons, the logo in the others' turn, a message, a town, its castle page and a plan. NOT hw-tested: the windows of a battle, the book, the other boards.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the map, the panel with the dim buttons, the logo in the others' turn, a message, a town, its castle page and a plan; the pointers over walls, gate, ground, hero, chest and water, and the two clicks on a castle. NOT hw-tested: the windows of a battle, the book, the other boards.
 - SRAM of HoMM1's image: 89.04% on OL, 89.22% on M2, 92.51% on M1, 92.61% on DV, 94.77% on Z0.

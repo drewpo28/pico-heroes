@@ -737,7 +737,10 @@ namespace h1
         int puzzled = -1; /* so many pieces I had before the obelisk I have just been to; the window sets it back */
         bool advised = false; /* a seer has told me of the others; as above */
         int day = 1, me = 0, chosen = -1; /* chosen: one of my heroes */
+        int chosenTown = -1; /* or one of my towns, and no hero then */
         void choose( int hero );
+        void chooseTown( int town );
+        int wallsOf( int x, int y ) const; /* whose walls these are: a town's; -1: nobody's. Its gate is not of them */
         enum Outcome : int8_t { LOST_IT = -1, GOES_ON, WON };
         Outcome outcome() const; /* of a campaign's mission */
         void lament(); /* in tale, with a question: again? */
@@ -1580,7 +1583,7 @@ namespace h1
         unsigned _dim = 0;
         Icn _buttons, _radar, _stone, _sun, _faces, _plate, _steps, _places, _crests, _bodies, _all, _piles;
         Font _font, _little;
-        int _x = 0, _y = 0, _pressed = NONE, _what = 0, _much = 0, _first[2] = {}, _shown = -1; /* first: the uppermost line of each list */
+        int _x = 0, _y = 0, _pressed = NONE, _what = 0, _much = 0, _first[2] = {}, _shown = -1, _shownTown = -1; /* first: the uppermost line of each list */
         Icn _scroll, _glass, _shields;
         Status _status = AUTO;
         char _note[64];

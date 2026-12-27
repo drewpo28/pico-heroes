@@ -7,7 +7,7 @@
  *   a click on the map: the way there, a second one: go; while he walks: stop
  *   a click on the chosen hero, a second one in the list or Enter: his screen; a click on another one of mine: the way to him, they meet
  *   a click on a ship beside the water, or on the shore from aboard: there, and the day is over for him; new ships: the dock of a town
- *   the lists: a hero, a town, a second click on it or a hero who comes there: into the town; the head or H: the next hero that can go; the horse or Space: he goes on; the status: army, funds, date
+ *   the lists: a hero, a town, a second click on it or on its walls on the map, or a hero who comes there: into the town; the head or H: the next hero that can go; the horse or Space: he goes on; the status: army, funds, date
  *   the hourglass or E: the others' turns and the next day; the disk or Esc: the game's options, with new, load, save and quit; V: the fog off and on
  *   a battle: a click goes, strikes or shoots; the tent or H: the general, who can retreat; the right button or T: a creature;
  *   AUTO or A: the computer plays on; SKIP, S or Space: this one waits
@@ -80,7 +80,6 @@ namespace
     } mine[h1::PLAYERS];
     int defender = -1; /* the hero who was attacked by the computer */
     h1::Sorcery sorcery; /* the options, the book on the map, the view of the world */
-    int townChosen = -1; /* clicked in the list last */
     enum Asked { NOTHING_ASKED, JOIN, REFUSED, GROWN, TALE, END_DAY, NEWS, FATE, MORNING, HANDS, THE_END } asked = NOTHING_ASKED;
     bool fighting;
     struct /* what a window covers */
@@ -412,7 +411,6 @@ namespace
         static const uint8_t black[256][3] = {};
         screenPointer( false );
         screenPalette( black );
-        townChosen = -1;
         const bool ok = street.open( agg, world, map, town, papers, h3screen, band, sizeof band );
         ok ? water( waterAt ) : mapShow();
         printf( "h1: %s: %s in %lu ms, PSRAM free %u KB\n", world.nameOf( map.town[town] ), ok ? "a town" : h3::lastError, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ) );
@@ -1046,10 +1044,29 @@ namespace
     }
 
     /* a cell of the map was clicked */
+    /* a town of mine is clicked, in the list or its walls on the map: it is chosen instead of a hero, and with the next click entered */
+    void townClicked( const int town, const bool middle )
+    {
+        if ( town == world.chosenTown && world.chosen < 0 ) {
+            streetOpen( town );
+            return;
+        }
+        world.chooseTown( town );
+        update();
+        if ( middle )
+            centre( map.town[town].x, map.town[town].y );
+        show.tell();
+        status( h1::Show::AUTO );
+    }
+
     void cellAt( const int x, const int y )
     {
         if ( !h1::Map::in( x, y ) )
             return;
+        if ( const int walls = view.scene.dark( x, y ) ? -1 : world.wallsOf( x, y ); walls >= 0 && world.ownerOf( map.town[walls] ) == world.me ) {
+            townClicked( walls, false );
+            return;
+        }
         const int who = view.scene.dark( x, y ) ? -1 : world.heroAt( x, y );
         const bool mine = who >= 0 && world.hero( who ).owner == world.me;
         if ( mine && who == world.chosen )
@@ -1076,7 +1093,6 @@ namespace
         papers.close();
         street.close();
         sorcery.close();
-        townChosen = -1;
         message.close();
         hiring.close();
         h1::bigFree( under.px );
@@ -1747,16 +1763,10 @@ int main()
                 hero >= 0 && hero == world.chosen ? papersOpen( hero ) : choose( hero );
             }
             else if ( const int at = h1::Show::townAt( px, py ); at >= 0 && show.townOf( at ) >= 0 ) {
-                const int town = show.townOf( at );
-                if ( town == townChosen )
-                    streetOpen( town );
-                else {
-                    centre( map.town[town].x, map.town[town].y );
-                    townChosen = town;
-                }
+                townClicked( show.townOf( at ), true );
             }
             else if ( show.scroll( px, py ) )
-                townChosen = -1;
+                ;
             else if ( const h1::Box & b = h1::Show::STATUS; px >= b.x0 && py >= b.y0 && px < b.x1 && py < b.y1 ) {
                 const h1::Show::Status s = show.shows();
                 status( s == h1::Show::AUTO || s == h1::Show::ARMY ? h1::Show::FUNDS : s == h1::Show::FUNDS ? h1::Show::DATE : h1::Show::AUTO );
