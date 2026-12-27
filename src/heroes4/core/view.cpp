@@ -205,7 +205,7 @@ namespace h4
     bool View::wake( const uint32_t groundBytes, const uint32_t ringBytes )
     {
         rest();
-        const bool ring = _ring.open( ringBytes );
+        bool ring = _ring.open( ringBytes );
         const int most = std::min<int>( SLOTS, static_cast<int>( groundBytes / Pack::GROUND ) );
         while ( _slots < most && ( _slot[_slots].data = static_cast<uint8_t *>( bigAlloc( Pack::GROUND ) ) ) )
             ++_slots;
@@ -214,6 +214,11 @@ namespace h4
         while ( _slots > 4 && !( rest_ = bigAlloc( LEFT ) ) ) {
             bigFree( _slot[--_slots].data );
             _slot[_slots].data = nullptr;
+        }
+        /* the largest map: the objects' memory gives way, too */
+        for ( uint32_t less = ringBytes * 3 / 4; ring && !rest_ && !( rest_ = bigAlloc( LEFT ) ) && less >= ringBytes / 2; less -= ringBytes / 8 ) {
+            _ring.close();
+            ring = _ring.open( less );
         }
         bigFree( rest_ );
         if ( _slots < 4 || !ring ) {

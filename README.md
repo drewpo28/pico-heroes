@@ -6,8 +6,8 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 - **Heroes III** is an engine of our own: scenarios, campaigns, random maps, the tutorial; against the computer or
   several persons by turns at one board; towns, battles with spells and sieges, the sea, saved games, high scores.
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
-- **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, the
-  towns' screens. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
+- **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, towns
+  where one builds and hires. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
 - **Heroes I**, our own engine as well, plays its scenarios and campaigns: against the computer or several persons by turns at one board, with towns, battles, spells,
   sieges, ships, saved games and high scores. It needs 16 MB of flash too.
 
@@ -163,6 +163,8 @@ Codes, the original's and VCMI's (all of them: `src/heroes3/core/cheats.inc`). A
 
 The first map of the card is opened. A click chooses an army, another shows its way, a second one there sends it; the hourglass ends the day; a click on a
 town in the panel goes to it, one more into it, Esc comes back. The panel's top button, or Esc with no army chosen, asks and leads back to the start screen.
+In a town the scroll button, or a building, opens the game's windows: building, hiring, the tavern. The upper row is the garrison, the lower one the army at the gate: a click takes a
+troop, another puts it down, Shift divides it, the two buttons move all. Enter and Esc answer a window; `1` to `9` open your towns.
 `N` and `P` are the next map and the one before, Tab shows the map on the whole screen, `V` lifts the fog.
 
 ## Heroes I, as far as it is

@@ -151,7 +151,7 @@ int main( int argc, char ** argv )
     memoryPeak = memoryNow;
     const uint32_t groundKb = getenv( "GROUND" ) ? atoi( getenv( "GROUND" ) ) : 3300, ringKb = number( 10, 1536 );
     t = now();
-    if ( !h3::paletteBegin() || !world.open( m, store, m.seed ) || !view.open( pack, m ) || !world.dress( pack, view ) || !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
+    if ( !h3::paletteBegin() || !world.open( m, store, m.seed ) || !h4::TownScreen::grounds( pack, world, m ) || !view.open( pack, m ) || !world.dress( pack, view ) || !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
         return printf( "view: %s\n", h4::lastError ), 1;
     printf( "opened in %.0f ms, new in the file %u (%u MB of it), heads %u KB, memory %zu KB, at most %zu\n", now() - t, pack.made, pack.used() >> 20, view.headBytes >> 10, memoryNow >> 10, memoryPeak >> 10 );
     view.count();
@@ -258,7 +258,209 @@ int main( int argc, char ** argv )
         printf( "WRONG: it never ends\n" ), ++wrong;
     };
 
-    if ( !strcmp( argv[3], "-visit" ) ) { /* -visit SEED [FOLDER] */
+    if ( !strcmp( argv[3], "-towns" ) ) { /* -towns DAYS SEED: what is built, hired and moved about at random keeps to the rules */
+        srand( number( 5, 1 ) );
+        const auto bad = [&]( const int i, const char * const what ) { printf( "WRONG: town %d %s: %s\n", i, world.town( i ).name, what ), ++wrong; };
+        const auto count = [&]( const int i, const uint16_t what ) { /* on both sides of the gate */
+            int n = 0;
+            for ( int row = 0; row < 2; ++row )
+                for ( int k = 0; k < h4::STACKS; ++k )
+                    if ( const h4::Stack s = world.stackOf( i, row, k ); s.what == what )
+                        n += s.many;
+            return n;
+        };
+        for ( int t = 0; t < h4::TOWNS; ++t )
+            for ( int b = 0; b < h4::BUILDINGS; ++b ) {
+                char name[40], help[400];
+                world.titleOf( t, b, name, sizeof name, help, sizeof help );
+                const bool is = h4::World::wordOf( t, b ) != nullptr, free = b == h4::VILLAGE_HALL || b == h4::PRISON || b == h4::GRAIL;
+                if ( is != ( name[0] != 0 ) || is != ( help[0] != 0 ) || ( is && !free ) != ( world.costOf( t, b )[h4::GOLD] != 0 ) )
+                    printf( "WRONG: building %d of towns %d: %s\n", b, t, name ), ++wrong;
+            }
+        int built = 0, hired = 0, moves = 0, armies = 0, heroes = 0, ships = 0, full = 0, unnamed = 0, chosen = 0;
+        for ( int i = 0; i < world.towns(); ++i )
+            unnamed += !world.town( i ).name[0], chosen += m.site[i].chosen;
+        view.rest(); /* as when a town is on the screen */
+        panel.close();
+        for ( int day = 0; day < number( 4, 40 ); ++day ) {
+            for ( int i = 0; i < world.towns(); ++i ) {
+                const h4::Town & t = world.town( i );
+                h4::Thing & on = m.thing[t.thing];
+                if ( day == 0 && i % 3 == 0 )
+                    on.owner = static_cast<uint8_t>( world.me );
+                if ( on.owner != world.me )
+                    continue;
+                for ( int k = 0; k < h4::MATERIALS; ++k ) /* now rich, now poor */
+                    world.funds[world.me][k] = rand() % 3 ? 100000 : rand() % ( k ? 20 : 8000 );
+                world.arrive( i );
+                /* a building */
+                int may[h4::BUILDINGS], n = 0;
+                for ( int b = 0; b < h4::BUILDINGS; ++b ) {
+                    const h4::May is = world.may( i, b );
+                    if ( is == h4::MAY )
+                        may[n++] = b;
+                    else if ( world.build( i, b ) )
+                        bad( i, "built what may not be" );
+                    char s[300];
+                    if ( is == h4::NEEDS && rand() % 20 == 0 && ( world.needs( i, b, s, sizeof s ), strlen( s ) < 14 ) )
+                        bad( i, s );
+                }
+                if ( n ) {
+                    const int b = may[rand() % n];
+                    const int32_t gold = world.funds[world.me][h4::GOLD];
+                    if ( !world.build( i, b ) || world.may( i, b ) != h4::BUILT || world.funds[world.me][h4::GOLD] != gold - world.costOf( t.type, b )[h4::GOLD] )
+                        bad( i, "not built" );
+                    ++built;
+                    for ( int k = 0; k < h4::BUILDINGS; ++k )
+                        if ( world.may( i, k ) == h4::MAY )
+                            bad( i, "two in a day" );
+                }
+                /* creatures */
+                for ( int d = 0; d <= h4::DWELLINGS; ++d ) {
+                    const int c = world.livesIn( i, d ), can = world.payable( i, d );
+                    if ( ( d < h4::DWELLINGS && ( c >= 0 ) != ( t.built >> ( h4::DWELLING + d ) & 1 ) ) || ( c >= 0 && ( world.growth( i, d ) < 1 || world.creature( c ).cost[0] < 1 ) ) )
+                        bad( i, "who lives there" );
+                    if ( !can || rand() % 3 == 0 )
+                        continue;
+                    const int want = 1 + rand() % can, had = count( i, static_cast<uint16_t>( c ) ), left = world.waiting( i, d );
+                    if ( world.hire( i, d, left + 1 ) || !world.hire( i, d, want ) || count( i, static_cast<uint16_t>( c ) ) != had + want || world.waiting( i, d ) != left - want )
+                        bad( i, "hired wrongly" );
+                    hired += want;
+                }
+                full += rand() % 9 == 0 && world.hireAll( i );
+                /* a hero */
+                static h4::Offer all[h4::World::TRADES_];
+                if ( rand() % 4 == 0 ) {
+                    world.offers( i, rand() % 2, all );
+                    const h4::Offer & o = all[rand() % h4::World::TRADES_];
+                    const uint32_t were = m.heroes;
+                    const bool may_ = t.built >> h4::TAVERN & 1 && !t.tavern && o.cost >= 0 && world.funds[world.me][0] >= o.cost && world.roomFor( i, h4::HERO );
+                    if ( !o.name[0] || !o.life[0] || world.hireHero( i, o ) != may_ || m.heroes != were + may_ )
+                        bad( i, "a hero of the tavern" );
+                    heroes += may_;
+                }
+                ships += rand() % 9 == 0 && world.buyShip( i );
+                /* about the gate */
+                for ( int k = 0; k < 12; ++k ) {
+                    const int row = rand() % 2, slot = rand() % 7, row2 = rand() % 2, slot2 = rand() % 7;
+                    const h4::Stack a = world.stackOf( i, row, slot ), b = world.stackOf( i, row2, slot2 );
+                    const int part = rand() % 3 && a.what != h4::NONE ? 0 : rand() % ( a.many + 1 );
+                    const int had = a.what == h4::NONE ? 0 : count( i, a.what ), other = b.what == h4::NONE ? 0 : count( i, b.what );
+                    const bool may_ = world.mayMove( i, row, slot, row2, slot2, part ), did = world.move( i, row, slot, row2, slot2, part );
+                    if ( ( did && !may_ ) || ( a.what != h4::NONE && count( i, a.what ) != had ) || ( b.what != h4::NONE && count( i, b.what ) != other ) )
+                        bad( i, "moved wrongly" );
+                    moves += did;
+                    armies += did && world.gateOf( i ) >= 0;
+                }
+                if ( rand() % 4 == 0 )
+                    moves += world.moveAll( i, rand() % 2 );
+                const int gate = world.gateOf( i );
+                if ( gate >= 0 && ( world.army( gate ).left < 0 || world.army( gate ).figure < 0 || world.ways().held( world.army( gate ).at ) != h4::Ways::OWN ) )
+                    bad( i, "the army at the gate" );
+            }
+            for ( int k = 0; k < h4::MATERIALS; ++k )
+                if ( world.funds[world.me][k] < 0 )
+                    printf( "WRONG: %d of %d\n", world.funds[world.me][k], k ), ++wrong;
+            for ( int i = 0; i < world.armies(); ++i )
+                if ( const h4::Army & a = world.army( i ); a.there && a.owner == world.me && a.empty() )
+                    printf( "WRONG: army %d is empty\n", i ), ++wrong;
+            if ( rand() % 5 == 0 && world.nextArmy( -1 ) >= 0 )
+                world.choose( world.nextArmy( rand() % world.armies() ) );
+            world.endDay();
+        }
+        world.missing += view.missing;
+        if ( world.missing )
+            printf( "WRONG: missing %u\n", world.missing ), ++wrong;
+        printf( "%d towns (%d chosen, %d without a name): %d built, %d hired, %d times all, %d moved, %d at the gate, %d heroes, %d ships; memory at most %zu KB\n%d wrong\n", world.towns(), chosen, unnamed, built, hired, full, moves, armies, heroes, ships,
+                memoryPeak >> 10, wrong );
+    }
+    else if ( !strcmp( argv[3], "-seat" ) ) { /* -seat CLICKS SEED [FOLDER]: the towns' screens and windows, clicked at random */
+        srand( number( 5, 1 ) );
+        view.rest();
+        panel.close();
+        static h4::TownScreen town;
+        int seen = 0, deals = 0, notices_ = 0, shots = 0;
+        size_t most = 0;
+        std::vector<std::string> shot;
+        for ( int i = 0; i < world.towns() && seen < 6; ++i ) {
+            h4::Thing & on = m.thing[world.town( i ).thing];
+            on.owner = static_cast<uint8_t>( world.me );
+            for ( int k = 0; k < h4::MATERIALS; ++k )
+                world.funds[world.me][k] = k ? 60 + rand() % 60 : 40000 + rand() % 60000;
+            const size_t mine = memoryNow;
+            int32_t was = world.funds[world.me][0];
+            t = now();
+            if ( !town.open( pack, world, panel, i, screen, canvas ) ) {
+                printf( "WRONG: town: %s\n", h4::lastError ), ++wrong;
+                break;
+            }
+            const double opened = now() - t;
+            ++seen;
+            h3::paletteBegin();
+            town.all();
+            h3::paletteEnd( true );
+            town.all();
+            const auto whole = [&]( const char * const when ) {
+                memcpy( again, screen, sizeof screen );
+                town.all();
+                int n = 0, at = -1;
+                for ( size_t k = 0; k < sizeof screen; ++k )
+                    if ( screen[k] != again[k] )
+                        ++n, at = at < 0 ? static_cast<int>( k ) : at;
+                if ( n )
+                    printf( "WRONG: %s of %s, %d pixels, the first at %d,%d\n", when, world.town( i ).name, n, at % 640, at / 640 ), ++wrong;
+            };
+            const auto take = [&]( const std::string & name ) { /* of each window once */
+                if ( argc > 6 && std::find( shot.begin(), shot.end(), name ) == shot.end() ) {
+                    shot.push_back( name );
+                    picture( ( std::string( argv[6] ) + "/" + name + ".ppm" ).c_str() );
+                    ++shots;
+                }
+            };
+            take( "town" + std::to_string( world.town( i ).type ) );
+            for ( int k = 0; k < number( 4, 100 ); ++k ) {
+                const bool deal = town.deal().is(), notice = town.notice().is();
+                const h4::Box b = notice ? town.notice().box() : deal ? town.deal().box() : h4::Box{ 0, 0, 640, 480 };
+                if ( b.x0 < 0 || b.y0 < 0 || b.x1 > 640 || b.y1 > 480 )
+                    printf( "WRONG: a window at %d,%d-%d,%d\n", b.x0, b.y0, b.x1, b.y1 ), ++wrong;
+                int x = b.x0 + rand() % ( b.x1 - b.x0 ), y = b.y0 + rand() % ( b.y1 - b.y0 );
+                if ( !deal && !notice && rand() % 2 ) { /* the rows more often */
+                    const h4::Box s = h4::TownScreen::slot( rand() % 2, rand() % 7 );
+                    x = ( s.x0 + s.x1 ) / 2, y = ( s.y0 + s.y1 ) / 2;
+                }
+                town.point( x, y );
+                if ( rand() % 5 == 0 )
+                    whole( "pointed" );
+                const auto c = rand() % 12 ? town.click( x, y, rand() % 4 == 0 ) : town.key( rand() % 2 );
+                if ( rand() % 4 == 0 )
+                    town.drag( x, y ), town.drag( x + 40, y );
+                (void)c;
+                most = std::max( most, memoryNow );
+                deals += !deal && town.deal().is();
+                notices_ += !notice && town.notice().is();
+                whole( "a click" );
+                if ( town.deal().is() && !town.notice().is() )
+                    take( "deal" + std::to_string( town.deal().kind() ) + "_" + std::to_string( world.town( i ).type ) );
+                if ( town.notice().is() )
+                    take( "notice" + std::to_string( town.notice().box().y1 - town.notice().box().y0 ) );
+                town.step( k * 97, 1000000 );
+                if ( k % 40 == 39 )
+                    world.endDay(), town.all();
+            }
+            for ( int k = 0; k < h4::MATERIALS; ++k )
+                if ( world.funds[world.me][k] < 0 )
+                    printf( "WRONG: %d of %d\n", world.funds[world.me][k], k ), ++wrong;
+            take( "town" + std::to_string( world.town( i ).type ) + "_later" );
+            if ( seen == 1 )
+                printf( "opened in %.0f ms; ", opened );
+            town.close();
+            (void)was;
+            if ( memoryNow > mine + 131088 + 40000 ) /* the palette's, and heads of figures */
+                printf( "WRONG: it keeps memory: %zu\n", memoryNow - mine - 131088 ), ++wrong;
+        }
+        printf( "%d towns, %d windows, %d notices, %d pictures; memory at most %zu KB\n%d wrong\n", seen, deals, notices_, shots, most >> 10, wrong );
+    }
+    else if ( !strcmp( argv[3], "-visit" ) ) { /* -visit SEED [FOLDER] */
         h4::Show show;
         show.open( view, m, screen, canvas );
         show.letters( &prose );

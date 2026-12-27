@@ -8,8 +8,10 @@
  *   what it comes to is taken or visited: a window of the game's tells about it (Enter, Esc or its buttons)
  *   Tab: the map on the whole screen and back; V: without the fog and back
  *   in the panel: the button at the top leads back to the start page; an army or a town is chosen there, the hourglass ends the day, the small map goes to a place
- *   H, space: the next army that can go; E: the end of the day; Esc: no army, then back to the start page; a click on a town then: into it, Esc: back
- *   N, P the next map and the one before, U the level under, 1-6 the towns, F figures, R measure
+ *   H, space: the next army that can go; E: the end of the day; Esc: no army, then back to the start page
+ *   a click on one's own town without an army chosen, an army that comes to it or 1-9: into the town. There: what is built is clicked, Shift with a
+ *   click on a group divides it, Enter and Esc answer a window, Esc without one: back to the map
+ *   N, P the next map and the one before, U the level under, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -64,6 +66,7 @@ namespace
     h4::Panel panel;
     h4::Say question H3_COLD; /* before the start page */
     bool leaving;
+    int taken = -1; /* the town whose capture the window tells of: then into it */
     bool bare; /* the panel is away */
     h4::Font font;
 
@@ -229,6 +232,8 @@ namespace
         paintOver( notice.box() );
     }
 
+    void townShow( int which );
+
     void answer( const int choice )
     {
         if ( choice < 0 )
@@ -242,6 +247,10 @@ namespace
         paintOver( b );
         if ( leaving || !asked ) {
             leaving = false;
+            if ( const int which = taken; which >= 0 ) {
+                taken = -1;
+                townShow( which );
+            }
             return;
         }
         world.answer( choice );
@@ -298,7 +307,7 @@ namespace
         say( "%s: %dx%d, levels %d, %lu ms", map.name, map.size, map.size, map.levels, since( t ) );
         t = time_us_64();
         pack.made = 0;
-        if ( !h3::paletteBegin() || !world.open( map, store, map.seed ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) {
+        if ( !h3::paletteBegin() || !world.open( map, store, map.seed ) || !h4::TownScreen::grounds( pack, world, map ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) {
             say( "%s", h4::lastError );
             return false;
         }
@@ -328,16 +337,22 @@ namespace
         return true;
     }
 
-    void townShow( const int type )
+    /* is it a town of the player's: which of World's, else -1 */
+    int ownTown( const h4::Thing * const t )
+    {
+        return t && ( t->kind == h4::A_TOWN || t->kind == h4::ANY_TOWN ) && t->owner == world.me ? world.townOf( *t ) : -1;
+    }
+
+    void townShow( const int which )
     {
         plain();
         view.rest();
         panel.close(); /* there is no memory for both */
         town.close();
         const uint64_t t = time_us_64();
-        static const char * const names[h4::TOWNS] = { "Life", "Order", "Death", "Chaos", "Nature", "Might" };
-        say( "%s", names[type] );
-        if ( !h3::paletteBegin() || !town.open( pack, type, 1, names[type], h3screen, canvas ) ) {
+        const char * const name = world.town( which ).name;
+        say( "%s", name );
+        if ( !h3::paletteBegin() || !town.open( pack, world, panel, which, h3screen, canvas ) ) {
             say( "%s", h4::lastError );
             sleep_ms( 3000 );
             town.close();
@@ -352,16 +367,29 @@ namespace
         h3::paletteEnd( true );
         const uint64_t t2 = time_us_64();
         town.all();
-        printf( "h4: town %s: loaded in %lu ms, a picture %lu ms, palette %.1f dB, PSRAM free %u KB\n", names[type], loaded, since( t2 ), h3::palettePsnr(),
+        printf( "h4: town %s: loaded in %lu ms, a picture %lu ms, palette %.1f dB, PSRAM free %u KB\n", name, loaded, since( t2 ), h3::palettePsnr(),
                 static_cast<unsigned>( frank_psram_free() / 1024 ) );
         screenPalette( h3::palette );
     }
 
     void townLeave()
     {
+        const int gate = world.gateOf( town.town() );
         plain();
         town.close();
-        mapShow( true );
+        pack.sync();
+        if ( world.chosen >= 0 && ( !world.army( world.chosen ).there || world.army( world.chosen ).empty() ) ) /* it went into the garrison */
+            world.choose( gate );
+        if ( mapShow( true ) && world.chosen >= 0 )
+            panel.reveal( world.chosen );
+    }
+
+    void townDid( const h4::TownScreen::Click what )
+    {
+        if ( what == h4::TownScreen::LEAVES )
+            townLeave();
+        else if ( what == h4::TownScreen::ELSEWHERE )
+            townShow( town.other() );
     }
 
     /* scrolled as a hand does it, and what it costs */
@@ -471,12 +499,14 @@ namespace
             choose( p.which );
             break;
         case h4::Panel::TOWN: {
+            if ( ownTown( &map.thing[p.which] ) < 0 )
+                break;
             const h4::Thing & t = map.thing[p.which];
             const int tx = map.x( t.row, t.column ) - ( on.x1 - on.x0 ) / 2, ty = map.y( t.row, t.column ) - ( on.y1 - on.y0 ) / 2 + 48;
             const int wasX = show.x(), wasY = show.y(), wasLevel = show.level();
             show.go( tx, ty, t.level ); /* first to it, then into it */
             if ( show.x() == wasX && show.y() == wasY && show.level() == wasLevel ) {
-                townShow( t.many );
+                townShow( ownTown( &t ) );
                 return true;
             }
             break;
@@ -516,12 +546,17 @@ namespace
                 startPageStart();
             return;
         }
-        else if ( k >= KEY_1 && k < KEY_1 + h4::TOWNS )
-            townShow( k - KEY_1 );
-        else if ( k == KEY_ESC && inTown )
-            townLeave();
-        else if ( inTown || world.walking() )
+        else if ( inTown ) {
+            if ( k == KEY_ESC || k == KEY_ENTER )
+                townDid( town.key( k == KEY_ENTER ) );
+        }
+        else if ( world.walking() )
             return;
+        else if ( k >= KEY_1 && k < KEY_1 + 9 ) {
+            for ( int i = 0, n = k - KEY_1; i < world.towns(); ++i )
+                if ( world.where( world.town( i ) ).owner == world.me && !n-- )
+                    return townShow( i );
+        }
         else if ( k == KEY_H || k == KEY_SPACE )
             choose( world.nextArmy( world.chosen ) );
         else if ( k == KEY_E )
@@ -632,10 +667,12 @@ int main()
         if ( inTown ) {
             town.point( px, py );
             town.step( clock, 10000 );
-            if ( input.click && !town.pointed() ) {
-                townLeave();
+            if ( input.click ) {
+                townDid( town.click( px, py, input.shift ) );
                 last = time_us_64();
             }
+            else if ( input.held )
+                town.drag( px, py );
         }
         else if ( notice.is() ) { /* the map stands meanwhile */
             h4::Box changed;
@@ -655,8 +692,8 @@ int main()
                 follow( 1 );
             if ( e != h4::World::NOTHING ) {
                 const h4::Thing * const t = e == h4::World::ENTERED ? world.thingAt( world.entered ) : nullptr;
-                if ( t && ( t->kind == h4::A_TOWN || t->kind == h4::ANY_TOWN ) && t->owner == world.me && t->many < h4::TOWNS ) {
-                    townShow( t->many );
+                if ( const int own = ownTown( t ); own >= 0 ) {
+                    townShow( own );
                     last = time_us_64();
                     continue;
                 }
@@ -665,8 +702,14 @@ int main()
                     world.nameOf( world.army( world.met ), name, sizeof name );
                     tell( "%s: there are no battles yet", name );
                 }
-                else if ( e == h4::World::ENTERED )
-                    world.visit(), hear();
+                else if ( e == h4::World::ENTERED ) {
+                    world.visit();
+                    const int own = ownTown( t );
+                    taken = world.say->kind == h4::Say::TELLS ? own : -1;
+                    hear();
+                    if ( !notice.is() )
+                        taken = -1;
+                }
                 else
                     tellArmy();
             }
@@ -692,8 +735,8 @@ int main()
                 h4::Spot to;
                 if ( army < world.armies() && army != world.chosen && world.army( army ).owner == world.me && !world.army( army ).empty() )
                     choose( army );
-                else if ( world.chosen < 0 && on && ( on->kind == h4::A_TOWN || on->kind == h4::ANY_TOWN ) && on->many < h4::TOWNS ) {
-                    townShow( on->many );
+                else if ( const int own = world.chosen < 0 ? ownTown( on ) : -1; own >= 0 ) {
+                    townShow( own );
                     last = time_us_64();
                     continue;
                 }

@@ -40,12 +40,18 @@ namespace h4
                 const Word w = word( _b );
                 if ( i < MOST )
                     _cell[i] = w;
+                else if ( i == MOST )
+                    _last = w;
             }
             return _b.ok;
         }
         Word cell( const uint32_t i ) const
         {
             return i < _cells && i < MOST ? _cell[i] : Word{ "", 0 };
+        }
+        Word last() const /* the shorter help of a creature: there are more columns than are kept */
+        {
+            return _last;
         }
         uint32_t number( const uint32_t i ) const
         {
@@ -62,7 +68,7 @@ namespace h4
         uint32_t _size = 0, _done = 0, _cells = 0;
         uint8_t * _p;
         Bytes _b;
-        Word _cell[MOST] = {};
+        Word _cell[MOST] = {}, _last = { "", 0 };
     };
     inline void copy( char * const to, const size_t room, const Word & w )
     {

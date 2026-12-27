@@ -407,6 +407,30 @@ namespace h4
         bar( "mana_bar", doubled, 30 );
     }
 
+    const char * const Panel::LAND[9] = { "grass", "grass", "rough", "swamp", "volcanic", "snow", "sand", "dirt", "subterranean" };
+    int Panel::landOf( const Map & m, const Thing & t )
+    {
+        const Cell * const c = m.cell( t.row + 3, t.column + 3, t.level ); /* every town has 6 x 6 */
+        const int ground = c ? c->ground & 31 : 1;
+        return ground && ground < 9 ? ground : 1;
+    }
+    bool Panel::near( const Thing & t, uint16_t * const to, const int w, const int h )
+    {
+        const Head * const head = _view->headOf( t );
+        const bool lent = !_cell;
+        if ( lent && !( _cell = static_cast<uint8_t *>( bigAlloc( _map->cells() * _map->levels + 1 ) ) ) )
+            return false;
+        if ( lent )
+            owners();
+        for ( int y = 0; y < h; ++y )
+            for ( int x = 0; x < w; ++x )
+                to[y * w + x] = colourAt( _map->x( t.row, t.column ) + ( 2 * x - w ) * 14, _map->y( t.row, t.column ) + ( head ? head->rows * 16 : 0 ) + ( 2 * y - h ) * 7, t.level );
+        if ( lent ) {
+            bigFree( _cell );
+            _cell = nullptr;
+        }
+        return true;
+    }
     void Panel::town( const int row, const int thing )
     {
         const Thing & t = _map->thing[thing];
@@ -414,12 +438,9 @@ namespace h4
         char group[48];
         snprintf( group, sizeof group, "layers.town.%s.adventure", SCHOOL[t.many % TOWNS] );
         const Head * const h = _view->headOf( t );
-        const Cell * const c = _map->cell( t.row + ( h ? h->rows / 2 : 0 ), t.column + ( h ? h->columns / 2 : 0 ), t.level );
-        static const char * const LAND[] = { "grass", "grass", "rough", "swamp", "volcanic", "snow", "sand", "dirt", "subterranean" };
-        const int ground = c ? c->ground & 31 : 1;
         const Box in{ x + to( 10 ), y + to( 12 ), x + to( 78 ), y + to( 60 ) };
         const auto layer = [&]( const char * const name ) { put( picture( group, hashed( name ) ), hashed( name, hashed( group ) ), in.x0 - 1, in.y0, in ); };
-        layer( LAND[ground < 9 ? ground : 1] );
+        layer( LAND[landOf( *_map, t )] );
         static const char * const WALLS[4] = { "", "fort", "citadel", "castle" };
         if ( t.boat & 3 )
             layer( WALLS[t.boat & 3] );

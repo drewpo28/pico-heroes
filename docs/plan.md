@@ -674,7 +674,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.1 (done, hw-confirmed 2026-12-26 on DV) | armies and heroes on the map, their ways, ships, days |
 | 3.2 | what is taken and visited, the player's resources |
 | 3.3 (done, hw-confirmed 2026-12-26 on DV) | the fog, the game's own panel around the map |
-| 3.4 and on | towns that are built in, battle, magic, the computer's players |
+| 3.4 (done, hw-confirmed 2026-12-27 on DV) | towns: building, hiring, the garrison, the tavern, ships |
+| 3.5 and on | battle, magic, the computer's players |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -782,6 +783,29 @@ On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26 with A
 panel and back, the file kept over a restart. A picture 56 ms, scrolling 6 to 6.5 ms a frame, 0.7 MB of PSRAM free, 0.4 with a window. NOT hw-tested: the largest maps, two levels, long lists, the other boards.
 
 Simplified: a scouting skill and artifacts do not widen the sight; the portrait that a map chooses by its number (81 of 711 heroes) is that of the hero of the same name, or one of the class and sex.
+
+### Stage 3.4: towns that work
+
+- `towns.cpp`, the rules: what is built at the start (as the map says, or by chance), what a building needs and costs, one a day; of the two dwellings of the levels 2 to 4 one shuts out the other for ever.
+  Creatures grow every day by a seventh of the week's number, the garrison and the army at the gate change places in any way, a hero a week in the tavern, ships, income of the halls and treasuries.
+  Prices, names, texts and creatures come from the player's own archives (`table.buildings`, `table.creatures`, `table.random_names`, `strings.text`); the numbers of the buildings are those of the maps' bits.
+- `deal.cpp`, the game's own windows from `layers.dialog.*` at 4/5: the list of buildings, a purchase, the castle with all creatures, hiring, the portal, the tavern, dividing a troop.
+- `town.cpp`: only what is built is seen; the two rows of rings, the list of one's own towns with the map about each, the buttons, the menu. A town stands on the ground of its place on the map.
+  The backgrounds a map needs are unpacked before its pictures take the memory: later there is too little on seven of the largest maps.
+- An army at the gate that comes out of the garrison is a new one; who came out has no more movement than was left. An empty town of somebody else is taken by an army with a hero, a held one only says that it is guarded.
+- Checks: `h4map DATA MAP -towns DAYS SEED` (the rules at random), `h4map DATA MAP -seat CLICKS SEED [FOLDER]` (screens and windows clicked at random, each against a picture drawn anew; `TOWNS=1` once for a new pack, as the
+  board does at its first start).
+
+On the PC with a limit of 7.75 MB: 105 maps, 0 wrong in each of `-towns 16`, `-seat 60`, `-walk`, `-army`, `-visit`, and the six towns. On Zanfas' Challenge there was no memory for a window beside the towns: there the
+objects' memory gives way now (`View::wake`).
+SRAM of the fullest image: OL 94.1 %, M2 94.2, M1 97.5, DV 97.6, Z0 99.8.
+
+On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27 with A Land Without a King: into the town, the list, the City Hall bought and seen, all creatures hired, a hero hired, the garrison sent before the gate, back to
+the map with the new army, the next day's income. A town opens in 0.56 s, a picture of it takes 0.09 s, 4.1 MB of PSRAM are free in it. NOT hw-tested: the other five kinds, a list of several towns, dividing with Shift,
+ships, a captured town, the portal, the largest maps, the other boards.
+
+Not there yet: governors, caravans, the prison, the creatures' transformer, the blacksmith's goods, the spells of guilds and libraries, the seminary, the university, the mana vortex; what a building does for an army that comes is done
+without a word about it. A portrait stands where the game shows the moving creature, words where it shows the abilities' icons.
 
 ### The start page with four games
 

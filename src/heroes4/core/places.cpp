@@ -378,13 +378,13 @@ namespace h4
         _store = &s;
         say = static_cast<Say *>( bigAlloc( sizeof( Say ) ) );
         _state = static_cast<State *>( bigAlloc( m.places * sizeof( State ) + 1 ) );
-        _deeds = static_cast<Deeds *>( bigAlloc( m.heroes * sizeof( Deeds ) + 1 ) );
+        _deeds = static_cast<Deeds *>( bigAlloc( ( _heroRoom = m.heroes + 16 ) * sizeof( Deeds ) ) );
         _word = static_cast<char( * )[24]>( bigAlloc( KEPTS * 24 ) );
         if ( !say || !_state || !_deeds || !_word )
             return false;
         memset( static_cast<void *>( say ), 0, sizeof( Say ) );
         memset( static_cast<void *>( _state ), 0, m.places * sizeof( State ) );
-        memset( static_cast<void *>( _deeds ), 0, m.heroes * sizeof( Deeds ) );
+        memset( static_cast<void *>( _deeds ), 0, _heroRoom * sizeof( Deeds ) );
         for ( int i = 0; i < KEPTS; ++i )
             snprintf( _word[i], sizeof *_word, "%.*s", static_cast<int>( upTo( KEPT[i], '.' ) - KEPT[i] ), KEPT[i] );
         {
@@ -402,7 +402,7 @@ namespace h4
         for ( uint32_t i = 0; i < m.heroes; ++i ) {
             Deeds & d = _deeds[i];
             d.level = std::max<uint8_t>( m.hero[i].level, 1 );
-            d.experience = needs( d.level );
+            d.experience = h4::needs( d.level );
             d.points = 10;
         }
         char file[80];
@@ -559,7 +559,7 @@ namespace h4
     void World::flags()
     {
         ++owns;
-        int n = 1 + ARROWS + _armies * 2;
+        int n = 1 + ARROWS + _room * 2;
         for ( uint32_t i = 0; i < _map->things; ++i ) {
             const Thing & t = _map->thing[i];
             const Head * const h = _view->headOf( t );
@@ -593,9 +593,7 @@ namespace h4
 
     void World::newDay()
     {
-        for ( uint32_t i = 0; i < _map->things; ++i )
-            if ( const Thing & t = _map->thing[i]; ( t.kind == A_TOWN || t.kind == ANY_TOWN ) && t.owner < PLAYERS )
-                gain( t.owner, GOLD, 500 ); /* the village hall every town has */
+        grow();
         for ( uint32_t i = 0; i < _map->places; ++i ) {
             const Place & p = _map->place[i];
             const Thing & t = _map->thing[p.thing];
@@ -769,13 +767,18 @@ namespace h4
             more( _visit, _visits, Pair{ static_cast<uint16_t>( _at ), static_cast<uint16_t>( hero ) } );
         return false;
     }
-    void World::learn( const int hero, const uint32_t experience )
+    void World::raise( const int hero, const uint32_t experience )
     {
         Deeds & d = _deeds[hero];
         d.experience += experience;
-        const int before = d.level;
-        while ( d.level < 60 && d.experience >= needs( d.level + 1 ) )
+        while ( d.level < 60 && d.experience >= h4::needs( d.level + 1 ) )
             ++d.level;
+    }
+    void World::learn( const int hero, const uint32_t experience )
+    {
+        Deeds & d = _deeds[hero];
+        const int before = d.level;
+        raise( hero, experience );
         char whose[40];
         const char * const name = _map->hero[hero].name;
         if ( d.level > before )
@@ -791,7 +794,7 @@ namespace h4
         March & m = _march[chosen];
         if ( m.blessed >> slot & 1 )
             return tells( "empty" );
-        m.blessed = static_cast<uint16_t>( m.blessed | 1 << slot );
+        m.blessed |= 1u << slot;
         m.luck = static_cast<int8_t>( std::min( m.luck + luck, 10 ) );
         m.morale = static_cast<int8_t>( std::min( m.morale + morale, 10 ) );
         tells( "initial" );
@@ -840,7 +843,7 @@ namespace h4
         tells( "paid" );
         put( cost, material );
         const Deeds & d = _deeds[hero];
-        learn( hero, needs( d.level + 1 ) - d.experience );
+        learn( hero, h4::needs( d.level + 1 ) - d.experience );
     }
 
     /* ---- from one place to another ---- */
@@ -914,6 +917,8 @@ namespace h4
         say->title[0] = say->text[0] = say->left[0] = say->right[0] = 0;
         jumped = false;
         const Thing * const on = thingAt( entered );
+        if ( on && chosen >= 0 && ( on->kind == A_TOWN || on->kind == ANY_TOWN ) && on->owner != me && enterTown( _map->thing[on - _map->thing] ) )
+            return;
         const Place * const at = on ? _map->placeOf( *on ) : nullptr;
         if ( !at || chosen < 0 )
             return;

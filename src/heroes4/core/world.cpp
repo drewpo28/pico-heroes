@@ -56,6 +56,16 @@ namespace h4
             c = {};
             copy( c.word, sizeof c.word, t.cell( 0 ) );
             copy( c.name, sizeof c.name, t.cell( 3 ) );
+            copy( c.one, sizeof c.one, t.cell( 1 ) );
+            c.health = static_cast<uint16_t>( t.number( 7 ) );
+            c.least = static_cast<uint8_t>( std::min<uint32_t>( t.number( 8 ), 255 ) );
+            c.most = static_cast<uint8_t>( std::min<uint32_t>( t.number( 9 ), 255 ) );
+            c.attack = static_cast<uint8_t>( t.number( 10 ) );
+            c.defence = static_cast<uint8_t>( t.number( 11 ) );
+            c.speed = static_cast<uint8_t>( t.number( 13 ) );
+            c.shots = static_cast<uint8_t>( t.number( 14 ) );
+            for ( int m = 0; m < MATERIALS; ++m )
+                c.cost[m] = static_cast<uint16_t>( t.number( 18 + m ) );
             c.level = static_cast<uint8_t>( t.number( 5 ) );
             c.alignment = TOWNS;
             for ( int a = 0; a < TOWNS; ++a )
@@ -122,6 +132,8 @@ namespace h4
         uint32_t most = 0;
         for ( uint32_t i = 0; i < m.things; ++i )
             most += m.thing[i].kind == ARMY || m.thing[i].kind == A_MONSTER;
+        most += SPARE;
+        _room = static_cast<int>( most );
         _army = static_cast<Army *>( bigAlloc( most * sizeof( Army ) + 1 ) );
         _way = static_cast<Step *>( bigAlloc( WAY * sizeof( Step ) ) );
         _figure = static_cast<Figure *>( bigAlloc( FIGURES * sizeof( Figure ) ) );
@@ -172,22 +184,7 @@ namespace h4
             else {
                 const Band & b = m.band[t.model];
                 memcpy( a.stack, b.stack, sizeof a.stack );
-                for ( Stack & k : a.stack )
-                    if ( k.what != NONE && !( k.what & HERO ) ) {
-                        if ( k.what >= _creatures )
-                            k = { NONE, 0 };
-                        else if ( !k.many )
-                            k.many = static_cast<uint16_t>( std::max<uint32_t>( 1, worth[std::min<int>( _creature[k.what].level, 4 )] / std::max<int>( 1, _creature[k.what].experience ) ) );
-                    }
-                    else if ( k.what != NONE ) {
-                        Hero & h = m.hero[k.what & ~HERO];
-                        if ( h.trade >= sizeof TRADES - 1 ) {
-                            const int of = a.owner < PLAYERS && kind[a.owner] >= 0 ? kind[a.owner] : static_cast<int>( chance( TOWNS ) );
-                            h.trade = static_cast<uint8_t>( of == 5 ? 10 : of * 2 + static_cast<int>( chance( 2 ) ) );
-                        }
-                        if ( h.man > 1 )
-                            h.man = h.who == NONE ? static_cast<uint8_t>( chance( 2 ) ) : 1;
-                    }
+                ready( a.stack, a.owner < PLAYERS ? kind[a.owner] : -1 );
                 if ( b.more ) {
                     int of = a.owner < PLAYERS ? kind[a.owner] : -1;
                     if ( of < 0 && !a.empty() )
@@ -204,18 +201,40 @@ namespace h4
             a.left = mostOf( a, a.boat != 255 );
             _army[_armies++] = a;
         }
+        const bool built = found( s, kind );
         christen( s ); /* whose class and sex are known by now */
-        _march = static_cast<March *>( bigAlloc( _armies * sizeof( March ) + 1 ) );
-        if ( !_march ) {
+        _march = static_cast<March *>( bigAlloc( _room * sizeof( March ) ) );
+        if ( !_march || !built ) {
             close();
             lastError = "no memory for the armies";
             return false;
         }
-        memset( static_cast<void *>( _march ), 0, _armies * sizeof( March ) );
+        memset( static_cast<void *>( _march ), 0, _room * sizeof( March ) );
         me = 0;
         while ( me < PLAYERS - 1 && !( m.human >> me & 1 ) )
             ++me;
         return true;
+    }
+
+    /* what the map leaves open of an army or a garrison; kind: of whose heroes' classes, -1: any */
+    void World::ready( Stack ( &s )[STACKS], const int kind )
+    {
+        for ( Stack & k : s )
+            if ( k.what != NONE && !( k.what & HERO ) ) {
+                if ( k.what >= _creatures )
+                    k = { NONE, 0 };
+                else if ( !k.many )
+                    k.many = static_cast<uint16_t>( std::max<uint32_t>( 1, worth[std::min<int>( _creature[k.what].level, 4 )] / std::max<int>( 1, _creature[k.what].experience ) ) );
+            }
+            else if ( k.what != NONE ) {
+                Hero & h = _map->hero[k.what & ~HERO];
+                if ( h.trade >= sizeof TRADES - 1 ) {
+                    const int of = kind >= 0 ? kind : static_cast<int>( chance( TOWNS ) );
+                    h.trade = static_cast<uint8_t>( of == 5 ? 10 : of * 2 + static_cast<int>( chance( 2 ) ) );
+                }
+                if ( h.man > 1 )
+                    h.man = h.who == NONE ? static_cast<uint8_t>( chance( 2 ) ) : 1;
+            }
     }
 
     /* heroes the map gives no name get one of the game's own, by their class and sex; nobody's twice while there are others */
@@ -223,7 +242,7 @@ namespace h4
     {
         static const char * const CLASS[] = { "knight", "priest", "lord", "mage", "death_knight", "necromancer", "thief", "sorcerer", "archer", "druid", "barbarian" };
         Table t( s, "table.heroes" );
-        uint8_t used[128] = {};
+        uint8_t * const used = _hired;
         for ( uint32_t i = 0; i < _map->heroes; ++i ) {
             Hero & h = _map->hero[i];
             if ( h.trade >= sizeof TRADES - 1 )
@@ -232,7 +251,7 @@ namespace h4
             const bool named = h.name[0];
             uint32_t n = 0, is = 0, row = 0;
             bool taken = true, found = false;
-            for ( t.again(); !found && t.row() && row < sizeof used * 8; ++row ) {
+            for ( t.again(); !found && t.row() && row < HEROES * 8; ++row ) {
                 const bool has = used[row / 8] >> row % 8 & 1;
                 const Word name = t.cell( 1 );
                 /* one the map calls as a hero of the game looks like that one */
@@ -291,7 +310,7 @@ namespace h4
             for ( Head * h : colour )
                 bigFree( h );
         for ( void * p : { static_cast<void *>( _army ), static_cast<void *>( _creature ), static_cast<void *>( _figure ), static_cast<void *>( _way ), static_cast<void *>( _ring ), static_cast<void *>( say ),
-                           static_cast<void *>( _state ), static_cast<void *>( _deeds ), static_cast<void *>( _march ), static_cast<void *>( _relic ), static_cast<void *>( _visit ), static_cast<void *>( _gift ), static_cast<void *>( _word ) } )
+                           static_cast<void *>( _state ), static_cast<void *>( _deeds ), static_cast<void *>( _march ), static_cast<void *>( _relic ), static_cast<void *>( _visit ), static_cast<void *>( _gift ), static_cast<void *>( _word ), static_cast<void *>( _town ), static_cast<void *>( _cost ), static_cast<void *>( _hired ) } )
             bigFree( p );
         _army = nullptr;
         _creature = nullptr;
@@ -306,6 +325,11 @@ namespace h4
         _visit = _gift = nullptr;
         _word = nullptr;
         _visits = _gifts = 0;
+        _town = nullptr;
+        _cost = nullptr;
+        _hired = nullptr;
+        _heroRoom = 0;
+        _towns = _calls = _room = 0;
         _relics = 0;
         _at = -1;
         jumped = false;
@@ -512,7 +536,7 @@ namespace h4
         for ( uint32_t i = 0; i < _map->things; ++i )
             if ( const Head * const h = v.headOf( _map->thing[i] ) )
                 flagged += h->flagged;
-        if ( !_ways.open( *_map, v ) || !v.actors( 1 + ARROWS + _armies * 2 + flagged ) )
+        if ( !_ways.open( *_map, v ) || !v.actors( 1 + ARROWS + _room * 2 + flagged ) )
             return false;
         char name[64];
         for ( int i = 0; i < PLAYERS; ++i )
@@ -551,6 +575,7 @@ namespace h4
         if ( !_fog.open( *_map ) || !v.fog( &_fog ) )
             return false;
         _ways.fog = &_fog;
+        moor();
         flags();
         _fog.begin();
         watch();
@@ -768,15 +793,13 @@ namespace h4
                 enter( s );
             }
             else if ( !s.sea && a.boat != 255 && who < 0 ) { /* ashore: the ship stays */
-                const auto gone = std::find_if( _army, _army + _armies, []( const Army & k ) { return !k.there; } );
+                const int place = newArmy();
                 const Spot was = a.at;
                 const uint8_t boat = a.boat;
                 a.boat = 255;
                 enter( s );
-                if ( gone < _army + _armies ) {
-                    *gone = {};
-                    for ( Stack & k : gone->stack )
-                        k = { NONE, 0 };
+                if ( place >= 0 ) {
+                    Army * const gone = _army + place;
                     gone->at = was;
                     gone->owner = NOBODY;
                     gone->boat = boat;
@@ -784,7 +807,7 @@ namespace h4
                     gone->there = true;
                     gone->figure = static_cast<int16_t>( figure( *gone ) );
                     _ways.hold( was, Ways::SHIP );
-                    stand( static_cast<int>( gone - _army ) );
+                    stand( place );
                 }
             }
             else {

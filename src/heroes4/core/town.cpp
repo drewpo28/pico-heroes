@@ -3,7 +3,7 @@
  * and the panel 4/5.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-#include "h4.h"
+#include "table.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -36,6 +36,25 @@ namespace h4
 
         constexpr int ART_H = 412, SEEN_H = 321, UP = ART_H - SEEN_H, PANEL_Y = 304; /* the art's lower part is seen, the panel's border lies over its end */
         enum Group_ { ART, BACK, BAR, FIRST };
+        const char *const RINGS = "layers.icons.creature_rings", *const HALF = "layers.button.split", *const OK = "layers.button.ok", *const SMALL = "layers.town.small_list", *const SCROLL = "layers.control.vertical_scroll";
+        /* in the panel's 800 x 600: the first ring of the two rows, the towns' list */
+        constexpr int RING_X = 287, RING_Y = 411, RING_BY = 58, ROW_BY_ = 62, LIST_X = 62, LIST_Y = 410, LIST_BY = 72;
+        constexpr uint16_t WHITE = 0xFFFF, INK = 0x0020;
+        enum Button { B_MENU = 1, B_UP, B_DOWN, B_HALF, B_OK, B_TOWN, B_TOWN2, B_BACK, B_ON };
+        constexpr Box AT[] = { {}, { 208, 535, 284, 579 }, { 212, 487, 286, 533 }, { 218, 431, 290, 484 }, { 710, 452, 768, 530 }, { 714, 547, 790, 591 }, { LIST_X, LIST_Y, LIST_X + 138, LIST_Y + 71 },
+                               { LIST_X, LIST_Y + LIST_BY, LIST_X + 138, LIST_Y + LIST_BY + 71 }, { 18, 414, 58, 446 }, { 18, 550, 58, 584 } };
+        int to( const int v )
+        {
+            return v * 4 / 5;
+        }
+        Box to( const Box & b )
+        {
+            return { to( b.x0 ), to( b.y0 ), to( b.x1 ), to( b.y1 ) };
+        }
+        bool in( const Box & b, const int x, const int y )
+        {
+            return x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1;
+        }
 
         uint32_t hashed( const char * const s, const uint32_t from = 2166136261u )
         {
@@ -93,75 +112,241 @@ namespace h4
             h3::alive();
         }
         bigFree( room );
-        return ok && room;
+        for ( const char * const g : { RINGS, HALF, OK, SMALL, SCROLL } ) {
+            Head * const h = p.group( g, 4, 5 );
+            ok = ok && h;
+            bigFree( h );
+        }
+        return ok && room && Deal::prepare( p );
+    }
+    bool TownScreen::grounds( Pack & p, const World & w, const Map & m )
+    {
+        for ( int i = 0; i < w.towns(); ++i ) {
+            const Town & t = w.town( i );
+            char file[64];
+            snprintf( file, sizeof file, "layers.town.%s.%s", TYPES[t.type], BACKS[Panel::landOf( m, w.where( t ) )] );
+            if ( p.has( file, 1, 2 ) )
+                continue;
+            Head * const h = p.group( file, 1, 2 );
+            bigFree( h );
+            h3::alive();
+            if ( !h )
+                return false;
+        }
+        return true;
     }
     bool TownScreen::open( Pack & p, const int type, const int ground, const char * const name, uint8_t * const screen, uint16_t * const canvas )
     {
         close();
+        if ( begin( p, type, ground, name, screen, canvas ) && houses() && p.sync() )
+            return true;
+        const char * const why = lastError;
+        close();
+        lastError = why;
+        return false;
+    }
+    bool TownScreen::open( Pack & p, World & w, Panel & panel, const int town, uint8_t * const screen, uint16_t * const canvas )
+    {
+        close();
+        const Town & t = w.town( town );
+        bool ok = begin( p, t.type, Panel::landOf( panel.map(), w.where( t ) ), t.name, screen, canvas );
+        void * const room = ok ? bigAlloc( sizeof( Extra ) ) : nullptr;
+        if ( room )
+            _x = new ( room ) Extra{};
+        else if ( ok )
+            lastError = "no memory for a town";
+        ok = room != nullptr;
+        _world = ok ? &w : nullptr;
+        _panel = &panel;
+        _town = town;
+        const auto group = [&]( const char * const name, const auto & loads ) {
+            Head * const h = ok ? p.group( name, 4, 5 ) : nullptr;
+            ok = h && loads( h );
+            bigFree( h );
+        };
+        group( RINGS, [&]( const Head * const h ) {
+            static const char * const NAME[6] = { "top_left", "top", "top_right", "bottom_left", "bottom", "bottom_right" };
+            char lit[32];
+            for ( int i = 0; i < 6; ++i ) {
+                snprintf( lit, sizeof lit, "%s_highlight", NAME[i] );
+                if ( !partRead( p, _x->ring[i][0], h, hashed( NAME[i] ) ) || !partRead( p, _x->ring[i][1], h, hashed( lit ) ) )
+                    return false;
+            }
+            return partRead( p, _x->inset, h, hashed( "inset" ) );
+        } );
+        const auto button = [&]( Part ( *const to )[3] ) {
+            return [&p, to]( const Head * const h ) { return partRead( p, ( *to )[0], h, hashed( "released" ) ) && partRead( p, ( *to )[1], h, hashed( "highlighted" ) ) && partRead( p, ( *to )[2], h, hashed( "disabled" ) ); };
+        };
+        group( HALF, button( ok ? &_x->half : nullptr ) );
+        group( OK, button( ok ? &_x->ok : nullptr ) );
+        group( SMALL, [&]( const Head * const h ) { return partRead( p, _x->frame[0], h, hashed( "frame" ) ) && partRead( p, _x->frame[1], h, hashed( "highlighted" ) ); } );
+        group( SCROLL, [&]( const Head * const h ) { return partRead( p, _x->arrow[0], h, hashed( "up_released" ) ) && partRead( p, _x->arrow[1], h, hashed( "down_released" ) ); } );
+        if ( ok ) {
+            w.arrive( town );
+            for ( int i = 0, n = 0; i < w.towns(); ++i ) /* the list is where this town is */
+                if ( w.where( w.town( i ) ).owner == w.me ) {
+                    if ( i == town )
+                        _firstTown = std::max( 0, n - 1 );
+                    ++n;
+                }
+        }
+        ok = ok && houses() && faces() && p.sync();
+        if ( !ok ) {
+            const char * const why = lastError;
+            close();
+            lastError = why;
+        }
+        return ok;
+    }
+    bool TownScreen::begin( Pack & p, const int type, const int ground, const char * const name, uint8_t * const screen, uint16_t * const canvas )
+    {
         _open = true;
         _pack = &p;
+        _type = type;
         _screen = screen;
         _canvas = canvas;
         snprintf( _name, sizeof _name, "%s", name );
         char file[80];
-        const auto fail = [&] {
-            const char * const why = lastError;
-            close();
-            lastError = why;
-            return false;
-        };
         snprintf( file, sizeof file, "layers.town.%s.layout", TYPES[type] );
         bool ok = load( _group[ART], file, 1, 2 );
         snprintf( file, sizeof file, "layers.town.%s.%s", TYPES[type], BACKS[ground] );
         ok = ok && load( _group[BACK], file, 1, 2 ) && load( _group[BAR], "layers.town.0800", 4, 5 );
-        ok = ok && _font.open( p.store(), "font.prose_antique.14" ) && _small.open( p.store(), "font.prose_antique.10" );
-        if ( !ok )
-            return fail();
-        _groups = FIRST;
-        const char * list = HOUSES[type];
-        char what[40];
-        bool instead;
+        return ok && _font.open( p.store(), "font.prose_antique.14" ) && _small.open( p.store(), "font.prose_antique.10" );
+    }
+
+    /* of those that stand in one place the last that is built; what has no number is always there */
+    bool TownScreen::houses()
+    {
+        const uint64_t built = _world ? _world->town( _town ).built : ~uint64_t{ 0 };
+        const char * list = HOUSES[_type];
+        char what[40], file[80];
+        bool instead, none = true;
+        _houses = 0;
+        _under = -1;
+        for ( Group & g : _group )
+            g.used = false;
         while ( next( list, what, instead ) ) {
-            if ( !instead && _houses == 32 )
-                break;
-            House & h = _house[instead ? _houses - 1 : _houses++];
+            none = instead ? none : true; /* nothing stands in this place yet */
+            int building = 255;
+            for ( int b = 0; b < BUILDINGS; ++b )
+                if ( const char * const w = World::wordOf( _type, b ); w && hashed( w ) == hashed( what ) )
+                    building = b;
+            if ( ( building < BUILDINGS && !( built >> building & 1 ) ) || ( none && _houses == 32 ) )
+                continue;
+            House & h = _house[none ? _houses++ : _houses - 1];
+            none = false;
             h = {};
             h.group = -1;
+            h.building = static_cast<uint8_t>( building );
             h.body = find( _group[ART], what );
             char dark[48];
             snprintf( dark, sizeof dark, "%s shadow", what );
             h.shadow = find( _group[ART], dark );
         }
-        /* the ones that stay, by their names; their animations, if they have some */
-        list = HOUSES[type];
-        for ( int i = -1; next( list, what, instead ); ) {
-            i += !instead;
-            House & h = _house[i];
-            h.name = nullptr;
-            const char * follows = list;
-            if ( !h.body || *follows == '>' || h.body->name != hashed( what ) )
-                continue;
-            snprintf( file, sizeof file, "animation.town.%s.%s.h4d", TYPES[type], what );
-            if ( !p.store().find( hashed( file ) ) || _groups == 36 )
-                continue;
-            file[strlen( file ) - 4] = 0;
-            Group & g = _group[_groups];
-            if ( !load( g, file, 1, 2 ) ) {
-                ++_groups; /* what there is of it is freed with the others */
-                return fail();
+        /* their animations, if they have some */
+        list = HOUSES[_type];
+        while ( next( list, what, instead ) )
+            for ( int i = 0; i < _houses; ++i ) {
+                House & h = _house[i];
+                if ( !h.body || h.body->name != hashed( what ) )
+                    continue;
+                snprintf( file, sizeof file, "animation.town.%s.%s.h4d", TYPES[_type], what );
+                const uint32_t name = hashed( file );
+                if ( !_pack->store().find( name ) )
+                    continue;
+                int k = FIRST, room = -1;
+                for ( ; k < 36 && ( !_group[k].head || _group[k].name != name ); ++k )
+                    if ( !_group[k].head && room < 0 )
+                        room = k;
+                if ( k == 36 && room < 0 )
+                    continue;
+                if ( k == 36 ) {
+                    file[strlen( file ) - 4] = 0;
+                    if ( !load( _group[k = room], file, 1, 2 ) )
+                        return false; /* what there is of it is freed with the others */
+                    _group[k].name = name;
+                }
+                Group & g = _group[k];
+                g.used = true;
+                h.group = static_cast<int8_t>( k );
+                const Ref * const place = g.head->ref(); /* the first layer is what lies on the building's corner */
+                h.dx = static_cast<int16_t>( h.body->x0 - place->x0 );
+                h.dy = static_cast<int16_t>( h.body->y0 - place->y0 );
+                /* where the first frame has a picture, the second layer stands for the building */
+                for ( int n = 0; n < g.head->refs; ++n )
+                    if ( place[n].frame == 1 && place[n].y1 > place[n].y0 && g.head->refs > 1 )
+                        h.base = place + 1;
             }
-            h.group = static_cast<int8_t>( _groups++ );
-            const Ref * const place = g.head->ref(); /* the first layer is what lies on the building's corner */
-            h.dx = static_cast<int16_t>( h.body->x0 - place->x0 );
-            h.dy = static_cast<int16_t>( h.body->y0 - place->y0 );
-            /* where the first frame has a picture, the second layer stands for the building */
-            for ( int k = 0; k < g.head->refs; ++k )
-                if ( place[k].frame == 1 && place[k].y1 > place[k].y0 && g.head->refs > 1 )
-                    h.base = place + 1;
-        }
-        if ( !p.sync() )
-            return fail();
+        for ( int k = FIRST; k < 36; ++k )
+            if ( Group & g = _group[k]; !g.used ) {
+                bigFree( g.head );
+                bigFree( g.data );
+                g = {};
+            }
+        if ( !_x )
+            return true;
+        memset( _x->title, 0, sizeof _x->title );
+        Table t( _pack->store(), "table.buildings" );
+        t.row();
+        for ( int type = -1; t.row(); )
+            if ( !t.cell( 0 ).n && t.cell( 1 ).n )
+                ++type;
+            else if ( type == _type )
+                for ( int i = 0; i < _houses; ++i )
+                    if ( const char * const w = World::wordOf( _type, _house[i].building ); w && t.cell( 0 ).is( w ) )
+                        copy( _x->title[i], sizeof _x->title[i], t.cell( 1 ) );
         return true;
+    }
+
+    /* the pictures of who is there, and of the towns in the list */
+    bool TownScreen::faces()
+    {
+        bool ok = true;
+        char group[48];
+        const auto read = [&]( Part & to, const uint32_t name ) {
+            Head * const h = _pack->group( group, 4, 5 );
+            ok = h && partRead( *_pack, to, h, name ) && ok;
+            bigFree( h );
+        };
+        for ( int row = 0; row < 2; ++row )
+            for ( int i = 0; i < STACKS; ++i ) {
+                const Stack s = _world->stackOf( _town, row, i );
+                const bool hero = s.what != NONE && s.what & HERO;
+                const uint32_t name = s.what == NONE ? 0 : hero ? _world->hero( s.what & ~HERO ).face : hashed( _world->creature( s.what ).word );
+                Part & to = _x->face[row][i];
+                if ( name == _x->faceIs[row][i] )
+                    continue;
+                bigFree( to.data );
+                to = {};
+                _x->faceIs[row][i] = name;
+                if ( hero )
+                    snprintf( group, sizeof group, "layers.icons.hero.%s.52", TYPES[_world->schoolOf( s.what & ~HERO )] );
+                else
+                    snprintf( group, sizeof group, "layers.icons.creatures.52" );
+                if ( name )
+                    read( to, name );
+            }
+        for ( int i = 0, n = -_firstTown; i < _world->towns(); ++i ) {
+            const Town & t = _world->town( i );
+            if ( _world->where( t ).owner != _world->me || n++ < 0 || n > 2 )
+                continue;
+            const int walls = _world->where( t ).boat & 3;
+            const uint32_t is = 1u + static_cast<uint32_t>( i * 32 + t.type * 4 + walls );
+            if ( is == _x->viewIs[n - 1] )
+                continue;
+            _x->viewIs[n - 1] = is;
+            ok = ok && _panel->near( _world->where( t ), _x->near[n - 1], NEAR_W, NEAR_H );
+            static const char * const WALLS[4] = { "", "fort", "citadel", "castle" };
+            snprintf( group, sizeof group, "layers.town.%s.adventure", TYPES[t.type] );
+            for ( int k = 0; k < 3; ++k ) {
+                Part & to = _x->view[n - 1][k];
+                bigFree( to.data );
+                to = {};
+                if ( k != 1 || walls )
+                    read( to, hashed( k == 0 ? Panel::LAND[Panel::landOf( _panel->map(), _world->where( t ) )] : k == 1 ? WALLS[walls] : "villagehall" ) );
+            }
+        }
+        return ok;
     }
 
     void TownScreen::close()
@@ -169,6 +354,27 @@ namespace h4
         for ( Group & g : _group ) {
             bigFree( g.head );
             bigFree( g.data );
+        }
+        if ( _x ) {
+            _x->deal.close();
+            _x->notice.close();
+            const auto drop = []( auto & parts ) {
+                for ( Part & p : parts )
+                    bigFree( p.data );
+            };
+            for ( auto & two : _x->ring )
+                drop( two );
+            for ( auto & row : _x->face )
+                drop( row );
+            for ( auto & town : _x->view )
+                drop( town );
+            drop( _x->half );
+            drop( _x->ok );
+            drop( _x->frame );
+            drop( _x->arrow );
+            bigFree( _x->inset.data );
+            _x->~Extra();
+            bigFree( _x );
         }
         _font.close();
         _small.close();
@@ -206,6 +412,10 @@ namespace h4
     void TownScreen::draw( const Canvas & c )
     {
         memset( c.px, 0, c.w * c.h * sizeof *c.px );
+        const Deal * const deal = _x && _x->deal.is() ? &_x->deal : nullptr;
+        const Box all{ 0, 0, SHOW_W, SHOW_H };
+        if ( deal && deal->box().cut( all ).x1 - deal->box().x0 == SHOW_W && deal->box().y1 - deal->box().y0 >= SHOW_H - 1 && !_x->notice.is() )
+            return deal->draw( c ); /* it is all there is to be seen */
         const auto put = [&]( const Group & g, const Ref * const r, const int y ) {
             if ( r && r->bytes )
                 skinDraw( c, c.box(), *r, g.data + r->at - g.head->from, true, 0, y );
@@ -228,19 +438,36 @@ namespace h4
                 if ( const Ref * const r = find( bar, where ) )
                     f.draw( c, ( r->x0 + r->x1 - f.width( s ) ) / 2, ( r->y0 + r->y1 - f.height() ) / 2, s, 0xFFFF );
             };
-            text( "town_name", _font, _under >= 0 ? pointed() : _name );
-            for ( const char * const number : { "gold_number", "wood_number", "ore_number", "crystal_number", "sulfur_number", "mercury_number", "gems_number" } )
-                text( number, _small, "0" );
+            text( "town_name", _font, _under >= 0 || _button ? pointed() : _name );
+            static const char * const NUMBER[MATERIALS] = { "gold_number", "wood_number", "ore_number", "crystal_number", "sulfur_number", "mercury_number", "gems_number" };
+            for ( int k = 0; k < MATERIALS; ++k ) {
+                char s[16];
+                snprintf( s, sizeof s, "%ld", static_cast<long>( _world ? _world->funds[_world->me][k] : 0 ) );
+                text( NUMBER[k], _small, s );
+            }
+            if ( _x )
+                panel( c );
         }
+        if ( deal )
+            deal->draw( c );
+        if ( _x )
+            _x->notice.draw( c );
     }
 
     const char * TownScreen::pointed() const
     {
         static char text[40];
         text[0] = 0;
-        if ( _under < 0 )
-            return text;
-        /* its name is that of its picture: the game's table of the texts comes with the rules */
+        if ( _under < 0 ) { /* a town of the list */
+            int n = _button - B_TOWN + _firstTown;
+            for ( int i = 0; _x && ( _button == B_TOWN || _button == B_TOWN2 ) && i < _world->towns(); ++i )
+                if ( _world->where( _world->town( i ) ).owner == _world->me && !n-- )
+                    return _world->town( i ).name;
+            return _x ? _name : text;
+        }
+        if ( _x )
+            return _x->title[_under];
+        /* without a World its name is that of its picture */
         for ( const char * const list : HOUSES ) {
             const char * p = list;
             char what[40];
@@ -274,6 +501,10 @@ namespace h4
 
     void TownScreen::all()
     {
+        if ( _x && h3::paletteCounting() ) {
+            Notice::count( *_pack, _canvas );
+            Deal::count( *_pack, _type, _canvas );
+        }
         paint( { 0, 0, SHOW_W, SHOW_H } );
     }
 
@@ -281,7 +512,8 @@ namespace h4
     {
         const uint64_t from = h3::nowUs();
         bool some = false;
-        for ( int n = 0; n < _houses && h3::nowUs() - from < us; ++n ) {
+        const bool window = _x && ( _x->deal.is() || _x->notice.is() ); /* the town stands meanwhile */
+        for ( int n = 0; n < _houses && !window && h3::nowUs() - from < us; ++n ) {
             _turn = ( _turn + 1 ) % _houses;
             House & h = _house[_turn];
             if ( h.group < 0 )
@@ -318,6 +550,23 @@ namespace h4
 
     void TownScreen::point( const int x, const int y )
     {
+        if ( _x && ( _x->deal.is() || _x->notice.is() ) ) {
+            Box changed;
+            if ( _x->notice.is() ? _x->notice.point( x, y, changed ) : _x->deal.point( x, y, changed ) )
+                paint( changed );
+            return;
+        }
+        if ( const int b = _x ? button( x, y ) : 0; b != _button ) {
+            const int was = _button;
+            _button = b;
+            for ( const int i : { was, b } )
+                if ( i ) {
+                    const Box b_ = to( AT[i] );
+                    paint( { b_.x0 - 2, b_.y0 - 2, b_.x1 + 2, b_.y1 + 2 } );
+                }
+            if ( const Ref * const r = was >= B_TOWN || b >= B_TOWN ? find( _group[BAR], "town_name" ) : nullptr )
+                paint( r->box() );
+        }
         const int is = at( x, y );
         if ( is == _under )
             return;
@@ -328,5 +577,344 @@ namespace h4
                 paint( boxOf( _house[i] ).cut( { 0, 0, SHOW_W, SEEN_H } ) );
         if ( const Ref * const r = find( _group[BAR], "town_name" ) )
             paint( r->box() );
+    }
+
+    /* ---- the panel: the garrison above, the army at the gate below, the player's towns ---- */
+    const Deal & TownScreen::deal() const
+    {
+        return _x->deal;
+    }
+    const Notice & TownScreen::notice() const
+    {
+        return _x->notice;
+    }
+    Box TownScreen::slot( const int row, const int i )
+    {
+        const int x = RING_X + 12 + i * RING_BY, y = RING_Y + 10 + row * ROW_BY_;
+        return to( Box{ x, y, x + RING_BY, y + ROW_BY_ } );
+    }
+    int TownScreen::button( const int x, const int y ) const
+    {
+        int mine = 0;
+        for ( int i = 0; i < _world->towns(); ++i )
+            mine += _world->where( _world->town( i ) ).owner == _world->me;
+        for ( int i = B_ON; i; --i )
+            if ( in( to( AT[i] ), x, y ) && ( i != B_BACK || _firstTown > 0 ) && ( i != B_ON || _firstTown + 2 < mine ) && ( i < B_TOWN || i > B_TOWN2 || _firstTown + i - B_TOWN < mine ) )
+                return i;
+        return 0;
+    }
+    void TownScreen::panel( const Canvas & c )
+    {
+        const auto put = [&]( const Part & p, const int x, const int y ) {
+            if ( p.data )
+                skinDraw( c, c.box(), p.ref, p.data, true, x, y );
+        };
+        static const char * const LIT[3] = { "menu_button_highlighted", "move_up_highlighted", "move_down_highlighted" };
+        const Group & bar = _group[BAR];
+        if ( _button >= B_MENU && _button <= B_DOWN )
+            if ( const Ref * const r = find( bar, LIT[_button - B_MENU] ); r && r->bytes )
+                skinDraw( c, c.box(), *r, bar.data + r->at - bar.head->from, true, 0, 0 );
+        const Box half = to( AT[B_HALF] ), ok = to( AT[B_OK] );
+        put( _x->half[_half || _button == B_HALF], half.x0, half.y0 );
+        put( _x->ok[_button == B_OK], ok.x0, ok.y0 );
+        for ( int row = 0; row < 2; ++row )
+            for ( int i = 0; i < STACKS; ++i ) {
+                const int x = to( RING_X + i * RING_BY ), y = to( RING_Y + row * ROW_BY_ );
+                put( _x->face[row][i], x + to( 15 ), y + to( 15 ) );
+                put( _x->ring[row * 3 + ( !i ? 0 : i == STACKS - 1 ? 2 : 1 )][_pick == row * STACKS + i], x, y );
+            }
+        for ( int row = 0; row < 2; ++row ) /* the numbers over all rings */
+            for ( int i = 0; i < STACKS; ++i ) {
+                const int x = to( RING_X + i * RING_BY ), y = to( RING_Y + row * ROW_BY_ );
+                const Stack s = _world->stackOf( _town, row, i );
+                if ( s.what == NONE )
+                    continue;
+                put( _x->inset, x, y );
+                char n[8];
+                snprintf( n, sizeof n, "%d", s.what & HERO ? _world->deeds( s.what & ~HERO ).level : s.many );
+                _small.draw( c, x + ( to( 16 ) + to( 68 ) - _small.width( n ) ) / 2, y + ( to( 61 ) + to( 83 ) - _small.height() ) / 2, n, WHITE );
+            }
+        int n = -_firstTown;
+        for ( int i = 0; i < _world->towns(); ++i ) {
+            if ( _world->where( _world->town( i ) ).owner != _world->me )
+                continue;
+            if ( n >= 0 && n < 2 ) {
+                const int x = to( LIST_X ), y = to( LIST_Y + n * LIST_BY );
+                const Box inside{ x + to( 10 ), y + to( 12 ), x + to( 78 ), y + to( 60 ) };
+                for ( const Part & p : _x->view[n] )
+                    if ( p.data )
+                        skinDraw( c, inside.cut( c.box() ), p.ref, p.data, true, inside.x0 - 1, inside.y0 );
+                const Box near = Box{ 0, 0, NEAR_W, NEAR_H }.moved( x + to( 81 ), y + to( 12 ) ), seen = near.cut( c.box() );
+                for ( int v = seen.y0; v < seen.y1; ++v )
+                    for ( int u = seen.x0; u < seen.x1; ++u )
+                        *c.at( u, v ) = _x->near[n][( v - near.y0 ) * NEAR_W + u - near.x0];
+                put( _x->frame[i == _town || _button == B_TOWN + n], x, y );
+            }
+            ++n;
+        }
+        const auto arrow = [&]( const Part & p, const int b ) { put( p, to( AT[b].x0 ) - p.ref.x0, to( AT[b].y0 ) - p.ref.y0 ); };
+        if ( _firstTown > 0 )
+            arrow( _x->arrow[0], B_BACK );
+        if ( n > 2 )
+            arrow( _x->arrow[1], B_ON );
+    }
+
+    /* ---- what a click does ---- */
+    void TownScreen::ask( const Say::Kind kind )
+    {
+        Say & s = _x->say;
+        s.kind = kind;
+        s.x = SHOW_W / 2;
+        s.y = 400;
+        if ( _x->notice.open( *_pack, _font, s, 0, 0 ) )
+            paint( _x->notice.box() );
+    }
+    void TownScreen::tells( const char * const title, const char * const text )
+    {
+        memset( static_cast<void *>( &_x->say ), 0, sizeof( Say ) );
+        snprintf( _x->say.title, sizeof _x->say.title, "%s", title );
+        snprintf( _x->say.text, sizeof _x->say.text, "%s", text );
+        _asked = 0;
+        ask( Say::TELLS );
+    }
+    void TownScreen::deals( const Deal::Kind k, const int what )
+    {
+        if ( _x->deal.open( *_pack, *_world, _town, k, what ) )
+            paint( _x->deal.box() );
+        else
+            tells( _name, lastError );
+    }
+    /* who is there has changed */
+    void TownScreen::moved()
+    {
+        _pick = -1;
+        _half = false;
+        faces();
+    }
+
+    void TownScreen::visit( const int b )
+    {
+        const Town & t = _world->town( _town );
+        const bool mine = _world->where( t ).owner == _world->me;
+        char name[40], text[400];
+        if ( b == VILLAGE_HALL || b == TOWN_HALL || b == CITY_HALL )
+            return deals( Deal::HALL, 0 );
+        if ( b == FORT || b == CITADEL || b == CASTLE ) {
+            bool some = false;
+            for ( int d = 0; d <= DWELLINGS; ++d )
+                some = some || _world->livesIn( _town, d ) >= 0;
+            if ( some )
+                return deals( Deal::WALLS, 0 );
+            _world->phrase( "town.castle_no_dwellings", text, sizeof text );
+            return tells( _name, text );
+        }
+        if ( b >= DWELLING && b < DWELLING + DWELLINGS )
+            return deals( Deal::HIRE, b - DWELLING );
+        if ( b == PORTAL )
+            return deals( Deal::HIRE, SUMMONED );
+        _world->titleOf( t.type, b, name, sizeof name, text, sizeof text );
+        if ( b == TAVERN && mine ) {
+            if ( !t.tavern )
+                return deals( Deal::HERO_, 0 );
+            _world->phrase( t.tavern == 1 ? "town_tavern_tomorrow.misc" : "town_tavern_empty.misc", text, sizeof text );
+            if ( char * const p = strstr( text, "%days" ) ) {
+                char rest[80];
+                snprintf( rest, sizeof rest, "%s", p + 5 );
+                snprintf( p, sizeof text - static_cast<size_t>( p - text ), "%d%s", t.tavern, rest );
+            }
+        }
+        else if ( b == SHIPYARD && mine ) {
+            Spot at{};
+            const bool room = _world->shipAt( _town, at ), rich = _world->funds[_world->me][GOLD] >= World::SHIP_GOLD && _world->funds[_world->me][WOOD] >= World::SHIP_WOOD;
+            _world->phrase( !room ? "town_no_place_for_boat.misc" : !rich ? "town_no_money_for_boat.misc" : "town_buy_boat.misc", text, sizeof text );
+            if ( room && rich ) {
+                Say & s = _x->say;
+                memset( static_cast<void *>( &s ), 0, sizeof s );
+                snprintf( s.title, sizeof s.title, "%s", name );
+                snprintf( s.text, sizeof s.text, "%s", text );
+                s.icons = 2;
+                s.icon[0].set = s.icon[1].set = Say::MATERIAL;
+                s.icon[0].name = hashed( "gold" );
+                s.icon[1].name = hashed( "wood" );
+                snprintf( s.icon[0].words, sizeof s.icon[0].words, "%ld", static_cast<long>( World::SHIP_GOLD ) );
+                snprintf( s.icon[1].words, sizeof s.icon[1].words, "%ld", static_cast<long>( World::SHIP_WOOD ) );
+                _asked = SHIPYARD;
+                return ask( Say::ASKS );
+            }
+        }
+        tells( name, text );
+    }
+
+    void TownScreen::answer( const int choice )
+    {
+        if ( choice < 0 )
+            return;
+        const int asked = _asked;
+        const int of = choice > 0 && _x->say.kind == Say::CHOOSES ? _x->say.of[choice - 1] : -1;
+        const Box b = _x->notice.box();
+        _x->notice.close();
+        _asked = 0;
+        paint( b );
+        if ( of >= 0 )
+            visit( of );
+        else if ( asked == SHIPYARD && choice ) {
+            char name[40], text[100];
+            if ( !_world->buyShip( _town ) )
+                return;
+            _world->titleOf( _type, SHIPYARD, name, sizeof name );
+            _world->phrase( "town_ship_built.misc", text, sizeof text );
+            low();
+            tells( name, text );
+        }
+    }
+
+    void TownScreen::drag( const int x, const int y )
+    {
+        Box b;
+        if ( _x && _x->deal.is() && !_x->notice.is() && _x->deal.drag( x, y, b ) )
+            paint( b );
+    }
+
+    TownScreen::Click TownScreen::key( const bool yes )
+    {
+        if ( !_x )
+            return yes ? STAYS : LEAVES;
+        if ( _x->notice.is() ) {
+            answer( _x->notice.key( yes ) );
+            return STAYS;
+        }
+        if ( !_x->deal.is() ) {
+            if ( _pick < 0 )
+                return LEAVES;
+            _pick = -1;
+            _half = false;
+            low();
+            return STAYS;
+        }
+        Box b;
+        const Deal::Answer a = _x->deal.key( yes, b );
+        return after( a, b );
+    }
+    /* what a window of the town has done */
+    TownScreen::Click TownScreen::after( const Deal::Answer a, const Box & b )
+    {
+        if ( a == Deal::STAYS ) {
+            if ( !b.empty() )
+                paint( b );
+            return STAYS;
+        }
+        const Deal::Kind kind = _x->deal.kind();
+        if ( a == Deal::SHUT || ( kind != Deal::WALLS ) )
+            _x->deal.close();
+        if ( a == Deal::DEALT ) {
+            if ( kind == Deal::STRUCTURE )
+                houses();
+            _world->arrive( _town );
+            moved();
+            all();
+        }
+        else {
+            moved();
+            paint( b );
+            low();
+        }
+        return STAYS;
+    }
+
+    TownScreen::Click TownScreen::click( const int x, const int y, const bool half )
+    {
+        if ( !_x )
+            return _under < 0 ? LEAVES : STAYS;
+        Box b;
+        if ( _x->notice.is() ) {
+            const int choice = _x->notice.click( x, y, b );
+            if ( !b.empty() )
+                paint( b );
+            answer( choice );
+            return STAYS;
+        }
+        if ( _x->deal.is() ) {
+            const Deal::Answer a = _x->deal.click( x, y, b );
+            return after( a, b );
+        }
+        if ( const int is = at( x, y ); is >= 0 ) {
+            visit( _house[is].building );
+            return STAYS;
+        }
+        int mine = 0;
+        const int which = button( x, y );
+        switch ( which ) {
+        case B_OK:
+            return LEAVES;
+        case B_UP:
+        case B_DOWN:
+            if ( _world->moveAll( _town, which == B_DOWN ) ) {
+                _world->arrive( _town );
+                moved();
+                low();
+            }
+            return STAYS;
+        case B_HALF:
+            _half = !_half;
+            low();
+            return STAYS;
+        case B_BACK:
+        case B_ON:
+            _firstTown += which == B_ON ? 1 : -1;
+            faces();
+            low();
+            return STAYS;
+        case B_TOWN:
+        case B_TOWN2:
+            for ( int i = 0; i < _world->towns(); ++i )
+                if ( _world->where( _world->town( i ) ).owner == _world->me && mine++ == _firstTown + which - B_TOWN )
+                    _other = i;
+            return _other >= 0 && _other != _town ? ELSEWHERE : STAYS;
+        case B_MENU: {
+            Say & s = _x->say;
+            memset( static_cast<void *>( &s ), 0, sizeof s );
+            snprintf( s.title, sizeof s.title, "%s", _name );
+            const uint64_t built = _world->town( _town ).built;
+            const auto row = [&]( const char * const key, const int of ) {
+                _world->phrase( key, s.row[s.rows], sizeof s.row[0] );
+                s.of[s.rows++] = static_cast<int16_t>( of );
+            };
+            row( "town_purchase_building.misc", VILLAGE_HALL );
+            if ( built >> FORT & 1 )
+                row( "town_hire_creature.misc", FORT );
+            if ( built >> TAVERN & 1 )
+                row( "town_hire_hero.misc", TAVERN );
+            if ( built >> SHIPYARD & 1 )
+                row( "town_build_ship.misc", SHIPYARD );
+            ask( Say::CHOOSES );
+            return STAYS;
+        }
+        default:
+            break;
+        }
+        for ( int row = 0; row < 2; ++row )
+            for ( int i = 0; i < STACKS; ++i ) {
+                if ( !in( slot( row, i ), x, y ) )
+                    continue;
+                const int is = row * STACKS + i, was = _pick;
+                if ( was < 0 || was == is ) {
+                    _pick = was < 0 && _world->stackOf( _town, row, i ).what != NONE ? is : -1;
+                    _half = _pick >= 0 && ( _half || half );
+                    low();
+                    return STAYS;
+                }
+                const Stack from = _world->stackOf( _town, was / STACKS, was % STACKS );
+                if ( ( _half || half ) && from.many > 1 && !( from.what & HERO ) ) {
+                    if ( _world->mayMove( _town, was / STACKS, was % STACKS, row, i, 1 ) )
+                        deals( Deal::SPLIT, ( was / STACKS ) << 9 | ( was % STACKS ) << 6 | row << 3 | i );
+                    return STAYS;
+                }
+                _world->move( _town, was / STACKS, was % STACKS, row, i );
+                _world->arrive( _town );
+                moved();
+                low();
+                return STAYS;
+            }
+        return STAYS;
     }
 }

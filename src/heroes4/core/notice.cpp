@@ -106,13 +106,13 @@ namespace h4
         return to.data && const_cast<Pack &>( p ).read( r->at, to.data, r->bytes );
     }
 
-    bool Notice::frame( Frame & f, const char * const group )
+    bool frameRead( Pack & p, Frame & f, const char * const group )
     {
-        Head * const h = _pack->group( group, NUM, DEN );
+        Head * const h = p.group( group, NUM, DEN );
         bool ok = h != nullptr;
         f = {};
         for ( int i = 0; i < 9 && ok; ++i ) {
-            ok = partRead( *_pack, f.part[i], h, hashed( PART[i] ) );
+            ok = partRead( p, f.part[i], h, hashed( PART[i] ) );
             if ( i != FILL )
                 f.all = f.all.with( f.part[i].ref.box() );
         }
@@ -123,8 +123,19 @@ namespace h4
         return ok;
     }
 
+    void frameDrop( Frame & f )
+    {
+        for ( Part & a : f.part )
+            bigFree( a.data );
+        f = {};
+    }
+
+    int Notice::wrap( const char * const s, const int most, char * const to, const int room ) const
+    {
+        return wrapped( *_font, s, most, to, room );
+    }
     /* the text in rows of so many pixels, each a string; the longest words are cut */
-    int Notice::wrap( const char * s, const int most, char * const to, const int room ) const
+    int wrapped( const Font & font, const char * s, const int most, char * const to, const int room )
     {
         int n = 0, at = 0;
         while ( *s ) {
@@ -134,7 +145,7 @@ namespace h4
                 const char c = s[len];
                 if ( !c || c == '\n' || c == ' ' || c == '\r' ) {
                     row[len] = 0;
-                    if ( fits && _font->width( row ) > most )
+                    if ( fits && font.width( row ) > most )
                         break;
                     fits = len;
                     if ( c != ' ' )
@@ -198,7 +209,7 @@ namespace h4
                 return partRead( *_pack, _p->title, h, hashed( "title" ) );
             } );
         else {
-            ok = ok && frame( _p->box, BOX ) && ( ( !s.text[0] && !s.rows ) || frame( _p->paper, PAPER ) );
+            ok = ok && frameRead( p, _p->box, BOX ) && ( ( !s.text[0] && !s.rows ) || frameRead( p, _p->paper, PAPER ) );
             if ( s.title[0] )
                 group( TITLE, [&]( const Head * const h ) { return partRead( *_pack, _p->banner, h, hashed( "banner" ) ) && partRead( *_pack, _p->title, h, hashed( "text" ) ); } );
             if ( s.kind == Say::ASKS || s.kind == Say::CHOOSES )
@@ -246,7 +257,7 @@ namespace h4
         if ( _p ) {
             const auto drop = []( Part & a ) { bigFree( a.data ); };
             for ( Frame * const f : { &_p->box, &_p->paper } )
-                std::for_each( std::begin( f->part ), std::end( f->part ), drop );
+                frameDrop( *f );
             for ( Part * const a : { &_p->banner, &_p->title } )
                 drop( *a );
             for ( Part & a : _p->ok )
@@ -362,16 +373,16 @@ namespace h4
     }
 
     /* ---- drawing ---- */
-    void Notice::put( const Canvas & c, const Box & clip, const Part & p, const int x, const int y ) const
+    static void put( const Canvas & c, const Box & clip, const Part & p, const int x, const int y )
     {
         if ( p.data )
             skinDraw( c, clip, p.ref, p.data, true, x - p.ref.x0, y - p.ref.y0 );
     }
     void Notice::put( const Canvas & c, const Part & p, const int x, const int y ) const
     {
-        put( c, c.box(), p, x, y );
+        h4::put( c, c.box(), p, x, y );
     }
-    void Notice::draw( const Canvas & c, const Frame & f, const Box & b ) const
+    void frameDraw( const Canvas & c, const Frame & f, const Box & b )
     {
         if ( b.cut( c.box() ).empty() )
             return;
@@ -396,7 +407,7 @@ namespace h4
         side( p[RIGHT], false, true );
         for ( int i = TOP_LEFT; i <= BOTTOM_RIGHT; ++i ) {
             const Box r = p[i].ref.box();
-            put( c, p[i], i == TOP_LEFT || i == BOTTOM_LEFT ? b.x0 + r.x0 - f.all.x0 : b.x1 - ( f.all.x1 - r.x0 ), i <= TOP_RIGHT ? b.y0 + r.y0 - f.all.y0 : b.y1 - ( f.all.y1 - r.y0 ) );
+            put( c, c.box(), p[i], i == TOP_LEFT || i == BOTTOM_LEFT ? b.x0 + r.x0 - f.all.x0 : b.x1 - ( f.all.x1 - r.x0 ), i <= TOP_RIGHT ? b.y0 + r.y0 - f.all.y0 : b.y1 - ( f.all.y1 - r.y0 ) );
         }
     }
     /* in the middle of the box */
@@ -428,18 +439,18 @@ namespace h4
                 rows( c, _p->words[i], _lines[i], _word[i] );
             return button( _p->ok, _yes, _over == 1, false );
         }
-        draw( c, _p->box, _box );
+        frameDraw( c, _p->box, _box );
         if ( s.title[0] ) {
             put( c, _p->banner, ( _box.x0 + _box.x1 - wide( _p->banner.ref.box() ) ) / 2, _box.y0 );
             rows( c, _p->words[ICONS], 1, _word[ICONS] );
         }
         if ( _rows ) {
-            draw( c, _p->paper, _paper );
+            frameDraw( c, _p->paper, _paper );
             rows( c, _p->text, _rows, _text );
         }
         if ( !_list.empty() ) {
             const Frame & g = _p->paper;
-            draw( c, g, { _list.x0 - ( g.inside.x0 - g.all.x0 ), _list.y0 - ( g.inside.y0 - g.all.y0 ), _list.x1 + g.all.x1 - g.inside.x1, _list.y1 + g.all.y1 - g.inside.y1 } );
+            frameDraw( c, g, { _list.x0 - ( g.inside.x0 - g.all.x0 ), _list.y0 - ( g.inside.y0 - g.all.y0 ), _list.x1 + g.all.x1 - g.inside.x1, _list.y1 + g.all.y1 - g.inside.y1 } );
             for ( int i = 0, line = _font->height() + 2; i < s.rows; ++i )
                 _font->draw( c, ( _list.x0 + _list.x1 - _font->width( s.row[i] ) ) / 2, _list.y0 + i * line + 1, s.row[i], _over == 3 + i ? WHITE : BLACK, _over == 3 + i ? 0 : LIGHT );
         }

@@ -333,7 +333,7 @@ namespace h4
             }
             void garrison()
             {
-                guarded = flag();
+                manned = guarded = flag();
                 if ( guarded ) {
                     stacks();
                     guarded = std::any_of( band.stack, band.stack + STACKS, []( const Stack & s ) { return s.what != NONE; } );
@@ -375,8 +375,9 @@ namespace h4
             }
 
             uint8_t linked = TOWNS; /* the alignment, TOWNS: any */
-            bool guarded = false;
+            bool guarded = false, manned = false; /* somebody is there; the map says who */
             Word text = { nullptr, 0 };
+            uint32_t number = 0; /* of the object */
             void link()
             {
                 version( 0, "a link" );
@@ -391,19 +392,31 @@ namespace h4
             {
                 if ( v < 6 || v > 8 )
                     return no( "the version of a town" );
+                Site site = {};
+                site.thing = number;
                 t.owner = static_cast<uint8_t>( b.u8() );
-                word( b );
+                const Word called = word( b );
+                snprintf( site.name, sizeof site.name, "%.*s", static_cast<int>( called.n ), called.s ? called.s : "" );
+                for ( Stack & s : band.stack )
+                    s = { NONE, 0 };
                 garrison();
+                site.held = manned;
+                memcpy( site.stack, band.stack, sizeof site.stack );
                 /* its walls: 0 none, 1 a fort, 2 a citadel, 3 a castle, by the set of what is built there */
                 t.boat = 0;
                 if ( flag() ) {
                     const uint8_t * const built = b.take( 12 );
+                    site.chosen = built != nullptr;
+                    if ( built )
+                        memcpy( site.bits, built, sizeof site.bits );
                     for ( int i = 1; built && i <= 3; ++i )
                         if ( built[0] >> ( 2 + i ) & 1 )
                             t.boat = static_cast<uint8_t>( i );
                 }
                 else
                     t.boat = b.u8() != 0;
+                if ( b.ok && !more( map.site, map.sites, site ) )
+                    no( "no memory for a town" );
                 events( 4, false );
                 if ( v >= 7 && flag() )
                     skills(), skills();
@@ -814,6 +827,7 @@ namespace h4
                 r.linked = TOWNS;
                 r.guarded = false;
                 r.text = { nullptr, 0 };
+                r.number = i;
                 if ( b.ok )
                     r.object( static_cast<Kind>( t.kind ), v, more.is( "scroll" ) || more.is( "parchment" ), t );
                 if ( const uint8_t kind = kindOf( is ); kind && b.ok ) {
@@ -925,7 +939,7 @@ namespace h4
 
     void Map::close()
     {
-        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
+        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
                            static_cast<void *>( _height ) } )
             bigFree( p );
         *this = {};
