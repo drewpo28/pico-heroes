@@ -237,6 +237,7 @@ namespace
                 ++tells;
             };
             const auto same = [&] {
+                s.buttons();
                 other.go( s.x(), s.y() );
                 other.all();
                 ++compared;

@@ -19,10 +19,20 @@ namespace h1
         uint8_t rgb[256][3];
         if ( !paletteRead( a, rgb ) )
             return false;
-        for ( int i = 0; i < 256; ++i ) {
+        /* the game's own shade (found in a video of it): five steps down the row of its colour, and no further than its end; what is in no row: the nearest to a colour 44 darker */
+        constexpr int STEPS = 5;
+        static const uint8_t ENDS[] = { 31, 63, 87, 111, 135, 159, 183, 207 };
+        const uint8_t * end = ENDS;
+        for ( int i = 1; i <= ENDS[sizeof ENDS - 1]; ++i ) {
+            end += i > *end;
+            to[i] = static_cast<uint8_t>( std::min<int>( i + STEPS, *end ) );
+        }
+        to[0] = 0;
+        for ( int i = ENDS[sizeof ENDS - 1] + 1; i < 256; ++i ) {
             int best = 0, least = 1 << 30;
             for ( int k = 0; k < 256; ++k ) {
-                const int r = rgb[k][0] - rgb[i][0] / 2, g = rgb[k][1] - rgb[i][1] / 2, b = rgb[k][2] - rgb[i][2] / 2, d = r * r * 3 + g * g * 6 + b * b;
+                const auto off = [&]( const int c ) { return rgb[k][c] - std::max( rgb[i][c] - 44, 0 ); };
+                const int r = off( 0 ), g = off( 1 ), b = off( 2 ), d = r * r * 3 + g * g * 6 + b * b;
                 if ( d < least && !( k >= WATER && k < WATER + WATERS ) && !( k >= FOAM && k < FOAM + FOAMS ) ) { /* those change */
                     best = k;
                     least = d;
@@ -110,14 +120,14 @@ namespace h1
 
     namespace
     {
-        constexpr int TOP = 77, STRIP = 45, BOTTOM = 48, HALF = 151, LINE = 16, TEXT_X = HALF, TEXT_Y = 54, TEXT_W = 240, ASCENT = 12, SMALL_ASCENT = 9;
+        constexpr int TOP = 77, STRIP = 45, BOTTOM = 48, HALF = 151, LINE = 16, TEXT_X = HALF, TEXT_Y = 52, TEXT_W = 240, ASCENT = 12, SMALL_ASCENT = 9;
         constexpr int BUTTONS_ROOM = 39, OKAY_X = 102, YES_X = 31, NO_X = 173, BUTTON_W = 96, BUTTON_H = 25, CAPTION = 12;
         /* for each picture how high the window is made for it, and the box it is drawn in */
         struct
         {
             uint8_t room, w, h;
         } constexpr BOXES[17] = { { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 44, 38, 32 }, { 26, 76, 26 }, { 76, 76, 76 },
-                                  { 52, 38, 40 }, { 55, 50, 55 }, { 28, 64, 28 }, { 57, 64, 57 }, { 62, 64, 62 }, { 59, 64, 59 }, { 76, 64, 64 }, { 111, 111, 105 }, { 67, 58, 55 } };
+                                  { 52, 38, 40 }, { 55, 50, 55 }, { 28, 64, 28 }, { 57, 64, 57 }, { 62, 64, 62 }, { 59, 64, 59 }, { 76, 64, 64 }, { 111, 111, 105 }, { 63, 58, 55 } };
         constexpr int RELIC_PLATE = 7, FACE_PLATE = 4, SHIELD_PLATE = 4;
     }
 
@@ -179,7 +189,7 @@ namespace h1
     }
     Box Message::box() const
     {
-        return { _x, _y, _x + 304, _y + _height + 4 };
+        return { _x, _y, _x + 306, _y + _height + 15 };
     }
     Box Message::buttonBox( const int i ) const
     {
@@ -195,7 +205,7 @@ namespace h1
     }
     void Message::sheet( const Canvas & c, const Icn & buybuild, const uint8_t dark[256], const int x, const int y, const int strips )
     {
-        darken( c, { x + 18, y + 62, x + 304, y + TOP + strips * STRIP + BOTTOM + 4 }, dark );
+        darken( c, { x + 28, y + 43, x + 306, y + TOP + strips * STRIP + BOTTOM + 15 }, dark );
         const auto piece = [&]( const int i, const int down ) {
             const Frame f = buybuild.frame( i );
             h1::draw( c, f, x + HALF - f.x, y + down - f.y );

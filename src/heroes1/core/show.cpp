@@ -44,7 +44,9 @@ namespace h1
                         && _places.load( a, "locators.icn" ) && _places.count() >= 20 && _crests.load( a, "smcrest.icn" ) && _crests.count() >= PLAYERS * ANY_SIDE && _bodies.load( a, "mons32.icn" )
                         && _bodies.count() >= CREATURES && _all.load( a, "ressmall.icn" ) && _piles.load( a, "resource.icn" ) && _piles.count() >= STUFFS && _small && _buttons.load( a, "advbtns.icn" ) && _buttons.count() >= 2 * BUTTONS && _radar.load( a, "radar.icn" ) && _radar.count() > 1 && _stone.load( a, "stonback.icn" )
                         && _sun.load( a, "sunmoon.icn" ) && _sun.count() > 4 && _font.load( a, "font.icn" ) && _little.load( a, "smalfont.icn" ) && _scroll.load( a, "scroll.icn" ) && _scroll.count() > 4 && _glass.load( a, "hourglas.icn" ) && _glass.count() > SAND && _shields.load( a, "brcrest.icn" ) && _shields.count() >= PLAYERS;
-        if ( !ok ) {
+        uint32_t size = 0;
+        _logo = ok ? a.load( "herologo.til", size ) : nullptr;
+        if ( !ok || !darkMake( a, _dark ) || !_logo || size < 6u + ( SMALL.x1 - SMALL.x0 ) * ( SMALL.y1 - SMALL.y0 ) ) {
             close();
             return false;
         }
@@ -54,6 +56,7 @@ namespace h1
         _tick = 0;
         _pressed = NONE;
         _status = AUTO;
+        _dim = 0;
         smallMake();
         return true;
     }
@@ -61,7 +64,8 @@ namespace h1
     {
         bigFree( _small );
         bigFree( _shelf );
-        _small = _shelf = nullptr;
+        bigFree( _logo );
+        _small = _shelf = _logo = nullptr;
         for ( Icn * const i : { &_buttons, &_radar, &_stone, &_sun, &_faces, &_plate, &_steps, &_places, &_crests, &_bodies, &_all, &_piles, &_scroll, &_glass, &_shields } )
             i->drop();
         _font.drop();
@@ -124,6 +128,7 @@ namespace h1
             return;
         const uint32_t asked = tick == _tick + 1 ? tick : tick & ~1u; /* after a gap the slow ones have moved too */
         _tick = tick;
+        buttons();
         const Box on = { 0, 0, VIEW, VIEW };
         const int x0 = std::max( _x / TILE - 1, 0 ), y0 = _y / TILE, x1 = std::min( ( _x + VIEW - 1 ) / TILE, SIZE - 1 ), y1 = std::min( ( _y + VIEW - 1 ) / TILE + 1, SIZE - 1 );
         for ( int y = y0; y <= y1; ++y )
@@ -172,6 +177,11 @@ namespace h1
     {
         constexpr int SIDE = SIZE * DOT, ROWS = VIEW * BAND / SIDE;
         static_assert( ROWS >= SIDE, "the small map is drawn at once" );
+        if ( _status == RIVAL ) {
+            for ( int y = 0; y < SIDE; ++y )
+                memcpy( _screen + ( SMALL.y0 + y ) * W + SMALL.x0, _logo + 6 + y * SIDE, SIDE );
+            return;
+        }
         for ( int y = 0; y < SIDE; ++y ) {
             uint8_t * const to = _band + y * SIDE;
             const uint8_t * const from = _small + y / DOT * SIZE;
@@ -196,7 +206,23 @@ namespace h1
     void Show::button( const int i )
     {
         const int x = BUTTONS_X + i % ACROSS * BUTTON_W, y = BUTTONS_Y + i / ACROSS * BUTTON_H;
-        h1::draw( { _screen, W, { 0, 0, W, H } }, _buttons.frame( i * 2 + ( i == _pressed ) ), x, y );
+        const Canvas c = { _screen, W, { 0, 0, W, H } };
+        h1::draw( c, _buttons.frame( i * 2 + ( i == _pressed ) ), x, y );
+        if ( _dim >> i & 1 )
+            darken( c, { x, y, x + BUTTON_W, y + BUTTON_H }, _dark );
+    }
+    unsigned Show::dim() const
+    {
+        const bool idle = _status == RIVAL;
+        return ( idle || _world->nextHero( _world->chosen ) < 0 ) << NEXT_HERO | ( idle || !_world->mayGo() ) << MOVE;
+    }
+    void Show::buttons()
+    {
+        const unsigned was = _dim;
+        _dim = dim();
+        for ( int i = 0; i < BUTTONS; ++i )
+            if ( ( was ^ _dim ) >> i & 1 )
+                button( i );
     }
     int Show::buttonAt( const int x, const int y )
     {
@@ -308,10 +334,15 @@ namespace h1
     /* ---- the window at the lower right ---- */
     void Show::status( const Status s, const int what, const int much, const char * const note )
     {
+        const bool turns = ( s == RIVAL ) != ( _status == RIVAL );
         _status = s;
         _what = what;
         _much = much;
         snprintf( _note, sizeof _note, "%s", note ? note : "" );
+        if ( turns ) {
+            small();
+            buttons();
+        }
         statusDraw();
     }
     void Show::statusDraw()
@@ -325,20 +356,22 @@ namespace h1
         char t[64];
         if ( s == ARMY && h ) {
             h1::draw( c, _crests.frame( h->owner * ANY_SIDE + CREST[h->side] ), STATUS.x0 + 16, STATUS.y0 + 4 );
-            _little.text( c, STATUS.x0 + 6, STATUS.y0 + 35, HERO_NAMES[h->id] );
+            _little.middle( c, STATUS.x0 + 27, STATUS.y0 + 36, HERO_NAMES[h->id] );
             int n = 0, k = 0;
             for ( const Stack & a : h->army )
                 n += a.many > 0;
-            const int above = std::max( n - 3, 0 ), below = n - above; /* two beside the crest, three under it */
-            for ( const Stack & a : h->army ) {
+            const int above = std::max( n - 3, 0 ), below = n - above; /* two beside the crest, three under it; the last one first */
+            for ( int j = STACKS - 1; j >= 0; --j ) {
+                const Stack & a = h->army[j];
                 if ( a.many <= 0 )
                     continue;
                 const bool up = k < above;
-                const int i = up ? k : k - above, of = up ? above : below, x = STATUS.x0 + ( up ? 94 : 68 ) + ( 2 * i - of + 1 ) * ( up ? 42 : 50 ) / 2, bottom = STATUS.y0 + ( up ? 35 : 70 );
+                const int i = up ? k : k - above, of = up ? above : below, x = STATUS.x0 + ( up ? 93 : 68 ) + ( 2 * i - of + 1 ) * 25, bottom = STATUS.y0 + ( up ? 35 : 70 );
                 const Frame f = _bodies.frame( a.kind );
                 h1::draw( c, f, x - f.w / 2 - f.x, bottom - f.h - f.y );
                 snprintf( t, sizeof t, "%d", a.many );
-                _little.text( c, std::min( x + 14, STATUS.x1 - _little.width( t ) - 2 ), bottom, t );
+                const int wide = _little.width( t );
+                _little.text( c, std::min( x + 11 + wide / 2, STATUS.x1 - wide - 1 ), bottom, t );
                 ++k;
             }
         }
@@ -346,15 +379,15 @@ namespace h1
             const int n = _world->day - 1, of = n % 7, week = n / 7 % 4;
             h1::draw( c, _sun.frame( of ? 0 : week + 1 ), STATUS.x0, STATUS.y0 ); /* the sun, or the moon a week begins with */
             snprintf( t, sizeof t, "Month: %d  Week: %d", n / 28 + 1, week + 1 );
-            _little.middle( c, middle - 3, STATUS.y0 + 36, t );
+            _little.middle( c, middle - 1, STATUS.y0 + 39, t );
             snprintf( t, sizeof t, "Day: %d", of + 1 );
-            _font.middle( c, middle - 4, STATUS.y0 + 55, t );
+            _font.middle( c, middle - 1, STATUS.y0 + 59, t );
         }
         else if ( s == RIVAL ) { /* another one's turn: his crest, and the sand runs once */
             const Frame glass = _glass.frame( 0 );
-            const int x = STATUS.x0 + ( STATUS.x1 - STATUS.x0 - glass.w ) / 2, y = STATUS.y0 + ( STATUS.y1 - STATUS.y0 - glass.h ) / 2;
+            const int x = STATUS.x0 + ( STATUS.x1 - STATUS.x0 - glass.w ) / 2, y = STATUS.y0 + ( STATUS.y1 - STATUS.y0 - glass.h ) / 2 + 2;
             h1::draw( c, glass, x, y );
-            h1::draw( c, _shields.frame( std::clamp( _what, 0, PLAYERS - 1 ) ), x, y + 2 );
+            h1::draw( c, _shields.frame( std::clamp( _what, 0, PLAYERS - 1 ) ), x + 2, y + 2 );
             h1::draw( c, _glass.frame( std::clamp( _much, 1, static_cast<int>( SAND ) ) ), x + 66, y + 2 );
         }
         else if ( s == FIND ) {
@@ -397,6 +430,7 @@ namespace h1
         smallMake();
         small();
         lists();
+        buttons();
         statusDraw();
     }
 
@@ -415,6 +449,7 @@ namespace h1
             for ( int y = 0; y < THUMB_H; ++y )
                 memcpy( _shelf + ( DRAWN_Y[i] - SHELF_Y + y ) * SHELF_W + STRIP_X[i] + THUMB_X - SHELF_X, _shelf + ( DRAWN_Y[i] - SHELF_Y + y - THUMB_H - 1 ) * SHELF_W + STRIP_X[i] + THUMB_X - SHELF_X, THUMB_W );
         part( { 0, 0, VIEW, VIEW } );
+        _dim = dim();
         for ( int i = 0; i < BUTTONS; ++i )
             button( i );
         tell();

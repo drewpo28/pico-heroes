@@ -30,10 +30,9 @@ namespace h1
         constexpr int ROOT = 13; /* a walk's pictures go so far each */
         constexpr int SPLIT = 10; /* from this picture of .std on: shadows */
         constexpr Box AUTO_BUTTON = { 0, Arena::BAR, 48, Arena::H }, SKIP_BUTTON = { 592, Arena::BAR, 640, Arena::H };
-        constexpr int INFO_X = 42, INFO_Y = 58;
         constexpr int OFF_X = 85, OFF_Y = 137, OFF_W = 470, OFF_H = 205; /* the offer to who gives up */
-        constexpr int GEN_X = 195, GEN_Y = 139, GEN_W = 250, GEN_H = 202;
-        constexpr int END_X = 159, END_Y = 2, END_W = 320, END_H = 458, OKAY_X = 120, OKAY_Y = 414, SCENE_X = 49, SCENE_Y = 38, SCENE_W = 223, SCENE_H = 125, STRIP = 640;
+        constexpr int GEN_X = 195, GEN_Y = 61, GEN_W = 250, GEN_H = 202, GEN_SHADE = 16;
+        constexpr int END_X = 159, END_Y = 3, END_W = 320, END_H = 458, OKAY_X = 120, OKAY_Y = 414, SCENE_X = 49, SCENE_Y = 38, SCENE_W = 223, SCENE_H = 125, STRIP = 640;
 
         Box around( const Box & a, const Box & b )
         {
@@ -112,6 +111,7 @@ namespace h1
         constexpr int RAIN = 64, RAIN_COLS = 10, RAIN_ROWS = 7;
         /* a siege. Of castle0?.icn: */
         enum { OUTER_EDGE = 1, INNER_EDGE = 3, PAVING, RUBBLE_ODD, RUBBLE_EVEN, BACK_WALL, TOWER, BETWEEN, BROKEN };
+        constexpr int TOWER_X = 28; /* the towers are drawn from right to left */
         constexpr int CATAPULT_X = 30, CATAPULT_Y = 380, ARM_MS = 80, THROWN = 7, SWUNG = 8, ARMS = 14, ARM_SHADE = 15; /* THROWN has a shadow of its own, the next one */
         constexpr int STONE_X = CATAPULT_X + 58, STONE_Y = CATAPULT_Y - 104, STONE_MS = 1500, SPIN_MS = 90, SPINS = 3, ARC = 150, STRUCK = 62;
         constexpr int CLOUD_X0 = 300, CLOUD_X1 = 490, CLOUD_FALLS = 5;
@@ -316,7 +316,8 @@ namespace h1
         const int cell = row * COLS + WALL;
         if ( !_works.wall[row] )
             return;
-        h1::draw( c, _castle.frame( _works.wall[row] == WHOLE_WALL ? TOWER : BROKEN ), feetX( cell ), feetY( cell ) );
+        const Frame tower = _castle.frame( _works.wall[row] == WHOLE_WALL ? TOWER : BROKEN );
+        drawMirror( c, tower, feetX( cell ) + TOWER_X, feetY( cell ) );
         const Frame f = _castle.frame( BETWEEN );
         const int x = feetX( WALL ) + f.x, y = feetY( cell );
         if ( row < ROWS - 1 )
@@ -452,7 +453,7 @@ namespace h1
             const int x = tagX( _battle->unit( who ), l.cell ), y = feetY( l.cell );
             b = around( b, { x - 6, y - 12, x + 26, y + 2 } );
             if ( l.spell != NO_SPELL )
-                b = around( b, { x - 48, y - 45, x + 68, y } );
+                b = around( b, { x - 8, y - 39, x + 36, y + 6 } );
         }
         return b;
     }
@@ -482,12 +483,10 @@ namespace h1
         const int x = tagX( u, l.cell ), y = feetY( l.cell ) - 11;
         char n[8];
         snprintf( n, sizeof n, "%d", l.many );
+        if ( l.spell != NO_SPELL ) /* it looks out from behind the number */
+            h1::draw( c, _spells.frame( SPELL[l.spell].icon ), x - 8, y - 28 );
         at( c, _bar.frame( 5 ), x, y );
         _little.middle( c, x + 10, y + 8, n );
-        if ( l.spell != NO_SPELL ) {
-            const Frame f = _spells.frame( SPELL[l.spell].icon );
-            at( c, f, u.side ? x + 21 : x - f.w - 1, feetY( l.cell ) - f.h - 1 );
-        }
     }
 
     void Arena::tent( const Canvas & c, const int side ) const
@@ -500,7 +499,7 @@ namespace h1
         if ( side )
             drawMirror( c, body, W - 1 + body.x, 172 );
         else
-            h1::draw( c, body, -body.x, 92 );
+            h1::draw( c, body, -body.x, 89 );
         at( c, _tent.frame( 4 + h->owner % PLAYERS ), x, y );
         h1::draw( c, _tent.frame( 8 + look ), x + 8, y + 16 );
     }
@@ -514,7 +513,7 @@ namespace h1
             if ( !( side ? solid( body, W - 1 + body.x, 172, true, x, y ) : solid( body, -body.x, 92, false, x, y ) ) && !solid( flag, side ? 560 : 48, side ? 235 : 155, false, x, y ) )
                 continue;
             for ( int i = 0; i < _battle->units(); ++i ) /* who stands before it is meant */
-                if ( const Look & l = _look[i]; l.there && l.row > side && solid( pictures( i, l.bank ).frame( l.body ), l.x, l.y, l.mirror, x, y ) )
+                if ( const Look & l = _look[i]; l.there && l.row > side + 1 && solid( pictures( i, l.bank ).frame( l.body ), l.x, l.y, l.mirror, x, y ) )
                     return -1;
             return side;
         }
@@ -546,11 +545,11 @@ namespace h1
             for ( int i = 0; i < _obstacles; ++i )
                 if ( _obstacle[i].cell / COLS == row )
                     h1::draw( c, _things.frame( _obstacle[i].frame ), feetX( _obstacle[i].cell ), feetY( _obstacle[i].cell ) );
-            if ( row == 1 || row == 2 )
-                tent( c, row - 1 );
             for ( int i = 0; i < _battle->units(); ++i )
                 if ( _look[i].there && _look[i].row == row && !_look[i].high )
                     unit( c, i );
+            if ( row == 1 || row == 2 ) /* before those of its row: a gargoyle's tail is behind the flag */
+                tent( c, row - 1 );
         }
         for ( int i = 0; i < _battle->units(); ++i )
             if ( _look[i].there && _look[i].high ) {
@@ -1132,7 +1131,7 @@ namespace h1
             const int tick = static_cast<int>( ms / ( _pane == RESULT && _battle->winner() != _mine ? 187 : _pane == RESULT ? 150 : 100 ) );
             if ( tick != _tick && ( _pane == RESULT || _pane == INFO ) ) {
                 _tick = tick;
-                touch( _pane == INFO ? Box{ INFO_X, INFO_Y, INFO_X + 215, INFO_Y + 180 } : Box{ END_X + SCENE_X, END_Y + SCENE_Y, END_X + SCENE_X + SCENE_W, END_Y + SCENE_Y + SCENE_H } );
+                touch( _pane == INFO ? Box{ _infoX, _infoY, _infoX + 215, _infoY + 180 } : Box{ END_X + SCENE_X, END_Y + SCENE_Y, END_X + SCENE_X + SCENE_W, END_Y + SCENE_Y + SCENE_H } );
             }
         }
         else
@@ -1390,6 +1389,7 @@ namespace h1
         }
         const int at = _battle->unitAt( cellAt( x, y ) ), tents = tentAt( x, y );
         if ( right || ( tents < 0 && at >= 0 && _battle->unit( at ).side == _battle->unit( _acting ).side ) ) {
+            _held = right; /* as long as the button is down */
             if ( at >= 0 )
                 paneOpen( INFO, at );
             return;
@@ -1405,6 +1405,8 @@ namespace h1
     }
     void Arena::asks( const bool down )
     {
+        if ( !down && _pane == INFO && _held )
+            paneClose();
         if ( down || _pane != BOOK || !_message.isOpen() )
             return;
         touch( _message.box() );
@@ -1499,8 +1501,10 @@ namespace h1
             castAsk();
         else if ( k == 'H' && _battle->army( general() ).hero )
             paneOpen( OPTIONS, general() );
-        else if ( k == 'T' )
+        else if ( k == 'T' ) {
+            _held = false;
             paneOpen( INFO, _acting );
+        }
     }
 
     /* ---- windows ---- */
@@ -1511,16 +1515,19 @@ namespace h1
         bool ok = false;
         if ( pane == INFO ) {
             ok = Troop::load( *_agg, _battle->unit( who ).kind, _pane1, _pane2 );
-            _paneBox = { INFO_X, INFO_Y, INFO_X + Troop::W, INFO_Y + Troop::H };
+            const int cell = _battle->unit( who ).cell; /* beside him: where the original puts it */
+            _infoX = std::min( feetX( cell ) - 80, 151 );
+            _infoY = std::clamp( feetY( cell ) - 164, 0, BAR - Troop::H );
+            _paneBox = { _infoX, _infoY, _infoX + Troop::W, _infoY + Troop::H };
         }
         else if ( pane == OPTIONS ) {
             snprintf( name, sizeof name, "port%04d.icn", _battle->army( who ).hero->id );
             ok = _pane1.load( *_agg, "viewgen.icn" ) && _pane2.load( *_agg, name );
-            _paneBox = { GEN_X, GEN_Y, GEN_X + GEN_W, GEN_Y + GEN_H };
+            _paneBox = { GEN_X, GEN_Y, GEN_X + GEN_W + GEN_SHADE, GEN_Y + GEN_H + GEN_SHADE };
         }
         else if ( pane == BOOK ) {
             ok = _book.open( *_agg, *_battle->army( who ).hero, Book::ONLY_FIGHTS );
-            _paneBox = Book::BOX;
+            _paneBox = _book.box();
         }
         else if ( pane == ASK || pane == NOTE ) {
             Tale t;
@@ -1577,7 +1584,7 @@ namespace h1
         const Box b = _pane == OPTIONS ? Box{ GEN_X + 15 + 59 * i, GEN_Y + 148, 43, 48 } : Box{ END_X + OKAY_X, END_Y + OKAY_Y, 80, 25 };
         if ( _pane == OFFER )
             return { OFF_X + 75 + 204 * i, OFF_Y + 152, OFF_X + 75 + 204 * i + 116, OFF_Y + 152 + 27 };
-        return _pane == ASK || _pane == NOTE ? _message.buttonBox( i ) : _pane == BOOK ? _book.boxOf( i ) : _pane == INFO ? Troop().buttonBox( INFO_X, INFO_Y, i ) : Box{ b.x0, b.y0, b.x0 + b.x1, b.y0 + b.y1 };
+        return _pane == ASK || _pane == NOTE ? _message.buttonBox( i ) : _pane == BOOK ? _book.boxOf( i ) : _pane == INFO ? ( _held ? Box{} : Troop().buttonBox( _infoX, _infoY, i ) ) : Box{ b.x0, b.y0, b.x0 + b.x1, b.y0 + b.y1 };
     }
     int Arena::paneButtonAt( const int x, const int y ) const
     {
@@ -1643,8 +1650,9 @@ namespace h1
     void Arena::paneDraw( const Canvas & c ) const
     {
         char s[64];
-        if ( _pane == BOOK )
-            _book.draw( c, _little );
+        if ( _pane == BOOK ) {
+            _book.draw( c, _dark, _little );
+        }
         if ( _pane == ASK || _pane == NOTE || _pane == BOOK ) {
             if ( _message.isOpen() )
                 _message.draw( c );
@@ -1658,21 +1666,25 @@ namespace h1
             t.shots = _battle->unit( _paneWho ).shots;
             t.morale = _battle->moraleOf( _paneWho );
             t.luck = _battle->luckOf( _paneWho );
-            t.draw( c, _pane1, _pane2, _font, INFO_X, INFO_Y, _tick, _message.pressed );
+            t.fight = t.own = true;
+            t.left = _battle->unit( _paneWho ).side;
+            t.held = _held;
+            t.draw( c, _pane1, _pane2, _font, _infoX, _infoY, _tick, _message.pressed );
         }
         else if ( _pane == OPTIONS ) {
             const Hero & h = *_battle->army( _paneWho ).hero;
             constexpr int MIDDLE = GEN_X + 189;
+            darken( c, Box{ GEN_X + GEN_SHADE, GEN_Y + GEN_SHADE, GEN_X + GEN_SHADE + GEN_W, GEN_Y + GEN_SHADE + GEN_H }, _dark );
             at( c, _pane1.frame( 0 ), GEN_X, GEN_Y );
             at( c, _pane1.frame( 1 + h.owner % PLAYERS ), GEN_X + 133, GEN_Y + 36 );
             at( c, _pane2.frame( 0 ), GEN_X + 12, GEN_Y + 42 );
             snprintf( s, sizeof s, "%s the %s", HERO_NAMES[h.id], SIDE_NAMES[h.side] );
             _font.middle( c, GEN_X + 125, GEN_Y + 20, s );
-            int y = GEN_Y + 50;
+            int y = GEN_Y + 54;
             const auto row = [&]( const char * const fmt, const auto... what ) {
                 snprintf( s, sizeof s, fmt, what... );
                 _little.middle( c, MIDDLE, y, s );
-                y += 15;
+                y += 12;
             };
             int morale = 0;
             for ( int i = 0; i < _battle->units(); ++i ) /* the dead ones of an army do not count */
@@ -1745,11 +1757,11 @@ namespace h1
                 snprintf( s, sizeof s, "Your forces suffer a bitter defeat, and %s abandons your cause.", name );
         }
         constexpr int MIDDLE = END_X + END_W / 2;
-        _font.block( &c, MIDDLE, END_Y + 176 + 14, 264, 16, s );
-        _little.middle( c, MIDDLE, END_Y + 260 + 12, "Battlefield Casualties" );
+        _font.block( &c, MIDDLE, END_Y + 173 + 14, 264, 16, s );
+        _little.middle( c, MIDDLE - 1, END_Y + 256 + 12, "Battlefield Casualties" );
         for ( int side = 0; side < 2; ++side ) {
             const int y = END_Y + ( side ? 345 : 280 );
-            _little.middle( c, MIDDLE, y + 12, side ? "Defender" : "Attacker" );
+            _little.middle( c, MIDDLE - 1, y + 9, side ? "Defender" : "Attacker" );
             int kind[STACKS], many[STACKS], n = 0;
             for ( int i = 0; i < _battle->units(); ++i ) {
                 const Unit & u = _battle->unit( i );

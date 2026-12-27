@@ -83,28 +83,32 @@ namespace h1
         char s[64];
         h1::draw( c, paper.frame( 0 ), x, y );
         const Frame first = body.frame( 0 );
-        h1::draw( c, body.frame( tick % 6 ), x + 110 - first.x - first.w / 2, y + 168 );
+        if ( left )
+            drawMirror( c, body.frame( tick % 6 ), x + 110 + first.x + first.w / 2, y + 168 );
+        else
+            h1::draw( c, body.frame( tick % 6 ), x + 110 - first.x - first.w / 2, y + 168 );
         h1::draw( c, paper.frame( 1 ), x + 41, y + 174 );
         for ( int i = 0; i < 2; ++i )
             if ( const Box at = buttonBox( x, y, i ); !at.empty() )
                 h1::draw( c, paper.frame( ( i == EXIT ? 4 : 2 ) + ( pressed == i ) ), at.x0, at.y0 );
         snprintf( s, sizeof s, "%d", many );
-        font.middle( c, x + 112, y + 198, s );
+        font.middle( c, x + 112 + ( fight ? 2 : 0 ), y + 198 - fight, s );
         snprintf( s, sizeof s, "%s", b.name );
         s[0] = static_cast<char>( s[0] - 'a' + 'A' );
-        font.middle( c, x + 283, y + 36, s );
-        int base = y + ( shots > 0 ? 55 : 59 );
+        font.middle( c, x + 283, y + ( fight ? 37 : 36 ), s );
+        const int step = shots > 0 && !fight ? 15 : 16;
+        int base = y + ( fight ? 57 : shots > 0 ? 55 : 59 );
         const auto row = [&]( const char * const fmt, const auto... what ) {
             snprintf( s, sizeof s, fmt, what... );
             font.middle( c, x + 283, base, s );
-            base += shots > 0 ? 15 : 16;
+            base += step;
         };
         static const char * const SPEEDS[4] = { "Slow", "Medium", "Fast", "Very Fast" };
         const auto skill = [&]( const char * const fmt, const char * const both, const int mine, const int all ) { own && mine != all ? row( both, mine, all ) : row( fmt, all ); };
         skill( "Attack Skill: %d", "Attack Skill: %d (%d)", b.attack, attack );
         skill( "Defense Skill: %d", "Defense Skill: %d (%d)", b.defense, defense );
         if ( shots > 0 )
-            row( "Shots: %d", shots );
+            row( fight ? "Shots left: %d" : "Shots: %d", shots );
         if ( own && b.least == b.most )
             row( "Damage: %d", b.least );
         else
@@ -297,7 +301,7 @@ namespace h1
         else
             drawMeeting( c );
         if ( _book.isOpen() )
-            _book.draw( c, _little );
+            _book.draw( c, _dark, _little );
         if ( _troopOpen )
             _troop.draw( c, _sheet, _body, _font, TROOP_X, TROOP_Y, _tick, _hot == EXIT_TROOP ? Troop::EXIT : _hot == DISMISS_TROOP ? Troop::DISMISS : -1 );
         if ( _divide.isOpen() )

@@ -1057,3 +1057,23 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
 - Checks: `-arena` gives up too, `-rivals` surrenders to the computer and counts the ransom and the army, and counts who comes in a month; `-magic` opens the seer's window; `-army` compares the pointer with the way. All 608 checks, with the sanitizers' part: 0 wrong.
 - On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the pointers of ground, a chest and the own hero, 2 ms at most to find which. NOT hw-tested: surrender, the seer, the months, the other boards.
 - SRAM of HoMM1's image: 88.98% on OL, 89.16% on M2, 92.45% on M1, 92.55% on DV, 94.71% on Z0.
+
+### Stage 17: compared with the original, picture by picture
+
+- Five minutes of a recorded game of the original (campaign, second mission, `CAMP2.CMP`: a turn with sailing, View All, a turn of the others, the storm of a castle, a town with its guild), and single
+  frames of the rest of that hour, were laid over our own pictures of the same scenes: the same map, towns, armies and spells, set up by a program that is not in the repository, nor are the frames.
+- The same already: the ground, the way's arrows, the fog's edge, the small map, the lists, the view of the world, the street of a town, the guild, the field, who stands where, the sentences below, what the catapult aims at, the lightning's damage.
+- Were different and are now as there:
+  - the shade under windows and creatures: five steps down the row of its colour in the palette, no further than the row's end. Ours was half as bright, with blue specks on stone;
+  - the towers of a castle's wall were not mirrored; the tent stands three points higher and behind who is in its row;
+  - the window of a creature in battle opens beside it, without a button while the right mouse button is held, and shows the shots left and the skill with the hero's in brackets; the general's window;
+  - the book: its places for spells, its shade; over the map it is in the middle of the map's window, not of the screen;
+  - the sign of a spell sits behind the number of a creature, not beside it;
+  - while the others play the game's name lies on the small map. NEXT HERO and MOVE are dim then, and whenever there is nobody or nowhere to go;
+  - the hero's army beside the map begins with its last slot; the numbers, the name, the date and the hourglass are in their places;
+  - a town: the stuffs' places, EXIT below is dim inside a house, OKAY of a plan is dim (and not missing) when it cannot be built, the cost stands under the text and not at the window's foot;
+  - a message's text two points higher, its shade, the size of the one with a crest.
+- Not compared: the menu, the hero's screen, the meeting of two heroes, the tavern's and the recruits' windows, the sounds, how fast things move.
+- Checks: all of `h1map`'s over the 30 maps: 0 wrong.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the map, the panel with the dim buttons, the logo in the others' turn, a message, a town, its castle page and a plan. NOT hw-tested: the windows of a battle, the book, the other boards.
+- SRAM of HoMM1's image: 89.04% on OL, 89.22% on M2, 92.51% on M1, 92.61% on DV, 94.77% on Z0.

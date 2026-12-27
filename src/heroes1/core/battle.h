@@ -456,6 +456,8 @@ namespace h1
         } _obstacle[3];
         int _obstacles = 0;
         char _text[104];
+        int _infoX = 0, _infoY = 0;
+        bool _held = false; /* INFO: till the right button is up */
         int _pane = NO_PANE, _paneWho = 0, _pressed = -1, _barPressed = -1, _tick = 0;
         Box _paneBox, _dirt[24];
         int _dirts = 0;

@@ -764,6 +764,7 @@ namespace h1
         {
             return _steps;
         }
+        bool mayGo() const; /* there is a way, and he can make its first step today */
         bool go( uint32_t ms ); /* along the way */
         void halt()
         {
@@ -1048,6 +1049,8 @@ namespace h1
         bool own = false;     /* their own skills too, and the names of morale and luck */
         bool dismiss = false; /* a button for it */
         bool held = false;    /* no buttons at all */
+        bool fight = false;   /* as a battle has it: closer rows, its own word for the shots */
+        bool left = false;    /* he looks there */
         static bool load( const Agg & a, int kind, Icn & paper, Icn & body );
         void draw( const Canvas & c, const Icn & paper, const Icn & body, const Font & font, int x, int y, int tick, int pressed ) const;
         Box buttonBox( int x, int y, int i ) const;
@@ -1058,7 +1061,7 @@ namespace h1
     {
     public:
         static constexpr int X = 177, Y = 130;
-        static constexpr Box FIELD = { X + 110, Y + 115, X + 210, Y + 155 }, BOX = { X, Y, X + 296, Y + 221 };
+        static constexpr Box FIELD = { X + 110, Y + 115, X + 210, Y + 155 }, BOX = { X - 8, Y, X + 298, Y + 232 };
         enum { MORE, LESS, OKAY, CANCEL, ITEMS, NONE = -1 };
         bool open( const Agg & a, int kind, const char * from, const char * to, int most );
         void close();
@@ -1085,14 +1088,15 @@ namespace h1
     public:
         enum Item { EXIT, FIGHTS, TRAVELS_, BEFORE, NEXT, CHARMS, ITEMS = CHARMS + 4, NONE = -1 };
         enum Shows : uint8_t { BOTH, ONLY_FIGHTS, ONLY_TRAVELS }; /* with a ribbon for each */
-        static constexpr Box BOX = { 146, 145, 474, 380 };
+        static constexpr int ON_MAP = 49; /* further left: in the middle of the map's window */
+        Box box() const; /* with its shade */
         bool open( const Agg & a, const Hero & h, Shows what );
         void close();
         bool isOpen() const
         {
             return _hero;
         }
-        void draw( const Canvas & c, const Font & little ) const;
+        void draw( const Canvas & c, const uint8_t dark[256], const Font & little ) const;
         Box boxOf( int item ) const;
         int at( int x, int y ) const;
         int spellOf( int item ) const; /* NONE */
@@ -1539,6 +1543,7 @@ namespace h1
         int heroOf( int line ) const; /* -1: that line is empty */
         int townOf( int line ) const;
         void press( int button ); /* it looks pressed, the others do not */
+        void buttons(); /* those that have become dim, or have not; step() does it too */
         int x() const
         {
             return _x;
@@ -1560,6 +1565,7 @@ namespace h1
         void small();
         void smallMake(); /* the ground, the towns and the mines */
         void button( int i );
+        unsigned dim() const; /* a bit for each button that does nothing now */
         void statusDraw();
         void lists();
         int most( int list ) const;
@@ -1569,6 +1575,9 @@ namespace h1
         const World * _world = nullptr;
         uint8_t * _screen = nullptr, * _band = nullptr, * _shelf = nullptr;
         uint8_t * _small = nullptr; /* a colour for each cell */
+        uint8_t * _logo = nullptr; /* lies on the small map while the others play */
+        uint8_t _dark[256];
+        unsigned _dim = 0;
         Icn _buttons, _radar, _stone, _sun, _faces, _plate, _steps, _places, _crests, _bodies, _all, _piles;
         Font _font, _little;
         int _x = 0, _y = 0, _pressed = NONE, _what = 0, _much = 0, _first[2] = {}, _shown = -1; /* first: the uppermost line of each list */

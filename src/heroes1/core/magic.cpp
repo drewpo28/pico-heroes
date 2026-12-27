@@ -18,7 +18,7 @@ namespace h1
 {
     namespace
     {
-        constexpr int BOOK_X = 146, BOOK_Y = 145, PAGE_W = 164, CHARM_H = 65, CORNER = 36, ON_PAGES = 4, SMALL = 9;
+        constexpr int BOOK_X = 146, BOOK_Y = 145, PAGE_W = 164, CHARM_W = 151, CHARM_H = 65, CORNER = 36, ON_PAGES = 4, SMALL = 9;
 
         Box room( const int x, const int y, const int w, const int h )
         {
@@ -29,7 +29,6 @@ namespace h1
             return x >= b.x0 && y >= b.y0 && x < b.x1 && y < b.y1;
         }
     }
-    constexpr Box Book::BOX;
 
     /* ---- the book ---- */
     bool Book::open( const Agg & a, const Hero & h, const Shows what )
@@ -59,21 +58,27 @@ namespace h1
                 to[n++] = i;
         return n;
     }
+    Box Book::box() const
+    {
+        const int x = _shows == ONLY_TRAVELS ? BOOK_X - ON_MAP : BOOK_X;
+        return { x, BOOK_Y, x + 348, BOOK_Y + 235 };
+    }
     Box Book::boxOf( const int i ) const
     {
+        const int x = box().x0;
         switch ( i ) {
         case EXIT:
-            return room( 416, 317, 30, 63 );
+            return room( x + 270, 317, 30, 63 );
         case FIGHTS:
-            return _shows == ONLY_TRAVELS ? Box{} : room( 336, 312, 28, 58 );
+            return _shows == ONLY_TRAVELS ? Box{} : room( x + 190, 312, 28, 58 );
         case TRAVELS_:
-            return _shows == ONLY_FIGHTS ? Box{} : room( 364, 298, 31, 61 );
+            return _shows == ONLY_FIGHTS ? Box{} : room( x + 218, 298, 31, 61 );
         case BEFORE:
-            return room( BOOK_X, BOOK_Y, CORNER, CORNER );
+            return room( x, BOOK_Y, CORNER, CORNER );
         case NEXT:
-            return room( BOOK_X + 2 * PAGE_W - CORNER, BOOK_Y, CORNER, CORNER );
+            return room( x + 2 * PAGE_W - CORNER, BOOK_Y, CORNER, CORNER );
         default:
-            return i >= CHARMS && i < ITEMS ? room( BOOK_X + ( i - CHARMS ) / 2 * PAGE_W + 8, BOOK_Y + 8 + ( i - CHARMS ) % 2 * CHARM_H, PAGE_W - 16, CHARM_H ) : Box{};
+            return i >= CHARMS && i < ITEMS ? room( x + ( i - CHARMS ) / 2 * CHARM_W + 8, BOOK_Y + 8 + ( i - CHARMS ) % 2 * CHARM_H, PAGE_W - 16, CHARM_H ) : Box{};
         }
     }
     int Book::at( const int x, const int y ) const
@@ -115,19 +120,21 @@ namespace h1
     {
         return item == BEFORE ? "View previous page" : item == NEXT ? "View next page" : item == TRAVELS_ ? "View adventure spells" : item == FIGHTS ? "View combat spells" : nullptr;
     }
-    void Book::draw( const Canvas & c, const Font & little ) const
+    void Book::draw( const Canvas & c, const uint8_t dark[256], const Font & little ) const
     {
-        drawMirror( c, _pages.frame( 0 ), BOOK_X + PAGE_W - 1, BOOK_Y );
-        h1::draw( c, _pages.frame( 0 ), BOOK_X + PAGE_W, BOOK_Y );
+        const int x = box().x0;
+        darken( c, { x + 29, BOOK_Y + 28, x + 348, BOOK_Y + 206 }, dark );
+        drawMirror( c, _pages.frame( 0 ), x + PAGE_W - 1, BOOK_Y );
+        h1::draw( c, _pages.frame( 0 ), x + PAGE_W, BOOK_Y );
         int all[SPELLS];
         const int n = list( all );
         for ( int i = 0; i < ON_PAGES && _page * ON_PAGES + i < n; ++i ) {
             const auto & p = _hero->page[all[_page * ON_PAGES + i]];
             const Box b = boxOf( CHARMS + i );
             char s[40];
-            h1::draw( c, _charms.frame( SPELL[p.spell].icon ), b.x0 - 8 + ( PAGE_W - 44 ) / 2, b.y0 );
+            h1::draw( c, _charms.frame( SPELL[p.spell].icon ), b.x0 - 2 + ( PAGE_W - 44 ) / 2, b.y0 + 4 );
             snprintf( s, sizeof s, "%s[%d]", SPELL[p.spell].name, p.times );
-            little.middle( c, b.x0 - 8 + PAGE_W / 2, b.y0 + 44 + SMALL, s );
+            little.middle( c, b.x0 - 3 + PAGE_W / 2, b.y0 + 50 + SMALL, s );
         }
         static const uint8_t RIBBON[3] = { 5, 4, 3 };
         for ( const int i : { FIGHTS, TRAVELS_, EXIT } )
@@ -303,7 +310,7 @@ namespace h1
     }
     Box Sorcery::paneBox() const
     {
-        return _pane == OPTIONS ? room( OPT_X, OPT_Y, OPT_W, OPT_H ) : _pane == BOOK ? Book::BOX : _pane == WORLD || _pane == PUZZLES || _pane == KINGDOM ? Box{ 0, 0, W, H } : _pane == SEER ? Box{ 0, 0, W, STONE_H } : _pane == DOOR ? PANEL : Box{};
+        return _pane == OPTIONS ? room( OPT_X, OPT_Y, OPT_W, OPT_H ) : _pane == BOOK ? _book.box() : _pane == WORLD || _pane == PUZZLES || _pane == KINGDOM ? Box{ 0, 0, W, H } : _pane == SEER ? Box{ 0, 0, W, STONE_H } : _pane == DOOR ? PANEL : Box{};
     }
     /* another one, or none: what the last one covered is back, and what it needed is gone */
     void Sorcery::pane( const Pane p )
@@ -681,7 +688,7 @@ namespace h1
             }
         }
         else if ( _pane == BOOK )
-            _book.draw( c, _little );
+            _book.draw( c, _dark, _little );
         else if ( _pane == WORLD || _pane == DOOR ) {
             if ( _pane == WORLD )
                 drawWorld( c );
@@ -802,7 +809,7 @@ namespace h1
         }
         else if ( i >= PAGES ) {
             _book.turn( i - PAGES );
-            part( Book::BOX );
+            part( _book.box() );
         }
         if ( _pane == NO_PANE && !_message.isOpen() ) {
             close();

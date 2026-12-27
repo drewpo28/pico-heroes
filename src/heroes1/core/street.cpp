@@ -20,6 +20,7 @@ namespace h1
         constexpr int BIG = 12, SMALL = 9; /* from the upper edge of a line to its foot */
         constexpr int STREET_H = 256, PAGE_H = 262, STRIP_Y = 248, ROWS[2] = { 262, 361 }, SLOT_X = 112, SLOT_STEP = 88, CELL_W = 82, CELL_H = 93, FACE_X = 5, FACE_W = 101, BAR_Y = 460;
         constexpr int FUNDS_X = 552, WINDOW_X = 177, WINDOW_W = 286, TROOP_X = 119, TROOP_Y = 20, STRIP_H = 45, TOP = 78, FOOT = 48;
+        constexpr Box THE_EXIT = { FUNDS_X + 1, 428, FUNDS_X + 81, 453 };
         constexpr int PLAN_Y = 17, HEROES_Y = 16, TAVERN_Y = 77, BOOK_Y = 108, PIC_W = 137, PIC_H = 61;
         constexpr int CELL_AT_X[4] = { 10, 171, 332, 493 }, CELL_AT_Y[3] = { 0, 79, 158 };
         constexpr int BEAT = 158, LEVELS = 64, THE_BOOK = 37;
@@ -251,7 +252,7 @@ namespace h1
         case EXIT_PAGE:
             return room( 550, 236, 80, 25 );
         case EXIT:
-            return room( FUNDS_X + 1, 428, 80, 25 );
+            return _page == OUTSIDE ? THE_EXIT : Box{}; /* first out of the house */
         case THE_HERO:
             return visitor() < 0 ? Box{} : room( FACE_X, ROWS[1], FACE_W, CELL_H );
         default:
@@ -381,17 +382,19 @@ namespace h1
         }
         /* two of a kind beside each other, gold under them */
         static const uint8_t PLACE[GOLD] = { 0, 3, 4, 1, 2, 5 }; /* wood, mercury, ore, sulfur, crystal, gems */
-        static const uint8_t DOWN[3] = { 2, 42, 86 }, NUMBER[3] = { 30, 74, 114 };
+        static const uint8_t DOWN[STUFFS] = { 11, 47, 95, 8, 45, 93, 132 }, NUMBER[3] = { 33, 76, 118 };
         const int32_t * const funds = _world->kingdom( std::max( _world->ownerOf( town() ), 0 ) ).funds;
         for ( int i = 0; i < STUFFS; ++i ) {
             const Frame f = _piles.frame( i );
-            const int row = i < GOLD ? PLACE[i] / 2 : 0, x = FUNDS_X + 41 + ( i == GOLD ? 0 : PLACE[i] % 2 ? 18 : -18 );
-            put( c, f, x - f.w / 2, ROWS[0] + ( i < GOLD ? DOWN[row] : 126 ) );
+            const int row = i < GOLD ? PLACE[i] / 2 : 0, x = FUNDS_X + 41 + ( i == GOLD ? 0 : PLACE[i] % 2 ? 21 : -21 );
+            put( c, f, x - f.w / 2 + ( i == GOLD ), ROWS[0] + DOWN[i] );
             snprintf( s, sizeof s, "%d", static_cast<int>( funds[i] ) );
-            _little.middle( c, x, ROWS[0] + ( i < GOLD ? NUMBER[row] : 152 ) + SMALL, s );
+            _little.middle( c, x, ROWS[0] + ( i < GOLD ? NUMBER[row] : 155 ) + SMALL, s );
         }
-        const Box exit = boxOf( EXIT );
+        const Box exit = THE_EXIT;
         h1::draw( c, _swap.frame( _hot == EXIT ), exit.x0, exit.y0 );
+        if ( _page != OUTSIDE )
+            darken( c, exit, _dark );
         h1::draw( c, _strip.frame( 0 ), 0, STRIP_Y );
         for ( int i = 0; i < 2 * STACKS; ++i ) {
             const int x = SLOT_X + i % STACKS * SLOT_STEP, y = ROWS[i / STACKS];
@@ -535,7 +538,7 @@ namespace h1
     Box Street::windowBox() const
     {
         const int y = _window == PLAN ? PLAN_Y : _window == BOOK || _window == SHIPYARD ? BOOK_Y : _window == HEROES_ ? HEROES_Y : TAVERN_Y;
-        return _window == NO_WINDOW ? Box{} : room( WINDOW_X - 8, y, WINDOW_W + 20, TOP + _strips * STRIP_H + FOOT + 8 );
+        return _window == NO_WINDOW ? Box{} : room( WINDOW_X - 8, y, WINDOW_W + 20, TOP + _strips * STRIP_H + FOOT + 16 );
     }
     void Street::drawWindow( const Canvas & c ) const
     {
@@ -590,6 +593,11 @@ namespace h1
             button( LEAVE_TAVERN, _system, 1 );
         }
         if ( _window == PLAN || _window == BOOK || _window == SHIPYARD ) {
+            if ( _window == PLAN && ( !_held || _message.isOpen() ) && boxOf( BUILD_IT ).empty() ) { /* not now */
+                const Box b = room( WINDOW_X + 23, PLAN_Y + TOP + _strips * STRIP_H, 96, 25 );
+                put( c, _system.frame( 9 ), b.x0, b.y0 );
+                darken( c, b, _dark );
+            }
             button( BUILD_IT, _system, 9 );
             button( LEAVE_IT, _system, 11 );
         }
@@ -610,7 +618,7 @@ namespace h1
     void Street::drawPlan( const Canvas & c ) const
     {
         const Plan & p = planOf( town().side, _plan );
-        const int x = WINDOW_X, y = PLAN_Y, foot = y + TOP + _strips * STRIP_H;
+        const int x = WINDOW_X, y = PLAN_Y;
         char s[320];
         _font.middle( c, x + 143, y + 53 + BIG, "Build improvement:" );
         h1::draw( c, _parts.frame( p.picture ), x + 73, y + 74 );
@@ -621,7 +629,7 @@ namespace h1
             snprintf( s, sizeof s, "%s", p.name );
         _little.middle( c, x + 73 + PIC_W / 2, y + 137 + SMALL, s );
         planText( town().side, _plan, s, sizeof s );
-        _font.block( &c, x + 143, y + 152 + BIG, 238, 16, s );
+        const int costs = y + 180 + 16 * _font.block( &c, x + 143, y + 152 + BIG, 238, 16, s ); /* they stand under the text, however high the window is */
         int32_t cost[STUFFS];
         _world->costOf( _town, _plan, cost );
         int kinds[STUFFS], n = 0;
@@ -643,11 +651,11 @@ namespace h1
             }
         };
         if ( n > 4 ) {
-            line( 0, n / 2, foot - 77 - 44 );
-            line( n / 2, n, foot - 77 );
+            line( 0, n / 2, costs );
+            line( n / 2, n, costs + 44 );
         }
         else if ( n )
-            line( 0, n, foot - 77 );
+            line( 0, n, costs );
     }
 
     /* ---- opened and closed, layer by layer ---- */
@@ -664,6 +672,7 @@ namespace h1
         if ( _stone )
             _page = p;
         part( { 0, 0, W, PAGE_H } );
+        part( THE_EXIT );
     }
     bool Street::window( const Window w )
     {

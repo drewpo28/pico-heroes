@@ -622,17 +622,23 @@ namespace h1
     }
 
     /* ---- walking ---- */
-    bool World::go( const uint32_t ms )
+    bool World::mayGo() const
     {
-        if ( _walking || chosen < 0 || _at >= _steps )
+        if ( chosen < 0 || _at >= _steps )
             return false;
-        Hero & h = _hero[chosen];
+        const Hero & h = _hero[chosen];
         const int d = _route[_at] - ( h.x * SIZE + h.y );
         int dir = 0;
         while ( dir < 7 && d != DX[dir] * SIZE + DY[dir] )
             ++dir;
         const int friend_ = heroAt( _route[_at] / SIZE, _route[_at] % SIZE ); /* who stands beside him he meets without a step */
         if ( ( !h.left || h.left < price( h, h.x, h.y, dir, h.left ) ) && ( friend_ < 0 || _hero[friend_].owner != h.owner ) )
+            return false;
+        return true;
+    }
+    bool World::go( const uint32_t ms )
+    {
+        if ( _walking || !mayGo() )
             return false;
         _walking = true;
         _halt = false;
