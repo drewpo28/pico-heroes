@@ -236,17 +236,21 @@ namespace h4
         h3::alive();
     }
 
+    bool World::remembers()
+    {
+        if ( !_been && ( _been = static_cast<uint8_t *>( bigAlloc( _map->places + 1 ) ) ) )
+            memset( _been, 0, _map->places + 1 );
+        if ( !_mind )
+            _mind = static_cast<Mind *>( bigAlloc( _room * sizeof( Mind ) + 1 ) );
+        return _been && _mind;
+    }
+
     /* the person is ready; then rival() until it is DONE */
     void World::yield( const bool first )
     {
         if ( _walks || _phase != MINE || ending != GOES_ON )
             return;
-        if ( !_been ) {
-            _been = static_cast<uint8_t *>( bigAlloc( _map->places + 1 ) );
-            _mind = static_cast<Mind *>( bigAlloc( _room * sizeof( Mind ) + 1 ) );
-            if ( _been )
-                memset( _been, 0, _map->places + 1 );
-        }
+        remembers();
         _wasChosen = chosen;
         _wasGoing = _steps > 0;
         if ( _wasGoing )
@@ -324,6 +328,7 @@ namespace h4
             if ( _walks )
                 return WALKS;
             _phase = ARMIES;
+            _at = -1; /* not the place that was visited last */
             if ( e == MET && challenge() )
                 talks();
             else if ( e == ENTERED ) {

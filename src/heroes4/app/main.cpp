@@ -7,13 +7,14 @@
  *   a click on one's own army chooses it; then a click shows the way, a second one there sends it
  *   what it comes to is taken or visited: a window of the game's tells about it (Enter, Esc or its buttons)
  *   Tab: the map on the whole screen and back; V: without the fog and back
- *   in the panel: the button at the top leads back to the start page; an army or a town is chosen there, the hourglass ends the day, the small map goes to a place
- *   H, space: the next army that can go; E: the end of the day; Esc: no army, then back to the start page
+ *   in the panel: the button at the top opens the menu: load, save, begin anew, back to the start page; an army or a town is chosen there, the hourglass ends the day, the small map goes to a place
+ *   H, space: the next army that can go; E: the end of the day; Esc: no army, then the menu; L loads a game, S saves it: /pico-heroes/heroes4/ *.h4s
  *   a click on one's own town without an army chosen, an army that comes to it or 1-9: into the town. There: what is built is clicked, Shift with a
  *   click on a group divides it, Enter and Esc answer a window, Esc without one: back to the map
  *   a battle begins with an army that is not the player's, or with who guards a place: D defends, W waits, M strikes instead of shooting, A lets the
  *   computer go on, R retreats; Enter or a click at its end: back to the map. The figures go to /pico-heroes/heroes4b.bin
- *   after the end of the day the computer's players have their turns: what one sees of their ways is shown, and a battle when they come to one of the player's
+ *   after the end of the day the computer's players have their turns: what one sees of their ways is shown, and a battle when they come to one of the player's;
+ *   then the game is saved by itself, that of the day before is kept too
  *   N, P the next map and the one before, U the level under, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -30,7 +31,9 @@
 #include "../../heroes3/two/two.h"
 #include "../core/arena.h"
 #include "../core/book.h"
+#include "../core/files.h"
 #include "../core/h4.h"
+#include "../core/save.h"
 #include "frank/input.h"
 #include "frank/platform.h"
 #include "frank/psram.h"
@@ -51,6 +54,8 @@ namespace
     constexpr const char * DATA = "/heroes4/data";
     constexpr const char * MAPS = "/heroes4/maps";
     constexpr const char * OWN = "/pico-heroes";
+    constexpr const char * FILES = "/pico-heroes/heroes4";
+    constexpr int MOST_SAVES = 200;
     constexpr uint32_t GROUNDS = 3300 * 1024, RING = 1536 * 1024;
     constexpr int ROWS = SCREEN_H / 16;
 
@@ -71,13 +76,19 @@ namespace
     h4::Notice notice;
     h4::Panel panel;
     h4::Say question H3_COLD; /* before the start page */
-    bool leaving;
+    enum Asking : uint8_t { NO, LEAVING, RESTARTING } asking; /* what the window is about, when it is not about the world */
     int taken = -1; /* the town whose capture the window tells of: then into it */
     bool bare; /* the panel is away */
     h4::Pack own; /* the figures of battles */
     h4::Arena * arena; /* while there is a battle */
     h4::Book book H3_COLD; /* over the battle, or instead of the map */
     h4::GuildBook guild H3_COLD; /* over the town */
+    h4::Files files H3_COLD; /* instead of the map */
+    h4::Scroll menu H3_COLD; /* over it */
+    h4::SaveCard card[MOST_SAVES] H3_COLD;
+    char lastName[h4::SaveCard::NAME] H3_COLD; /* of the game that was saved or loaded last */
+    int cards;
+    uint32_t newest; /* 0: the card was not looked through yet */
     bool isOver; /* its results are shown */
     uint32_t battleFrames, battleMs, battleWorst; /* what a picture of it takes */
     h4::Font font;
@@ -237,17 +248,36 @@ namespace
         }
     }
 
-    /* the panel's first button: back to the start page, when it is so meant */
-    void leave()
+    /* back to the start page, or the map anew, when it is so meant */
+    void ask( const Asking what )
     {
         panel.leaving( question, mapX( SCREEN_W / 2 ), mapY( SCREEN_H / 2 ) );
+        if ( what == RESTARTING )
+            world.phrase( "restart_game.misc", question.text, sizeof question.text );
         if ( !notice.open( pack, font, question, mapX( 0 ), mapY( 0 ) ) )
             return tell( "%s", h4::lastError );
-        leaving = true;
+        asking = what;
         show.over( &notice );
         paintOver( notice.box() );
     }
 
+    /* the panel's first button */
+    void menuShow()
+    {
+        if ( !menu.open( pack, world, 591, 17 ) )
+            return tell( "%s", h4::lastError );
+        show.menu( &menu );
+        paintOver( menu.box() );
+    }
+    void menuClose()
+    {
+        const h4::Box b = menu.box();
+        menu.close();
+        show.menu( nullptr );
+        paintOver( b );
+    }
+
+    bool mapLoad( const char * saved = nullptr );
     void townShow( int which );
 
     /* what the others have done is told in the morning, and whether the game is over */
@@ -267,15 +297,19 @@ namespace
     {
         if ( choice < 0 )
             return;
-        if ( ( leaving && choice ) || world.ending != h4::World::GOES_ON )
+        if ( ( asking == LEAVING && choice ) || world.ending != h4::World::GOES_ON )
             startPageStart();
         const bool asked = world.say->kind >= h4::Say::ASKS;
         const h4::Box b = notice.box();
         notice.close();
         show.over( nullptr );
         paintOver( b );
-        if ( leaving || !asked ) {
-            leaving = false;
+        if ( const Asking what = asking; what != NO || !asked ) {
+            asking = NO;
+            if ( what == RESTARTING && choice ) {
+                mapLoad();
+                return;
+            }
             if ( const int which = taken; which >= 0 ) {
                 taken = -1;
                 townShow( which );
@@ -306,6 +340,7 @@ namespace
         }
         view.count();
         h4::Notice::count( pack, canvas );
+        h4::Scroll::count( pack, canvas );
         panel.count( canvas );
         h3::paletteEnd( true );
         screenPointer( false );
@@ -315,6 +350,184 @@ namespace
         show.all();
         screenPalette( h3::palette );
         return true;
+    }
+
+    /* ---- saved games ---- */
+    void savePath( const char * const name, char * const to, const size_t room )
+    {
+        snprintf( to, room, "%s/%s.h4s", FILES, name );
+    }
+    void listSaves()
+    {
+        static FFDIR d FRANK_PSRAM_BSS;
+        static FILINFO i FRANK_PSRAM_BSS;
+        cards = 0;
+        newest = 1;
+        if ( f_opendir( &d, FILES ) != FR_OK )
+            return;
+        while ( cards < MOST_SAVES && f_readdir( &d, &i ) == FR_OK && i.fname[0] ) {
+            const size_t len = strlen( i.fname );
+            if ( len > 4 && len - 4 < h4::SaveCard::NAME && !strcasecmp( i.fname + len - 4, ".h4s" ) )
+                snprintf( card[cards++].name, h4::SaveCard::NAME, "%.*s", static_cast<int>( len - 4 ), i.fname );
+        }
+        f_closedir( &d );
+        int n = 0;
+        for ( int k = 0; k < cards; ++k ) {
+            char path[80];
+            h4::SaveHead h;
+            savePath( card[k].name, path, sizeof path );
+            if ( h4::saveHead( path, h ) ) {
+                card[n] = card[k];
+                card[n].when = h.when;
+                card[n++].day = h.day;
+                newest = std::max( newest, h.when );
+            }
+            else
+                printf( "h4: %s is no saved game\n", path );
+            h3::alive();
+        }
+        cards = n;
+        std::sort( card, card + n, []( const h4::SaveCard & a, const h4::SaveCard & b ) { return a.when > b.when; } );
+    }
+    /* beside the old one first: a card pulled out leaves one of the two */
+    bool gameKeep( const char * const name )
+    {
+        static FIL f FRANK_PSRAM_BSS; /* h3::fileOpen() creates only the swap file, at its full size */
+        const uint64_t t = time_us_64();
+        if ( !newest )
+            listSaves();
+        char part[80], path[80];
+        snprintf( part, sizeof part, "%s/file.new", FILES );
+        savePath( name, path, sizeof path );
+        f_mkdir( OWN );
+        f_mkdir( FILES );
+        screenCard( true );
+        h4::lastError = "The card does not take the saved game.";
+        uint32_t n = 0;
+        bool ok = f_open( &f, part, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
+        if ( ok ) {
+            n = h4::gameSave(
+                []( const uint32_t at, const void * const from, const uint32_t many ) {
+                    UINT done = 0;
+                    h3::alive();
+                    return f_lseek( &f, at ) == FR_OK && f_write( &f, from, many, &done ) == FR_OK && done == many;
+                },
+                mapFile + strlen( MAPS ) + 1, newest + 1, map, world );
+            ok = f_close( &f ) == FR_OK && n;
+        }
+        if ( ok ) {
+            f_unlink( path );
+            ok = f_rename( part, path ) == FR_OK;
+        }
+        if ( ok )
+            ++newest;
+        printf( "h4: %s, day %d: %s, %lu bytes in %lu ms, PSRAM free %u KB\n", path, world.day, ok ? "saved" : h4::lastError, n, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+        return ok;
+    }
+    /* what the game calls those it saves by itself; in some versions with the file's ending */
+    void autoName( const bool last, char ( &to )[h4::SaveCard::NAME] )
+    {
+        char s[80];
+        if ( !world.phrase( last ? "auto_save_last_turn.misc" : "auto_save_this_turn.misc", s, sizeof s ) || !s[0] )
+            snprintf( s, sizeof s, "%s", last ? "Autosave Last Turn" : "Autosave This Turn" );
+        if ( const size_t n = strlen( s ); n > 4 && s[n - 4] == '.' )
+            s[n - 4] = 0;
+        snprintf( to, sizeof to, "%.39s", s );
+    }
+    /* each morning; the one before it is kept */
+    void autosave()
+    {
+        char now[80], before[80], name[h4::SaveCard::NAME], last[h4::SaveCard::NAME];
+        autoName( false, name );
+        autoName( true, last );
+        savePath( name, now, sizeof now );
+        savePath( last, before, sizeof before );
+        FILINFO is;
+        if ( f_stat( now, &is ) == FR_OK ) {
+            f_unlink( before );
+            f_rename( now, before );
+        }
+        if ( !gameKeep( name ) )
+            tell( "%s", h4::lastError );
+    }
+
+    void filesShow( const bool saving )
+    {
+        const uint64_t t = time_us_64();
+        listSaves();
+        const uint32_t listed = since( t );
+        plain();
+        view.rest();
+        panel.close(); /* there is no memory for both */
+        if ( !h3::paletteBegin() || !files.open( pack, world, card, cards, saving, lastName[0] ? lastName : map.name, h3screen, canvas ) ) {
+            const char * const why = h4::lastError;
+            files.close();
+            mapShow( true );
+            return tell( "%s", why );
+        }
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        files.all();
+        h4::Notice::count( pack, canvas );
+        h3::paletteEnd( true );
+        const uint64_t t2 = time_us_64();
+        files.all();
+        screenPalette( h3::palette );
+        printf( "h4: %d saved games, listed in %lu ms, the window after %lu ms, a picture %lu ms, palette %.1f dB, PSRAM free %u KB\n", cards, listed, since( t ), since( t2 ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    /* false: lastError, and the map that was there still is */
+    bool gameOpen( const char * const name )
+    {
+        char path[80];
+        static char file[sizeof mapFile] H3_COLD;
+        h4::SaveHead h;
+        savePath( name, path, sizeof path );
+        const uint64_t t = time_us_64();
+        if ( !h4::saveHead( path, h ) || !h4::saveWhole( path ) )
+            return false;
+        FILINFO is;
+        snprintf( file, sizeof file, "%s/%s", MAPS, h.map );
+        if ( f_stat( file, &is ) != FR_OK ) {
+            h4::lastError = "The map of this game is not on the card.";
+            return false;
+        }
+        printf( "h4: %s is whole: %lu ms\n", path, since( t ) );
+        snprintf( mapFile, sizeof mapFile, "%s", file );
+        mapLoad( path );
+        return true;
+    }
+    void filesDid( const h4::Files::Did what )
+    {
+        if ( what == h4::Files::STAYS )
+            return;
+        char name[h4::SaveCard::NAME];
+        snprintf( name, sizeof name, "%s", files.name() );
+        const bool saving = files.saves(), takes = what == h4::Files::TAKES;
+        files.close();
+        plain();
+        const bool ok = !takes || ( saving ? gameKeep( name ) : gameOpen( name ) );
+        const char * const why = h4::lastError;
+        if ( takes && ok ) {
+            snprintf( lastName, sizeof lastName, "%s", name );
+            for ( const bool last : { false, true } ) { /* that is no name to propose: it would be written over the next morning */
+                char own_[h4::SaveCard::NAME];
+                autoName( last, own_ );
+                if ( !strcasecmp( own_, name ) )
+                    lastName[0] = 0;
+            }
+        }
+        if ( !takes || saving || !ok )
+            mapShow( true );
+        if ( !ok )
+            tell( "%s", why );
+    }
+    void menuDid( const h4::Scroll::Item what )
+    {
+        menuClose();
+        if ( what == h4::Scroll::LOAD || what == h4::Scroll::SAVE )
+            filesShow( what == h4::Scroll::SAVE );
+        else if ( what != h4::Scroll::NOTHING )
+            ask( what == h4::Scroll::RESTART ? RESTARTING : LEAVING );
     }
 
     /* the computer's players have their turns; first: those before the person on the first day */
@@ -356,11 +569,16 @@ namespace
             tellArmy();
         else
             tell( "Day %d", world.day );
+        if ( world.day > 1 && world.ending == h4::World::GOES_ON ) /* not at once: that would push out what one may still want */
+            autosave();
         morning();
     }
 
-    bool mapLoad()
+    bool mapLoad( const char * const saved )
     {
+        asking = NO;
+        taken = -1;
+        menu.close();
         town.close();
         notice.close();
         panel.close();
@@ -378,7 +596,7 @@ namespace
         say( "%s: %dx%d, levels %d, %lu ms", map.name, map.size, map.size, map.levels, since( t ) );
         t = time_us_64();
         pack.made = 0;
-        if ( !h3::paletteBegin() || !world.open( map, store, map.seed ) || !h4::TownScreen::grounds( pack, world, map ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) {
+        if ( !h3::paletteBegin() || !world.open( map, store, map.seed ) || ( saved && !h4::gameLoad( saved, map, world ) ) || !h4::TownScreen::grounds( pack, world, map ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) {
             say( "%s", h4::lastError );
             return false;
         }
@@ -392,6 +610,7 @@ namespace
         t = time_us_64();
         view.count();
         h4::Notice::count( pack, canvas );
+        h4::Scroll::count( pack, canvas );
         panel.count( canvas );
         h3::paletteEnd( true );
         const uint32_t colours = since( t );
@@ -403,9 +622,10 @@ namespace
         t = time_us_64();
         show.all();
         printf( "h4: palette %lu ms, %.1f dB; the first picture %lu ms, again %lu ms, missing %lu\n", colours, h3::palettePsnr(), first, since( t ), view.missing );
-        choose( world.nextArmy( -1 ) );
+        choose( saved && world.chosen >= 0 ? world.chosen : world.nextArmy( -1 ) );
         screenPalette( h3::palette );
-        turns( true );
+        if ( !saved )
+            turns( true );
         return true;
     }
 
@@ -749,6 +969,7 @@ namespace
                     ++mapNumber;
             nameMap( mapNumber );
         }
+        lastName[0] = 0;
         mapLoad();
     }
 
@@ -810,7 +1031,7 @@ namespace
             readSpells();
             return true;
         case h4::Panel::LEAVE:
-            leave();
+            menuShow();
             break;
         case h4::Panel::UP_ARMIES:
         case h4::Panel::DOWN_ARMIES:
@@ -831,6 +1052,17 @@ namespace
                 answer( notice.key( k != KEY_ESC ) );
             return;
         }
+        if ( files.is() ) {
+            using F = h4::Files;
+            static const uint8_t KEYS[][2] = { { KEY_UP, F::UP }, { KEY_DOWN, F::DOWN }, { KEY_PAGE_UP, F::EARLIER }, { KEY_PAGE_DOWN, F::LATER }, { KEY_BACKSPACE, F::BACK }, { KEY_ENTER, F::ENTER }, { KEY_ESC, F::ESC }, { KEY_SPACE, ' ' } };
+            uint8_t c = k >= KEY_A && k <= KEY_Z ? ( input.shift ? 'A' : 'a' ) + k - KEY_A : k >= KEY_1 && k <= KEY_0 ? '0' + ( k - KEY_1 + 1 ) % 10 : k == KEY_MINUS ? ( input.shift ? '_' : '-' ) : 0;
+            for ( const auto & to : KEYS )
+                if ( to[0] == k )
+                    c = to[1];
+            return c ? filesDid( files.key( c ) ) : void();
+        }
+        if ( menu.is() )
+            return k == KEY_ESC ? menuClose() : void();
         const uint8_t letter = k == KEY_LEFT || k == KEY_PAGE_UP ? '<' : k == KEY_RIGHT || k == KEY_PAGE_DOWN ? '>' : k == KEY_ESC || k == KEY_ENTER || k == KEY_C ? 27 : 0;
         if ( book.is() )
             return bookDid( book.key( letter ) );
@@ -886,7 +1118,9 @@ namespace
             show.all();
         }
         else if ( k == KEY_ESC && world.chosen < 0 )
-            leave();
+            menuShow();
+        else if ( k == KEY_L || k == KEY_S )
+            filesShow( k == KEY_S );
         else if ( k == KEY_ESC )
             choose( -1 );
         else if ( k == KEY_U )
@@ -932,7 +1166,7 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -961,6 +1195,8 @@ int main()
                 book.all();
             else if ( guild.is() )
                 guild.all();
+            else if ( files.is() )
+                files.all();
             else if ( arena )
                 arena->all();
             else if ( inTown )
@@ -988,6 +1224,27 @@ int main()
             if ( input.click )
                 bookDid( book.click( px, py ) );
             last = time_us_64();
+        }
+        else if ( files.is() ) {
+            files.point( px, py );
+            if ( input.wheel )
+                files.wheel( input.wheel );
+            if ( input.click )
+                filesDid( files.click( px, py, clock ) );
+            else if ( input.held )
+                files.drag( px, py );
+            last = time_us_64();
+        }
+        else if ( menu.is() ) { /* the map stands meanwhile */
+            h4::Box changed;
+            if ( menu.step( clock, changed ) )
+                paintOver( changed );
+            if ( menu.point( px, py, changed ) )
+                paintOver( changed );
+            if ( input.click ) {
+                menuDid( menu.at( px, py ) );
+                last = time_us_64();
+            }
         }
         else if ( guild.is() ) {
             guild.point( px, py );

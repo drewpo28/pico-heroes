@@ -321,6 +321,7 @@ namespace h4
         _been = nullptr;
         _mind = nullptr;
         _phase = MINE;
+        _kept = false;
         _outs = _fallen = _sails = _held = 0;
         _sole = -1;
         ending = GOES_ON;
@@ -587,7 +588,10 @@ namespace h4
         }
         for ( int i = 0; i < _armies; ++i ) {
             Army & a = _army[i];
-            a.at.up = _ways.ramp( a.at ) || ( _ways.bridge( a.at ) && _ways.blocked( a.at ) );
+            if ( _kept && !a.there )
+                continue;
+            if ( !_kept )
+                a.at.up = _ways.ramp( a.at ) || ( _ways.bridge( a.at ) && _ways.blocked( a.at ) );
             a.figure = static_cast<int16_t>( figure( a ) );
             missing += a.figure < 0;
             if ( a.figure >= 0 && ( a.owner == me || a.empty() ) ) /* all it may need on its way, so that it does not wait for the card then */
@@ -600,9 +604,14 @@ namespace h4
         }
         for ( int l = 0; l < _map->levels; ++l )
             _ways.guard( l );
-        if ( !_fog.open( *_map ) || !v.fog( &_fog ) )
+        if ( ( !_kept && !_fog.open( *_map ) ) || !v.fog( &_fog ) )
             return false;
         _ways.fog = &_fog;
+        if ( _kept ) {
+            _kept = false;
+            flags();
+            return p.sync();
+        }
         moor();
         flags();
         _fog.begin();

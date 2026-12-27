@@ -1,0 +1,241 @@
+/*
+ * pico-heroes - see save.h.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "save.h"
+#include "magic.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+namespace h4
+{
+    namespace
+    {
+        constexpr uint32_t SIGN = 0x56533448, VERSION = 1; /* H4SV */
+        const char * const OTHER_VERSION = "This game was saved by another version.";
+        uint32_t summed( uint32_t s, const uint8_t * p, uint32_t n )
+        {
+            while ( n-- )
+                s = ( s ^ *p++ ) * 16777619u;
+            return s;
+        }
+        constexpr uint32_t SUM_FROM = 2166136261u;
+        constexpr uint32_t tag( const char ( &s )[5] )
+        {
+            return static_cast<uint32_t>( s[0] ) | static_cast<uint32_t>( s[1] ) << 8 | static_cast<uint32_t>( s[2] ) << 16 | static_cast<uint32_t>( s[3] ) << 24;
+        }
+    }
+
+    void Ark::flush()
+    {
+        if ( held && ok ) {
+            sum = summed( sum, room, held );
+            ok = to( at, room, held );
+            if ( !ok )
+                lastError = "The card does not take the saved game.";
+            at += held;
+        }
+        held = 0;
+    }
+    void Ark::bytes( void * const p, uint32_t n )
+    {
+        uint8_t * q = static_cast<uint8_t *>( p );
+        while ( n && ok ) {
+            if ( writes ) {
+                const uint32_t k = std::min( n, ROOM - held );
+                memcpy( room + held, q, k );
+                held += k;
+                q += k, n -= k;
+                if ( held == ROOM )
+                    flush();
+                continue;
+            }
+            if ( taken == held ) {
+                held = std::min( ROOM, end - at );
+                taken = 0;
+                ok = held && h3::fileRead( from, at, room, held );
+                at += held;
+                h3::alive();
+                if ( !ok )
+                    return;
+            }
+            const uint32_t k = std::min( n, held - taken );
+            memcpy( q, room + taken, k );
+            taken += k;
+            q += k, n -= k;
+        }
+    }
+    bool Ark::list( const uint32_t tag_, const uint32_t each, uint32_t & n )
+    {
+        uint32_t h[3] = { tag_, each, n };
+        one( h );
+        if ( ok && ( h[0] != tag_ || h[1] != each ) ) {
+            lastError = OTHER_VERSION;
+            ok = false;
+        }
+        n = h[2];
+        return ok;
+    }
+
+    bool Fog::pass( Ark & a )
+    {
+        const uint32_t n = _map->cells() * _map->levels;
+        uint32_t other = _other ? ( n >> 2 ) + 1 : 0;
+        return a.all( tag( "SEEN" ), _cell, n ) && a.all( tag( "KNOW" ), _other, other );
+    }
+
+    /* the world, and what it has changed of the map */
+    bool World::pass( Ark & a )
+    {
+        static_assert( sizeof( Thing ) == 12 && sizeof( Place ) == 20 && sizeof( Band ) == 40 && sizeof( Hero ) == 96 && sizeof( Army ) == 44 && sizeof( Town ) == 152 && sizeof( Deeds ) == 44 && sizeof( State ) == 10 && sizeof( March ) == 16, "a saved game would be another: VERSION" );
+        Map & m = *_map;
+        uint32_t same[4] = { m.seed, m.things, m.places, m.cells() * m.levels };
+        a.one( same );
+        if ( a.ok && ( same[0] != m.seed || same[1] != m.things || same[2] != m.places || same[3] != m.cells() * m.levels ) ) {
+            lastError = "The map of this game is another one now.";
+            return a.ok = false;
+        }
+        if ( !a.all( tag( "THNG" ), m.thing, m.things ) || !a.all( tag( "PLCE" ), m.place, m.places ) || !a.grown( tag( "BAND" ), m.band, m.bands, 60000 ) || !a.grown( tag( "HERO" ), m.hero, m.heroes, HERO - 1u ) )
+            return false;
+        uint32_t models = m.models;
+        if ( !a.list( tag( "MODL" ), sizeof *m.model, models ) || models > Map::MODELS )
+            return a.ok = false;
+        a.bytes( m.model, models * sizeof *m.model );
+        m.models = models;
+
+        a.one( funds );
+        a.one( me );
+        a.one( day );
+        a.one( chosen );
+        a.one( eye );
+        a.one( ending );
+        a.one( _chance );
+        a.one( _keys );
+        a.one( _outs );
+        a.one( _fallen );
+        a.one( _sails );
+        a.one( _held );
+        a.one( _sole );
+        a.one( _usual );
+        if ( !a.writes && m.heroes > _heroRoom ) {
+            bigFree( _deeds );
+            _deeds = static_cast<Deeds *>( bigAlloc( ( _heroRoom = m.heroes + 16 ) * sizeof( Deeds ) ) );
+            if ( !_deeds ) {
+                lastError = "no memory for the saved game";
+                return a.ok = false;
+            }
+            memset( static_cast<void *>( _deeds ), 0, _heroRoom * sizeof( Deeds ) );
+        }
+        uint32_t armies = _armies;
+        if ( !a.all( tag( "DEED" ), _deeds, m.heroes ) || !a.all( tag( "STAT" ), _state, m.places ) || !a.all( tag( "TOWN" ), _town, _towns ) || !a.all( tag( "HIRE" ), _hired, HEROES ) || !a.all( tag( "MRCH" ), _march, _room )
+             || !a.list( tag( "ARMY" ), sizeof( Army ), armies ) || armies > static_cast<uint32_t>( _room ) )
+            return a.ok = false;
+        for ( uint32_t i = 0; i < armies && a.ok; ++i ) {
+            Army b = _army[i];
+            b.figure = -1; /* they are found again by dress() */
+            a.one( b );
+            if ( !a.writes )
+                _army[i] = b;
+        }
+        _armies = static_cast<int>( armies );
+        if ( !a.all( tag( "RELC" ), _relic, _relics ) || !a.grown( tag( "VIST" ), _visit, _visits, 1u << 20 ) || !a.grown( tag( "GIFT" ), _gift, _gifts, 1u << 20 ) )
+            return false;
+        uint32_t been = _been ? m.places + 1 : 0; /* what the computer's players remember */
+        if ( !a.list( tag( "BEEN" ), 1, been ) || ( been && been != m.places + 1 ) )
+            return a.ok = false;
+        if ( been && !_been && !remembers() ) {
+            lastError = "no memory for the saved game";
+            return a.ok = false;
+        }
+        a.bytes( _been, been );
+        if ( !a.writes && ( !a.ok || !_fog.open( m ) ) )
+            return a.ok = false;
+        if ( !_fog.pass( a ) || a.writes )
+            return a.ok;
+        const auto below = []( const int v, const int n ) { return v >= 0 && v < n; };
+        a.ok = day > 0 && below( me, PLAYERS ) && below( eye, PLAYERS + 1 ) && chosen >= -1 && chosen < _armies;
+        for ( int i = 0; a.ok && i < _armies; ++i ) {
+            const Army & b = _army[i];
+            a.ok = !b.there || ( b.at.level < m.levels && m.index( b.at.row, b.at.column ) >= 0 );
+        }
+        _kept = a.ok;
+        return a.ok;
+    }
+
+    uint32_t gameSave( const Ark::Put to, const char * const mapFile, const uint32_t when, Map & m, World & w )
+    {
+        if ( w.walking() || w.turning() || w.against() != World::PEACE ) {
+            lastError = "The game cannot be saved just now.";
+            return 0;
+        }
+        SaveHead h = {};
+        Ark a = { true, true, sizeof h, 0, 0, SUM_FROM, 0, nullptr, to, static_cast<uint8_t *>( bigAlloc( Ark::ROOM ) ) };
+        if ( !a.room ) {
+            lastError = "no memory for the saved game";
+            return 0;
+        }
+        lastError = "The card does not take the saved game.";
+        bool ok = to( 0, &h, sizeof h ) && w.pass( a );
+        a.flush();
+        bigFree( a.room );
+        h.magic = SIGN;
+        h.version = VERSION;
+        h.size = a.at;
+        h.sum = a.sum;
+        h.when = when;
+        h.day = w.day;
+        snprintf( h.map, sizeof h.map, "%s", mapFile );
+        snprintf( h.title, sizeof h.title, "%s", m.name );
+        ok = ok && a.ok && to( 0, &h, sizeof h );
+        return ok ? h.size : 0;
+    }
+
+    bool saveHead( const char * const file, SaveHead & h )
+    {
+        File * const f = h3::fileOpen( file, false );
+        const uint32_t n = f ? h3::fileSize( f ) : 0;
+        const bool ok = n > sizeof h && h3::fileRead( f, 0, &h, sizeof h ) && h.magic == SIGN && h.version == VERSION && h.size == n && !h.map[sizeof h.map - 1] && !h.title[sizeof h.title - 1];
+        if ( f )
+            h3::fileClose( f );
+        return ok;
+    }
+    bool saveWhole( const char * const file )
+    {
+        SaveHead h;
+        lastError = "This is not a saved game, or it is damaged.";
+        if ( !saveHead( file, h ) )
+            return false;
+        uint8_t * const room = static_cast<uint8_t *>( bigAlloc( Ark::ROOM ) );
+        File * const f = room ? h3::fileOpen( file, false ) : nullptr;
+        uint32_t sum = SUM_FROM;
+        bool ok = f != nullptr;
+        for ( uint32_t at = sizeof h; ok && at < h.size; ) {
+            const uint32_t k = std::min( Ark::ROOM, h.size - at );
+            ok = h3::fileRead( f, at, room, k );
+            sum = summed( sum, room, ok ? k : 0 );
+            at += k;
+            h3::alive();
+        }
+        if ( f )
+            h3::fileClose( f );
+        bigFree( room );
+        return ok && sum == h.sum;
+    }
+    bool gameLoad( const char * const file, Map & m, World & w )
+    {
+        SaveHead h;
+        lastError = "This is not a saved game, or it is damaged.";
+        if ( !saveHead( file, h ) )
+            return false;
+        File * const f = h3::fileOpen( file, false );
+        Ark a = { false, f != nullptr, sizeof h, 0, 0, 0, h.size, f, nullptr, static_cast<uint8_t *>( bigAlloc( Ark::ROOM ) ) };
+        const bool ok = f && a.room && w.pass( a ) && a.at == a.end && a.taken == a.held;
+        if ( f )
+            h3::fileClose( f );
+        bigFree( a.room );
+        (void)m;
+        return ok;
+    }
+}

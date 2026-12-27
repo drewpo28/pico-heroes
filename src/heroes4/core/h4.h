@@ -266,8 +266,9 @@ namespace h4
         const Place * placeOf( const Thing & t ) const; /* nullptr: it only stands there */
         int modelOf( uint32_t hash ); /* a new one if need be; -1: there are too many */
 
-    private:
         static constexpr uint32_t MODELS = 4096;
+
+    private:
         bool body( Bytes & b );
         Row * _row = nullptr; /* cells, then corners; with where they begin */
         uint32_t * _start = nullptr;
@@ -544,6 +545,7 @@ namespace h4
         void look( int row, int column, int rows, int columns, int level, int range, Seen how = SEEN, Which which = ALL );
         int end( View & v ); /* how many cells are not as before */
         uint8_t who = NOBODY; /* a computer's player has its turn: begin(), look() and dark() are about what it knows */
+        bool pass( struct Ark & a ); /* save.h */
         bool lifted = false; /* there is none: for tests, and who wants to look around */
 
     private:
@@ -688,6 +690,7 @@ namespace h4
 
     class Notice;
     class Panel;
+    class Scroll;
     class Show
     {
     public:
@@ -710,6 +713,10 @@ namespace h4
         void over( const Notice * n ) /* what stands before it; then paint( its box ) */
         {
             _over = n;
+        }
+        void menu( const Scroll * m ) /* the same */
+        {
+            _menu = m;
         }
         void rise( int x, int y, const char * s ); /* words go up from there for a moment */
         static constexpr int LINES = 4;
@@ -741,6 +748,7 @@ namespace h4
         const Font * _font = nullptr;
         char _line[LINES][100] = {};
         const Notice * _over = nullptr;
+        const Scroll * _menu = nullptr;
         struct
         {
             int x, y, up;
@@ -1058,6 +1066,7 @@ namespace h4
             return _gifts;
         }
 
+        bool pass( struct Ark & a ); /* the whole game out or in: save.h */
         /* the armies, and monsters chosen where the map leaves it open; then the pictures' heads, then dress() */
         bool open( Map & m, const Store & s, uint32_t seed );
         bool dress( Pack & p, View & v );
@@ -1230,6 +1239,8 @@ namespace h4
             uint8_t plans;
             bool sleeps;
         };
+        bool remembers();
+        bool _kept = false; /* it was read from a saved game: dress() leaves all as it is */
         bool judge();
         void dismiss();
         int ranks( const Stack ( &s )[STACKS], bool sea, Rank ( &to )[STACKS] );

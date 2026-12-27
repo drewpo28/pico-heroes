@@ -687,7 +687,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.6 (done, hw-confirmed 2026-12-27 on DV) | magic: spells in battle, the spell book, the guilds, shrines |
 | 3.7 (done, hw-confirmed 2026-12-27 on DV) | sieges: walls, the gate, towers, the moat |
 | 3.8 (done, hw-confirmed 2026-12-27 on DV) | the computer's players, how the game is won and lost |
-| 3.9 and on | spells for the map, skills, creature banks, saved games, sound |
+| 3.9 (done, hw-confirmed 2026-12-27 on DV) | saved games, the menu of the panel's first button |
+| 3.10 and on | spells for the map, skills, creature banks, sound |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -911,6 +912,26 @@ town with a garrison, the other boards.
 
 Not there yet: allies (teams on a map are ignored), levels of difficulty, spells for the map, two armies that meet, caravans, prisoners, neutral armies that move, hiring in dwellings on the map; ships are bought but seldom used;
 the films of the end: a window of the game's says who won.
+
+### Stage 3.9: saved games
+
+- `save.cpp`: our own format (`.h4s`), not the PC's. A head (map file, day, the order of saving, for there is no clock), then lists with a sign, the size of one entry and their number; what is in them goes as it lies
+  in memory, the same on the board and the PC (`static_assert` on the sizes). A sum over all is looked at before the running game is given up; another version or a damaged file is refused.
+- Loading: the map file is opened as for a new game, then everything that can change is put over it (`gameLoad()` between `World::open()` and `View::open()`); `World::dress()` leaves out what a new game begins with.
+  Written and read through 16 KB, for a whole copy has no room beside a large map. On the card first beside the old one (`file.new`), then renamed.
+- `files.cpp`: the game's own windows, `layers.dialog.save_game` and `load_game` with its bar, and the menu that rolls out of the panel's first button (`layers.dialog.scroll_menu`): load, save, restart, main menu. Where the original
+  has the file's time stands the day of the game. The name of the map, or the last one used, is proposed, so the mouse alone is enough.
+- Each morning after the others' turns the game is saved by itself under the original's names, "Autosave This Turn", the one before it is kept as "Autosave Last Turn". Not on the first day: opening a map would push out both.
+- Not saved: a battle or a question that is open (the windows cannot be opened then), and how far things in the fog were with their movement.
+- Checks: `h4map DATA MAP -save DAYS SEED`: every other day saved, played a day on, a damaged and a cut file refused, loaded, saved again (the same bytes), the picture compared, the same day played again (the same bytes).
+  `-files CLICKS SEED [FOLDER]`: the menu and both windows with 0 to 100 games clicked and typed at random against pictures drawn anew.
+
+On the PC with a limit of 7.75 MB, 105 maps: 0 wrong in `-save 8` with two seeds (62 to 371 KB a file) and in `-files 100`; ten maps under the sanitizers. 0 wrong in `-rivals 28` with either seed, `-seat 60`, `-towns 16`, `-walk`,
+`-army 30`, `-visit`, the six towns; on some maps `-battle 100`, `-book 60`, `-spells`, `-arena 8`. SRAM of the fullest image: DV 97.71 %, M2 94.32, M1 97.72, Z0 99.87, OL 94.14.
+
+hw-confirmed 2026-12-27 on DV at 504 MHz, A Land Without a King (152 x 152) and Three Queens: the menu; saved under the proposed name, a typed one and over an old one after the question, 36 and 80 KB in 0.06 to 0.1 s; the window is
+there after 1.0 s; saved by itself on two mornings, 0.08 s each; an autosave loaded by the button and by a double click, a game of another map loaded, about 3 s; restart; main menu. NOT hw-tested: the largest maps, a list longer than the
+window, a card that is full or pulled out while it writes, the other boards.
 
 ### The start page with four games
 

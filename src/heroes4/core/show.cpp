@@ -3,7 +3,7 @@
  * 16 bits, for a whole one has no room in the fast memory.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-#include "h4.h"
+#include "files.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -40,6 +40,7 @@ namespace h4
         _drawn = false;
         _look = {};
         _over = nullptr;
+        _menu = nullptr;
         _panel = nullptr;
         _rise = {};
     }
@@ -93,6 +94,8 @@ namespace h4
                 }
                 if ( _panel && ( !map || y >= window().y1 ) )
                     _panel->draw( on );
+                if ( _menu )
+                    _menu->draw( on );
                 if ( _over )
                     _over->draw( on );
                 toPalette( map ? c : on, _screen + y * SHOW_W + x, SHOW_W );

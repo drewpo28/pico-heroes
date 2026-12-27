@@ -5,6 +5,7 @@
  */
 #include "book.h"
 #include "table.h"
+#include "window.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -22,33 +23,8 @@ namespace h4
         const char * const STATE[] = { "Released", "Highlighted", "Pressed" };
         constexpr int NUM = 4, DEN = 5;
         constexpr uint16_t BLACK = 0x0020, LIGHT = 0xCE59, FAINT = 0x6B2A;
-        uint32_t hashed( const char * const s )
-        {
-            return Store::hash( s, static_cast<uint32_t>( strlen( s ) ) );
-        }
         const char *const GUILD_ = "layers.dialog.mage_guild.book", *const PRESSED[] = { "layers.button.mage_guild.close", "layers.button.mage_guild.next_spell", "layers.button.mage_guild.last_spell" };
         const uint8_t MANY[2][5] = { { 3, 3, 2, 2, 1 }, { 2, 2, 2, 1, 1 } }; /* as World::guilds() has them */
-        bool in( const Box & b, const int x, const int y )
-        {
-            return x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1;
-        }
-        /* a part of the screen, or its colours for the palette */
-        template <typename D> void pieces( Box b, uint8_t * const screen, uint16_t * const canvas, const D & draw )
-        {
-            b = b.cut( { 0, 0, SHOW_W, SHOW_H } );
-            constexpr int WIDE = 160, HIGH = CANVAS / WIDE;
-            for ( int y = b.y0; y < b.y1; y += HIGH )
-                for ( int x = b.x0; x < b.x1; x += WIDE ) {
-                    const Canvas c{ canvas, x, y, std::min( WIDE, b.x1 - x ), std::min( HIGH, b.y1 - y ) };
-                    draw( c );
-                    if ( h3::paletteCounting() )
-                        for ( int i = 0; i < c.w * c.h; ++i )
-                            h3::paletteCount( ( c.px[i] >> 11 ) << 3, ( c.px[i] >> 5 & 63 ) << 2, ( c.px[i] & 31 ) << 3, 1 );
-                    else
-                        toPalette( c, screen + y * SHOW_W + x, SHOW_W );
-                    h3::alive();
-                }
-        }
         void words( const Canvas & c, const Font & f, const Box & b, const char * const s, const uint16_t colour )
         {
             f.draw( c, ( b.x0 + b.x1 - f.width( s ) ) / 2, ( b.y0 + b.y1 - f.height() ) / 2, s, colour, LIGHT );

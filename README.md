@@ -7,7 +7,7 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
   several persons by turns at one board; towns, battles with spells and sieges, the sea, saved games, high scores.
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, towns
-  where one builds and hires, battles with spells and sieges, against the computer's players. No sound and no saved games yet. It needs 16 MB of flash.
+  where one builds and hires, battles with spells and sieges, against the computer's players, saved games. No sound yet. It needs 16 MB of flash.
 - **Heroes I**, our own engine as well, plays its scenarios and campaigns: against the computer or several persons by turns at one board, with towns, battles, spells,
   sieges, ships, saved games and high scores. It needs 16 MB of flash too.
 
@@ -119,6 +119,7 @@ The first start unpacks the towns' pictures, which takes about a minute.
 | `/pico-heroes/heroes1/` | Heroes I: saved games (`*.h1s`, `AUTOSAVE` each day, `SCENWNnn` before each next mission of a campaign), the options, the high scores |
 | `/pico-heroes/heroes4.bin` | the unpacked pictures of Heroes IV, 96 MB; made again if deleted |
 | `/pico-heroes/heroes4b.bin` | the same for the figures of its battles |
+| `/pico-heroes/heroes4/` | Heroes IV: saved games (`*.h4s`); `Autosave This Turn` and `Autosave Last Turn` are written each morning. The PC's game cannot read them, nor we its |
 | `/pico-heroes/start.page` | the start screen as it was the last time, 1 MB; made again if deleted |
 | `/heroes2/swap.bin`, `/pico-heroes/swap.bin` | the swap files, 96 MB each; made again if deleted |
 
@@ -163,7 +164,8 @@ Codes, the original's and VCMI's (all of them: `src/heroes3/core/cheats.inc`). A
 ## Playing Heroes IV
 
 The first map of the card is opened. A click chooses an army, another shows its way, a second one there sends it; the hourglass ends the day; a click on a
-town in the panel goes to it, one more into it, Esc comes back. The panel's top button, or Esc with no army chosen, asks and leads back to the start screen.
+town in the panel goes to it, one more into it, Esc comes back. The panel's top button, or Esc with no army chosen, opens the menu: load, save, restart,
+or back to the start screen. `L` and `S` open the windows of saved games at once: a click chooses one, a second one right after it takes it; a name can be typed, and one is proposed.
 In a town the scroll button, or a building, opens the game's windows: building, hiring, the tavern. The upper row is the garrison, the lower one the army at the gate: a click takes a
 troop, another puts it down, Shift divides it, the two buttons move all. Enter and Esc answer a window; `1` to `9` open your towns.
 A battle begins with an army one goes to, and with guards when one says yes. In it a click walks, strikes from the side of the pointer or shoots; `D` defends, `W` waits, `M` strikes hand to hand instead of shooting,

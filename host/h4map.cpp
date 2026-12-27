@@ -12,7 +12,9 @@
  */
 #include "../src/heroes4/core/arena.h"
 #include "../src/heroes4/core/book.h"
+#include "../src/heroes4/core/files.h"
 #include "../src/heroes4/core/h4.h"
+#include "../src/heroes4/core/save.h"
 #include "platform.h"
 
 #include <algorithm>
@@ -107,7 +109,7 @@ int main( int argc, char ** argv )
         return printf( "pack: %s\n", h4::lastError ), 1;
 
     static h4::Font prose;
-    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) )
+    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
     if ( !strcmp( argv[3], "-town" ) ) { /* -town OUT TYPE GROUND */
         const size_t mine = memoryNow;
@@ -1190,6 +1192,315 @@ int main( int argc, char ** argv )
                 printf( "WRONG: %d of %d\n", world.funds[world.me][k], k ), ++wrong;
         printf( "%u places, %d visits, %d are not reached; %d windows, %d notes, %d risen, %d jumps, %d battles (%d sieges, %d for towns, %d taken), %d won, %u artifacts; memory at most %zu KB\n%d wrong\n", m.places, been, away, windows, notes, risen, jumps, fights, besieged, stormed, taken, victories, world.relics(),
                 memoryPeak >> 10, wrong );
+    }
+    else if ( !strcmp( argv[3], "-files" ) ) { /* -files CLICKS SEED [FOLDER]: the menu that rolls out, and the windows of saved games, clicked at random */
+        srand( number( 5, 1 ) );
+        const char * const folder = argc > 6 ? argv[6] : nullptr;
+        std::set<std::string> bad;
+        const auto keep = [&]( const std::string & name ) {
+            if ( folder )
+                picture( ( std::string( folder ) + "/" + name + ".ppm" ).c_str() );
+        };
+        const size_t before = memoryNow;
+        {
+            h3::paletteBegin();
+            view.count();
+            h4::Notice::count( pack, canvas );
+            h4::Scroll::count( pack, canvas );
+            panel.count( canvas );
+            h3::paletteEnd( true );
+            h4::Show show;
+            show.open( view, m, screen, canvas );
+            show.letters( &prose );
+            framed( show );
+            show.go( m.size * 16 - 320, m.size * 8 - 240, 0 );
+            show.all();
+            static h4::Scroll menu;
+            const auto whole = [&]( const char * const what ) {
+                memcpy( again, screen, sizeof screen );
+                show.all();
+                if ( memcmp( again, screen, sizeof screen ) )
+                    bad.insert( what );
+            };
+            memoryPeak = memoryNow;
+            const size_t beside = memoryNow;
+            if ( !menu.open( pack, world, 591, 17 ) )
+                return printf( "menu: %s\n", h4::lastError ), 1;
+            show.menu( &menu );
+            const h4::Box b = menu.box();
+            if ( b.x0 < 0 || b.y0 < 0 || b.x1 > 640 || b.y1 > 480 )
+                bad.insert( "the menu is not on the screen" );
+            show.screen( b );
+            int steps = 0;
+            h4::Box changed;
+            for ( uint32_t ms = 1000; ms < 2000; ms += 7 )
+                if ( menu.step( ms, changed ) ) {
+                    show.screen( changed );
+                    whole( "the menu rolls out: another picture" );
+                    if ( ++steps == 2 )
+                        keep( "menu2" );
+                }
+            int found = 0;
+            for ( int i = 0; i < 300; ++i ) {
+                const int x = b.x0 + rand() % ( b.x1 - b.x0 ), y = b.y0 + rand() % ( b.y1 - b.y0 );
+                if ( menu.point( x, y, changed ) ) {
+                    show.screen( changed );
+                    if ( i % 5 == 0 )
+                        whole( "the menu is pointed at: another picture" );
+                }
+                if ( menu.at( x, y ) >= 0 )
+                    found |= 1 << menu.at( x, y );
+            }
+            if ( found != ( 1 << h4::Scroll::ITEMS ) - 1 )
+                bad.insert( "a row of the menu is not found" );
+            menu.point( ( b.x0 + b.x1 ) / 2, b.y0 + 115, changed );
+            show.screen( changed );
+            keep( "menu" );
+            printf( "menu %d,%d-%d,%d: %d steps, %zu KB\n", b.x0, b.y0, b.x1, b.y1, steps, ( memoryPeak - beside ) >> 10 );
+            menu.close();
+            show.menu( nullptr );
+        }
+        view.rest(); /* as beside a book */
+        panel.close();
+        const size_t resting = memoryNow;
+        static h4::Files files;
+        static h4::SaveCard card[100];
+        const char * const NAME[] = { "Autosave This Turn", "Autosave Last Turn", "Three Queens 12", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "a", "Before the great battle with Red" };
+        int taken = 0, clicks = 0;
+        for ( const int many : { 0, 1, 5, 11, 12, 40, 100 } )
+            for ( const bool saving : { false, true } ) {
+                for ( int i = 0; i < many; ++i ) {
+                    if ( i < 6 )
+                        snprintf( card[i].name, sizeof card[i].name, "%s", NAME[i] );
+                    else
+                        snprintf( card[i].name, sizeof card[i].name, "%s %d", m.name[0] ? "A saved game" : "?", i );
+                    card[i].when = 1000 - i;
+                    card[i].day = i == 3 ? 28 * 24 : 1 + i * 13;
+                }
+                memoryPeak = memoryNow;
+                h3::paletteBegin();
+                t = now();
+                if ( !files.open( pack, world, card, many, saving, m.name, screen, canvas ) )
+                    return printf( "files: %s\n", h4::lastError ), 1;
+                const double opened = now() - t;
+                files.all();
+                h4::Notice::count( pack, canvas );
+                h3::paletteEnd( true );
+                t = now();
+                files.all();
+                printf( "%s, %d games: opened in %.0f ms, %zu KB, drawn in %.1f ms, %.1f dB, proposed '%s'\n", saving ? "save" : "load", many, opened, ( memoryPeak - resting ) >> 10, now() - t, h3::palettePsnr(), files.name() );
+                const std::string id = ( saving ? "save" : "load" ) + std::to_string( many );
+                keep( id );
+                uint32_t ms = 1000;
+                for ( int n = 0; n < number( 4, 100 ); ++n, ++clicks ) {
+                    int x = rand() % 640, y = rand() % 480;
+                    if ( rand() % 4 == 0 )
+                        x = 590 + rand() % 24, y = 66 + rand() % 318; /* the bar */
+                    ms += rand() % 900;
+                    h4::Files::Did is = h4::Files::STAYS;
+                    files.point( x, y );
+                    switch ( rand() % 5 ) {
+                    case 0:
+                    case 1:
+                        is = files.click( x, y, ms );
+                        break;
+                    case 2: {
+                        static const uint8_t KEYS[] = { h4::Files::UP, h4::Files::DOWN, h4::Files::EARLIER, h4::Files::LATER, h4::Files::BACK, h4::Files::ENTER, h4::Files::ESC };
+                        is = files.key( KEYS[rand() % 7] );
+                        break;
+                    }
+                    case 3:
+                        is = files.key( static_cast<uint8_t>( 32 + rand() % 224 ) );
+                        break;
+                    default:
+                        rand() % 2 ? files.wheel( rand() % 5 - 2 ) : files.drag( x, y );
+                    }
+                    if ( is == h4::Files::TAKES ) {
+                        ++taken;
+                        files.all(); /* it would be closed now */
+                        const char * const s = files.name();
+                        bool fine = s[0] && s[0] != ' ' && strlen( s ) < h4::SaveCard::NAME;
+                        for ( const char * q = s; *q; ++q )
+                            fine = fine && h4::Files::allowed( *q );
+                        if ( !fine )
+                            bad.insert( std::string( "taken: '" ) + s + "'" );
+                    }
+                    if ( const char * const w = files.wrong() )
+                        bad.insert( w );
+                    memcpy( again, screen, sizeof screen );
+                    files.all();
+                    if ( memcmp( again, screen, sizeof screen ) )
+                        bad.insert( id + ": the picture is another when drawn anew" );
+                    if ( n == 40 || n == 80 )
+                        keep( id + "-" + std::to_string( n ) );
+                }
+                files.close();
+                if ( memoryNow != resting )
+                    bad.insert( "it keeps memory" );
+            }
+        if ( memoryNow > before )
+            bad.insert( "more memory than before" );
+        for ( const std::string & s : bad )
+            printf( "WRONG: %s\n", s.c_str() ), ++wrong;
+        printf( "%d clicks, %d names taken\n%d wrong\n", clicks, taken, wrong );
+        return wrong;
+    }
+    else if ( !strcmp( argv[3], "-save" ) ) { /* -save DAYS SEED: every other day the game is saved, played a day on, loaded again and played the same day: it is the same */
+        h4::Show show;
+        const auto shown = [&]() {
+            show.open( view, m, screen, canvas );
+            show.letters( &prose );
+            framed( show );
+        };
+        shown();
+        static FILE * out;
+        const std::string kept = std::string( file ) + ".h4s";
+        uint32_t longest = 0;
+        double wrote = 0, read = 0;
+        const auto keep = [&]() {
+            std::vector<uint8_t> all;
+            out = fopen( kept.c_str(), "wb" );
+            const double t0 = now();
+            const uint32_t n = h4::gameSave( []( const uint32_t at, const void * p, const uint32_t many ) { return fseek( out, at, SEEK_SET ) == 0 && fwrite( p, 1, many, out ) == many; }, "a map.h4c", 7, m, world );
+            fclose( out );
+            wrote = std::max( wrote, now() - t0 );
+            if ( !n )
+                printf( "WRONG: not saved: %s\n", h4::lastError ), ++wrong;
+            longest = std::max( longest, n );
+            if ( FILE * const f = fopen( kept.c_str(), "rb" ) ) {
+                all.resize( n );
+                if ( fread( all.data(), 1, n, f ) != n )
+                    printf( "WRONG: the file is shorter\n" ), ++wrong;
+                fclose( f );
+            }
+            return all;
+        };
+        const auto put = [&]( const std::vector<uint8_t> & all, const size_t n ) {
+            if ( FILE * const f = fopen( kept.c_str(), "wb" ) )
+                fwrite( all.data(), 1, n, f ), fclose( f );
+        };
+        const auto load = [&]() {
+            const double t0 = now();
+            if ( !h4::saveWhole( kept.c_str() ) )
+                printf( "WRONG: not whole: %s\n", h4::lastError ), ++wrong;
+            panel.close();
+            view.close();
+            world.close();
+            m.close();
+            if ( !m.open( argv[2] ) || !world.open( m, store, m.seed + 1 ) || !h4::gameLoad( kept.c_str(), m, world ) || !view.open( pack, m ) || !world.dress( pack, view ) || !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) ) {
+                printf( "WRONG: not loaded: %s\n", h4::lastError ), ++wrong;
+                exit( 1 );
+            }
+            read = std::max( read, now() - t0 );
+            shown();
+        };
+        uint32_t clock = 0;
+        const auto plays = [&]( const int seed ) {
+            srand( seed );
+            clock = 1000;
+            for ( int i = 0; i < world.armies() && i < 200; ++i ) {
+                if ( !world.army( i ).there || world.army( i ).owner != world.me || world.army( i ).empty() )
+                    continue;
+                world.choose( i );
+                for ( int n = 0; n < 12 && world.chosen == i && world.army( i ).there; ++n ) {
+                    const h4::Spot at = world.army( i ).at;
+                    const h4::Spot to{ static_cast<int16_t>( at.row + rand() % 17 - 8 ), static_cast<int16_t>( at.column + rand() % 17 - 8 ), at.level, false };
+                    if ( m.index( to.row, to.column ) < 0 || !world.plan( to ) || !world.go( clock ) )
+                        continue;
+                    h4::World::Event e = h4::World::NOTHING;
+                    while ( world.walking() )
+                        e = world.walk( clock += 5000 );
+                    if ( e == h4::World::MET )
+                        world.challenge();
+                    else if ( e == h4::World::ENTERED )
+                        world.visit();
+                    for ( int k = 0; k < 9; ++k ) {
+                        if ( world.against() != h4::World::PEACE )
+                            fight( true );
+                        else if ( world.say->kind >= h4::Say::ASKS )
+                            world.answer( rand() % ( 1 + std::max<int>( 1, world.say->kind == h4::Say::CHOOSES ? world.say->rows : 1 ) ) );
+                        else
+                            break;
+                    }
+                    world.say->kind = h4::Say::NOTHING;
+                }
+            }
+            world.choose( world.nextArmy( -1 ) );
+            world.yield();
+            for ( h4::World::Turn is; ( is = world.rival( clock += 40 ) ) != h4::World::DONE; )
+                if ( is == h4::World::FIGHTS )
+                    fight( false );
+        };
+        const auto looks = [&]( uint8_t * const to ) {
+            const h4::Army & a = world.army( std::max( world.chosen, 0 ) );
+            /* what stands still in the known parts forgets where it stopped once it is far away */
+            show.go( m.x( a.at.row, a.at.column ) < m.size * 16 ? m.size * 32 : 0, m.y( a.at.row, a.at.column ) < m.size * 8 ? m.size * 16 : 0, a.at.level );
+            show.go( m.x( a.at.row, a.at.column ) - 200, m.y( a.at.row, a.at.column ) - 200, a.at.level );
+            for ( const uint32_t ms : { 5u, 20000000u } ) /* what moves by itself is in one phase then */
+                for ( int i = 0; i < 400 && show.step( ms, 1000000 ); ++i )
+                    ;
+            tell( show );
+            show.all();
+            memcpy( to, screen, sizeof screen );
+        };
+        const auto same = [&]( const std::vector<uint8_t> & a, const std::vector<uint8_t> & b, const char * const what, const int day ) {
+            size_t i = sizeof( h4::SaveHead );
+            while ( i < a.size() && i < b.size() && a[i] == b[i] )
+                ++i;
+            if ( a.size() != b.size() || i < a.size() ) {
+                std::string in; /* the last list that begins before it */
+                for ( size_t k = std::min( i, a.size() - 12 ) + 1; k-- > sizeof( h4::SaveHead ) && in.empty(); )
+                    for ( const char * const t : { "THNG", "PLCE", "BAND", "HERO", "MODL", "DEED", "STAT", "TOWN", "HIRE", "MRCH", "ARMY", "RELC", "VIST", "GIFT", "BEEN", "SEEN", "KNOW" } )
+                        if ( !memcmp( &a[k], t, 4 ) )
+                            in = std::string( t ) + " + " + std::to_string( i - k - 12 );
+                printf( "WRONG: day %d, %s: %zu and %zu bytes, another one at %zu, in %s\n", day, what, a.size(), b.size(), i, in.c_str() ), ++wrong;
+            }
+        };
+        const int days = number( 4, 12 ), seed = number( 5, 1 );
+        static uint8_t first[sizeof screen], second[sizeof screen];
+        int day = 1, loads = 0;
+        size_t mine = 0;
+        for ( ; day <= days && world.ending == h4::World::GOES_ON; ++day ) {
+            plays( seed * 100 + day );
+            if ( day % 2 )
+                continue;
+            const std::vector<uint8_t> one = keep();
+            looks( first );
+            plays( seed * 1000 + day );
+            const std::vector<uint8_t> on = keep();
+            /* a damaged one is not taken */
+            std::vector<uint8_t> bad = one;
+            bad[sizeof( h4::SaveHead ) + static_cast<size_t>( rand() ) % ( bad.size() - sizeof( h4::SaveHead ) )] ^= 4;
+            put( bad, bad.size() );
+            if ( h4::saveWhole( kept.c_str() ) )
+                printf( "WRONG: a damaged one is taken\n" ), ++wrong;
+            put( one, one.size() - 1 );
+            if ( h4::saveWhole( kept.c_str() ) )
+                printf( "WRONG: a short one is taken\n" ), ++wrong;
+            put( one, one.size() );
+            load();
+            ++loads;
+            looks( second );
+            if ( memcmp( first, second, sizeof first ) ) {
+                size_t i = 0, many = 0;
+                for ( size_t k = sizeof first; k--; )
+                    if ( first[k] != second[k] )
+                        i = k, ++many;
+                printf( "WRONG: day %d looks another: %zu pixels, from %zu,%zu on\n", world.day, many, i % 640, i / 640 ), ++wrong;
+                if ( argc > 6 ) {
+                    picture( ( std::string( argv[6] ) + "/loaded.ppm" ).c_str() );
+                    memcpy( screen, first, sizeof screen );
+                    picture( ( std::string( argv[6] ) + "/saved.ppm" ).c_str() );
+                }
+            }
+            same( one, keep(), "saved again", world.day );
+            plays( seed * 1000 + day );
+            same( on, keep(), "a day later", world.day );
+            if ( !mine )
+                mine = memoryNow;
+        }
+        printf( "%d days, %d loaded; %u KB at most, written in %.0f ms, loaded in %.0f; memory %zu KB, at most %zu\n%d wrong\n", day, loads, longest >> 10, wrote, read, memoryNow >> 10, memoryPeak >> 10, wrong );
+        remove( kept.c_str() );
     }
     else if ( !strcmp( argv[3], "-rivals" ) ) { /* -rivals DAYS SEED: the computer's players; an odd seed: one player is a person who only defends himself */
         h4::Show show;
