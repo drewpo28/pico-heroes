@@ -593,6 +593,10 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
       seen. hw-confirmed 2026-12-26 (DV).
       A tree in a lower row stands before a mine, as in the original, and hid the flags of 105 of the 2821 mines tried (the gem pond of Buried Treasure, 21,65). The flags are drawn over the
       trees and the mountains now, still under the heroes: other than the original on purpose. `h3fog` tries every mine of a map. hw-confirmed 2026-12-27 on DV (that pond).
+      The gates to the underground lead in pairs (2026-12-27, told by drew of Buried Treasure). Each time the nearest gate where nobody stood was taken, so that with somebody at the other end one came out
+      at quite another place, there in the middle of the map. Now as in VCMI: the upper ones in their order take each the nearest lower one that is free, for good; at an exit that is taken nobody comes through:
+      his own two heroes meet, an enemy is fought; a gate without a pair has rubble in it. 18 of the 598 gates of the game's maps (8 maps) led elsewhere even with nobody there. `h3places ... gates` tries every
+      gate of a map: 597 gone through (before the last one stands a sign), 596 with a hero at the other end, 46 with an enemy. NOT hw-tested.
     - Codes (2026-12-26, `cheats.inc`): Tab, a line instead of the one under the map, Enter; the list is in the README. The game is marked (`cheated`, saved from stage 13 on; `Crusade::spare` for a campaign) and
       its result is not among the high scores; none with several persons at the board. `h3cheats` tries them, 0 wrong on all maps of the original. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.

@@ -1,5 +1,5 @@
 /*
- * pico-heroes - places without a fight on the PC: h3places DATA-DIR MAP OUT-DIR. The hero is put before each of them, twice
+ * pico-heroes - places without a fight on the PC: h3places DATA-DIR MAP OUT-DIR [gates]. The hero is put before each of them, twice
  * and a week later: what it says, what it gives; the windows of the markets, the altar, the university, the fort on a hill,
  * the dwellings and the taverns under random clicks. SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "../src/heroes3/core/ask.h"
 #include "../src/heroes3/core/doll.h"
@@ -163,6 +164,110 @@ namespace
         wait( 4800 );
         check( !left() && !panelNewsEnd(), "it goes by itself", id );
         check( wordless() == memory, "the memory after it", id, static_cast<int>( wordless() - memory ) );
+    }
+
+    /* every gate leads to one other and back; who stands at the other end is not passed by */
+    void gates( const Archives & a, const bool enemies )
+    {
+        struct Place
+        {
+            int x, y, z, to;
+        };
+        std::vector<Place> gate;
+        const Map & m = map();
+        for ( int i = 0; i < m.things; ++i )
+            if ( const Thing & t = m.thing[i]; m.kind[t.kind].id == 103 && t.z < 2 && t.y + 1 < m.size )
+                gate.push_back( { t.x - 1, t.y, t.z, -1 } );
+        std::sort( gate.begin(), gate.end(), []( const Place & p, const Place & q ) { return p.z != q.z ? p.z < q.z : p.y != q.y ? p.y < q.y : p.x < q.x; } );
+        const World kept = world();
+        int battles = 0;
+        const auto enter = [&]( const Place & g ) {
+            hearAll( a.pictures );
+            Hero & h = me();
+            h.x = static_cast<uint8_t>( g.x );
+            h.y = static_cast<uint8_t>( g.y + 1 );
+            h.z = static_cast<uint8_t>( g.z );
+            h.boat = 0;
+            h.points = h.most = 2000;
+            h.steps = h.at = 0;
+            worldSleep( false );
+            worldLookAround();
+            worldClick( g.x, g.y, g.z );
+            if ( me().steps == 1 ) {
+                worldGo();
+                for ( int n = 0; n < 60 && me().walking; ++n )
+                    worldStep( 50 );
+            }
+            while ( worldBattle() ) { /* the guards of the entrance */
+                ++battles;
+                Force none[ARMY], left[ARMY];
+                for ( Force & f : none )
+                    f = { NOBODY, 0 };
+                memcpy( left, me().army, sizeof left );
+                worldFought( BATTLE_WON, left, none, 0 );
+            }
+            hearAll( a.pictures );
+        };
+        const auto at = [&]( const Place & g ) { return me().x == g.x && me().y == g.y && me().z == g.z; };
+        int through = 0, back = 0, shut = 0;
+        for ( size_t i = 0; i < gate.size(); ++i ) {
+            enter( gate[i] );
+            for ( size_t j = 0; j < gate.size(); ++j )
+                if ( gate[j].z != gate[i].z && at( gate[j] ) )
+                    gate[i].to = static_cast<int>( j );
+            through += gate[i].to >= 0;
+            all() = kept;
+        }
+        for ( size_t i = 0; i < gate.size(); ++i )
+            if ( const int to = gate[i].to; to >= 0 ) {
+                if ( gate[static_cast<size_t>( to )].to < 0 ) /* something stands below that one: nobody could go in from there */
+                    continue;
+                check( gate[static_cast<size_t>( to )].to == static_cast<int>( i ), "a gate leads back", gate[i].x, gate[i].y );
+                ++back;
+                if ( kept.heroes >= MOST_HEROES )
+                    continue;
+                Hero & other = all().list[all().heroes++]; /* his own is there */
+                other = me();
+                other.x = static_cast<uint8_t>( gate[static_cast<size_t>( to )].x );
+                other.y = static_cast<uint8_t>( gate[static_cast<size_t>( to )].y );
+                other.z = static_cast<uint8_t>( gate[static_cast<size_t>( to )].z );
+                enter( gate[i] );
+                check( me().z == gate[i].z, "past the one at the other end", gate[i].x, gate[i].y );
+                check( worldMet() == kept.heroes, "the two meet", gate[i].x, gate[i].y );
+                check( worldMet() < 0, "once", gate[i].x, gate[i].y );
+                ++shut;
+                all() = kept;
+            }
+        int fought = 0;
+        Map & its = const_cast<Map &>( m );
+        for ( int n = 0, i = 0; enemies && n < m.things && i < static_cast<int>( gate.size() ); ++n ) { /* somebody else's is there */
+            Thing & t = its.thing[n];
+            if ( m.kind[t.kind].id != 34 || t.z == NOWHERE || t.owner >= 8 || t.owner == world().player || ( m.team[t.owner] != 255 && m.team[t.owner] == m.team[world().player] ) )
+                continue;
+            while ( i < static_cast<int>( gate.size() ) && gate[static_cast<size_t>( i )].to < 0 )
+                ++i;
+            if ( i == static_cast<int>( gate.size() ) )
+                break;
+            const Place &from = gate[static_cast<size_t>( i++ )], &to = gate[static_cast<size_t>( from.to )];
+            int c = 0;
+            while ( c < 7 && !( m.kind[t.kind].visit[0] >> c & 1 ) )
+                ++c;
+            const Thing was = t;
+            t.x = static_cast<uint8_t>( to.x + c );
+            t.y = static_cast<uint8_t>( to.y );
+            t.z = static_cast<uint8_t>( to.z );
+            worldLookAround();
+            enter( from ); /* the guards here may come first */
+            const int before = battles;
+            if ( !at( to ) && t.z != NOWHERE )
+                enter( from );
+            check( me().z == from.z && t.z == NOWHERE && battles >= before, "the enemy at the other end is fought", from.x, from.y );
+            ++fought;
+            t = was;
+            all() = kept;
+        }
+        worldLookAround();
+        printf( "gates: %zu, %d gone through, %d lead back, %d shut, %d fought\n", gate.size(), through, back, shut, fought );
     }
 
     /* what lies on the ground */
@@ -559,7 +664,7 @@ namespace
 int main( int argc, char ** argv )
 {
     if ( argc < 4 )
-        return printf( "h3places DATA-DIR MAP OUT-DIR\n" ), 1;
+        return printf( "h3places DATA-DIR MAP OUT-DIR [gates]\n" ), 1;
     where = argv[3];
     memoryBoard();
     static Archives a;
@@ -570,8 +675,11 @@ int main( int argc, char ** argv )
     if ( !worldPlays() )
         return printf( "nobody to play for\n0 wrong\n" ), 0;
     prices();
-    places( a );
-    finds( a );
+    gates( a, argc > 4 );
+    if ( argc < 5 ) { /* else only they: over all maps */
+        places( a );
+        finds( a );
+    }
     printf( "%d wrong\n", bad );
     return bad != 0;
 }

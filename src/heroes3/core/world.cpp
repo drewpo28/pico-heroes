@@ -1099,37 +1099,100 @@ namespace h3
             found.many[found.count++] = n;
         }
 
-        /* the other end of a gate: the nearest one of the other level; of a monolith: the next of its kind */
+        /* the other end of a gate for good: those above in their order, by rows, take each the nearest below that is still free; -1 */
+        int gateOf( const int i )
+        {
+            constexpr int MOST = 128;
+            int16_t gate[2][MOST];
+            int n[2] = { 0, 0 };
+            for ( int j = 0; j < m->things; ++j ) {
+                const Thing & t = m->thing[j];
+                if ( t.z < 2 && m->kind[t.kind].id == GATE && n[t.z] < MOST )
+                    gate[t.z][n[t.z]++] = static_cast<int16_t>( j );
+            }
+            std::sort( gate[0], gate[0] + n[0], []( const int a, const int b ) {
+                const Thing &p = m->thing[a], &q = m->thing[b];
+                return p.y != q.y ? p.y < q.y : p.x < q.x;
+            } );
+            for ( int u = 0; u < n[0]; ++u ) {
+                const Thing & t = m->thing[gate[0][u]];
+                int best = -1, bestD = 1 << 30;
+                for ( int l = 0; l < n[1]; ++l ) {
+                    if ( gate[1][l] < 0 )
+                        continue;
+                    const Thing & o = m->thing[gate[1][l]];
+                    const int d = ( o.x - t.x ) * ( o.x - t.x ) + ( o.y - t.y ) * ( o.y - t.y );
+                    if ( d < bestD ) {
+                        bestD = d;
+                        best = l;
+                    }
+                }
+                if ( best < 0 )
+                    break;
+                if ( gate[0][u] == i )
+                    return gate[1][best];
+                if ( gate[1][best] == i )
+                    return gate[0][u];
+                gate[1][best] = -1;
+            }
+            return -1;
+        }
+
+        void attack( int i, int x, int y, bool here );
+        void says( int thing, int line, uint8_t kind = 0 );
+        inline bool friendly( int owner );
+        void scholars( Hero & a, Hero & b );
+        /* through a gate to its other end, through a monolith to the next of its kind where nobody stands. When
+         * somebody is at the only end he is not let in: an enemy there is fought, and through a gate his own two heroes meet (as in VCMI) */
         void through( const int i )
         {
             const Thing & t = m->thing[i];
             const Kind & k = m->kind[t.kind];
-            int best = -1, bestD = 1 << 30;
-            for ( int n = 1; n < m->things; ++n ) {
-                const int j = ( i + n ) % m->things;
-                const Thing & o = m->thing[j];
-                if ( o.z == NOWHERE || m->kind[o.kind].id != ( k.id == MONOLITH_IN ? uint8_t( MONOLITH_OUT ) : k.id ) || m->kind[o.kind].sub != k.sub )
-                    continue;
-                int ox, oy;
-                if ( !entrance( o, ox, oy ) || heroAt( ox, oy, o.z, w->now ) >= 0 || figureAt( ox, oy, o.z ) >= 0 )
-                    continue; /* somebody stands there */
-                if ( k.id != GATE ) {
-                    best = j;
-                    break;
+            int x, y, own = -1, stands = -1;
+            const auto free = [&]( const int j ) {
+                if ( !entrance( m->thing[j], x, y ) )
+                    return false;
+                const int z = m->thing[j].z, h = heroAt( x, y, z, w->now );
+                int f = figureAt( x, y, z ), a, b;
+                for ( int n = 0; n < m->things && f < 0 && h < 0; ++n ) /* one who has not moved since the beginning */
+                    if ( const Thing & o = m->thing[n]; o.z == z && hero( m->kind[o.kind].id ) && entrance( o, a, b ) && a == x && b == y )
+                        f = n;
+                if ( h >= 0 )
+                    own = h;
+                else if ( f >= 0 )
+                    stands = f;
+                return h < 0 && f < 0;
+            };
+            int best = -1;
+            if ( k.id == GATE ) {
+                const int j = gateOf( i );
+                if ( j < 0 ) {
+                    says( i, 153 ); /* rubble */
+                    return;
                 }
-                const int d = ( o.x - t.x ) * ( o.x - t.x ) + ( o.y - t.y ) * ( o.y - t.y );
-                if ( o.z != t.z && d < bestD ) {
-                    bestD = d;
-                    best = j;
-                }
+                best = free( j ) ? j : -1;
             }
-            int x, y;
-            if ( best >= 0 && entrance( m->thing[best], x, y ) ) {
+            else
+                for ( int n = 1; n < m->things && best < 0; ++n ) {
+                    const int j = ( i + n ) % m->things;
+                    const Thing & o = m->thing[j];
+                    if ( o.z != NOWHERE && m->kind[o.kind].id == ( k.id == MONOLITH_IN ? uint8_t( MONOLITH_OUT ) : k.id ) && m->kind[o.kind].sub == k.sub && free( j ) )
+                        best = j;
+                }
+            if ( best >= 0 ) {
                 me().x = static_cast<uint8_t>( x );
                 me().y = static_cast<uint8_t>( y );
                 me().z = m->thing[best].z;
                 lookHero( me() );
             }
+            else if ( stands >= 0 && w == &person && !friendly( m->thing[stands].owner ) )
+                attack( stands, me().x, me().y, false );
+            else if ( own >= 0 && k.id == GATE ) {
+                met = own;
+                scholars( me(), w->list[own] );
+            }
+            else if ( own >= 0 || stands >= 0 )
+                tell( "%s stands at the other end", own >= 0 ? w->list[own].name : rivalHero( stands ).name );
             else
                 tell( "%s: it leads nowhere", nameOf( t ) );
         }
@@ -2527,7 +2590,6 @@ namespace h3
                 offer( i, !i, true );
         }
 
-        void says( int thing, int line, uint8_t kind = 0 );
         void freePrisoner( const int i, const int x, const int y )
         {
             if ( wanderers() >= WANDERING || crammed() ) {
