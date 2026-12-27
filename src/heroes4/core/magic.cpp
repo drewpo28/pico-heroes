@@ -209,11 +209,16 @@ namespace h4
     {
         if ( army >= 0 )
             for ( const Stack & s : _army[army].stack )
-                if ( s.what != NONE && s.what & HERO && !_deeds[s.what & ~HERO].dead )
-                    for ( int i = 0; i < _spells; ++i )
-                        if ( knows( s.what & ~HERO, i ) )
-                            return s.what & ~HERO;
+                if ( s.what != NONE && s.what & HERO && reads( s.what & ~HERO ) )
+                    return s.what & ~HERO;
         return -1;
+    }
+    bool World::reads( const int hero ) const
+    {
+        for ( int i = 0; i < _spells && !_deeds[hero].dead; ++i )
+            if ( knows( hero, i ) )
+                return true;
+        return false;
     }
     bool World::learnSpell( const int hero, const int spell )
     {

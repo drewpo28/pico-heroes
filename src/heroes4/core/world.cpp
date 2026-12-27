@@ -5,6 +5,7 @@
  * fights yet, and only one player moves. What stands on the map is in places.cpp.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include "magic.h"
 #include "skills.h"
 #include "table.h"
 
@@ -215,6 +216,9 @@ namespace h4
             return false;
         }
         memset( static_cast<void *>( _march ), 0, _room * sizeof( March ) );
+        for ( int i = 0; i < _armies; ++i )
+            if ( _army[i].empty() && _army[i].owner < PLAYERS )
+                _march[i].sailor = static_cast<uint8_t>( _army[i].owner + 1 );
         me = 0;
         while ( me < PLAYERS - 1 && !( m.human >> me & 1 ) )
             ++me;
@@ -315,6 +319,11 @@ namespace h4
         for ( auto & colour : _arrow )
             for ( Head * h : colour )
                 bigFree( h );
+        for ( Head *& h : _aura ) {
+            bigFree( h );
+            h = nullptr;
+        }
+        _shine = {};
         for ( void * p : { static_cast<void *>( _army ), static_cast<void *>( _creature ), static_cast<void *>( _figure ), static_cast<void *>( _way ), static_cast<void *>( _ring ), static_cast<void *>( say ),
                            static_cast<void *>( _state ), static_cast<void *>( _deeds ), static_cast<void *>( _march ), static_cast<void *>( _relic ), static_cast<void *>( _visit ), static_cast<void *>( _gift ), static_cast<void *>( _diploma ), static_cast<void *>( _word ), static_cast<void *>( _town ), static_cast<void *>( _cost ), static_cast<void *>( _hired ), static_cast<void *>( _been ), static_cast<void *>( _mind ) } )
             bigFree( p );
@@ -577,8 +586,9 @@ namespace h4
         for ( uint32_t i = 0; i < _map->things; ++i )
             if ( const Head * const h = v.headOf( _map->thing[i] ) )
                 flagged += h->flagged;
-        if ( !_ways.open( *_map, v ) || !v.actors( 1 + ARROWS + _room * 2 + flagged ) )
+        if ( !_ways.open( *_map, v ) || !v.actors( 2 + ARROWS + _room * 2 + flagged ) )
             return false;
+        _shinePlace = 1 + ARROWS + _room * 2 + flagged;
         char name[64];
         for ( int i = 0; i < PLAYERS; ++i )
             if ( _map->playing >> i & 1 ) {
@@ -730,10 +740,7 @@ namespace h4
             return false;
         const Army & a = _army[chosen];
         const int most[2] = { mostOf( a, false, true ), mostOf( a, true, true ) }, left[2] = { a.left, a.left };
-        _ways.easy = 0;
-        for ( int i = 0; i < 5; ++i )
-            _ways.easy |= _march[chosen].left[4 + i] ? 1u << EASIER[i] : 0;
-        _ways.less = static_cast<uint32_t>( eases( a.stack ) );
+        grounds( chosen );
         _steps = _ways.find( a.at, a.boat != 255, left, most, to, _way, WAY );
         _asked = to;
         if ( const Thing * const t = _steps ? nullptr : thingAt( to ) )
@@ -858,6 +865,19 @@ namespace h4
             for ( int i = 0; i < _armies; ++i )
                 if ( i != chosen && _army[i].there && _army[i].at.is( to ) )
                     who = i;
+            if ( s.sea && who < 0 && a.boat == 255 ) /* the ship is called */
+                if ( const int hero = sailor( chosen ), ship = hero < 0 ? -1 : ferry( to ); ship >= 0 ) {
+                    moves( ship, to, _army[ship].boat );
+                    pays( hero, spellOf( *this, "summon boat" ) );
+                    ++tale.ships;
+                    who = ship;
+                }
+            if ( s.sea && who < 0 && a.boat == 255 ) { /* there is none now */
+                _steps = 0;
+                stand( chosen );
+                arrows();
+                return TIRED;
+            }
             if ( s.sea && who >= 0 && _army[who].empty() && a.boat == 255 ) { /* on board: the ship is the army's now */
                 Army & ship = _army[who];
                 a.boat = ship.boat;
@@ -876,6 +896,7 @@ namespace h4
                     gone->at = was;
                     gone->owner = NOBODY;
                     gone->boat = boat;
+                    _march[place].sailor = static_cast<uint8_t>( a.owner < PLAYERS ? a.owner + 1 : 0 );
                     gone->facing = a.facing;
                     gone->there = true;
                     gone->figure = static_cast<int16_t>( figure( *gone ) );

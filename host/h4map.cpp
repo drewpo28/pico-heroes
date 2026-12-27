@@ -18,6 +18,7 @@
 #include "../src/heroes4/core/files.h"
 #include "../src/heroes4/core/h4.h"
 #include "../src/heroes4/core/lesson.h"
+#include "../src/heroes4/core/sheet.h"
 #include "../src/heroes4/core/save.h"
 #include "../src/heroes4/core/skills.h"
 #include "../src/heroes4/core/window.h"
@@ -115,7 +116,7 @@ int main( int argc, char ** argv )
         return printf( "pack: %s\n", h4::lastError ), 1;
 
     static h4::Font prose;
-    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
+    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-charms" ) && !h4::Sheet::prepare( pack ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
     if ( !strcmp( argv[3], "-town" ) ) { /* -town OUT TYPE GROUND */
         const size_t mine = memoryNow;
@@ -643,7 +644,7 @@ int main( int argc, char ** argv )
                 const h4::Book::Click c = chance( 4 ) ? book.click( x, y ) : book.key( chance( 2 ) ? '<' : '>' );
                 if ( c == h4::Book::CASTS ) {
                     ++casts;
-                    if ( !battle_ || !fight.canCast( book.chosen() ) )
+                    if ( battle_ ? !fight.canCast( book.chosen() ) : !world.castable( hero, book.chosen() ) )
                         bad.insert( "what cannot be cast is chosen" );
                 }
                 memcpy( again, screen, sizeof screen );
@@ -1482,6 +1483,301 @@ int main( int argc, char ** argv )
         for ( const auto & d : done )
             printf( "%s: %d; ", d.first.c_str(), d.second );
         printf( "\n%d clicks, %d skills learnt, %d times nothing; opened in %.0f ms, %zu KB at most\n", clicks, learnt, none, slowest, most >> 10 );
+    }
+    else if ( !strcmp( argv[3], "-charms" ) ) { /* -charms SPELLS SEED [FOLDER]: the spells on the map, chosen at random, do what they say and nothing else; and their windows */
+        srand( number( 5, 1 ) );
+        const char * const folder = argc > 6 ? argv[6] : nullptr;
+        h4::Show show;
+        show.open( view, m, screen, canvas );
+        framed( show );
+        world.lift( true );
+        tell( show );
+        show.go( 0, 0, 0 );
+        static h4::Sheet sheet;
+        std::map<std::string, int> done;
+        std::set<std::string> bad;
+        int windows = 0, refused = 0, clicks = 0, halves = 0, called = 0;
+        double slowest = 0;
+        size_t most = 0;
+        uint32_t clock = 1000;
+        const auto deeds = [&]( const int i ) -> h4::Deeds & { return const_cast<h4::Deeds &>( world.deeds( i ) ); };
+        const auto march = [&]( const int i ) -> h4::March & { return const_cast<h4::March &>( world.march( i ) ); };
+        const auto army = [&]( const int i ) -> h4::Army & { return const_cast<h4::Army &>( world.army( i ) ); };
+        const auto window = [&]( const std::string & name ) {
+            h3::paletteBegin();
+            sheet.all();
+            h3::paletteEnd( true );
+            sheet.all();
+            static bool shown[2][8];
+            bool & was = shown[name[0] == 'h'][std::min( 7, name[0] == 'h' ? sheet.seats() : atoi( name.c_str() + 1 ) )];
+            if ( folder && !was )
+                picture( ( std::string( folder ) + "/" + name + ".ppm" ).c_str() );
+            was = true;
+            h4::Sheet::Did did = h4::Sheet::STAYS;
+            for ( int i = 0; i < 30 && did == h4::Sheet::STAYS; ++i, ++clicks ) {
+                if ( const char * const w = sheet.wrong() )
+                    bad.insert( std::string( "a window: " ) + w );
+                int x = rand() % 640, y = rand() % 480;
+                if ( rand() % 2 && sheet.seats() )
+                    if ( const h4::Box b = sheet.seat( rand() % sheet.seats() ); !b.empty() )
+                        x = ( b.x0 + b.x1 ) / 2, y = ( b.y0 + b.y1 ) / 2;
+                did = rand() % 4 ? sheet.click( x, y ) : sheet.key( "<>"[rand() % 2] );
+                memcpy( again, screen, sizeof screen );
+                sheet.all();
+                if ( did == h4::Sheet::STAYS && memcmp( again, screen, sizeof screen ) )
+                    bad.insert( "a window is another when drawn anew" );
+            }
+            if ( did == h4::Sheet::STAYS )
+                did = sheet.key( rand() % 2 ? '\n' : 27 );
+            ++windows;
+            return did;
+        };
+        const auto aside = [&]( const auto & opens, const std::string & name, int & whom ) { /* instead of the map */
+            view.rest();
+            panel.close();
+            const size_t before = memoryNow;
+            memoryPeak = memoryNow;
+            t = now();
+            if ( !opens() )
+                bad.insert( std::string( "a window: " ) + h4::lastError );
+            else {
+                slowest = std::max( slowest, now() - t );
+                const h4::Sheet::Did did = window( name );
+                whom = did == h4::Sheet::CHOSEN ? sheet.whom() : -1;
+                most = std::max( most, memoryPeak - before );
+                sheet.close();
+            }
+            if ( memoryNow > before + 4096 )
+                bad.insert( "a window keeps memory: " + std::to_string( memoryNow - before ) );
+            if ( !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
+                bad.insert( std::string( "the map: " ) + h4::lastError );
+            tell( show );
+            show.all();
+        };
+        const char * const WORDS[] = { "bind wound", "heal", "regeneration", "mass healing", "divine intervention", "summon boat", "town gate", "mire", "pathfinding", "visions" };
+        std::vector<h4::Spot> shore;
+        for ( int l = 0; l < m.levels; ++l )
+            for ( int r = 0; r < m.size; ++r )
+                for ( int c = 0; c < m.size; ++c ) {
+                    const h4::Spot s{ static_cast<int16_t>( r ), static_cast<int16_t>( c ), static_cast<uint8_t>( l ), false };
+                    if ( m.index( r, c ) < 0 || world.ways().sea( s ) || !world.ways().there( s ) || world.ways().enters( s ) )
+                        continue;
+                    for ( int d = 0; d < h4::DIRECTIONS; ++d )
+                        if ( h4::Spot to; world.ways().next( s, d, to ) && world.ways().there( to ) && world.ways().sea( to ) ) {
+                            shore.push_back( s );
+                            break;
+                        }
+                }
+        for ( int n = 0; n < number( 4, 60 ) && m.heroes; ++n ) {
+            world.choose( world.nextArmy( rand() % std::max( 1, world.armies() ) ) );
+            if ( world.chosen < 0 )
+                break;
+            const int mine = world.chosen;
+            h4::Army & a = army( mine );
+            /* some heroes and who else there is */
+            const h4::Army kept = a;
+            const int first = rand() % static_cast<int>( m.heroes ), heroes = 1 + rand() % std::min<int>( 7, static_cast<int>( m.heroes ) );
+            std::vector<int> who;
+            for ( int i = 0; i < h4::STACKS; ++i )
+                if ( i < heroes ) {
+                    const int h = ( first + i ) % static_cast<int>( m.heroes );
+                    who.push_back( h );
+                    a.stack[i] = { static_cast<uint16_t>( h4::HERO | h ), 1 };
+                    h4::Deeds & d = deeds( h );
+                    std::fill( std::begin( m.hero[h].skill ), std::end( m.hero[h].skill ), static_cast<uint8_t>( rand() % 3 ? 5 : rand() % 6 ) );
+                    for ( int s = 0; s < world.spells(); ++s )
+                        if ( world.spell( s ).is( h4::TEACHABLE ) )
+                            world.learnSpell( h, s );
+                    d.dead = i && rand() % 5 == 0;
+                    d.level = static_cast<uint8_t>( 1 + rand() % 25 );
+                    d.hurt = static_cast<int16_t>( rand() % 3 ? rand() % world.healthOf( h ) : 0 );
+                    d.points = static_cast<int16_t>( rand() % 40 );
+                }
+                else
+                    a.stack[i] = rand() % 2 ? h4::Stack{ static_cast<uint16_t>( rand() % world.creatures() ), static_cast<uint16_t>( 1 + rand() % 60 ) } : h4::Stack{ h4::NONE, 0 };
+            for ( int i = 0; i < world.armies(); ++i )
+                if ( world.army( i ).there && world.army( i ).empty() && rand() % 2 )
+                    march( i ).sailor = static_cast<uint8_t>( 1 + rand() % 2 * world.me );
+            a.left = 1500;
+            const int hero = who[0], spell = h4::spellOf( world, WORDS[rand() % 10] );
+            const std::string word = world.spell( spell ).word;
+            if ( ( word == "summon boat" && !shore.empty() ) || rand() % 4 == 0 ) /* to the water, when there is a way */
+                for ( int tries = 0; tries < 12 && !shore.empty(); ++tries ) {
+                    const h4::Spot & s = shore[rand() % shore.size()];
+                    if ( s.level != a.at.level || !world.plan( s ) )
+                        continue;
+                    for ( int legs = 0; legs < 40 && world.chosen == mine; ++legs ) {
+                        a.left = 3000;
+                        if ( !world.go( clock ) )
+                            break;
+                        h4::World::Event e = h4::World::NOTHING;
+                        while ( world.walking() )
+                            e = world.walk( clock += 5000 );
+                        if ( e != h4::World::TIRED )
+                            break;
+                    }
+                    break;
+                }
+            const int points = deeds( hero ).points, cost = world.spell( spell ).cost;
+            const bool can = world.castable( hero, spell );
+            if ( can != ( world.knows( hero, spell ) && points >= cost && !deeds( hero ).dead ) )
+                bad.insert( word + ": whether it can be cast" );
+            std::vector<int> hurt;
+            for ( const int h : who )
+                hurt.push_back( deeds( h ).hurt );
+            uint16_t needy[h4::STACKS];
+            const int many = world.needy( needy );
+            int ships = 0, whom = -1;
+            for ( int i = 0; i < world.armies(); ++i )
+                ships += world.army( i ).there && world.army( i ).empty();
+            const h4::Spot at = a.at;
+            h4::World::Cast is = world.cast( hero, spell );
+            if ( !can ) {
+                if ( is != h4::World::REFUSED || deeds( hero ).points != points )
+                    bad.insert( word + ": it is cast all the same" );
+            }
+            else if ( is == h4::World::WHOM ) {
+                if ( many < 2 )
+                    bad.insert( word + ": a question with one answer" );
+                aside( [&] { return sheet.open( pack, world, spell, screen, canvas ); }, "h" + std::to_string( many ), whom );
+                if ( whom >= 0 )
+                    is = world.cast( hero, spell, whom );
+                if ( whom >= 0 && is != h4::World::WORKED )
+                    bad.insert( word + ": the one who was chosen" );
+            }
+            const h4::Say & s = *world.say;
+            if ( can && is == h4::World::REFUSED ) {
+                ++refused;
+                if ( s.kind != h4::Say::TELLS || !s.text[0] || strchr( s.text, '%' ) )
+                    bad.insert( word + ": why not: " + s.text );
+            }
+            else if ( is != h4::World::REFUSED )
+                ++done[word + ( is == h4::World::WHOM ? ": no" : "" )];
+            const bool works = is == h4::World::WORKED || is == h4::World::GATED;
+            if ( deeds( hero ).points != points - ( works ? cost : 0 ) )
+                bad.insert( word + ": the points" );
+            const int power = word == "regeneration" ? 9999 : world.powerOf( hero, spell );
+            const bool all = word == "mass healing" || word == "divine intervention", one = word == "bind wound" || word == "heal" || word == "regeneration";
+            int healed = 0;
+            for ( size_t i = 0; i < who.size(); ++i ) {
+                const h4::Deeds & d = deeds( who[i] );
+                healed += d.hurt != hurt[i];
+                if ( d.hurt != hurt[i] && ( d.dead || d.hurt != std::max( 0, hurt[i] - power ) || !( all || one ) ) )
+                    bad.insert( word + ": the wounds" );
+            }
+            if ( works && ( all ? healed != many : one ? healed != 1 : healed ) )
+                bad.insert( word + ": how many are healed" );
+            int now_ = 0;
+            for ( int i = 0; i < world.armies(); ++i )
+                now_ += world.army( i ).there && world.army( i ).empty();
+            if ( now_ != ships )
+                bad.insert( word + ": how many ships there are" );
+            if ( word == "summon boat" && works ) {
+                int beside = 0;
+                for ( int i = 0; i < world.armies(); ++i )
+                    if ( const h4::Army & b = world.army( i ); b.there && b.empty() && b.at.level == a.at.level && std::max( abs( b.at.row - a.at.row ), abs( b.at.column - a.at.column ) ) == 1 && world.march( i ).sailor == world.me + 1 )
+                        beside += world.ways().sea( b.at ) && world.ways().held( b.at ) == h4::Ways::SHIP;
+                if ( !beside )
+                    bad.insert( "the ship did not come" );
+                called += beside > 0;
+            }
+            else if ( word == "town gate" && is == h4::World::GATED ) {
+                if ( world.gate < 0 || world.where( world.town( world.gate ) ).owner != world.me || world.gateOf( world.gate ) != mine || a.boat != 255 || !world.ways().there( a.at ) || world.ways().held( a.at ) != h4::Ways::OWN )
+                    bad.insert( "the army is not at the town" );
+                if ( !at.is( a.at ) && world.ways().held( at ) != h4::Ways::FREE )
+                    bad.insert( "the army is still where it was" );
+            }
+            else if ( !at.is( a.at ) )
+                bad.insert( word + ": the army is elsewhere" );
+            else if ( word == "pathfinding" && works ) {
+                if ( !world.march( mine ).finds )
+                    bad.insert( "the ways are not found" );
+                if ( world.castable( hero, spell ) && world.cast( hero, spell ) != h4::World::REFUSED )
+                    bad.insert( "pathfinding twice" );
+            }
+            else if ( word == "visions" && works ) {
+                for ( int i = 0; i < world.armies(); ++i )
+                    if ( const h4::Army & b = world.army( i ); b.there && b.at.level == a.at.level && abs( b.at.row - a.at.row ) + abs( b.at.column - a.at.column ) < 10 && world.insight( i ) < 4 )
+                        bad.insert( "an army is not seen through" );
+            }
+            else if ( word == "mire" && is == h4::World::WHERE ) {
+                int hit = -1, targets = 0;
+                for ( int i = 0; i < world.armies(); ++i )
+                    if ( world.mires( hero, i ) && !( rand() % ++targets ) )
+                        hit = i;
+                if ( hit >= 0 ) {
+                    const bool some = world.mire( hero, hit );
+                    ++done[some ? "in the mire" : "resisted"];
+                    if ( deeds( hero ).points != points - cost || some != ( world.march( hit ).mired != 0 ) || world.army( hit ).owner == world.me )
+                        bad.insert( "the mire" );
+                    int frames = 0;
+                    while ( show.step( 0, 1000000 ) ) /* what the day before has changed */
+                        ;
+                    for ( show.go( m.x( world.army( hit ).at.row, world.army( hit ).at.column ) - 320, m.y( world.army( hit ).at.row, world.army( hit ).at.column ) - 240, a.at.level ); world.shines( clock += 40 ); ++frames ) {
+                        while ( show.step( clock, 1000000 ) )
+                            ;
+                        if ( frames == 12 && folder )
+                            picture( ( std::string( folder ) + ( some ? "/mire.ppm" : "/resisted.ppm" ) ).c_str() );
+                    }
+                    while ( show.step( 0, 1000000 ) )
+                        ;
+                    tell( show );
+                    memcpy( again, screen, sizeof screen );
+                    show.all();
+                    if ( memcmp( again, screen, sizeof screen ) )
+{
+                        size_t k = 0, many_ = 0;
+                        for ( size_t q = sizeof screen; q--; )
+                            if ( again[q] != screen[q] )
+                                k = q, ++many_;
+                        bad.insert( "the map after a spell: " + std::to_string( many_ ) + " at " + std::to_string( k % 640 ) + "," + std::to_string( k / 640 ) );
+                    }
+                    if ( frames < 5 )
+                        bad.insert( "the mire is not seen " + std::to_string( frames ) + ( some ? " mire" : " resisted" ) );
+                }
+            }
+            if ( can && is == h4::World::REFUSED )
+                hear( show, nullptr, false );
+            if ( rand() % 6 == 0 ) { /* what is known of somebody */
+                int i = rand() % world.armies(), no;
+                for ( int k = 0; k < world.armies() && ( !world.army( i ).there || world.army( i ).empty() ); ++k )
+                    i = ( i + 1 ) % world.armies();
+                if ( world.army( i ).there && !world.army( i ).empty() )
+                    aside( [&] { return sheet.look( pack, world, i, screen, canvas ); }, "a" + std::to_string( world.insight( i ) ), no );
+            }
+            if ( rand() % 8 == 0 ) { /* the next day: half as far, and nothing lasts */
+                for ( int i = 0; i < world.armies(); ++i )
+                    march( i ).mired = 0;
+                march( mine ).mired = 127;
+                world.endDay();
+                const int full = a.left;
+                world.eye = world.me;
+                world.yield( true );
+                const int day = world.day;
+                for ( int k = 0; k < 40000 && world.rival( clock += 5000 ) != h4::World::DONE; ++k )
+                    if ( world.against() != h4::World::PEACE )
+                        world.spare();
+                if ( world.ending != h4::World::GOES_ON )
+                    break;
+                if ( !a.there || world.day != day )
+                    break;
+                ++halves;
+                if ( march( mine ).mired || a.left * 2 > full + 2 || a.left * 2 < full - 2 - full / 2 )
+                    bad.insert( "the mire: " + std::to_string( a.left ) + " of " + std::to_string( full ) );
+                if ( march( mine ).finds || deeds( hero ).spells & h4::SIGHT )
+                    bad.insert( "a spell lasts" );
+            }
+            if ( !a.there )
+                break;
+            if ( rand() % 2 ) /* those again who were there */
+                memcpy( a.stack, kept.stack, sizeof a.stack );
+        }
+        for ( const auto & d : done )
+            printf( "%s %d, ", d.first.c_str(), d.second );
+        printf( "refused %d; %d ships beside, %d days; %d windows, %d clicks, %.0f ms, %zu KB\n", refused, called, halves, windows, clicks, slowest, most >> 10 );
+        for ( const std::string & w : bad )
+            printf( "WRONG: %s\n", w.c_str() ), ++wrong;
+        printf( "%d wrong\n", wrong );
     }
     else if ( !strcmp( argv[3], "-skills" ) ) { /* -skills HEROES SEED [FOLDER]: heroes rise from the first level to the last, by what is offered; now and then in the window */
         namespace sk = h4::skill;

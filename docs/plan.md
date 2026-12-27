@@ -690,7 +690,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.9 (done, hw-confirmed 2026-12-27 on DV) | saved games, the menu of the panel's first button |
 | 3.10 (done, hw-confirmed 2026-12-27 on DV) | skills: what is offered at a new level, what they do in battle, on the map and in towns |
 | 3.11 (done; the places that teach hw-confirmed 2026-12-27 on DV) | Diplomacy and Charm, places that teach |
-| 3.12 and on | Stealth, spells for the map, creature banks, map events, sound |
+| 3.12 (done, hw-confirmed 2026-12-27 on DV but a ship that comes) | spells on the map, what is known of an army |
+| 3.13 and on | Stealth, scrolls and potions, creature banks, map events, sound |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -983,6 +984,24 @@ under the sanitizers. SRAM of the fullest image as before.
 
 hw-confirmed 2026-12-27 on DV at 504 MHz: the School of War on Unhappy Times: the window is there after 1 s, a picture 46 ms, 4.5 MB of PSRAM free; the help by the right button, Basic Tactics learned for 2000 gold, and the map again;
 the file of the pictures has grown from 96 MB and goes on; the marks of events are gone, the panel's numbers are seen. NOT hw-tested: the other windows, those who join before a battle, a file that begins anew, the other boards.
+
+### Stage 3.12: spells on the map
+
+- `charms.cpp`: the ten spells for the map that can be learned. Bind Wound, Heal, Regeneration (one hero of the army), Mass Healing, Divine Intervention (all who live; the dead rise only in a battle); Summon Ship (the nearest empty ship the
+  player has sailed); Town Gate (the nearest town of one's own that is free to enter); Mire (an army within 15 cells, half its movement at its next turn; it may be resisted); Pathfinding and Visions, till the day ends.
+  The rest of the book's page for the map belongs to potions and scrolls and stays grey.
+- An army without a ship may be led over the water when its hero can call one: it comes on the way. The computer's armies do so too; it casts no other spell on the map yet.
+- `sheet.cpp`: two of the game's own windows: whom to heal, and what is known of an army (the right button). How much is told goes by Scouting, 0 to 5: a word for the number, the number, how a battle would end,
+  the figures and a hero's skills. Visions counts as 4.
+- Saved games have version 4 (whose a ship is, the spells of the day): those before are refused.
+- Other than in the original: Visions a second time on the same day is refused and costs nothing.
+- Missing: the map spells of scrolls and potions (Mana, Speed, Morale, Luck, Strength, Health, Endurance, Precognition, the freezing ones), Water Walk, which nobody teaches; the same window for towns and garrisons.
+- Checks: `h4map DATA MAP -charms SPELLS SEED [FOLDER]`: spells at random by heroes made up at random, the points, the wounds, the ships, the place of the army, the windows clicked at random against pictures drawn anew.
+
+On the PC with a limit of 7.75 MB: `-charms 45` over 105 maps, 0 wrong. The other checks of the list, the sanitizers and the boards but DV were still to be run when this was committed.
+
+hw-confirmed 2026-12-27 on DV at 504 MHz, with a hero who was given all spells through the probe: the book on the map's page (loaded in 0.43 s, 4.7 MB of PSRAM free), Heal with one and with two wounded heroes, Visions, Mire with
+its web over the imps, Town Gate into the town and the map again, Pathfinding, Summon Ship refused in the game's window (no ship); the window about a neutral army (there after 0.6 s, 5.4 MB free). NOT hw-tested: a ship that comes, a spell that is resisted, the other boards.
 
 ### The start page with four games
 

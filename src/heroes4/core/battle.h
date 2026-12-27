@@ -274,6 +274,12 @@ namespace h4
         bool flee( int side ); /* everything that is left is lost, but for heroes; false: it is over */
         World::Outcome outcome() const;
         const Fighter & muster( const World & w, const Stack & k, bool sea ); /* what it is worth, without a battle */
+        struct Sum /* as the game's windows show it */
+        {
+            int32_t least, most, health, hurt;
+            int16_t attack[2], defence[2], speed, shots /* -1: it does not shoot, 0: without end */, points, luck, morale;
+        };
+        bool review( const World & w, const Side & s, bool sea, Sum ( &to )[STACKS] ); /* of all together */
         int fled() const
         {
             return _fled;

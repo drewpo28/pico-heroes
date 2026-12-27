@@ -83,7 +83,7 @@ namespace h4
             if ( b ? who < 0 || !( b->fighter( who ).book[i >> 3] >> ( i & 7 ) & 1 ) : !w.knows( hero, i ) )
                 continue;
             const int cost = b ? b->costOf( who, i ) : s.cost;
-            _r->entry[_all++] = { static_cast<uint8_t>( i ), static_cast<uint8_t>( std::clamp( cost, 0, 255 ) ), b && b->canCast( i ) };
+            _r->entry[_all++] = { static_cast<uint8_t>( i ), static_cast<uint8_t>( std::clamp( cost, 0, 255 ) ), b ? b->canCast( i ) : w.castable( hero, i ) };
         }
         /* school by school, the lower levels first */
         std::sort( _r->entry, _r->entry + _all, [&w]( const Entry & a, const Entry & c ) {
@@ -154,7 +154,7 @@ namespace h4
                 if ( !_r->words[i][0] && t.cell( 1 ).is( TAB[i] ) )
                     copy( _r->words[i], sizeof _r->words[i], t.cell( 2 ) );
         ok = ok && _font.open( p.store(), "font.prose_antique.14" ) && _small.open( p.store(), "font.prose_antique.12" );
-        ok = ok && turn( b ? IN_COMBAT : EVERYTHING, 0 );
+        ok = ok && turn( b ? IN_COMBAT : ON_MAP, 0 );
         if ( !ok )
             close();
         return ok;

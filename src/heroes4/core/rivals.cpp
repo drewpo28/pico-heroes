@@ -150,6 +150,30 @@ namespace h4
         return 1; /* they did not come in */
     }
 
+    /* the chosen army with so many times its strength wins, or does not any more */
+    int World::outlook( const int army )
+    {
+        if ( chosen < 0 || army == chosen || _army[army].owner == _army[chosen].owner || !judge() )
+            return -1;
+        const bool sea = _army[army].boat != 255;
+        int is = 0;
+        for ( const float by : { 2.0f, 1.2f, 1 / 1.2f, 0.5f } ) {
+            Rank r[2][STACKS] = {};
+            const int n[2] = { ranks( _army[chosen].stack, sea, r[0] ), ranks( _army[army].stack, sea, r[1] ) };
+            for ( Rank & x : r[0] ) {
+                for ( float & d : x.deals )
+                    d *= by;
+                x.bolt = static_cast<int16_t>( static_cast<float>( x.bolt ) * by );
+            }
+            if ( clash( r, n, 0, 0 ) )
+                break;
+            ++is;
+        }
+        if ( _phase == MINE )
+            dismiss();
+        return is;
+    }
+
     bool World::judge()
     {
         if ( !_judge )
@@ -302,6 +326,7 @@ namespace h4
             if ( ending != GOES_ON || _turn == eye || ( over && eye >= PLAYERS ) )
                 return back();
             seat( _turn );
+            begins( _turn );
             for ( int i = 0; i < _room; ++i )
                 _mind[i] = { NONE, NONE, 0, false };
             _phase = TOWNS_;
@@ -385,6 +410,7 @@ namespace h4
         if ( eye >= PLAYERS )
             return DONE;
         seat( eye );
+        begins( eye );
         for ( int i = 0; i < _armies; ++i )
             stand( i );
         flags();
@@ -597,10 +623,7 @@ namespace h4
         uint16_t who[STACKS];
         const int heroes = heroesOf( a, who );
         const bool afloat = a.boat != 255;
-        _ways.easy = 0;
-        for ( int i = 0; i < 5; ++i )
-            _ways.easy |= _march[chosen].left[4 + i] ? 1u << EASIER[i] : 0;
-        _ways.less = static_cast<uint32_t>( eases( a.stack ) );
+        grounds( chosen, !afloat );
         /* the enemies who had better not find it */
         Spot fear[8];
         int fears = 0;

@@ -263,7 +263,7 @@ namespace h4
                     continue;
                 if ( s.what & HERO ) {
                     Deeds & d = _deeds[s.what & ~HERO];
-                    d.spells = 0;
+                    d.spells &= SIGHT;
                     d.dead = !left;
                     d.hurt = left ? o.hurt[k][i] : 0;
                     if ( o.points[k][i] >= 0 )

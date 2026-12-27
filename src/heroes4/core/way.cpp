@@ -558,7 +558,7 @@ namespace h4
                         continue;
                 }
                 else if ( !water && wet ) {
-                    if ( who != SHIP )
+                    if ( who != SHIP && !( calls && who == FREE && !in ) )
                         continue;
                     afloat = true;
                 }

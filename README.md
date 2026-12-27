@@ -171,7 +171,9 @@ troop, another puts it down, Shift divides it, the two buttons move all. Enter a
 A battle begins with an army one goes to, and with guards when one says yes. In it a click walks, strikes from the side of the pointer or shoots; `D` defends, `W` waits, `M` strikes hand to hand instead of shooting,
 `A` lets the computer lead on, `R` retreats to a town: the buttons on the right do the same. `C` opens the spell book of the hero or the creature whose turn it is: a click on a spell, then on whom it is for; Esc takes it back.
 A town or a garrison is stormed: a click on the gate strikes it, one on a tower of your own castle sends the creature up, where it is twice as strong. Your own creatures open the gate for themselves.
-On the map `C`, or the button with the book, shows what the army's hero knows (spells for the map cannot be cast yet). A click on a town's guild shows what it teaches: heroes learn it when they come in, as far as their skills allow.
+On the map `C`, or the button with the book, shows what the army's hero knows; a click on a spell for the map casts it: healing (it asks whom), Summon Ship, Town Gate, Pathfinding,
+Visions, and Mire, which then wants an army near you (the right button takes it back). A click on another hero's ring in the panel opens that hero's book.
+The right button on an army, on the map or in the panel, tells what is known of it: a hero's Scouting or Visions tells more. A click on a town's guild shows what it teaches: heroes learn it when they come in, as far as their skills allow.
 Shrines teach one spell each. The arrows turn the pages.
 With enough experience a hero reaches a new level and is offered up to three skills: a click, the arrows or `1` to `3` choose one, the tick or Enter takes it, the right button tells what a skill does. What it leads to, a new class or spells, is told.
 Schools, universities, altars and huts teach skills, a town's seminary or university too (click the building): choose the hero and the skill, `B` or the button with the cap buys the lesson, the right button tells what the skill does.

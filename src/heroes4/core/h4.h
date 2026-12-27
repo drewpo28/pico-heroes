@@ -825,6 +825,7 @@ namespace h4
         const Fog * fog = nullptr; /* no way leads through the dark */
         uint32_t easy = 0; /* the grounds that cost no more than grass: a bit for each */
         uint32_t less = 0; /* and so much less the others cost, down to grass */
+        bool calls = false; /* the army can call a ship to any water beside it */
 
         enum Held : uint8_t { FREE, OWN, SHIP, ENEMY };
         void hold( const Spot & s, Held who );
@@ -934,7 +935,7 @@ namespace h4
         uint32_t experience;
         int16_t points, more; /* spell points; so many more than its level gives */
         int8_t attack, defence, speed;
-        uint8_t level, spells; /* STRENGTH, SPEED, VIGOR till the next battle */
+        uint8_t level, spells; /* STRENGTH, SPEED, VIGOR till the next battle; SIGHT till the next day */
         int16_t hurt;          /* wounds, till the next day */
         bool dead;             /* till it comes to a town */
         uint8_t known[26];     /* a bit for each spell; it can cast those of the levels its schools have */
@@ -945,7 +946,12 @@ namespace h4
         uint32_t blessed; /* by which kinds of places, till the next battle */
         int8_t luck, morale;
         uint8_t left[9]; /* days: the boosters, then the lodges */
+        uint8_t sailor;  /* of an empty ship: who left it, + 1 */
+        uint8_t mired;   /* a bit for each stack that goes half as far on its next turn */
+        uint8_t finds;   /* today every ground is like a road */
+        uint8_t none[2];
     };
+    enum : uint8_t { SIGHT = 8 }; /* of Deeds::spells: Visions */
     extern const uint16_t FASTER[4]; /* what the boosters give a day */
     extern const uint8_t EASIER[5];  /* the ground of each lodge */
     struct Relic /* an artifact */
@@ -1036,6 +1042,8 @@ namespace h4
     class Table;
     struct Spell; /* magic.h */
     class Battle;
+    /* what is seen of a spell on the map: it works, it is resisted */
+    inline constexpr const char * AURA[2] = { "animation.spell.adventure.mire", "animation.spell.adventure.magic resistance" };
     class World
     {
     public:
@@ -1069,6 +1077,18 @@ namespace h4
         Lesson_ lesson( const Class & c, int hero, int i ) const;
         int teach( const Class & c, int hero, int i ); /* it is paid and learnt: the skill, -1: it was not possible */
         void told( const Class & c, const char * key, char * to, uint32_t room ) const; /* the place's words */
+        /* charms.cpp: the spells on the map. They are cast by a hero of the chosen army */
+        enum Cast : uint8_t { REFUSED /* say has the reason */, WORKED, WHOM /* a hero of needy() is to be chosen */, WHERE /* an army: mires() */, GATED /* the army is at a town now: gate */ };
+        bool castable( int hero, int spell ) const;
+        Cast cast( int hero, int spell, int whom = -1 );
+        int needy( uint16_t ( &who )[STACKS] ) const; /* heroes with wounds */
+        bool mires( int hero, int army ) const;       /* whether that one can be the target */
+        bool mire( int hero, int army );              /* false: they all resisted; say has a word for it */
+        int healthOf( int hero ) const;
+        int insight( int army ) const; /* how much the person knows of it, 0..5, as of a skill */
+        int outlook( int army );       /* the chosen army against it: 0 it is lost for sure, 2 they are alike, 4 it wins easily; -1 */
+        int gate = -1;
+        bool shines( uint32_t ms ); /* once more while a spell is seen on the map */
         /* joins.cpp: before the battle with an army */
         bool sways( Sway & s ) const;   /* false: nobody would */
         bool sway( const Sway & s, int how ); /* 0 Charm, 1 Diplomacy: they are with the chosen army now, and there may be nobody left to fight */
@@ -1081,6 +1101,7 @@ namespace h4
         Told told( int spell ) const;
         int oneOf( int school, int level ); /* any that is taught; -1 */
         int caster( int army ) const; /* its first hero with a spell, -1 */
+        bool reads( int hero ) const; /* it lives and has one */
         bool teaches( int town, int spell ) const; /* its guilds, now */
         /* towns.cpp */
         int towns() const
@@ -1150,6 +1171,10 @@ namespace h4
             return _deeds[hero];
         }
         const State * stateOf( const Thing & t ) const;
+        const March & march( const int army ) const
+        {
+            return _march[army];
+        }
         uint32_t relics() const
         {
             return _gifts;
@@ -1217,7 +1242,7 @@ namespace h4
         int32_t strength( const Stack ( &s )[STACKS] ) const;
         struct
         {
-            uint32_t battles, towns, visits, buildings, heroes;
+            uint32_t battles, towns, visits, buildings, heroes, ships;
         } tale = {}; /* what they did, for tests */
         /* wars.cpp: a battle is to be fought, against whom */
         enum Against : uint8_t { PEACE, AN_ARMY, A_PLACE, A_CASTLE };
@@ -1304,6 +1329,18 @@ namespace h4
         int likes( int hero, const uint8_t ( &from )[3], int n );
         void tide( const Tiding & t );
         int eases( const Stack ( &s )[STACKS] ) const;
+        void grounds( int army, bool calls = false ); /* what they cost it */
+        int ferry( const Spot & to ) const;            /* the nearest empty ship of the player, -1 */
+        int sailor( int army ) const;                  /* its hero who can call one, -1 */
+        void moves( int army, const Spot & to, uint8_t boat );
+        void begins( int player );                     /* its turn */
+        void pays( int hero, int spell );
+        Cast refuses( const char * key, int spell );
+        void shine( int which, int army );
+        Actor _shine = {};
+        int _shinePlace = 0;
+        uint32_t _shineSince = 0;
+        Head * _aura[2] = {};
         void wakes( int hero, int owner, Stack ( &with )[STACKS] );
         void afterwards( Stack ( &won )[STACKS], const Stack ( &own )[STACKS], const Stack ( &theirs )[STACKS], bool tells );
         void settles( int town, const Stack ( &s )[STACKS] );

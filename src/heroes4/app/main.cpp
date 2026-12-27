@@ -33,6 +33,7 @@
 #include "../core/book.h"
 #include "../core/files.h"
 #include "../core/lesson.h"
+#include "../core/sheet.h"
 #include "../core/skills.h"
 #include "../core/h4.h"
 #include "../core/save.h"
@@ -90,6 +91,10 @@ namespace
     h4::Choice choice H3_COLD; /* instead of the map or of a town */
     h4::Lesson lesson H3_COLD; /* the same: where skills are taught, and who would join */
     h4::Sway sway H3_COLD; /* what that is about */
+    h4::Sheet sheet H3_COLD; /* the same: whom a spell heals, and what is known of an army */
+    int reader, casting; /* the hero whose book is open; the spell a target is chosen for */
+    int miring = -1; /* the hero who looks for an army on the map to cast Mire on; -1 */
+    bool gated; /* the army came to the town by magic: the map is not there yet */
     int rising = -1; /* the hero it is about; -1: none, and the map is awake */
     h4::SaveCard card[MOST_SAVES] H3_COLD;
     char lastName[h4::SaveCard::NAME] H3_COLD; /* of the game that was saved or loaded last */
@@ -716,6 +721,9 @@ namespace
         taken = -1;
         menu.close();
         choice.close();
+        sheet.close();
+        miring = -1;
+        gated = false;
         rising = -1;
         town.close();
         notice.close();
@@ -812,8 +820,12 @@ namespace
         pack.sync();
         if ( world.chosen >= 0 && ( !world.army( world.chosen ).there || world.army( world.chosen ).empty() ) ) /* it went into the garrison */
             world.choose( gate );
-        if ( mapShow( true ) && world.chosen >= 0 )
+        if ( mapShow( true ) && world.chosen >= 0 ) {
             panel.reveal( world.chosen );
+            if ( gated )
+                follow( 0 );
+        }
+        gated = false;
     }
 
     /* ---- battles ---- */
@@ -916,9 +928,85 @@ namespace
             taken = -1;
     }
 
+    /* ---- spells on the map ---- */
+    void sheetShow( const int army ) /* -1: on whom the spell is cast */
+    {
+        const uint64_t t = time_us_64();
+        plain();
+        view.rest();
+        panel.close();
+        if ( !h3::paletteBegin() || !( army < 0 ? sheet.open( pack, world, casting, h3screen, canvas ) : sheet.look( pack, world, army, h3screen, canvas ) ) ) {
+            const char * const why = h4::lastError;
+            printf( "h4: %s\n", why );
+            h3::paletteEnd( true );
+            mapShow( true );
+            return tell( "%s", why );
+        }
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        sheet.all();
+        h3::paletteEnd( true );
+        sheet.all();
+        screenPalette( h3::palette );
+        printf( "h4: a window about %s: %lu ms, palette %.1f dB, PSRAM free %u KB\n", army < 0 ? "whom to heal" : "an army", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    /* the map is not awake when it comes here */
+    void castNow( const int whom )
+    {
+        const h4::World::Cast is = world.cast( reader, casting, whom );
+        printf( "h4: %s is cast: %d\n", world.spell( casting ).name, is );
+        if ( is == h4::World::WHOM )
+            return sheetShow( -1 );
+        if ( is == h4::World::GATED ) {
+            gated = true;
+            return townShow( world.gate );
+        }
+        if ( !mapShow( true ) )
+            return;
+        if ( is == h4::World::WHERE ) {
+            miring = reader;
+            return;
+        }
+        hear();
+    }
+    void sheetDid( const h4::Sheet::Did what )
+    {
+        if ( what == h4::Sheet::STAYS )
+            return;
+        const int whom = what == h4::Sheet::CHOSEN ? sheet.whom() : -1;
+        sheet.close();
+        plain();
+        if ( whom >= 0 )
+            castNow( whom );
+        else
+            mapShow( true );
+    }
+    /* while an army is looked for; true: the click was for that */
+    bool mireAt( const int army, const bool click, const bool ask )
+    {
+        if ( miring < 0 )
+            return false;
+        const bool is = !world.walking() && world.mires( miring, army );
+        noteTill = static_cast<uint32_t>( time_us_64() / 1000 ) + 1000;
+        char name[40];
+        if ( is )
+            world.nameOf( world.army( army ), name, sizeof name );
+        snprintf( note, sizeof note, "%s: %s", world.spell( casting ).name, is ? name : "choose an army near you, or press the right button" );
+        if ( ask || ( click && is ) ) {
+            if ( !ask ) {
+                const bool some = world.mire( miring, army );
+                printf( "h4: %s in the mire: %d\n", name, some );
+            }
+            miring = -1;
+            noteTill = static_cast<uint32_t>( time_us_64() / 1000 );
+        }
+        return click || ask;
+    }
+
     /* the book of who acts, or of a hero on the map */
     bool bookShow( const int hero )
     {
+        reader = hero;
         const uint64_t t = time_us_64();
         if ( arena )
             screenPointerShape( nullptr );
@@ -951,13 +1039,17 @@ namespace
     /* the battle or the map again */
     void bookDid( const h4::Book::Click what )
     {
-        if ( what == h4::Book::STAYS || ( what == h4::Book::CASTS && !arena ) )
+        if ( what == h4::Book::STAYS )
             return;
         const uint64_t t = time_us_64();
         const int spell = what == h4::Book::CASTS ? book.chosen() : -1;
         book.close();
         if ( !arena ) {
             plain();
+            if ( spell >= 0 ) {
+                casting = spell;
+                return castNow( -1 );
+            }
             mapShow( true );
             return;
         }
@@ -1141,6 +1233,7 @@ namespace
         const h4::Panel::Point p = panel.at( x, y );
         if ( world.walking() )
             return false;
+        miring = -1;
         const h4::Box on = show.window();
         switch ( p.hit ) {
         case h4::Panel::MINI: {
@@ -1174,6 +1267,13 @@ namespace
         case h4::Panel::SPELLS:
             readSpells();
             return true;
+        case h4::Panel::SLOT: /* a hero's own book */
+            if ( const h4::Stack & s = world.army( world.chosen ).stack[p.which]; s.what != h4::NONE && s.what & h4::HERO && world.reads( s.what & ~h4::HERO ) ) {
+                if ( !bookShow( s.what & ~h4::HERO ) )
+                    mapShow( true );
+                return true;
+            }
+            break;
         case h4::Panel::LEAVE:
             menuShow();
             break;
@@ -1217,6 +1317,8 @@ namespace
             return lessonDid( lesson.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k >= KEY_1 && k < KEY_1 + 4 ? static_cast<uint8_t>( '1' + k - KEY_1 ) : k == KEY_B ? 'b' : letter ) );
         if ( book.is() )
             return bookDid( book.key( letter ) );
+        if ( sheet.is() )
+            return sheetDid( sheet.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : letter ) );
         if ( guild.is() ) {
             if ( !guild.key( letter ) )
                 guildClose();
@@ -1244,6 +1346,10 @@ namespace
         }
         else if ( world.walking() )
             return;
+        else if ( miring >= 0 ) {
+            if ( k == KEY_ESC )
+                mireAt( -1, false, true );
+        }
         else if ( k >= KEY_1 && k < KEY_1 + 9 ) {
             for ( int i = 0, n = k - KEY_1; i < world.towns(); ++i )
                 if ( world.where( world.town( i ) ).owner == world.me && !n-- )
@@ -1317,7 +1423,7 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -1348,6 +1454,8 @@ int main()
                 lesson.all();
             else if ( book.is() )
                 book.all();
+            else if ( sheet.is() )
+                sheet.all();
             else if ( guild.is() )
                 guild.all();
             else if ( files.is() )
@@ -1394,6 +1502,11 @@ int main()
             book.point( px, py );
             if ( input.click )
                 bookDid( book.click( px, py ) );
+            last = time_us_64();
+        }
+        else if ( sheet.is() ) {
+            if ( input.click || input.ask )
+                sheetDid( input.click ? sheet.click( px, py ) : sheet.key( 27 ) );
             last = time_us_64();
         }
         else if ( files.is() ) {
@@ -1501,11 +1614,28 @@ int main()
             const int dx = ( input.arrows & 2 || px >= SCREEN_W - 3 ? far : 0 ) - ( input.arrows & 1 || px < 3 ? far : 0 );
             const int dy = ( input.arrows & 8 || py >= SCREEN_H - 3 ? far : 0 ) - ( input.arrows & 4 || py < 3 ? far : 0 );
             show.go( show.x() + dx, show.y() + dy, show.level() );
+            world.shines( clock );
             show.step( clock, dx || dy ? 2000 : 8000 );
             if ( !bare )
                 panel.point( px, py );
             const bool onMap = bare || panel.at( px, py ).hit == h4::Panel::THE_MAP;
-            if ( input.click && !onMap && !notice.is() ) {
+            int about = -1; /* an army that is pointed at */
+            if ( onMap && ( miring >= 0 || input.ask ) ) {
+                int actor = -1;
+                view.under( mapX( px ), mapY( py ), &actor );
+                about = actor >= 0 && view.actor( actor ).about < world.armies() ? view.actor( actor ).about : -1;
+            }
+            else if ( input.ask )
+                if ( const h4::Panel::Point p = panel.at( px, py ); p.hit == h4::Panel::ARMY || p.hit == h4::Panel::SLOT )
+                    about = p.hit == h4::Panel::ARMY ? p.which : world.chosen;
+            if ( miring >= 0 && ( onMap || input.ask ) && mireAt( about, input.click, input.ask ) )
+                ;
+            else if ( input.ask && about >= 0 && !world.walking() && !notice.is() && !world.army( about ).empty() ) {
+                sheetShow( about );
+                last = time_us_64();
+                continue;
+            }
+            else if ( input.click && !onMap && !notice.is() ) {
                 if ( panelClick( px, py ) ) {
                     last = time_us_64();
                     continue;

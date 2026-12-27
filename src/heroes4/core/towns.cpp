@@ -953,6 +953,7 @@ namespace h4
         a.at = at;
         a.owner = NOBODY;
         a.boat = t.type;
+        _march[i].sailor = static_cast<uint8_t>( me + 1 );
         a.facing = 2;
         a.there = true;
         a.figure = static_cast<int16_t>( figure( a ) );

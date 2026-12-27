@@ -674,8 +674,12 @@ namespace h4
         for ( int i = 0; i < _armies; ++i )
             for ( uint8_t & d : _march[i].left )
                 d -= d > 0;
-        for ( uint32_t i = 0; i < _map->heroes; ++i ) /* a night heals */
+        for ( int i = 0; i < _armies; ++i )
+            _march[i].finds = 0;
+        for ( uint32_t i = 0; i < _map->heroes; ++i ) { /* a night heals */
             _deeds[i].hurt = 0;
+            _deeds[i].spells = static_cast<uint8_t>( _deeds[i].spells & ~SIGHT );
+        }
         const auto rises = [this]( Stack ( &s )[STACKS], const int owner ) {
             for ( int i = 0; i < STACKS && owner < PLAYERS; ++i )
                 if ( s[i].what != NONE && s[i].what & HERO )

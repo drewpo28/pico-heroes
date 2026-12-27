@@ -316,6 +316,25 @@ namespace h4
         become( w, _f[0], k );
         return _f[0];
     }
+    bool Battle::review( const World & w, const Side & s, const bool sea, Sum ( &to )[STACKS] )
+    {
+        Side none = {};
+        for ( Stack & k : none.stack )
+            k = { NONE, 0 };
+        memset( static_cast<void *>( to ), 0, sizeof to );
+        if ( !open( w, s, none, static_cast<Ground>( sizeof HARD ), sea, 1 ) ) /* on no ground anybody is at home on */
+            return false;
+        led();
+        const auto tens = []( const float v ) { return static_cast<int16_t>( v * 10 + 0.5f ); };
+        for ( int i = 0; i < _n; ++i ) {
+            Fighter & f = _f[i];
+            f.roll = 100; /* neither glad nor sad */
+            to[f.slot] = { f.least, f.most, f.health, f.hurt, { tens( offenceOf( f, false ) ), tens( offenceOf( f, true ) ) }, { tens( defenceOf( f, false ) ), tens( defenceOf( f, true ) ) }, static_cast<int16_t>( speedOf( f ) % 1000 ),
+                           static_cast<int16_t>( !f.is( SHOOTS ) ? -1 : f.is( ENDLESS ) ? 0 : f.shots ), f.points, static_cast<int16_t>( std::clamp( luckOf( f ), -10, 10 ) ), static_cast<int16_t>( std::clamp( moraleOf( f ), -10, 10 ) ) };
+        }
+        close();
+        return true;
+    }
     bool Battle::add( const World & w, const Side & s, const int side )
     {
         /* the middles, as the loose order has them */
