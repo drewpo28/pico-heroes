@@ -371,7 +371,7 @@ namespace h4
         }
     };
 
-    bool Pack::frames( Making & m, const Object & o )
+    bool Pack::frames( Making & m, const Object & o, const int num, const int den )
     {
         Head & h = m.h;
         Bytes b( o.layer, static_cast<uint32_t>( o.end - o.layer ) );
@@ -383,7 +383,9 @@ namespace h4
             if ( what == OTHER || ( l.depth && l.depth != 1 && l.depth != 4 ) )
                 continue;
             Ref r = {};
-            if ( !m.out.layer( l, r, o.dx, o.dy ) )
+            Layer moved = l;
+            moved.box = l.box.moved( o.dx, o.dy );
+            if ( num == den ? !m.out.layer( l, r, o.dx, o.dy ) : !m.out.smaller( moved, r, num, den ) )
                 return false;
             r.what = what;
             r.name = Store::hash( l.name.s, l.name.n );
@@ -417,6 +419,7 @@ namespace h4
                 }
             }
         }
+        h.direct = num != den;
         h3::alive();
         return true;
     }
@@ -517,23 +520,30 @@ namespace h4
         return m.ok() && frames( m, o ) ? finish( m, hash, &o ) : nullptr;
     }
 
-    Head * Pack::sequence( const uint32_t hash )
+    /* before: so many bytes, and a word after them, stand before the sequence, as what stands on a battlefield has it */
+    Head * Pack::sequence( const uint32_t name, const int num, const int den, const uint32_t before )
     {
+        const uint32_t hash = num == den ? name : ( name ^ static_cast<uint32_t>( num << 8 | den ) ) * 16777619u;
         const Slot * const s = slot( hash );
         if ( s->hash )
             return head( *s );
-        const Store::Entry * const e = _store->find( hash );
+        const Store::Entry * const e = _store->find( name );
         uint32_t size = 0;
         uint8_t * const from = e ? _store->load( *e, size ) : nullptr;
         if ( !from )
             return nullptr;
         Object o;
         Making m( from );
-        if ( !sequenceRead( from, size, o ) ) {
+        Bytes b( from, size );
+        if ( before ) {
+            b.take( before );
+            word( b );
+        }
+        if ( !b.ok || !sequenceRead( b.p, static_cast<uint32_t>( b.end - b.p ), o, before != 0 ) ) {
             lastError = "a figure's picture is broken";
             return nullptr;
         }
-        return m.ok() && frames( m, o ) ? finish( m, hash, nullptr ) : nullptr;
+        return m.ok() && frames( m, o, num, den ) ? finish( m, hash, nullptr ) : nullptr;
     }
 
     Head * Pack::moving( const char * const name )

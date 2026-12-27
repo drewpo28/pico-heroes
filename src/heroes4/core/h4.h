@@ -172,7 +172,7 @@ namespace h4
         IS_NOTHING, IS_PILE, IS_ANY_PILE, IS_CAMPFIRE, IS_TREASURE, IS_CORPSE, IS_SURVIVOR, IS_FLOTSAM, IS_ARTIFACT, IS_ANY_ARTIFACT, IS_ANY_POTION, IS_WAGON, IS_GEM, IS_BOTTLE, IS_SIGN,
         IS_MINE, IS_DWELLING, IS_ANY_DWELLING, IS_WINDMILL, IS_WEEKLY, IS_ANY_WEEKLY,
         IS_BOOSTER, IS_LODGE, IS_FOUNTAIN, IS_LUCKY, IS_MANA, IS_ARENA, IS_TRAINING, IS_STONE, IS_SPRING, IS_TREE, IS_TEMPLE, IS_ANY_TEMPLE,
-        IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_TOWER, IS_MAPS, IS_WINDOW, IS_EYE, IS_OTHER
+        IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_TOWER, IS_MAPS, IS_WINDOW, IS_EYE, IS_OLD_MINE, IS_GARRISON, IS_OTHER
     };
     struct Kinds /* places.cpp */
     {
@@ -205,6 +205,7 @@ namespace h4
         uint8_t number; /* the last digit of the second word */
         uint8_t linked; /* an alignment, TOWNS: any */
         bool guarded;
+        uint16_t band; /* by whom: of Map::band, NONE: the map does not say */
     };
 
     struct Row
@@ -316,7 +317,7 @@ namespace h4
         bool flatCell( int row, int column ) const;
     };
     bool objectRead( const uint8_t * p, uint32_t n, Object & to );
-    bool sequenceRead( const uint8_t * p, uint32_t n, Object & to );
+    bool sequenceRead( const uint8_t * p, uint32_t n, Object & to, bool bare = false ); /* bare: without a version of its own */
 
     /* ---- a part of a larger picture that is being drawn, in 16 bits (RGB565) ---- */
     struct Canvas
@@ -417,7 +418,7 @@ namespace h4
         Head * object( uint32_t hash );
         Head * group( const char * name, int num, int den ); /* a file of layers or an animation, num / den of its size */
         bool has( const char * name, int num, int den ); /* such a group, unpacked */
-        Head * sequence( uint32_t hash );                    /* of a figure */
+        Head * sequence( uint32_t hash, int num = 1, int den = 1, uint32_t before = 0 ); /* of a figure */
         Head * moving( const char * name );                  /* an animation around its middle */
         bool ground( const char * name, uint32_t & at, uint32_t & bytes );
         static constexpr uint32_t GROUND = sizeof( Tint ) + 512 + 400 + 110000; /* the most one has */
@@ -443,7 +444,7 @@ namespace h4
         Head * head( const Slot & s );
         struct Out;
         struct Making;
-        bool frames( Making & m, const Object & o );
+        bool frames( Making & m, const Object & o, int num = 1, int den = 1 );
         Head * finish( Making & m, uint32_t hash, const Object * o );
         const Store * _store = nullptr;
         File * _file = nullptr;
@@ -568,6 +569,13 @@ namespace h4
         /* fewer grounds where the memory ends before */
         bool wake( uint32_t groundBytes, uint32_t ringBytes ); /* the memory of what is drawn: lent to another screen by rest() */
         void rest();
+        static constexpr uint32_t SPARE = 8192;
+        static uint8_t * spare(); /* so much fast memory, for somebody else while it is at rest */
+        void calm() /* only the grounds stay, for land() */
+        {
+            _ring.close();
+        }
+        void land( const Canvas & c, const struct Spot & at );
         void count() const; /* all its colours, for the palette */
         uint16_t meanOf( int ground ) const; /* the colour it has from far */
 
@@ -623,7 +631,7 @@ namespace h4
         struct Piece;
         struct Slot;
         const uint8_t * ground( int what, bool road, int texture );
-        void tile( const Canvas & c, int row, int column, int x, int y );
+        void tile( const Canvas & c, int row, int column, int x, int y, const Cell * even = nullptr ); /* even: that one, without heights */
         void texture( uint16_t * to, int what, bool road, int row, int column, const uint8_t * mask );
         const uint8_t * mask( const Reach & e ) const;
         int light( int row, int column, int level ) const;
@@ -852,7 +860,7 @@ namespace h4
     struct Say /* what the game answers to a visit, and what it asks */
     {
         enum Kind : uint8_t { NOTHING, NOTE, RISES, TELLS, ASKS, CHEST, CHOOSES }; /* a line in the corner; words that rise from the map; windows */
-        enum Set : uint8_t { MATERIAL, STAT, LUCK, ITEM, ARMOR, WEAPON };
+        enum Set : uint8_t { MATERIAL, STAT, LUCK, ITEM, ARMOR, WEAPON, CREATURE };
         struct Icon
         {
             Set set;
@@ -881,6 +889,8 @@ namespace h4
         int16_t points, more; /* spell points; so many more than its level gives */
         int8_t attack, defence, speed;
         uint8_t level, spells; /* STRENGTH, SPEED, VIGOR till the next battle */
+        int16_t hurt;          /* wounds, till the next day */
+        bool dead;             /* till it comes to a town */
     };
     struct March /* what an army has from what it visited */
     {
@@ -1041,6 +1051,31 @@ namespace h4
         int met = -1; /* the army it came to */
         Spot entered = {}; /* where the object is */
         void endDay();
+        /* wars.cpp: a battle is to be fought, against whom */
+        enum Against : uint8_t { PEACE, AN_ARMY, A_PLACE, A_TOWN };
+        struct Host
+        {
+            Stack stack[STACKS];
+            int8_t luck, morale;
+            uint8_t player; /* NOBODY */
+        };
+        struct Outcome /* of the chosen army, then of the other */
+        {
+            int8_t won, fled;        /* the side, -1 */
+            int32_t left[2][STACKS]; /* -1: it was not there */
+            int16_t hurt[2][STACKS]; /* the wounds of heroes */
+        };
+        Against against() const /* after visit(), answer() and challenge() */
+        {
+            return _against;
+        }
+        void spare() /* there is no battle after all */
+        {
+            _against = PEACE;
+        }
+        bool challenge(); /* the army that was MET; false: it is no enemy */
+        bool hosts( Host ( &h )[2], Spot & at, bool & sea );
+        bool fought( const Outcome & o ); /* then there may be something to say */
         /* what is under a point of the map's picture: where the chosen army goes by it, an object's entry or an army's cell */
         bool aim( int x, int y, int level, Spot & to ) const;
         const Thing * thingAt( const Spot & s ) const; /* the object that is entered there, nullptr */
@@ -1068,6 +1103,8 @@ namespace h4
         {
             return alignmentOf( hero );
         }
+        bool casts( int hero ) const; /* it is of a class of magic */
+        int refuge( int player ) const; /* a town of its to flee to, the nearest to the chosen army, -1 */
         const Head * flag( const int player ) const
         {
             return _flag[player];
@@ -1079,6 +1116,10 @@ namespace h4
         const Creature & creature( const int i ) const
         {
             return _creature[i];
+        }
+        int creatures() const
+        {
+            return _creatures;
         }
         uint32_t missing = 0;
 
@@ -1101,6 +1142,15 @@ namespace h4
         void settled( int town ); /* after a change of the army at the gate */
         bool enterTown( Thing & t );
         void christen( const Store & s );
+        /* wars.cpp */
+        void squat( Stack ( &s )[STACKS], int material );
+        void listOf( const Stack ( &s )[STACKS], bool the, char * to, uint32_t room ) const;
+        void warns( const char * key );
+        Stack ( &defenders() )[STACKS];
+        void vanish( int army, int heir ); /* who gets its artifacts, -1 */
+        bool flees( int army, int town );
+        void reshape( int army );
+        const char * wordAnd() const;
         /* places.cpp */
         bool settle( const Store & s );
         bool relics( const Store & s );
@@ -1182,6 +1232,8 @@ namespace h4
         uint32_t _visits = 0, _gifts = 0;
         int _relics = 0, _at = -1; /* the Place that is visited */
         uint8_t _keys[PLAYERS] = {};
+        Against _against = PEACE;
+        char _beaten[200] = {}; /* who guarded what is visited, right after a battle */
     };
 
     struct Part /* a layer that is kept in the memory */
@@ -1190,6 +1242,7 @@ namespace h4
         uint8_t * data;
     };
     bool partRead( const Pack & p, Part & to, const Head * h, uint32_t name ); /* that there is no such layer is no mistake: it is empty then */
+    void partGrey( Part & p ); /* as the game shows the dead */
     struct Frame /* nine parts around what is inside (notice.cpp) */
     {
         Part part[9];
@@ -1306,7 +1359,7 @@ namespace h4
             Part part;
         };
         const Part & fixed( const char * name ) const;
-        const Part * picture( const char * group, uint32_t name );
+        const Part * picture( const char * group, uint32_t name, bool grey = false );
         Item * add( Kind k, const Box & clip );
         void put( const Part * p, uint32_t id, int x, int y );
         void put( const Part * p, uint32_t id, int x, int y, const Box & clip );

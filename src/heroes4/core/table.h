@@ -40,7 +40,7 @@ namespace h4
                 const Word w = word( _b );
                 if ( i < MOST )
                     _cell[i] = w;
-                else if ( i == MOST )
+                if ( i == HELP )
                     _last = w;
             }
             return _b.ok;
@@ -53,6 +53,10 @@ namespace h4
         {
             return _last;
         }
+        uint32_t cells() const
+        {
+            return _cells;
+        }
         uint32_t number( const uint32_t i ) const
         {
             uint32_t n = 0;
@@ -64,7 +68,7 @@ namespace h4
         uint32_t rows;
 
     private:
-        static constexpr uint32_t MOST = 26;
+        static constexpr uint32_t MOST = 40, HELP = 26;
         uint32_t _size = 0, _done = 0, _cells = 0;
         uint8_t * _p;
         Bytes _b;

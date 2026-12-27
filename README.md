@@ -7,7 +7,7 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
   several persons by turns at one board; towns, battles with spells and sieges, the sea, saved games, high scores.
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, towns
-  where one builds and hires. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
+  where one builds and hires, battles without spells. No computer's players, no sound and no saved games yet. It needs 16 MB of flash.
 - **Heroes I**, our own engine as well, plays its scenarios and campaigns: against the computer or several persons by turns at one board, with towns, battles, spells,
   sieges, ships, saved games and high scores. It needs 16 MB of flash too.
 
@@ -118,6 +118,7 @@ The first start unpacks the towns' pictures, which takes about a minute.
 | `/heroes3/maps/random/` | random maps |
 | `/pico-heroes/heroes1/` | Heroes I: saved games (`*.h1s`, `AUTOSAVE` each day, `SCENWNnn` before each next mission of a campaign), the options, the high scores |
 | `/pico-heroes/heroes4.bin` | the unpacked pictures of Heroes IV, 96 MB; made again if deleted |
+| `/pico-heroes/heroes4b.bin` | the same for the figures of its battles |
 | `/pico-heroes/start.page` | the start screen as it was the last time, 1 MB; made again if deleted |
 | `/heroes2/swap.bin`, `/pico-heroes/swap.bin` | the swap files, 96 MB each; made again if deleted |
 
@@ -165,6 +166,8 @@ The first map of the card is opened. A click chooses an army, another shows its 
 town in the panel goes to it, one more into it, Esc comes back. The panel's top button, or Esc with no army chosen, asks and leads back to the start screen.
 In a town the scroll button, or a building, opens the game's windows: building, hiring, the tavern. The upper row is the garrison, the lower one the army at the gate: a click takes a
 troop, another puts it down, Shift divides it, the two buttons move all. Enter and Esc answer a window; `1` to `9` open your towns.
+A battle begins with an army one goes to, and with guards when one says yes. In it a click walks, strikes from the side of the pointer or shoots; `D` defends, `W` waits, `M` strikes hand to hand instead of shooting,
+`A` lets the computer lead on, `R` retreats to a town: the buttons on the right do the same.
 `N` and `P` are the next map and the one before, Tab shows the map on the whole screen, `V` lifts the fog.
 
 ## Heroes I, as far as it is

@@ -110,10 +110,10 @@ namespace h4
     }
 
     /* a figure's: one thing it does in one direction */
-    bool sequenceRead( const uint8_t * const p, const uint32_t n, Object & o )
+    bool sequenceRead( const uint8_t * const p, const uint32_t n, Object & o, const bool bare )
     {
         Bytes b( p, n );
-        const uint32_t version = b.u16();
+        const uint32_t version = bare ? 1 : b.u16();
         o = {};
         Box image, shadow;
         return version <= 2 && framesRead( b, version ? b.u16() : 0, o, image, shadow );
@@ -208,6 +208,26 @@ namespace h4
         for ( uint16_t & p : px )
             skinDraw( { &p, x, y, 1, 1 }, { x, y, x + 1, y + 1 }, r, data, direct, 0, 0 );
         return ( px[1] >> 11 ) - ( px[0] >> 11 ) < 16;
+    }
+
+    void partGrey( Part & p )
+    {
+        if ( !p.data || p.ref.y0 >= p.ref.y1 )
+            return;
+        const auto grey = []( uint16_t & c ) {
+            const uint32_t light = ( ( c >> 11 ) * 2u * 5 + ( c >> 5 & 63 ) * 9u + ( c & 31 ) * 2u * 2 ) / 16; /* of 63 */
+            c = static_cast<uint16_t>( light >> 1 << 11 | light << 5 | light >> 1 );
+        };
+        const uint32_t colours = whole( p.data ), h = p.ref.y1 - p.ref.y0;
+        uint16_t * const colour = reinterpret_cast<uint16_t *>( p.data + 4 );
+        for ( uint32_t i = 0; i < colours; ++i )
+            grey( colour[i] );
+        if ( colours )
+            return;
+        const uint8_t * const last = p.data + 4 + h * 8 - 8; /* a picture of another size has its colours itself */
+        const uint32_t size = whole( last + 4 ) + half( last + 2 ) - half( last );
+        for ( uint32_t i = 0; i < size; ++i )
+            grey( reinterpret_cast<uint16_t *>( p.data + 4 + h * 8 )[i] );
     }
 
     /* ---- letters ---- */

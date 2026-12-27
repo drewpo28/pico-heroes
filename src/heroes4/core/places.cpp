@@ -1,7 +1,7 @@
 /*
  * pico-heroes - see h4.h: what is taken, claimed and visited on the map.
  *
- * Not yet: what is guarded (there are no battles), what teaches skills and spells, trade and hiring. For one player so far.
+ * Not yet: what teaches skills and spells, trade and hiring. For one player so far.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "table.h"
@@ -62,7 +62,7 @@ namespace h4
                            { "border_guard", IS_GUARD },
                            { "chain", IS_CHAIN },
                            /* they have a name, and that is all so far */
-                           { "abandoned_mine", IS_OTHER },
+                           { "abandoned_mine", IS_OLD_MINE },
                            { "vein", IS_OTHER },
                            { "creature_bank", IS_OTHER },
                            { "coliseum", IS_OTHER },
@@ -77,7 +77,7 @@ namespace h4
                            { "sacred_grove", IS_SPRING },
                            { "eye_of_the_magi", IS_EYE },
                            { "hut_of_the_magi", IS_WINDOW },
-                           { "garrison", IS_OTHER },
+                           { "garrison", IS_GARRISON },
                            { "conservatory", IS_OTHER },
                            { "shipyard", IS_OTHER },
                            { "blacksmith", IS_OTHER },
@@ -121,6 +121,7 @@ namespace h4
 
         const char *const PILES = "gold_pile|wood_pile|ore_pile|crystal_pile|sulfur_pile|pot_of_mecury|gem_pile", *const MINES = "gold_mine|sawmill|ore_pit|crystal_mine|sulfur_mine|alchemists_lab|gem_mine",
                           *const WEEKLY = "water_wheel|woodcutters_cottage|miners_guild|crystal_garden|imp_pit|apprentices_lab|leprechaun";
+        const char * const OLD_MINES = "abandoned_gold_mine|abandoned_sawmill|abandoned_ore_pit|abandoned_crystal_mine|abandoned_sulfur_mine|abandoned_alchemists_lab|abandoned_gem_mine";
         const char * const PILE_FILE[MATERIALS] = { "Gold", "Wood", "Ore", "Crystal", "Sulfur", "Mercury", "Gem" };
         const char * const WEEKLY_FILE[MATERIALS] = { "Water Wheel", "woodcutters_cottage", "Miner's Guilds", "Crystal Pool", "Imp Pit", "Apprentice's Lab", "Leprechaun" };
         const char * const TEMPLES = "life|order|death|chaos|nature";
@@ -416,6 +417,16 @@ namespace h4
                 p.kind = kindOf( { kind, static_cast<uint32_t>( strlen( kind ) ) } );
                 p.sort = sort;
             };
+            const auto keeps = [&]() { /* a band for its guards */
+                Band b = {};
+                for ( Stack & k : b.stack )
+                    k = { NONE, 0 };
+                p.band = static_cast<uint16_t>( m.bands );
+                p.guarded = more( m.band, m.bands, b );
+                return p.guarded;
+            };
+            if ( p.band != NONE )
+                ready( m.band[p.band].stack, -1 );
             switch ( KIND[p.kind].is ) {
             case IS_ANY_PILE: {
                 const int k = static_cast<int>( chance( MATERIALS ) );
@@ -472,6 +483,12 @@ namespace h4
                 is.kind = static_cast<uint8_t>( std::max( among( p.sort, MINES ), 0 ) );
                 is.many = A_DAY[is.kind];
                 break;
+            case IS_OLD_MINE:
+                is.kind = static_cast<uint8_t>( std::max( among( p.sort, OLD_MINES ), 0 ) );
+                is.many = A_DAY[is.kind];
+                if ( p.band == NONE && keeps() )
+                    squat( m.band[p.band].stack, is.kind );
+                break;
             case IS_WINDMILL:
                 weekly( is, true );
                 break;
@@ -507,7 +524,10 @@ namespace h4
                             if ( !strcasecmp( _creature[c].word, HOME[h].creature ) ) {
                                 is.what[0] = static_cast<uint16_t>( c );
                                 is.many = _creature[c].growth;
-                                p.guarded = _creature[c].level > 1; /* some of them stay with it till they are beaten */
+                                /* some of them stay with it till they are beaten */
+                                static const uint16_t WORTH[5] = { 0, 0, 166, 750, 2000 };
+                                if ( const Creature & k = _creature[c]; t.owner >= PLAYERS && k.level > 1 && k.level <= 4 && k.experience && keeps() )
+                                    m.band[p.band].stack[0] = { static_cast<uint16_t>( c ), static_cast<uint16_t>( std::max( 1, ( WORTH[k.level] + k.experience / 2 ) / k.experience ) ) };
                             }
                 break;
             case IS_ANY_TEMPLE: {
@@ -619,6 +639,8 @@ namespace h4
         for ( int i = 0; i < _armies; ++i )
             for ( uint8_t & d : _march[i].left )
                 d -= d > 0;
+        for ( uint32_t i = 0; i < _map->heroes; ++i ) /* a night heals */
+            _deeds[i].hurt = 0;
     }
 
     const State * World::stateOf( const Thing & t ) const
@@ -739,12 +761,17 @@ namespace h4
         put( "%an_artifact", name );
     }
 
+    const char * World::wordAnd() const
+    {
+        return _word[AND];
+    }
+
     /* ---- the heroes ---- */
     int World::heroesOf( const Army & a, uint16_t ( &who )[STACKS] ) const
     {
         int n = 0;
         for ( const Stack & s : a.stack )
-            if ( s.what != NONE && s.what & HERO )
+            if ( s.what != NONE && s.what & HERO && !_deeds[s.what & ~HERO].dead )
                 who[n++] = s.what & static_cast<uint16_t>( ~HERO );
         return n;
     }
@@ -911,6 +938,7 @@ namespace h4
     /* ---- the visit ---- */
     void World::visit()
     {
+        _against = PEACE;
         say->kind = Say::NOTHING;
         say->icons = say->rows = 0;
         say->poor = false;
@@ -971,7 +999,7 @@ namespace h4
             if ( t.owner == me )
                 return true;
             if ( p.guarded ) {
-                note( "guarded; there are no battles yet" );
+                warns( is == IS_DWELLING ? "guarded" : is == IS_OLD_MINE ? "initial" : "initial_guarded" );
                 return false;
             }
             if ( !heroes ) {
@@ -1142,9 +1170,34 @@ namespace h4
             break;
         case IS_MINE:
             if ( const bool mine = t.owner == me; claims() ) {
-                tells( mine ? "help" : "initial" );
+                tells( _beaten[0] ? "defeat" : mine ? "help" : "initial" );
+                put( "%the_creatures", _beaten );
                 put( s.many, s.kind );
                 iconOf( s.kind, s.many, true );
+            }
+            break;
+        case IS_OLD_MINE:
+            if ( claims() ) { /* it works again */
+                tells( _beaten[0] ? "defeat" : "initial_empty" );
+                put( "%the_creatures", _beaten );
+                put( s.many, s.kind );
+                iconOf( s.kind, s.many, true );
+                Place & to = _map->place[_at];
+                to.kind = kindOf( { "mine", 4 } );
+                to.sort = nth( MINES, s.kind );
+            }
+            break;
+        case IS_GARRISON: /* the pass is open to its owner */
+            if ( t.owner != me && p.guarded )
+                _against = A_PLACE;
+            else {
+                t.owner = static_cast<uint8_t>( me );
+                t.kind = A_WAY;
+                if ( h )
+                    _ways.renew( t, *h, *_view );
+                flags();
+                _fog.begin();
+                watch();
             }
             break;
         case IS_DWELLING:
@@ -1367,6 +1420,11 @@ namespace h4
         const Place & p = _map->place[_at];
         Thing & t = _map->thing[p.thing];
         const State & s = _state[_at];
+        if ( p.guarded ) {
+            _against = choice > 0 ? A_PLACE : PEACE;
+            _table = nullptr;
+            return;
+        }
         switch ( KIND[p.kind].is ) {
         case IS_TREASURE:
             if ( choice > 0 ) { /* shared among the heroes */

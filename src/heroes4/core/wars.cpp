@@ -1,0 +1,307 @@
+/*
+ * pico-heroes - see h4.h: how a battle begins on the map and what it leaves there. An army that is met is fought at once, and so are a town
+ * that is held and a garrison; the guards of a dwelling or of a mine are asked about first.
+ * Not yet: prisoners (heroes who lose are gone), the walls of a town, an army at its gate that helps, the difficulty, who joins or runs away.
+ *
+ * The rules were learned from the reconstructed source of homm4-decomp; no code is taken from there.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+#include "h4.h"
+
+namespace h4
+{
+    namespace
+    {
+        const char * const SIZES[] = { "few", "several", "band", "dozens", "scores", "company", "hundreds", "host", "legion", "thousands" };
+        const uint16_t FROM[] = { 0, 5, 10, 20, 50, 100, 250, 500, 1000, 2500 }; /* so many are called so */
+        constexpr int WEARY = 310; /* the most an army that fled can still go today */
+
+        void none( Stack ( &s )[STACKS] )
+        {
+            for ( Stack & k : s )
+                k = { NONE, 0 };
+        }
+    }
+
+    /* the guards of an old mine the map says nothing about: one of the kinds that live in such places, as many as it is worth */
+    void World::squat( Stack ( &s )[STACKS], const int material )
+    {
+        static const uint16_t WORTH[MATERIALS] = { 10000, 2000, 2500, 5000, 5000, 4500, 5000 };
+        static const char * const WHO[3][4] = { { "troglodyte", "troll", "gargoyle", "skeleton" }, { "bandit", "wolf", "skeleton", nullptr }, { "imp", "orc", "skeleton", nullptr } };
+        const auto & who = WHO[material == WOOD ? 1 : material == MERCURY ? 2 : 0];
+        const char * const is = who[chance( who[3] ? 4 : 3 )];
+        int worth = static_cast<int>( WORTH[material] * ( 90 + chance( 21 ) ) / 100 ), n = 0;
+        const auto add = [&]( const char * const word, const int part ) {
+            for ( int c = 0; c < _creatures; ++c )
+                if ( !strcasecmp( _creature[c].word, word ) && _creature[c].experience ) {
+                    s[n++] = { static_cast<uint16_t>( c ), static_cast<uint16_t>( std::max( 1, part / _creature[c].experience ) ) };
+                    return;
+                }
+        };
+        none( s );
+        if ( !strcmp( is, "skeleton" ) ) { /* the ghosts are with them */
+            worth = worth * 2 / 3;
+            add( is, worth / 2 );
+            add( "ghost", worth / 2 );
+        }
+        else
+            add( is, worth );
+    }
+
+    /* "a band of imps, several trolls and Solmyr"; the: "the band of.." */
+    void World::listOf( const Stack ( &s )[STACKS], const bool the, char * const to, const uint32_t room ) const
+    {
+        uint32_t at = 0;
+        int n = 0, all = 0;
+        to[0] = 0;
+        for ( const Stack & k : s )
+            all += k.what != NONE;
+        for ( int i = 0; i < STACKS && at < room; ++i ) {
+            if ( s[i].what == NONE )
+                continue;
+            const char * const between = !n ? "" : n + 1 < all ? ", " : " ";
+            char size[40] = "";
+            const char * name = "";
+            if ( s[i].what & HERO )
+                name = _map->hero[s[i].what & ~HERO].name;
+            else {
+                int k = sizeof FROM / sizeof *FROM;
+                while ( --k && s[i].many < FROM[k] )
+                    ;
+                char key[32];
+                snprintf( key, sizeof key, "%s.%s.creatures", SIZES[k], the ? "the" : "a" );
+                phrase( key, size, sizeof size - 2 );
+                if ( size[0] )
+                    strcat( size, " " );
+                name = _creature[s[i].what].name;
+            }
+            char last[32] = "";
+            if ( n && n + 1 == all )
+                snprintf( last, sizeof last, "%s ", wordAnd() );
+            const int k = snprintf( to + at, room - at, "%s%s%s%s", between, last, size, name );
+            at += static_cast<uint32_t>( std::max( k, 0 ) );
+            ++n;
+        }
+    }
+
+    /* ---- it begins ---- */
+    bool World::challenge()
+    {
+        if ( chosen < 0 || met < 0 || !_army[met].there || _army[met].owner == me || _army[met].empty() )
+            return false;
+        _against = AN_ARMY;
+        return true;
+    }
+
+    /* what stands there is guarded: the player is asked, then answer() begins it */
+    void World::warns( const char * const key )
+    {
+        const Place & p = _map->place[_at];
+        const Band & b = _map->band[p.band];
+        char list[200];
+        tells( key );
+        listOf( b.stack, false, list, sizeof list );
+        put( "%creatures", list );
+        if ( _state[_at].what[0] != NONE )
+            put( "%creature_name", _creature[_state[_at].what[0]].name );
+        for ( const Stack & k : b.stack )
+            if ( k.what != NONE && !( k.what & HERO ) )
+                icon( Say::CREATURE, Store::hash( _creature[k.what].word, static_cast<uint32_t>( strlen( _creature[k.what].word ) ) ), _creature[k.what].name );
+        say->kind = Say::ASKS;
+    }
+
+    Stack ( &World::defenders() )[STACKS]
+    {
+        return _against == AN_ARMY ? _army[met].stack : _against == A_TOWN ? _town[townOf( *thingAt( entered ) )].stack : _map->band[_map->place[_at].band].stack;
+    }
+
+    bool World::hosts( Host ( &h )[2], Spot & at, bool & sea )
+    {
+        if ( _against == PEACE || chosen < 0 )
+            return false;
+        const Army & a = _army[chosen];
+        h[0] = {};
+        h[1] = {};
+        memcpy( h[0].stack, a.stack, sizeof a.stack );
+        memcpy( h[1].stack, defenders(), sizeof a.stack );
+        h[0].luck = _march[chosen].luck;
+        h[0].morale = _march[chosen].morale;
+        h[0].player = a.owner;
+        h[1].player = NOBODY;
+        at = entered;
+        sea = false;
+        if ( _against == AN_ARMY ) {
+            const Army & b = _army[met];
+            h[1].luck = _march[met].luck;
+            h[1].morale = _march[met].morale;
+            h[1].player = b.owner;
+            at = b.at;
+            sea = _ways.sea( at );
+        }
+        else if ( const Thing * const t = thingAt( entered ); t && t->owner < PLAYERS )
+            h[1].player = t->owner;
+        for ( Host & k : h ) /* the dead do not fight */
+            for ( Stack & s : k.stack )
+                if ( s.what != NONE && s.what & HERO && _deeds[s.what & ~HERO].dead )
+                    s = { NONE, 0 };
+        return true;
+    }
+
+    /* ---- it is over ---- */
+    void World::vanish( const int army, const int heir )
+    {
+        Army & a = _army[army];
+        for ( uint32_t i = 0; i < _gifts; )
+            if ( _gift[i].a != army )
+                ++i;
+            else if ( heir >= 0 )
+                _gift[i++].a = static_cast<uint16_t>( heir );
+            else
+                _gift[i] = _gift[--_gifts];
+        a.there = false;
+        none( a.stack );
+        _march[army] = {};
+        _ways.hold( a.at, Ways::FREE );
+        _ways.guard( a.at.level );
+        if ( chosen == army ) {
+            chosen = -1;
+            _steps = 0;
+            arrows();
+            _view->put( 0, {} );
+        }
+        stand( army );
+    }
+
+    /* who is left of it goes to the town that is the nearest: before its gate, or inside when there is no room */
+    bool World::flees( const int army, const int town )
+    {
+        Army & a = _army[army];
+        for ( Stack & s : a.stack )
+            if ( s.what != NONE && !( s.what & HERO ) )
+                s = { NONE, 0 };
+        if ( town < 0 || a.empty() )
+            return false;
+        const Thing & t = where( _town[town] );
+        const uint8_t level = a.at.level;
+        Spot to{};
+        if ( !exitOf( t, false, to ) ) {
+            Stack( &in )[STACKS] = _town[town].stack;
+            for ( Stack & s : a.stack )
+                if ( s.what != NONE )
+                    if ( Stack * const free = std::find_if( in, in + STACKS, []( const Stack & x ) { return x.what == NONE; } ); free < in + STACKS ) {
+                        *free = s;
+                        s = { NONE, 0 };
+                    }
+            if ( !a.empty() )
+                return false;
+            quarters( army, town );
+            vanish( army, -1 );
+            return true;
+        }
+        _ways.hold( a.at, Ways::FREE );
+        a.at = to;
+        a.boat = 255;
+        a.facing = 3;
+        a.left = std::min<int32_t>( a.left, WEARY );
+        _steps = army == chosen ? 0 : _steps;
+        arrows();
+        reshape( army );
+        _ways.hold( to, heldBy( a ) );
+        _ways.guard( level );
+        _ways.guard( to.level );
+        stand( army );
+        return true;
+    }
+
+    /* another one leads it now */
+    void World::reshape( const int army )
+    {
+        Army & a = _army[army];
+        const int16_t is = static_cast<int16_t>( figure( a ) );
+        if ( is == a.figure )
+            return;
+        a.figure = is;
+        for ( int k = 0; k < 4 && is >= 0 && a.owner == me; ++k )
+            for ( int d = 0; d < DIRECTIONS; ++d )
+                head( _figure[is], k, d );
+    }
+
+    bool World::fought( const Outcome & o )
+    {
+        const Against was = _against;
+        if ( was == PEACE || chosen < 0 )
+            return false;
+        Stack *const side[2] = { _army[chosen].stack, defenders() };
+        const int who[2] = { chosen, was == AN_ARMY ? met : -1 }, town = refuge( me );
+        _against = PEACE;
+        say->kind = Say::NOTHING;
+        jumped = false;
+        /* the losses, and what they teach */
+        uint32_t worth[2] = {};
+        if ( was == A_PLACE )
+            listOf( _map->band[_map->place[_at].band].stack, true, _beaten, sizeof _beaten );
+        for ( int k = 0; k < 2; ++k )
+            for ( int i = 0; i < STACKS; ++i ) {
+                Stack & s = side[k][i];
+                const int32_t left = o.left[k][i];
+                if ( s.what == NONE || left < 0 )
+                    continue;
+                if ( s.what & HERO ) {
+                    Deeds & d = _deeds[s.what & ~HERO];
+                    d.spells = 0;
+                    d.dead = !left;
+                    d.hurt = left ? o.hurt[k][i] : 0;
+                    worth[k] += left ? 0 : ( d.level + 1 ) * 100u;
+                    continue;
+                }
+                const int32_t gone = std::max<int32_t>( s.many - left, 0 );
+                worth[k] += static_cast<uint32_t>( gone ) * _creature[s.what].experience;
+                s.many = static_cast<uint16_t>( std::min<int32_t>( left, s.many ) );
+                if ( !s.many )
+                    s = { NONE, 0 };
+            }
+        for ( const int i : who )
+            if ( i >= 0 )
+                _march[i].blessed = 0, _march[i].luck = _march[i].morale = 0;
+        if ( o.won >= 0 ) { /* shared by the heroes, the higher ones get more */
+            uint32_t all = 0;
+            const auto share = [&]( const auto & does ) {
+                for ( int i = 0; i < STACKS; ++i )
+                    if ( const Stack & s = side[o.won][i]; s.what != NONE && s.what & HERO && !_deeds[s.what & ~HERO].dead )
+                        does( s.what & ~HERO );
+            };
+            share( [&]( const int h ) { all += _deeds[h].level + 2u; } );
+            const uint32_t sum = all;
+            share( [&]( const int h ) { raise( h, static_cast<uint32_t>( static_cast<uint64_t>( worth[1 - o.won] ) * ( _deeds[h].level + 2u ) / sum ) ); } );
+        }
+        /* who is beaten */
+        for ( int k = 0; k < 2; ++k ) {
+            if ( o.won == k )
+                continue;
+            if ( who[k] < 0 )
+                std::fill( side[k], side[k] + STACKS, Stack{ NONE, 0 } );
+            else if ( o.fled != k || !flees( who[k], k ? refuge( _army[who[k]].owner ) : town ) )
+                vanish( who[k], o.won >= 0 && who[o.won] >= 0 ? who[o.won] : -1 );
+        }
+        if ( o.won >= 0 && who[o.won] >= 0 ) {
+            reshape( who[o.won] );
+            stand( who[o.won] );
+        }
+        _fog.begin();
+        watch();
+        ++changes;
+        ++owns;
+        /* what was guarded is the winner's */
+        if ( o.won == 0 && was != AN_ARMY ) {
+            if ( was == A_PLACE )
+                _map->place[_at].guarded = false;
+            visit();
+        }
+        _beaten[0] = 0;
+        return true;
+    }
+}

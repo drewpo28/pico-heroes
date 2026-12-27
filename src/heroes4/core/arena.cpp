@@ -1,0 +1,1527 @@
+/*
+ * pico-heroes - see arena.h: a battle as it is seen. Battle does what is asked at once and tells it as a list of Acts; here they are played
+ * one after another, and what has changed on the screen is drawn anew.
+ *
+ * How the game's files hold the figures and what stands in the field was learned from the reconstructed source of homm4-decomp; no code is
+ * taken from there.
+ * SPDX-License-Identifier: GPL-2.0-or-later
+ */
+#include "arena.h"
+#include "table.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <iterator>
+#include <new>
+#include <strings.h>
+
+namespace h4
+{
+    namespace
+    {
+        const char *const BAR = "layers.combat.0800", *const LABELS = "layers.icons.combat_labels", *const HEALTH = "layers.icons.combat_labels.health", *const TOLD = "layers.icons.combat_messages",
+                          *const FACES = "layers.icons.creatures.52", *const BUTTON = "layers.button.combat";
+        const char * const COLOUR[PLAYERS + 1] = { "red", "blue", "green", "orange", "purple", "teal", "gray" };
+        const char * const SCHOOL[TOWNS] = { "life", "order", "death", "chaos", "nature", "might" };
+        const char * const DOING[] = { "base_frame", "wait", "fidget", "prewalk", "walk", "postwalk", "melee", "ranged", "flinch", "die", "block" };
+        const char * const PLACE[] = { "cast_spell", "defend", "wait", "melee", "auto_attack", "combat_options", "retreat", "surrender" };
+        const char * const KIND_[] = { "cast_spell", "defend", "wait", "melee", "auto", "options", "retreat", "surrender" };
+        /* what flies from whom */
+        const struct
+        {
+            const char *who, *what;
+        } SHOTS[] = { { "ballista", "heavy_bolt" }, { "beholder", "beam" }, { "centaur", "spear" }, { "crossbowman", "arrow" }, { "elf", "arrow" }, { "cyclops", "boulder" }, { "gargantuan", "boulder" },
+                      { "venom spawn", "spittle" }, { "fire elemental", "fire_bolt" }, { "halfling", "pebble" }, { "monk", "magic" }, { "orc", "axe" }, { "titan", "lightning" }, { "waspwort", "thorn" },
+                      { "catapult", "fireball" }, { "medusa", "arrow" } };
+        /* the pointers: a hand, on foot and through the air by the turns it takes, a shot by what it is divided by, then the blows by where they go to */
+        const char * const POINTER[] = { "normal", "walk", "walk", "walk", "walk", "fly", "fly", "fly", "fly", "shoot", "shoot", "shoot", "shoot" };
+        const char * const POINTER_LAYER[] = { "Layer 1", "1", "2", "3", "4", "1", "2", "3", "4", "1", "2", "4", "8" };
+        const char * const WINDS[16] = { "north", "north_northeast", "northeast", "east_northeast", "east", "east_southeast", "southeast", "south_southeast",
+                                         "south", "south_southwest", "southwest", "west_southwest", "west", "west_northwest", "northwest", "north_northwest" };
+        enum { P_NORMAL, P_WALK, P_FLY = 5, P_SHOOT = 9, P_STRIKE = 13 };
+        constexpr int PANEL_X = 531; /* its edge lies over the field */
+        constexpr int LAND_W = Arena::LAND_WIDE, LAND_H = 480;
+        constexpr int LABEL_UP = 52, RISES_MS = 1100;
+
+        uint32_t hashed( const char * const s, const uint32_t from = 2166136261u )
+        {
+            return Store::hash( s, static_cast<uint32_t>( strlen( s ) ), from );
+        }
+        int fifths( const int v ) /* of 800 x 600 */
+        {
+            return v * 4 / 5;
+        }
+        bool in( const Box & b, const int x, const int y )
+        {
+            return x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1;
+        }
+        float depthOf( const float row, const float column, const int rows, const int columns )
+        {
+            return row + column + static_cast<float>( rows + columns ) * 0.5f;
+        }
+        /* words are the same but for the lines between them and the last s */
+        bool alike( const Word & a, const Word & b )
+        {
+            uint32_t n = a.n, m = b.n;
+            n -= n && a.s[n - 1] == 's';
+            m -= m && b.s[m - 1] == 's';
+            if ( n != m )
+                return false;
+            for ( uint32_t i = 0; i < n; ++i )
+                if ( a.s[i] != b.s[i] && !( ( a.s[i] == ' ' || a.s[i] == '_' ) && ( b.s[i] == ' ' || b.s[i] == '_' ) ) )
+                    return false;
+            return true;
+        }
+    }
+
+    /* ---- what is read ---- */
+    bool Arena::prepare( Pack & p )
+    {
+        bool ok = true;
+        char name[64];
+        const auto group = [&]( const char * const g ) {
+            Head * const h = p.group( g, 4, 5 );
+            ok = ok && h;
+            bigFree( h );
+            h3::alive();
+        };
+        for ( const char * const g : { BAR, HEALTH, TOLD, FACES, "layers.dialog.combat_results", "layers.icons.creatures.82", "layers.button.ok", "layers.icons.creature_rings" } )
+            group( g );
+        for ( const char * const c : COLOUR ) {
+            snprintf( name, sizeof name, "%s.%s", LABELS, c );
+            group( name );
+        }
+        for ( const char * const b : KIND_ ) {
+            snprintf( name, sizeof name, "%s.%s", BUTTON, b );
+            group( name );
+        }
+        snprintf( name, sizeof name, "%s.shoot", BUTTON );
+        group( name );
+        for ( const char * const s : SCHOOL )
+            for ( const int size : { 52, 82 } ) {
+                snprintf( name, sizeof name, "layers.icons.hero.%s.%d", s, size );
+                group( name );
+            }
+        return p.sync() && ok;
+    }
+
+    const Part * Arena::part( const char * const group, const uint32_t name )
+    {
+        const uint32_t id = hashed( group ) * 31 + name;
+        int i = 0;
+        while ( i < PARTS && _r->id[i] && _r->id[i] != id )
+            ++i;
+        if ( i == PARTS )
+            return nullptr;
+        Part & to = _r->part[i];
+        if ( _r->id[i] )
+            return &to;
+        Head * const h = _pack->group( group, 4, 5 );
+        if ( !h || !partRead( *_pack, to, h, name ) ) {
+            ++missing;
+            bigFree( to.data );
+            to = {};
+        }
+        bigFree( h );
+        _r->id[i] = id;
+        return &to;
+    }
+    const Part * Arena::part( const char * const group, const char * const name )
+    {
+        return part( group, hashed( name ) );
+    }
+
+    int Arena::model( const char * const name )
+    {
+        char file[80];
+        snprintf( file, sizeof file, "combat_actor.%s", name );
+        const uint32_t hash = hashed( file );
+        for ( int i = 0; i < _models; ++i )
+            if ( _r->model[i].name == hash )
+                return i;
+        if ( _models == MODELS + SHOT_KINDS )
+            return -1;
+        uint32_t size = 0;
+        uint8_t * const p = _own->store().load( file, size );
+        if ( !p )
+            return -1;
+        Model & m = _r->model[_models];
+        memset( static_cast<void *>( &m ), 0, sizeof m );
+        m.name = hash;
+        Bytes b( p, size );
+        const uint32_t version = b.u16();
+        m.foot = static_cast<uint8_t>( b.u8() );
+        m.high = static_cast<int16_t>( version >= 2 ? b.u8() : 80 );
+        for ( uint16_t & l : m.length )
+            l = static_cast<uint16_t>( version >= 3 ? b.u16() : 16 );
+        for ( auto & d : m.from )
+            for ( int16_t & v : d )
+                v = static_cast<int16_t>( version >= 6 ? b.i32() : 0 );
+        for ( uint32_t n = b.u16(); n-- && b.ok; ) {
+            const Word is = word( b );
+            const uint8_t fps = static_cast<uint8_t>( b.u8() ), key = static_cast<uint8_t>( version >= 5 ? b.u8() : 0 );
+            int k = 0;
+            while ( k < DOINGS && !is.is( DOING[k] ) )
+                ++k;
+            for ( int d = 0; d < DIRECTIONS; ++d ) {
+                const Word w = word( b );
+                if ( k < DOINGS && w.n )
+                    m.sequence[k][d] = Store::hash( ".h4d", 4, Store::hash( w.s, w.n, hashed( "actor_sequence." ) ) );
+            }
+            if ( k < DOINGS ) {
+                m.fps[k] = std::max<uint8_t>( fps, 1 );
+                m.key[k] = key;
+            }
+        }
+        if ( version >= 4 ) {
+            m.x = static_cast<int16_t>( b.i32() );
+            m.y = static_cast<int16_t>( b.i32() );
+        }
+        const bool ok = b.ok;
+        bigFree( p );
+        return ok ? _models++ : -1;
+    }
+
+    Head * Arena::head( Model & m, const int doing, const int facing )
+    {
+        Head *& h = m.head[doing][facing];
+        uint32_t & hash = m.sequence[doing][facing];
+        if ( !h && hash ) {
+            for ( int d = 0; d < DIRECTIONS; ++d ) /* two directions may have the same pictures */
+                if ( d != facing && m.head[doing][d] && m.sequence[doing][d] == hash )
+                    return m.head[doing][d];
+            if ( !( h = _own->sequence( hash, NUM, DEN ) ) ) {
+                ++missing;
+                hash = 0;
+            }
+        }
+        return h;
+    }
+    uint32_t Arena::lasts( Model & m, const int doing, const int facing )
+    {
+        const Head * const h = head( m, doing, facing );
+        return h ? std::max<uint32_t>( h->frames, 1 ) * 1000 / m.fps[doing] * 2 / 3 : 0;
+    }
+
+    /* the cell's upper corner on the screen */
+    void Arena::place( const float row, const float column, const float up, int & x, int & y ) const
+    {
+        x = static_cast<int>( floorf( ( ( column - row ) * 16 + 590 ) * NUM / DEN + 0.5f ) );
+        y = static_cast<int>( floorf( ( ( column + row ) * 8 - 304 - up ) * NUM / DEN + 0.5f ) );
+    }
+
+    /* a figure's pictures are drawn around the middle of its feet */
+    Arena::Seen Arena::seenAt( const Model & m, Head * const h, const float row, const float column, const float up, const int frame ) const
+    {
+        int x, y;
+        place( row, column, up - static_cast<float>( m.foot * 8 + m.y ), x, y );
+        return { h, static_cast<int16_t>( x + m.x * NUM / DEN ), static_cast<int16_t>( y ), static_cast<int16_t>( frame ) };
+    }
+
+    bool Arena::figures()
+    {
+        for ( int i = 0; i < _battle.fighters(); ++i ) {
+            const Fighter & f = _battle.fighter( i );
+            char name[64];
+            if ( f.hero() ) {
+                const Hero & h = _world->hero( f.what & ~HERO );
+                snprintf( name, sizeof name, "hero.%s_%s_%s", SCHOOL[f.alignment % TOWNS], _world->casts( f.what & ~HERO ) ? "mage" : "fighter", h.man ? "male" : "female" );
+            }
+            else
+                snprintf( name, sizeof name, "%s", _world->creature( f.what ).word );
+            const int is = model( name );
+            if ( is < 0 ) {
+                lastError = "a figure for the battle is missing";
+                return false;
+            }
+            _battle.feet( i, _r->model[is].foot );
+            Look & l = _r->look[i];
+            l.model = static_cast<int8_t>( is );
+            if ( !head( _r->model[is], IDLE, f.facing ) && !head( _r->model[is], STAND, f.facing ) )
+                return false;
+            h3::alive();
+        }
+        char name[64];
+        for ( int k = 0; k < 2; ++k ) {
+            snprintf( name, sizeof name, "%s.%s", LABELS, COLOUR[std::min<int>( _foe[k].player, NOBODY )] );
+            _r->label[k] = _pack->group( name, 4, 5 );
+            if ( !_r->label[k] )
+                return false;
+        }
+        return true;
+    }
+
+    /* What stands in the field: the game's table says how likely each kind is on a ground and beside the others */
+    bool Arena::scatter( const Map & map, const Spot & at )
+    {
+        constexpr int KINDS = 40, NEAR_ = 5;
+        struct Kind
+        {
+            Word word;
+            uint16_t first, n;
+        };
+        struct Model_
+        {
+            Word name;
+            uint8_t rows, columns, fps, kind;
+            bool lies, blocks, slows, hides;
+        };
+        struct Work
+        {
+            int8_t on[CAVE + 1][KINDS];
+            int16_t beside[KINDS][KINDS];
+            uint8_t taken[Battle::SIZE * Battle::SIZE]; /* 1: nothing may stand there; 2: something does */
+            Kind kind[KINDS];
+            Bush bush[Battle::BUSHES];
+            uint8_t is[Battle::BUSHES];
+        };
+        uint32_t size = 0;
+        uint8_t * const file = _own->store().load( "combat_header_table_cache.combat_header", size );
+        Work * const w = static_cast<Work *>( bigAlloc( sizeof( Work ) ) );
+        Bytes b( file, file ? size : 0 );
+        b.take( 20 );
+        const uint32_t models = file ? b.u32() : 0;
+        Model_ * const list = static_cast<Model_ *>( bigAlloc( ( models + 1 ) * sizeof( Model_ ) ) );
+        if ( !file || !w || !list ) {
+            for ( void * p : { static_cast<void *>( file ), static_cast<void *>( w ), static_cast<void *>( list ) } )
+                bigFree( p );
+            lastError = "no memory for what stands in the field";
+            return false;
+        }
+        memset( static_cast<void *>( w ), 0, sizeof *w );
+        Table t( _own->store(), "table.combat_obstacles" );
+        t.row();
+        int kinds = 0;
+        for ( uint32_t i = 2; i < t.cells() && kinds < KINDS; ++i )
+            if ( const Word c = t.cell( i ); c.n )
+                w->kind[kinds++].word = c;
+        const auto often = [&]( const Word & c ) { return c.is( "rare" ) ? 1 : c.is( "seldom" ) ? 2 : c.is( "common" ) ? 3 : c.is( "usually" ) ? 4 : 0; };
+        for ( int part = 0, row = 0; t.row() && part < 3; ++row ) {
+            if ( t.cell( 0 ).n && row ) {
+                ++part;
+                row = 0;
+            }
+            static const char * const GROUND_[CAVE + 1] = { "water", "grass", "rough", "swamp", "volcanic", "snow", "sand", "dirt", "subterranean" };
+            for ( int g = 0; g <= CAVE && part == 0; ++g )
+                if ( t.cell( 1 ).is( GROUND_[g] ) )
+                    for ( int k = 0; k < kinds; ++k )
+                        w->on[g][k] = static_cast<int8_t>( std::min( often( t.cell( k + 2 ) ) * 10 - ( often( t.cell( k + 2 ) ) == 1 ? 5 : often( t.cell( k + 2 ) ) == 4 ? 10 : often( t.cell( k + 2 ) ) == 3 ? 10 : 10 ), 30 ) );
+            static const int16_t BESIDE[5] = { -5000, 0, 10, 30, 100 };
+            if ( part == 1 && row < kinds )
+                for ( int k = 0; k < kinds; ++k )
+                    w->beside[row][k] = BESIDE[often( t.cell( k + 2 ) )];
+        }
+        uint32_t n = 0;
+        for ( uint32_t i = 0; i < models && b.ok; ++i ) {
+            Model_ & m = list[n];
+            m = {};
+            m.name = Word{ nullptr, b.u32() };
+            m.name.s = reinterpret_cast<const char *>( b.take( m.name.n ) );
+            b.u16();
+            m.rows = static_cast<uint8_t>( b.u8() );
+            m.columns = static_cast<uint8_t>( b.u8() );
+            b.u8();
+            m.fps = static_cast<uint8_t>( b.u8() );
+            m.lies = b.u8();
+            m.blocks = b.u8();
+            b.u8();
+            b.u8();
+            m.slows = b.u8();
+            m.hides = b.u8();
+            b.u16();
+            const Word kind = word( b );
+            int k = 0;
+            while ( k < kinds && !alike( kind, w->kind[k].word ) )
+                ++k;
+            if ( !b.ok || k == kinds )
+                continue;
+            m.kind = static_cast<uint8_t>( k );
+            ++w->kind[k].n;
+            ++n;
+        }
+        const auto chance = [this]( const int below ) {
+            _chance = _chance * 1103515245u + 12345u;
+            return static_cast<int>( ( _chance >> 16 & 32767 ) % static_cast<uint32_t>( std::max( below, 1 ) ) );
+        };
+        /* the armies have room, and there are ways from one to the other */
+        const auto clear = [&]( const float row, const float column, const float radius ) {
+            for ( int r = static_cast<int>( row - radius ); r <= static_cast<int>( row + radius ); ++r )
+                for ( int c = static_cast<int>( column - radius ); c <= static_cast<int>( column + radius ); ++c )
+                    if ( Battle::there( r, c ) )
+                        w->taken[r * Battle::SIZE + c] = 1;
+        };
+        int from[2][2] = { { 999, 999 }, { 999, 999 } }, to[2][2] = {};
+        for ( int i = 0; i < _battle.fighters(); ++i ) { /* before begin() these are the middles */
+            const Fighter & f = _battle.fighter( i );
+            clear( f.row, f.column, static_cast<float>( f.foot ) * 0.5f + 3 );
+            from[f.side][0] = std::min<int>( from[f.side][0], f.row );
+            from[f.side][1] = std::min<int>( from[f.side][1], f.column );
+            to[f.side][0] = std::max<int>( to[f.side][0], f.row );
+            to[f.side][1] = std::max<int>( to[f.side][1], f.column );
+        }
+        for ( int i = 0; i < 3; ++i ) {
+            const int r0 = from[0][0], r1 = to[1][0], c0 = from[0][1] + chance( to[0][1] - from[0][1] + 1 ), c1 = from[1][1] + chance( to[1][1] - from[1][1] + 1 );
+            for ( int k = 0; k <= 60; ++k )
+                clear( static_cast<float>( r0 ) + static_cast<float>( ( r1 - r0 ) * k ) / 60, static_cast<float>( c0 ) + static_cast<float>( ( c1 - c0 ) * k ) / 60, i ? 2.5f : 4.5f );
+        }
+        const auto groundAt = [&]( const int row, const int column ) {
+            const Cell * const c = map.cell( at.row + ( row - 51 + 200 ) / 2 - 100, at.column + ( column - 51 + 200 ) / 2 - 100, at.level );
+            return !c || c->over >> 2 & 3 ? static_cast<int>( _battle.ground() ) : c->over & 3 ? -1 : c->ground & 31;
+        };
+        bool ok = true;
+        int bushes = 0;
+        const int cells = Battle::SIZE * Battle::SIZE, start = chance( cells );
+        for ( int i = 0; i < cells && bushes < Battle::BUSHES * 2 / 3; ++i ) {
+            const int is = static_cast<int>( ( start + static_cast<int64_t>( i ) * 4801 ) % cells ), row = is / Battle::SIZE, column = is % Battle::SIZE;
+            if ( !Battle::there( row, column ) || w->taken[is] )
+                continue;
+            const int g = groundAt( row, column );
+            if ( g < 0 || g > CAVE )
+                continue;
+            int weight[KINDS], all = 0;
+            bool beside = false;
+            for ( int k = 0; k < kinds; ++k )
+                weight[k] = w->on[g][k];
+            for ( int j = 0; j < bushes; ++j )
+                if ( abs( w->bush[j].row - row ) <= NEAR_ && abs( w->bush[j].column - column ) <= NEAR_ ) {
+                    beside = true;
+                    for ( int k = 0; k < kinds; ++k )
+                        weight[k] += w->beside[w->is[j]][k];
+                }
+            if ( chance( 1000 ) >= ( beside ? 60 : 20 ) )
+                continue;
+            for ( int k = 0; k < kinds; ++k ) {
+                weight[k] = !w->on[g][k] || !w->kind[k].n ? 0 : std::max( weight[k], 0 );
+                all += weight[k];
+            }
+            if ( !all )
+                continue;
+            int kind = 0;
+            for ( int k = chance( all ); k >= weight[kind]; ++kind )
+                k -= weight[kind];
+            int number = chance( w->kind[kind].n );
+            const Model_ * m = list;
+            while ( m->kind != kind || number-- )
+                ++m;
+            Bush bush{ static_cast<uint16_t>( m - list ), static_cast<int16_t>( row ), static_cast<int16_t>( column ), m->rows, m->columns, m->blocks, m->slows, m->hides };
+            bool free = true;
+            for ( int r = 0; r < m->rows && free; ++r )
+                for ( int c = 0; c < m->columns && free; ++c )
+                    free = Battle::there( row + r, column + c ) && !w->taken[( row + r ) * Battle::SIZE + column + c];
+            if ( !free || !_battle.put( bush ) )
+                continue;
+            for ( int r = 0; r < m->rows; ++r )
+                for ( int c = 0; c < m->columns; ++c )
+                    w->taken[( row + r ) * Battle::SIZE + column + c] = 2;
+            w->is[bushes] = static_cast<uint8_t>( kind );
+            w->bush[bushes++] = bush;
+            Head * const h = _own->sequence( Store::hash( ".h4d", 4, Store::hash( m->name.s, m->name.n, hashed( "combat_object." ) ) ), NUM, DEN, 14 );
+            if ( !h ) {
+                ++missing;
+                continue;
+            }
+            int x, y;
+            place( static_cast<float>( row ), static_cast<float>( column ), 0, x, y );
+            const Seen seen{ h, static_cast<int16_t>( x ), static_cast<int16_t>( y ), 0 };
+            const Canvas land_{ _land, 0, 0, LAND_W, LAND_H };
+            show( land_, land_.box(), seen, SHADOW );
+            if ( m->lies ) {
+                show( land_, land_.box(), seen, PICTURE );
+                _ring.close(); /* it knows of this head */
+                bigFree( h );
+                ok = ok && _ring.open( RING_ );
+            }
+            else
+                _r->thing[_things++] = { h, seen.x, seen.y, static_cast<int16_t>( depthOf( static_cast<float>( row ), static_cast<float>( column ), m->rows, m->columns ) * 4 ) };
+            h3::alive();
+        }
+        bigFree( list );
+        bigFree( w );
+        bigFree( file );
+        return ok;
+    }
+
+    /* The ground of the map around the place, as far as it is seen: pieces of 160 x 64 become 75 x 30 */
+    bool Arena::land( View & view, const Spot & at )
+    {
+        _land = static_cast<uint16_t *>( bigAlloc( LAND_W * LAND_H * sizeof( uint16_t ) ) );
+        if ( !_land ) {
+            lastError = "no memory for a battlefield";
+            return false;
+        }
+        constexpr int W = 160, H = 64, TO_W = W * NUM / DEN, TO_H = H * NUM / DEN;
+        /* which pixels, and how much of them by fifteenths, make one */
+        struct Mean
+        {
+            uint8_t from, n, part[4];
+        } mean[TO_W];
+        for ( int i = 0; i < TO_W; ++i ) {
+            const int a = i * DEN, e = a + DEN;
+            mean[i] = { static_cast<uint8_t>( a / NUM ), 0, {} };
+            for ( int k = a / NUM; k * NUM < e; ++k )
+                mean[i].part[mean[i].n++] = static_cast<uint8_t>( std::min( e, ( k + 1 ) * NUM ) - std::max( a, k * NUM ) );
+        }
+        /* 0, 0 of land() is a cell of the map; the battle's middle cell is there */
+        for ( int j = 0; j < LAND_H / TO_H; ++j )
+            for ( int i = 0; i < LAND_W / TO_W; ++i ) {
+                const Canvas c{ _canvas, i * W - 590, j * H + 304 - 816, W, H };
+                view.land( c, at );
+                for ( int y = 0; y < TO_H; ++y )
+                    for ( int x = 0; x < TO_W; ++x ) {
+                        const Mean &v = mean[y], &h = mean[x];
+                        uint32_t r = 0, g = 0, b = 0;
+                        for ( int k = 0; k < v.n; ++k )
+                            for ( int l = 0; l < h.n; ++l ) {
+                                const uint32_t p = _canvas[( v.from + k ) * W + h.from + l], m = static_cast<uint32_t>( v.part[k] * h.part[l] );
+                                r += ( p >> 11 ) * m;
+                                g += ( p >> 5 & 63 ) * m;
+                                b += ( p & 31 ) * m;
+                            }
+                        constexpr uint32_t ALL = DEN * DEN, HALF = ALL / 2;
+                        _land[( j * TO_H + y ) * LAND_W + i * TO_W + x] = static_cast<uint16_t>( ( r + HALF ) / ALL << 11 | ( g + HALF ) / ALL << 5 | ( b + HALF ) / ALL );
+                    }
+                h3::alive();
+            }
+        return true;
+    }
+
+    bool Arena::open( Pack & own, Pack & p, View & view, const Map & map, World & world, const Foe & first, const Foe & second, const Spot & place_, const bool sea, const uint32_t seed, uint8_t * const screen, uint16_t * const canvas )
+    {
+        close();
+        _own = &own;
+        _pack = &p;
+        _world = &world;
+        _screen = screen;
+        _canvas = canvas;
+        _foe[0] = first;
+        _foe[1] = second;
+        _chance = seed;
+        view.calm();
+        void * const room = bigAlloc( sizeof( Room ) );
+        if ( !room )
+            lastError = "no memory for a battle";
+        else {
+            memset( room, 0, sizeof( Room ) );
+            _r = new ( room ) Room;
+        }
+        const Cell * const c = map.cell( place_.row, place_.column, place_.level );
+        const int ground = c ? c->ground & 31 : GRASS;
+        /* beside the map's edge the field is moved into the map */
+        const auto within = []( const int v, const int from, const int to ) { return from > to ? ( from + to ) / 2 : std::clamp( v, from, to ); };
+        const int x = within( place_.column - place_.row, 21 - map.size / 2, map.size - map.size / 2 - 21 ), y = within( place_.column + place_.row - map.size, 35 - map.size / 2, map.size - map.size / 2 - 36 ) + map.size;
+        const Spot at{ static_cast<int16_t>( ( y - x ) / 2 ), static_cast<int16_t>( ( y - x ) / 2 + x ), place_.level, false };
+        bool ok = room && land( view, at );
+        view.rest();
+        ok = ok && _battle.open( world, first.army, second.army, static_cast<Ground>( sea ? WATER : ground <= CAVE ? ground : GRASS ), sea, seed );
+        ok = ok && _ring.open( RING_ ) && _font.open( p.store(), "font.prose_antique.14" ) && _small.open( p.store(), "font.prose_antique.10" ) && _large.open( p.store(), "font.prose_antique.18" );
+        ok = ok && figures() && scatter( map, at );
+        char name[60];
+        for ( int foot = 2; foot < 8 && ok; ++foot )
+            for ( int k = 0; k < 2; ++k ) {
+                bool used = false;
+                for ( int i = 0; i < _battle.fighters(); ++i )
+                    used = used || _battle.fighter( i ).foot == foot;
+                snprintf( name, sizeof name, "combat_object.%s_shadow.%d.h4d", k ? "target" : "active", foot );
+                if ( used && !( _r->mark[k][foot] = own.sequence( hashed( name ), NUM, DEN, 14 ) ) )
+                    ++missing;
+            }
+        if ( ok ) {
+            _battle.begin();
+            for ( int i = 0; i < _battle.fighters(); ++i ) {
+                const Fighter & f = _battle.fighter( i );
+                Look & l = _r->look[i];
+                l.row = f.row;
+                l.column = f.column;
+                l.facing = f.facing;
+                l.many = f.many;
+                l.hits = f.hits();
+                start( i, IDLE, static_cast<uint32_t>( i * 377 ), false );
+                move( l, 0 );
+            }
+            ok = own.sync() && p.sync();
+        }
+        if ( !ok ) {
+            const char * const why = lastError;
+            close();
+            lastError = why;
+        }
+        return ok;
+    }
+
+    void Arena::close()
+    {
+        _ring.close(); /* before the heads, for it knows of them */
+        if ( _r ) {
+            for ( Model & m : _r->model )
+                for ( auto & d : m.head )
+                    for ( Head * h : d )
+                        bigFree( h );
+            for ( Thing_ & t : _r->thing )
+                bigFree( t.head );
+            for ( auto & k : _r->mark )
+                for ( Head * h : k )
+                    bigFree( h );
+            for ( Head * h : _r->label )
+                bigFree( h );
+            for ( Part & p : _r->part )
+                bigFree( p.data );
+            _r->notice.close();
+            _r->~Room();
+            bigFree( _r );
+        }
+        bigFree( _land );
+        _battle.close();
+        _font.close();
+        _small.close();
+        _large.close();
+        *this = {};
+    }
+
+    /* ---- how it is drawn ---- */
+    void Arena::show( const Canvas & c, const Box & clip, const Seen & s, const What what )
+    {
+        if ( !s.head || Box{ s.head->x0, s.head->y0, s.head->x1, s.head->y1 }.moved( s.x, s.y ).cut( clip ).empty() )
+            return;
+        Ref * const ref = s.head->ref();
+        for ( int i = 0; i < s.head->refs; ++i ) {
+            Ref & r = ref[i];
+            if ( r.what != what || ( r.frame && r.frame != s.frame + 1 ) || r.box().moved( s.x, s.y ).cut( clip ).empty() )
+                continue;
+            if ( const uint8_t * const data = _ring.get( *_own, r ) )
+                skinDraw( c, clip, r, data, true, s.x, s.y );
+            else
+                ++missing;
+        }
+    }
+    void Arena::put( const Canvas & c, const Part * const p, const int x, const int y, const Box * const clip ) const
+    {
+        if ( p && p->data )
+            skinDraw( c, clip ? *clip : c.box(), p->ref, p->data, true, x, y );
+    }
+    void Arena::middle( const Canvas & c, const Font & f, const Box & in, const char * const s, const uint16_t colour ) const
+    {
+        f.draw( c, ( in.x0 + in.x1 - f.width( s ) ) / 2, ( in.y0 + in.y1 - f.height() ) / 2, s, colour, colour == 0xFFFF ? 0 : 0xCE59 );
+    }
+
+    /* the land, and in blue where the acting one can go */
+    void H3_FAST( Arena::ground )( const Canvas & c ) const
+    {
+        const int w = std::min( c.w, FIELD_W - c.x );
+        const uint8_t * const reach_ = _r->reach;
+        for ( int j = 0; j < c.h; ++j ) {
+            uint16_t * out = c.px + j * c.w;
+            const uint16_t * from = _land + ( c.y + j ) * LAND_W + c.x;
+            if ( w > 0 )
+                memcpy( out, from, w * sizeof *out );
+            if ( w < c.w )
+                memset( out + std::max( w, 0 ), 0, ( c.w - std::max( w, 0 ) ) * sizeof *out );
+            if ( !_shade )
+                continue;
+            /* a pixel is 32/15 of the game's, a cell 32 and 16 of those; the middle of the pixel */
+const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 * 30 / 32, 304 * 30 / 16 */
+            int column = y + x, row = y - x; /* by 30ths */
+            for ( int i = 0; i < w; ++i, ++out, column += 2, row -= 2 ) {
+                const int at = row / 30 * Battle::SIZE + column / 30;
+                if ( reach_[at >> 3] >> ( at & 7 ) & 1 )
+                    *out = mix( *out, 0x3199, 5 );
+            }
+        }
+    }
+
+    Box Arena::floatAt( const Float & f ) const
+    {
+        const int w = ( f.icon ? f.icon->ref.x1 + 2 : 0 ) + _font.width( f.s ) + 2, x = std::clamp( f.x - w / 2, 0, std::max( 0, PANEL_X - w ) ), y = f.y - f.up;
+        return { x, y - 20, x + w, y + 20 };
+    }
+    Box Arena::labelAt( const Look & l ) const
+    {
+        return { l.labelX - 18, l.labelY - 23, l.labelX + 18, l.labelY + 24 };
+    }
+    Box Arena::buttonAt( const int i ) const
+    {
+        const int x = fifths( 708 ), y = fifths( 21 + 51 * i );
+        return { x, y, x + 57, y + 38 };
+    }
+    bool Arena::dead( const int button ) const
+    {
+        const int who = _battle.acting();
+        const bool mine = ours() && !plays();
+        switch ( button ) {
+        case DEFEND:
+            return !mine;
+        case WAIT:
+            return !mine || _battle.fighter( who ).waits;
+        case HAND:
+            return !mine || !_battle.fighter( who ).is( SHOOTS );
+        case AUTO:
+            return _battle.over() != Battle::GOES_ON;
+        case RETREAT:
+            return !mine;
+        default: /* there is no magic yet, and nobody to surrender to */
+            return true;
+        }
+    }
+
+    void Arena::panel( const Canvas & c )
+    {
+        for ( const char * const s : { "Background", "Border" } )
+            put( c, part( BAR, s ), 0, 0 );
+        char group[64];
+        for ( int i = 0; i < BUTTONS; ++i ) {
+            const Box b = buttonAt( i );
+            if ( Box{ b.x0 - 4, b.y0 - 4, b.x1 + 10, b.y1 + 10 }.cut( c.box() ).empty() )
+                continue;
+            const char * name = KIND_[i];
+            if ( i == HAND && ours() && _battle.canShoot( _battle.acting() ) && !_hand )
+                name = "shoot";
+            snprintf( group, sizeof group, "%s.%s", BUTTON, name );
+            put( c, part( group, dead( i ) ? "Disabled" : i == AUTO && _auto ? "Pressed" : i == _button ? "Highlighted" : "Released" ), b.x0, b.y0 );
+        }
+        const int who = _battle.acting();
+        if ( who < 0 || c.y + c.h <= fifths( 430 ) )
+            return;
+        const Fighter & f = _battle.fighter( who );
+        const int x = fifths( 706 ), y = fifths( 442 );
+        if ( f.hero() ) {
+            snprintf( group, sizeof group, "layers.icons.hero.%s.52", SCHOOL[f.alignment % TOWNS] );
+            put( c, part( group, _world->hero( f.what & ~HERO ).face ), x + 5, y );
+        }
+        else
+            put( c, part( FACES, _world->creature( f.what ).word ), x + 5, y );
+        put( c, part( BAR, "Ring_Released" ), 0, 0 );
+        put( c, part( BAR, "Health_Icon" ), 0, 0 );
+        char s[24];
+        snprintf( s, sizeof s, "%ld", static_cast<long>( f.health - f.hurt ) );
+        middle( c, _font, { fifths( 744 ), fifths( 531 ), fifths( 782 ), fifths( 564 ) }, s );
+    }
+
+    void Arena::draw( const Canvas & c )
+    {
+        const Box all = c.box();
+        if ( _ends )
+            return window( c );
+        ground( c );
+        const Box field = all.cut( { 0, 0, FIELD_W, SHOW_H } );
+        if ( !field.empty() ) {
+            const auto under_ = [&]( const int who, const int k ) {
+                const Look & l = _r->look[who];
+                int x, y;
+                place( l.row, l.column, 0, x, y );
+                const Seen s{ _r->mark[k][_battle.fighter( who ).foot & 7], static_cast<int16_t>( x ), static_cast<int16_t>( y ), 0 };
+                show( c, field, s, SHADOW );
+                show( c, field, s, PICTURE );
+            };
+            if ( _battle.acting() >= 0 && !plays() )
+                under_( _battle.acting(), 0 );
+            if ( _target >= 0 && !plays() )
+                under_( _target, 1 );
+            const int n = _battle.fighters();
+            for ( int i = 0; i < n; ++i )
+                show( c, field, _r->look[i].seen, SHADOW );
+            for ( int i = 0; i < n; ++i ) /* who fell lies below the others */
+                if ( _r->look[i].dead )
+                    show( c, field, _r->look[i].seen, PICTURE );
+            for ( int i = 0; i < n + _things; ++i ) {
+                const int is = _order[i];
+                if ( is >= n )
+                    show( c, field, { _r->thing[is - n].head, _r->thing[is - n].x, _r->thing[is - n].y, 0 }, PICTURE );
+                else if ( !_r->look[is].dead )
+                    show( c, field, _r->look[is].seen, PICTURE );
+            }
+            for ( const Missile & m : _r->missile )
+                if ( m.on )
+                    show( c, field, m.seen, PICTURE );
+            for ( int i = 0; i < n + _things; ++i ) {
+                const int is = _order[i];
+                if ( is >= n || _r->look[is].dead )
+                    continue;
+                const Look & l = _r->look[is];
+                const Box b = labelAt( l );
+                if ( b.cut( field ).empty() )
+                    continue;
+                char name[24], group[64];
+                const int side = _battle.commander( is );
+                snprintf( name, sizeof name, l.lit ? "selected_%d" : "frame_1", l.lit );
+                snprintf( group, sizeof group, "%s.%s", LABELS, COLOUR[std::min<int>( _foe[side].player, NOBODY )] );
+                put( c, part( group, name ), b.x0, b.y0, &field );
+                if ( _battle.fighter( is ).hero() ) { /* it has a bar instead of the number */
+                    const int most = _battle.fighter( is ).health, x = b.x0 + fifths( 3 ), y = b.y0 + fifths( 15 );
+                    put( c, part( HEALTH, "background" ), x, y, &field );
+                    const Box part_ = Box{ x, y, x + 2 + 22 * std::clamp<int32_t>( l.hits, 0, most ) / std::max( most, 1 ), y + 20 }.cut( field );
+                    put( c, part( HEALTH, "health_bar" ), x, y, &part_ );
+                }
+                else {
+                    snprintf( name, sizeof name, l.many > 9999 ? "%ldk" : "%ld", static_cast<long>( l.many > 9999 ? l.many / 1000 : l.many ) );
+                    middle( c, _font, { b.x0 + fifths( 2 ), b.y0 + fifths( 11 ), b.x0 + fifths( 36 ), b.y0 + fifths( 32 ) }, name );
+                }
+            }
+            for ( const Float & f : _r->rise )
+                if ( f.on ) {
+                    const int x = floatAt( f ).x0, y = f.y - f.up;
+                    put( c, f.icon, x, y - ( f.icon ? ( f.icon->ref.y1 + f.icon->ref.y0 ) / 2 : 0 ), &field );
+                    _font.draw( c, x + ( f.icon ? f.icon->ref.x1 + 2 : 0 ), y - _font.height() / 2, f.s, 0xFFFF );
+                }
+        }
+        if ( c.x + c.w > PANEL_X )
+            panel( c );
+        _r->notice.draw( c );
+    }
+
+    void Arena::paint( Box b )
+    {
+        b = b.cut( { 0, 0, SHOW_W, SHOW_H } );
+        constexpr int WIDE = 160, HIGH = CANVAS / WIDE;
+        for ( int y = b.y0; y < b.y1; y += HIGH )
+            for ( int x = b.x0; x < b.x1; x += WIDE ) {
+                const Canvas c{ _canvas, x, y, std::min( WIDE, b.x1 - x ), std::min( HIGH, b.y1 - y ) };
+                draw( c );
+                if ( h3::paletteCounting() )
+                    for ( int i = 0; i < c.w * c.h; ++i )
+                        h3::paletteCount( ( c.px[i] >> 11 ) << 3, ( c.px[i] >> 5 & 63 ) << 2, ( c.px[i] & 31 ) << 3, 1 );
+                else
+                    toPalette( c, _screen + y * SHOW_W + x, SHOW_W );
+                h3::alive();
+            }
+    }
+    void Arena::mark( const Box & b )
+    {
+        const Box in_ = b.cut( { 0, 0, SHOW_W, SHOW_H } );
+        if ( in_.empty() )
+            return;
+        const auto area = []( const Box & k ) { return ( k.x1 - k.x0 ) * ( k.y1 - k.y0 ); };
+        for ( int i = 0; i < _marks; ++i ) /* together when that is no more to draw */
+            if ( const Box both = _mark[i].with( in_ ); area( both ) <= ( area( _mark[i] ) + area( in_ ) ) * 5 / 4 ) {
+                _mark[i] = both;
+                return;
+            }
+        if ( _marks < MARKS )
+            _mark[_marks++] = in_;
+        else
+            _mark[MARKS - 1] = _mark[MARKS - 1].with( in_ );
+    }
+    void Arena::count() const
+    {
+        const auto tint = []( const Tint & t, const uint32_t times ) {
+            for ( int i = 0; i < 16; ++i )
+                if ( t.weight[i] )
+                    h3::paletteCount( ( t.colour[i] >> 11 ) << 3, ( t.colour[i] >> 5 & 63 ) << 2, ( t.colour[i] & 31 ) << 3, t.weight[i] * times );
+        };
+        for ( int i = 0; i < _battle.fighters(); ++i )
+            for ( const auto & d : _r->model[_r->look[i].model].head )
+                for ( const Head * const h : d )
+                    if ( h )
+                        tint( h->tint, 6 );
+        Notice::count( *_pack, _canvas );
+    }
+    void Arena::all()
+    {
+        _marks = 0;
+        paint( { 0, 0, SHOW_W, SHOW_H } );
+    }
+
+    /* ---- what moves ---- */
+    void Arena::start( const int who, const Doing d, const uint32_t ms, const bool once )
+    {
+        Look & l = _r->look[who];
+        l.doing = d;
+        l.since = ms;
+        l.till = once ? ms + lasts( _r->model[l.model], d, l.facing ) : 0;
+    }
+    bool Arena::busy( const int who ) const
+    {
+        const Look & l = _r->look[who];
+        return !l.dead && l.till && l.doing != FIDGET;
+    }
+
+    /* where it is now, and what of it is seen */
+    void Arena::move( Look & l, const uint32_t ms )
+    {
+        Model & m = _r->model[l.model];
+        const int who = static_cast<int>( &l - _r->look );
+        int doing = l.doing, frame = -1;
+        if ( doing == WALKS ) {
+            uint32_t at = ms - l.since;
+            int k = 0;
+            float way = 0;
+            while ( k < 2 && at >= l.time[k] ) {
+                at -= l.time[k];
+                way += l.part[k++];
+            }
+            way += l.part[k] * static_cast<float>( std::min<uint32_t>( at, l.time[k] ) ) / static_cast<float>( std::max<uint32_t>( l.time[k], 1 ) );
+            doing = SETS_OFF + k;
+            int i = l.from;
+            float step = 0;
+            for ( ; i + 1 < l.from + l.steps; ++i ) {
+                const Battle::Cell2 &a = _battle.step( i ), &b = _battle.step( i + 1 );
+                step = a.row != b.row && a.column != b.column ? 22.6f : 16;
+                if ( way < step || i + 2 == l.from + l.steps )
+                    break;
+                way -= step;
+            }
+            const Battle::Cell2 &a = _battle.step( i ), &b = _battle.step( std::min( i + 1, l.from + l.steps - 1 ) );
+            const float part_ = step > 0 ? std::min( way / step, 1.0f ) : 1;
+            l.row = static_cast<float>( a.row ) + static_cast<float>( b.row - a.row ) * part_;
+            l.column = static_cast<float>( a.column ) + static_cast<float>( b.column - a.column ) * part_;
+            for ( int d = 0; d < DIRECTIONS; ++d )
+                if ( ROW_BY[d] == b.row - a.row && COLUMN_BY[d] == b.column - a.column )
+                    l.facing = static_cast<uint8_t>( d );
+            if ( !head( m, doing, l.facing ) )
+                doing = head( m, WALKS, l.facing ) ? WALKS : IDLE;
+            if ( const Head * const h = head( m, doing, l.facing ) )
+                frame = static_cast<int>( at * m.fps[doing] * 3 / 2000 ) % std::max<int>( h->frames, 1 );
+        }
+        Head * h = head( m, doing, l.facing );
+        if ( !h && doing == IDLE )
+            h = head( m, doing = STAND, l.facing );
+        if ( !h ) /* it has no such pictures */
+            h = head( m, doing = head( m, IDLE, l.facing ) ? IDLE : STAND, l.facing );
+        if ( h && frame < 0 ) {
+            const uint32_t at = ms - l.since, frames = std::max<uint32_t>( h->frames, 1 );
+            frame = static_cast<int>( l.till ? std::min( at * m.fps[doing] * 3 / 2000, frames - 1 ) : _battle.fighter( who ).ill[FROZEN] ? 0 : at * m.fps[doing] / 1000 % frames );
+        }
+        if ( l.dead && h )
+            frame = std::max<int>( h->frames, 1 ) - 1;
+        const Seen now = seenAt( m, h, l.row, l.column, 0, frame );
+        if ( !( now == l.seen ) ) {
+            /* only what the two frames cover */
+            const auto part_ = [&]( const Seen & s ) {
+                Box b = {};
+                for ( int i = 0; s.head && i < s.head->refs; ++i )
+                    if ( const Ref & r = s.head->ref()[i]; !r.frame || r.frame == s.frame + 1 )
+                        b = b.with( r.box() );
+                return b.empty() ? boxOf( s ) : b.moved( s.x, s.y );
+            };
+            mark( part_( l.seen ) );
+            l.seen = now;
+            mark( part_( l.seen ) );
+        }
+        const int foot = _battle.fighter( who ).foot;
+        const float half = static_cast<float>( foot ) * 0.5f;
+        int x, y;
+        place( l.row + half, l.column + half, static_cast<float>( m.high + LABEL_UP ), x, y );
+        y = std::max( y, 23 );
+        const uint8_t lit = !l.dead && who == _battle.acting() && !plays() ? static_cast<uint8_t>( 1 + ms / 110 % 8 ) : 0;
+        if ( x != l.labelX || y != l.labelY || lit != l.lit ) {
+            mark( labelAt( l ) );
+            l.labelX = static_cast<int16_t>( x );
+            l.labelY = static_cast<int16_t>( y );
+            l.lit = lit;
+            mark( labelAt( l ) );
+        }
+    }
+
+    void Arena::rise( const int who, const char * const icon, const char * const s, const uint32_t ms )
+    {
+        Float * f = _r->rise;
+        for ( Float & k : _r->rise )
+            if ( !k.on ) {
+                f = &k;
+                break;
+            }
+        const Look & l = _r->look[who];
+        const float half = static_cast<float>( _battle.fighter( who ).foot ) * 0.5f;
+        int x, y;
+        place( l.row + half, l.column + half, static_cast<float>( _r->model[l.model].high ), x, y );
+        int n = 0; /* those that rise there already */
+        for ( const Float & k : _r->rise )
+            n += k.on && &k != f && abs( k.x - x ) < 40 && abs( k.y - k.up - y ) < 20;
+        *f = {};
+        f->since = ms;
+        f->x = static_cast<int16_t>( x );
+        f->y = static_cast<int16_t>( std::max( y - n * 16, 44 ) );
+        f->icon = icon ? part( TOLD, icon ) : nullptr;
+        f->on = true;
+        snprintf( f->s, sizeof f->s, "%s", s );
+    }
+    void Arena::tells( const int who, const char * const key, const uint32_t ms )
+    {
+        char name[48], s[40];
+        snprintf( name, sizeof name, "combat_action.%s", key );
+        if ( !_world->phrase( name, s, sizeof s ) ) {
+            snprintf( name, sizeof name, "%s.spells", key ); /* the harm that a spell does */
+            if ( !_world->phrase( name, s, sizeof s ) ) {
+                snprintf( s, sizeof s, "%s", key );
+                for ( char & c : s )
+                    c = c == '_' ? ' ' : c;
+                s[0] = static_cast<char>( s[0] - ( s[0] >= 'a' && s[0] <= 'z' ? 32 : 0 ) );
+            }
+        }
+        rise( who, nullptr, s, ms );
+    }
+
+    void Arena::launch( const Act & a, const uint32_t from )
+    {
+        const Fighter & f = _battle.fighter( a.who );
+        Look & l = _r->look[a.who];
+        const Model & m = _r->model[l.model];
+        const char * what = "arrow";
+        if ( !f.hero() )
+            for ( const auto & s : SHOTS )
+                if ( !strcasecmp( s.who, _world->creature( f.what ).word ) )
+                    what = s.what;
+        char name[40];
+        snprintf( name, sizeof name, "missile.%s", what );
+        const int is = model( name );
+        const int16_t * const o = m.from[a.facing & 7];
+        Missile * to = _r->missile;
+        for ( Missile & k : _r->missile )
+            if ( !k.on ) {
+                to = &k;
+                break;
+            }
+        *to = {};
+        to->on = is >= 0;
+        to->model = static_cast<int8_t>( is );
+        to->facing = a.facing;
+        to->arcs = f.is( AREA ) || f.is( GREAT_AREA );
+        to->from[0] = l.row + static_cast<float>( o[0] ) / 16;
+        to->from[1] = l.column + static_cast<float>( o[1] ) / 16;
+        to->from[2] = o[2];
+        to->to[0] = static_cast<float>( a.row );
+        to->to[1] = static_cast<float>( a.column );
+        to->to[2] = a.whom < _battle.fighters() ? static_cast<float>( _r->model[_r->look[a.whom].model].high ) * 0.5f : 0;
+        const float r = to->to[0] - to->from[0], c = to->to[1] - to->from[1];
+        to->since = from;
+        to->till = from + static_cast<uint32_t>( sqrtf( r * r + c * c ) * ( to->arcs ? 18 : 11 ) ) + 40;
+        _hold = std::max( _hold, to->till );
+    }
+
+    void Arena::begin( const Act & a, const uint32_t ms )
+    {
+        Look & l = _r->look[a.who];
+        Model & m = _r->model[l.model];
+        char s[24];
+        _hold = std::max( _hold, ms );
+        switch ( a.kind ) {
+        case Act::WALK: {
+            l.from = a.from;
+            l.steps = a.steps;
+            if ( a.steps < 2 || _battle.fighter( a.who ).is( JUMPS ) ) {
+                l.row = a.row;
+                l.column = a.column;
+                l.facing = a.facing;
+                break;
+            }
+            l.length = 0;
+            for ( int i = a.from; i + 1 < a.from + a.steps; ++i )
+                l.length += _battle.step( i ).row != _battle.step( i + 1 ).row && _battle.step( i ).column != _battle.step( i + 1 ).column ? 22.6f : 16;
+            /* the setting off and the stopping, and as many rounds of steps as fit between them */
+            for ( int d = 0; d < DIRECTIONS; ++d )
+                if ( ROW_BY[d] == _battle.step( a.from + 1 ).row - _battle.step( a.from ).row && COLUMN_BY[d] == _battle.step( a.from + 1 ).column - _battle.step( a.from ).column )
+                    l.facing = static_cast<uint8_t>( d );
+            uint32_t time[3];
+            for ( int k = 0; k < 3; ++k )
+                time[k] = lasts( m, SETS_OFF + k, l.facing );
+            const float ends = static_cast<float>( ( time[0] ? m.length[0] : 0 ) + ( time[2] ? m.length[2] : 0 ) ), round = static_cast<float>( std::max<int>( m.length[1], 16 ) );
+            int rounds = time[1] ? static_cast<int>( ( l.length - ends ) / round + 0.5f ) : 0;
+            if ( rounds < 1 && ( l.length > ends * 2 || ends <= 0 ) )
+                rounds = 1;
+            rounds = std::max( rounds, 0 );
+            const float all_ = std::max( ends + static_cast<float>( rounds ) * round, 1.0f ), by = l.length / all_;
+            l.part[0] = time[0] ? static_cast<float>( m.length[0] ) * by : 0;
+            l.part[1] = static_cast<float>( rounds ) * round * by;
+            l.part[2] = time[2] ? static_cast<float>( m.length[2] ) * by : 0;
+            l.time[0] = static_cast<uint16_t>( time[0] );
+            l.time[1] = static_cast<uint16_t>( std::min<uint32_t>( rounds * ( time[1] ? time[1] : 600 ), 20000 ) );
+            l.time[2] = static_cast<uint16_t>( time[2] );
+            l.doing = WALKS;
+            l.since = ms;
+            l.till = ms + l.time[0] + l.time[1] + l.time[2];
+            break;
+        }
+        case Act::STRIKE:
+        case Act::ANSWER:
+            l.facing = a.facing;
+            start( a.who, MELEE, ms, true );
+            _hold = std::max( _hold, ms + m.key[MELEE] * 2000u / ( std::max<uint32_t>( m.fps[MELEE], 1 ) * 3 ) );
+            if ( a.kind == Act::ANSWER )
+                tells( a.who, "melee_retaliation", ms );
+            break;
+        case Act::SHOT:
+            l.facing = a.facing;
+            start( a.who, RANGED, ms, true );
+            launch( a, ms + m.key[RANGED] * 2000u / ( std::max<uint32_t>( m.fps[RANGED], 1 ) * 3 ) );
+            break;
+        case Act::HURT:
+            if ( !busy( a.who ) && a.left > 0 )
+                start( a.who, FLINCH, ms, true );
+            snprintf( s, sizeof s, "%ld", static_cast<long>( a.n ) );
+            rise( a.who, "damage", s, ms );
+            if ( a.dead > 0 && !_battle.fighter( a.who ).hero() ) {
+                snprintf( s, sizeof s, "%ld", static_cast<long>( a.dead ) );
+                rise( a.who, "Death", s, ms );
+            }
+            if ( a.word )
+                tells( a.whom < _battle.fighters() ? a.whom : a.who, a.word, ms );
+            l.many = a.left;
+            l.hits = std::max<int32_t>( 0, l.hits - a.n );
+            mark( labelAt( l ) );
+            _hold = std::max( _hold, ms + 200 );
+            break;
+        case Act::MENDED:
+            snprintf( s, sizeof s, "%ld", static_cast<long>( a.n ) );
+            rise( a.who, "heal", s, ms );
+            if ( a.word )
+                tells( a.who, a.word, ms );
+            l.many = a.left;
+            l.hits += a.n;
+            mark( labelAt( l ) );
+            _hold = ms + 250;
+            break;
+        case Act::FALLS:
+            start( a.who, DIES, ms, true );
+            l.many = 0;
+            _hold = std::max( _hold, ms + 200 );
+            break;
+        case Act::BLOCKED:
+            if ( !busy( a.who ) )
+                start( a.who, GUARDS, ms, true );
+            tells( a.who, "block", ms );
+            _hold = ms + 200;
+            break;
+        case Act::TURNS:
+            l.facing = a.facing;
+            break;
+        default:
+            if ( a.word )
+                tells( a.who, a.word, ms );
+            _hold = ms + 250;
+        }
+    }
+
+    /* The next acts, when those before are over: a wound comes with the blow, everything else waits till who does it stands */
+    void Arena::play( const uint32_t ms )
+    {
+        while ( _next < _battle.acts() && static_cast<int32_t>( ms - _hold ) >= 0 ) {
+            const Act & a = _battle.act( _next );
+            const bool at_once = a.kind == Act::HURT || a.kind == Act::TELLS || a.kind == Act::MENDED || a.kind == Act::BLOCKED;
+            if ( !at_once && ( busy( a.who ) || ( a.whom < _battle.fighters() && a.kind != Act::FALLS && busy( a.whom ) ) ) )
+                return;
+            begin( a, ms );
+            while ( ++_next < _battle.acts() && _battle.act( _next ).with )
+                begin( _battle.act( _next ), ms );
+        }
+        if ( _next < _battle.acts() || static_cast<int32_t>( ms - _hold ) < 0 )
+            return;
+        for ( int i = 0; i < _battle.fighters(); ++i )
+            if ( busy( i ) )
+                return;
+        _battle.forget();
+        _next = 0;
+        for ( int i = 0; i < _battle.fighters(); ++i ) { /* and all is as the rules have it */
+            const Fighter & f = _battle.fighter( i );
+            Look & l = _r->look[i];
+            if ( l.many != f.many || l.hits != f.hits() )
+                mark( labelAt( l ) );
+            l.many = f.many;
+            l.hits = f.hits();
+            l.row = f.row;
+            l.column = f.column;
+            if ( !l.dead )
+                l.facing = f.facing;
+        }
+        turns();
+    }
+
+    bool Arena::ours() const
+    {
+        const int who = _battle.acting();
+        return who >= 0 && !_auto && _foe[_battle.commander( who )].mine && !_battle.rages( who );
+    }
+    void Arena::turns() /* the next one acts */
+    {
+        _target = -1;
+        reach( ours() );
+        if ( ours() )
+            _hand = _hand && _battle.canShoot( _battle.acting() );
+        aim();
+        mark( { 0, 0, SHOW_W, SHOW_H } );
+    }
+    void Arena::reach( const bool is )
+    {
+        _shade = is;
+        memset( _r->reach, 0, sizeof _r->reach );
+        if ( !is )
+            return;
+        const Fighter & f = _battle.fighter( _battle.acting() );
+        for ( int r = 0; r < Battle::SIZE; ++r )
+            for ( int c = 0; c < Battle::SIZE; ++c )
+                if ( Battle::there( r, c ) && _battle.lands( r, c ) )
+                    for ( int i = 0; i < f.foot; ++i )
+                        for ( int j = 0; j < f.foot; ++j )
+                            if ( const int at = ( r + i ) * Battle::SIZE + c + j; Battle::covers( f.foot, i, j ) )
+                                _r->reach[at >> 3] = static_cast<uint8_t>( _r->reach[at >> 3] | 1 << ( at & 7 ) );
+    }
+
+    bool Arena::step( const uint32_t ms )
+    {
+        _now = ms;
+        if ( _ends )
+            return true;
+        if ( _acts < 0 ) { /* the first time */
+            _acts = 0;
+            _hold = ms;
+            _fidget = ms + 2000;
+            if ( !_battle.acts() )
+                turns();
+        }
+        if ( !_r->notice.is() ) {
+            if ( plays() )
+                play( ms );
+            else if ( _battle.over() == Battle::GOES_ON && !ours() && static_cast<int32_t>( ms - _hold ) >= 150 ) {
+                const uint64_t from = h3::nowUs();
+                _battle.think();
+                slowest = std::max( slowest, static_cast<uint32_t>( ( h3::nowUs() - from ) / 1000 ) );
+                _hold = ms;
+                play( ms );
+            }
+        }
+        const int n = _battle.fighters();
+        for ( int i = 0; i < n; ++i ) {
+            Look & l = _r->look[i];
+            if ( l.till && static_cast<int32_t>( ms - l.till ) >= 0 ) {
+                if ( l.doing == DIES ) {
+                    l.dead = true;
+                    mark( labelAt( l ) );
+                    mark( boxOf( l.seen ) ); /* it is drawn below the others now */
+                }
+                else if ( l.doing == WALKS ) {
+                    move( l, l.till );
+                    l.row = _battle.step( l.from + l.steps - 1 ).row;
+                    l.column = _battle.step( l.from + l.steps - 1 ).column;
+                }
+                if ( !l.dead )
+                    start( i, IDLE, ms, false );
+                l.till = 0;
+            }
+            if ( !l.dead || l.seen.head == nullptr )
+                move( l, ms );
+        }
+        /* now and then one of those who stand does something */
+        if ( static_cast<int32_t>( ms - _fidget ) >= 0 && n ) {
+            const int who = static_cast<int>( ( ms >> 3 ) % static_cast<uint32_t>( n ) );
+            _fidget = ms + 900;
+            if ( !_r->look[who].dead && !_r->look[who].till && _battle.fighter( who ).awake() ) {
+                start( who, FIDGET, ms, true );
+                _fidget = _r->look[who].till + 1000 + ( ms >> 2 ) % 2000;
+            }
+        }
+        for ( Missile & m : _r->missile ) {
+            if ( !m.on || static_cast<int32_t>( ms - m.since ) < 0 )
+                continue;
+            mark( boxOf( m.seen ) );
+            if ( static_cast<int32_t>( ms - m.till ) >= 0 ) {
+                m.on = false;
+                continue;
+            }
+            const float k = static_cast<float>( ms - m.since ) / static_cast<float>( std::max<uint32_t>( m.till - m.since, 1 ) );
+            const float up = m.from[2] + ( m.to[2] - m.from[2] ) * k + ( m.arcs ? 600 * k * ( 1 - k ) : 0 );
+            Model & is = _r->model[m.model];
+            Head * const h = head( is, WALKS, m.facing );
+            m.seen = seenAt( is, h, m.from[0] + ( m.to[0] - m.from[0] ) * k, m.from[1] + ( m.to[1] - m.from[1] ) * k, up, static_cast<int>( h ? ( ms - m.since ) * is.fps[WALKS] / 1000 % std::max<uint32_t>( h->frames, 1 ) : 0 ) );
+            mark( boxOf( m.seen ) );
+        }
+        for ( Float & f : _r->rise ) {
+            if ( !f.on )
+                continue;
+            const auto box = [&]() { return floatAt( f ); };
+            const uint32_t at = ms - f.since;
+            const int16_t up = static_cast<int16_t>( std::min<uint32_t>( at, RISES_MS ) * 26 / RISES_MS );
+            if ( at && up == f.up && at < RISES_MS )
+                continue;
+            mark( box() );
+            f.up = up;
+            f.on = at < RISES_MS;
+            mark( box() );
+        }
+        /* the far ones first */
+        const auto depth = [&]( const int i ) {
+            return i >= n ? static_cast<float>( _r->thing[i - n].depth ) * 0.25f : depthOf( _r->look[i].row, _r->look[i].column, _battle.fighter( i ).foot, _battle.fighter( i ).foot );
+        };
+        if ( _acts == 0 ) {
+            _acts = 1;
+            for ( int i = 0; i < n + _things; ++i )
+                _order[i] = static_cast<int16_t>( i );
+        }
+        for ( int i = 1; i < n + _things; ++i )
+            for ( int k = i; k && depth( _order[k - 1] ) > depth( _order[k] ); --k ) {
+                std::swap( _order[k - 1], _order[k] );
+                for ( const int is : { _order[k - 1], _order[k] } ) /* it may stand where it stood, but before another */
+                    if ( is < n ) {
+                        mark( boxOf( _r->look[is].seen ) );
+                        mark( labelAt( _r->look[is] ) );
+                    }
+            }
+        /* where it can go, the marks below them and the buttons */
+        if ( const int is = ( _battle.acting() + 1 ) << 4 | plays() << 3 | _auto << 2 | _shade << 1 | ( _battle.over() != Battle::GOES_ON ); is != _state ) {
+            _state = is;
+            mark( { 0, 0, SHOW_W, SHOW_H } );
+        }
+        const int marks = _marks;
+        _marks = 0;
+        for ( int i = 0; i < marks; ++i )
+            paint( _mark[i] );
+        if ( _battle.over() == Battle::GOES_ON || plays() )
+            return true;
+        for ( const Float & f : _r->rise )
+            if ( f.on )
+                return true;
+        return false;
+    }
+
+    /* ---- the player's orders ---- */
+    int Arena::under( const int x, const int y )
+    {
+        for ( int i = _battle.fighters() + _things; i--; ) {
+            const int is = _order[i];
+            if ( is >= _battle.fighters() || _r->look[is].dead )
+                continue;
+            const Look & l = _r->look[is];
+            for ( int k = 0; l.seen.head && k < l.seen.head->refs; ++k ) {
+                Ref & r = l.seen.head->ref()[k];
+                if ( r.what != PICTURE || ( r.frame && r.frame != l.seen.frame + 1 ) || !in( r.box().moved( l.seen.x, l.seen.y ), x, y ) )
+                    continue;
+                if ( const uint8_t * const data = _ring.get( *_own, r ); data && skinSeen( r, data, true, x - l.seen.x, y - l.seen.y ) )
+                    return is;
+            }
+            if ( in( labelAt( l ), x, y ) )
+                return is;
+        }
+        return -1;
+    }
+
+    /* what a click there would do, and the pointer for it */
+    void Arena::aim()
+    {
+        const int was = _target;
+        _target = -1;
+        _do = 0;
+        _pointer = P_NORMAL;
+        if ( ours() && !plays() && _x < PANEL_X && !_r->notice.is() ) {
+            const int who = _battle.acting();
+            const Fighter & f = _battle.fighter( who );
+            const int on = under( _x, _y );
+            const float gx = static_cast<float>( _x ) * DEN / NUM - 590, gy = static_cast<float>( _y ) * DEN / NUM + 304;
+            const float column = ( gy / 8 + gx / 16 ) / 2, row = ( gy / 8 - gx / 16 ) / 2;
+            if ( on >= 0 && on != who && _battle.commander( on ) != _battle.commander( who ) ) {
+                const int by = _hand ? 0 : _battle.harms( who, on );
+                const Look & l = _r->look[on];
+                const float half = static_cast<float>( _battle.fighter( on ).foot ) * 0.5f;
+                int degrees = static_cast<int>( atan2f( column - l.column - half, -( row - l.row - half ) ) * 57.29578f ), is = 0;
+                degrees += degrees < 0 ? 360 : 0;
+                if ( by > 0 || ( !_hand && _battle.canShoot( who ) && ( f.is( AREA ) || f.is( GREAT_AREA ) ) ) ) {
+                    _do = 1;
+                    _target = on;
+                    _pointer = P_SHOOT + ( by >= 8 ? 3 : by >= 4 ? 2 : by >= 2 ? 1 : 0 );
+                }
+                else if ( _battle.angle( on, degrees, _row, _column, is ) ) {
+                    _do = 2;
+                    _target = on;
+                    /* from the upper right clockwise; the blow goes the other way */
+                    _pointer = P_STRIKE + static_cast<int>( static_cast<float>( is + 45 + 180 ) / 22.5f + 0.5f ) % 16;
+                }
+            }
+            else if ( on < 0 && row >= 0 && column >= 0 && _battle.landing( static_cast<int>( row ), static_cast<int>( column ), _row, _column ) && _battle.costTo( _row, _column ) > 0 ) {
+                _do = 3;
+                _pointer = f.is( FLIES ) || f.is( JUMPS ) ? P_FLY : P_WALK;
+            }
+        }
+        if ( was != _target )
+            for ( const int i : { was, _target } )
+                if ( i >= 0 )
+                    mark( { _r->look[i].seen.x - 64, _r->look[i].seen.y - 40, _r->look[i].seen.x + 64, _r->look[i].seen.y + 40 } );
+    }
+    void Arena::point( const int x, const int y )
+    {
+        _x = x;
+        _y = y;
+        if ( _r->notice.is() ) {
+            Box changed;
+            _pointer = P_NORMAL;
+            if ( _r->notice.point( x, y, changed ) )
+                paint( changed );
+            return;
+        }
+        int on = -1;
+        for ( int i = 0; i < BUTTONS && !_ends; ++i )
+            if ( in( buttonAt( i ), x, y ) && !dead( i ) )
+                on = i;
+        if ( _ends )
+            on = in( { fifths( 717 ), fifths( 545 ), fifths( 776 ), fifths( 583 ) }, x, y ) ? 0 : -1;
+        if ( on != _button ) {
+            _button = on;
+            if ( _ends )
+                paint( { fifths( 700 ), fifths( 530 ), SHOW_W, SHOW_H } );
+            else
+                redraw();
+        }
+        if ( _ends )
+            _pointer = P_NORMAL;
+        else
+            aim();
+    }
+    void Arena::does()
+    {
+        bool done = false;
+        if ( _do == 1 )
+            done = _battle.shoot( _target );
+        else if ( _do == 2 )
+            done = _battle.strike( _target, _row, _column );
+        else if ( _do == 3 )
+            done = _battle.walk( _row, _column );
+        if ( done ) {
+            _shade = false;
+            _hold = _now;
+        }
+    }
+    void Arena::click( const int x, const int y )
+    {
+        point( x, y );
+        if ( _r->notice.is() ) {
+            Box changed;
+            const int choice = _r->notice.click( x, y, changed );
+            if ( !changed.empty() )
+                paint( changed );
+            return answer( choice );
+        }
+        if ( _ends ) {
+            _leaves = _button == 0;
+            return;
+        }
+        if ( _button < 0 )
+            return does();
+        static const uint8_t LETTER[BUTTONS] = { 0, 'd', 'w', 'm', 'a', 0, 'r', 0 };
+        key( LETTER[_button] );
+    }
+    bool Arena::key( const uint8_t letter )
+    {
+        if ( _r->notice.is() ) {
+            if ( letter == '\n' || letter == 27 )
+                answer( _r->notice.key( letter == '\n' ) );
+            return true;
+        }
+        if ( _ends ) {
+            _leaves = letter == '\n' || letter == 27;
+            return true;
+        }
+        switch ( letter ) {
+        case 'd':
+        case 'w':
+            if ( dead( letter == 'd' ? DEFEND : WAIT ) )
+                return true;
+            _shade = false;
+            _hold = _now;
+            if ( letter == 'd' )
+                _battle.defend();
+            else
+                _battle.wait();
+            return true;
+        case 'm':
+            if ( !dead( HAND ) ) {
+                _hand = !_hand;
+                redraw();
+                aim();
+            }
+            return true;
+        case 'a':
+            _auto = !_auto;
+            if ( !plays() )
+                turns();
+            redraw();
+            return true;
+        case 'r':
+            if ( !dead( RETREAT ) )
+                retreats();
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    /* only heroes can, and only to a town of theirs */
+    void Arena::retreats()
+    {
+        const int side = _battle.commander( _battle.acting() );
+        bool some = false;
+        for ( int i = 0; i < _battle.fighters(); ++i )
+            some = some || ( _battle.fighter( i ).side == side && _battle.fighter( i ).hero() && _battle.fighter( i ).alive() );
+        const int town = _world->refuge( _foe[side].player );
+        Say & s = _r->say;
+        memset( static_cast<void *>( &s ), 0, sizeof s );
+        char text[300];
+        _world->phrase( !some ? "no_heroes.misc" : town < 0 ? "no_town_after_retreat.combat" : "wish_to_retreat.combat", text, sizeof text );
+        const char * const at = strstr( text, "%town_name" );
+        if ( at && town >= 0 )
+            snprintf( s.text, sizeof s.text, "%.*s%s%s", static_cast<int>( at - text ), text, _world->town( town ).name, at + 10 );
+        else
+            snprintf( s.text, sizeof s.text, "%s", text );
+        _asks = some && town >= 0;
+        s.kind = _asks ? Say::ASKS : Say::TELLS;
+        s.x = FIELD_W / 2;
+        s.y = SHOW_H / 2;
+        if ( _r->notice.open( *_pack, _font, s, 0, 0 ) )
+            paint( _r->notice.box() );
+    }
+    void Arena::answer( const int choice )
+    {
+        if ( choice < 0 )
+            return;
+        const Box b = _r->notice.box();
+        _r->notice.close();
+        paint( b );
+        if ( _asks && choice )
+            _battle.flee( _battle.commander( _battle.acting() ) );
+        _asks = false;
+    }
+
+    /* ---- the pointers ---- */
+    bool Arena::pointerRead( const int which, uint8_t * const to, const int room, int & w, int & h, int & x, int & y )
+    {
+        if ( which < 0 || which >= P_STRIKE + 16 )
+            return false;
+        char file[64];
+        if ( which < P_STRIKE )
+            snprintf( file, sizeof file, "layers.cursor.combat.%s", POINTER[which] );
+        else
+            snprintf( file, sizeof file, "layers.cursor.combat.arrow.%s", WINDS[which - P_STRIKE] );
+        const Part * const p = part( file, which < P_STRIKE ? POINTER_LAYER[which] : "1" );
+        const Part * const spot = part( file, "hot_spot" );
+        if ( !p || !p->data )
+            return false;
+        w = std::min( p->ref.x1 - p->ref.x0, room );
+        h = std::min( p->ref.y1 - p->ref.y0, room );
+        x = which ? std::clamp( spot->ref.x0 - p->ref.x0, 0, w - 1 ) : 0;
+        y = which ? std::clamp( spot->ref.y0 - p->ref.y0, 0, h - 1 ) : 0;
+        /* over a colour that no picture has: what stays is not there */
+        constexpr uint16_t NONE_ = 0xF81F;
+        const Canvas c{ _canvas, 0, 0, w, h };
+        std::fill( _canvas, _canvas + w * h, NONE_ );
+        skinDraw( c, c.box(), p->ref, p->data, true, -p->ref.x0, -p->ref.y0 );
+        for ( int j = 0; j < h; ++j )
+            for ( int i = 0; i < w; ++i ) {
+                const uint16_t v = _canvas[j * w + i];
+                const bool soft = ( v >> 11 ) > 14 && ( v & 31 ) > 14 && ( v >> 5 & 63 ) < 24; /* half of it is still that colour */
+                const uint8_t is = h3::paletteNearest( ( v >> 11 ) << 3, ( v >> 5 & 63 ) << 2, ( v & 31 ) << 3 );
+                to[j * room + i] = soft ? 255 : is == 255 ? 254 : is;
+            }
+        return true;
+    }
+
+    const char * Arena::wrong() const
+    {
+        if ( missing )
+            return "a picture is missing";
+        for ( int i = 0; i < _battle.fighters() && !plays(); ++i ) {
+            const Fighter & f = _battle.fighter( i );
+            const Look & l = _r->look[i];
+            if ( l.many != f.many || l.dead == f.alive() )
+                return "it is not seen who lives";
+            if ( f.alive() && ( l.row != static_cast<float>( f.row ) || l.column != static_cast<float>( f.column ) || l.facing != f.facing ) )
+                return "it stands elsewhere";
+        }
+        return _battle.wrong();
+    }
+}

@@ -382,6 +382,18 @@ namespace h4
         return true;
     }
 
+    int World::refuge( const int player ) const
+    {
+        int best = -1, least = 0;
+        const Spot at = chosen >= 0 ? _army[chosen].at : Spot{};
+        for ( int i = 0; i < _towns; ++i )
+            if ( const Thing & t = where( _town[i] ); player < PLAYERS && t.owner == player ) {
+                const int r = t.row - at.row, c = t.column - at.column, far = r * r + c * c;
+                if ( best < 0 || far < least )
+                    best = i, least = far;
+            }
+        return best;
+    }
     bool World::phrase( const char * const key, char * const to, const uint32_t room ) const
     {
         to[0] = 0;
@@ -800,6 +812,9 @@ namespace h4
                 once( town, 2, s );
             if ( has( GROVE ) )
                 once( town, 3, s );
+            for ( const Stack & k : s ) /* the dead live again */
+                if ( k.what != NONE && k.what & HERO )
+                    _deeds[k.what & ~HERO].dead = false, _deeds[k.what & ~HERO].hurt = 0;
             int guild = -1;
             while ( guild < 4 && has( GUILD + guild + 1 ) )
                 ++guild;
@@ -952,8 +967,7 @@ namespace h4
         const bool held = std::any_of( _town[i].stack, _town[i].stack + STACKS, []( const Stack & s ) { return s.what != NONE; } );
         uint16_t who[STACKS];
         if ( held ) {
-            say->kind = Say::NOTE;
-            snprintf( say->text, sizeof say->text, "%s: guarded; there are no battles yet", say->title );
+            _against = A_TOWN;
         }
         else if ( !heroesOf( _army[chosen], who ) ) {
             say->kind = Say::TELLS;

@@ -229,9 +229,9 @@ namespace h4
     }
 
     /* read when it is wanted first; what nobody wants any more makes room */
-    const Part * Panel::picture( const char * const group, const uint32_t name )
+    const Part * Panel::picture( const char * const group, const uint32_t name, const bool grey )
     {
-        const uint32_t id = hashed( group ) ^ name * 31u;
+        const uint32_t id = hashed( group ) ^ name * 31u ^ ( grey ? 1u << 31 : 0 );
         Picture * free = nullptr;
         for ( int i = 0; i < PICTURES; ++i ) {
             Picture & p = _picture[i];
@@ -251,6 +251,8 @@ namespace h4
         bigFree( h );
         if ( !ok )
             return nullptr;
+        if ( grey )
+            partGrey( free->part );
         free->id = id;
         free->used = true;
         return &free->part;
@@ -481,7 +483,8 @@ namespace h4
                 if ( hero )
                     snprintf( group, sizeof group, "layers.icons.hero.%s.52", SCHOOL[_world->schoolOf( s.what & ~HERO )] );
                 const uint32_t name = hero ? _world->hero( s.what & ~HERO ).face : hashed( _world->creature( s.what ).word );
-                put( picture( group, name ), name, x + to( 15 ), y + to( 15 ) );
+                const bool dead = hero && _world->deeds( s.what & ~HERO ).dead;
+                put( picture( group, name, dead ), name ^ ( dead ? 1 : 0 ), x + to( 15 ), y + to( 15 ) );
             }
             const char * const ring = s.what != NONE && _over == Point{ SLOT, i } ? PLACE[i].lit : PLACE[i].ring;
             put( picture( SLOTS_, hashed( ring ) ), hashed( ring ), x, y );

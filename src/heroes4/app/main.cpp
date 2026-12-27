@@ -1,5 +1,5 @@
 /*
- * pico-heroes - Heroes IV on the board, as far as it is: a map with its armies, the ways and days of one player, and the six towns.
+ * pico-heroes - Heroes IV on the board, as far as it is: a map with its armies, the ways and days of one player, battles and the six towns.
  *
  * From the card: /heroes4/data/ *.h4r and /heroes4/maps/ *.h4c of the original game. The unpacked pictures go to
  * /pico-heroes/heroes4.bin.
@@ -11,6 +11,8 @@
  *   H, space: the next army that can go; E: the end of the day; Esc: no army, then back to the start page
  *   a click on one's own town without an army chosen, an army that comes to it or 1-9: into the town. There: what is built is clicked, Shift with a
  *   click on a group divides it, Enter and Esc answer a window, Esc without one: back to the map
+ *   a battle begins with an army that is not the player's, or with who guards a place: D defends, W waits, M strikes instead of shooting, A lets the
+ *   computer go on, R retreats; Enter or a click at its end: back to the map. The figures go to /pico-heroes/heroes4b.bin
  *   N, P the next map and the one before, U the level under, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -19,11 +21,13 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <new>
 
 #include "../../heroes3/app/input.h"
 #include "../../heroes3/board/receive.h"
 #include "../../heroes3/board/screen.h"
 #include "../../heroes3/two/two.h"
+#include "../core/arena.h"
 #include "../core/h4.h"
 #include "frank/input.h"
 #include "frank/platform.h"
@@ -68,11 +72,16 @@ namespace
     bool leaving;
     int taken = -1; /* the town whose capture the window tells of: then into it */
     bool bare; /* the panel is away */
+    h4::Pack own; /* the figures of battles */
+    h4::Arena * arena; /* while there is a battle */
+    bool isOver; /* its results are shown */
+    uint32_t battleFrames, battleMs, battleWorst; /* what a picture of it takes */
     h4::Font font;
 
     /* ---- plain text: while something is loaded, and what was measured ---- */
     void plain()
     {
+        screenPointerShape( nullptr );
         static uint8_t rgb[256][3];
         memset( rgb[255], 255, 3 );
         screenPointer( false );
@@ -384,6 +393,131 @@ namespace
             panel.reveal( world.chosen );
     }
 
+    /* ---- battles ---- */
+    void pointerShow( const int which )
+    {
+        static_assert( 2 * sizeof( PointerShape ) <= h4::View::SPARE );
+        PointerShape * const shapes = reinterpret_cast<PointerShape *>( h4::View::spare() ); /* the map is at rest, and there is nothing free of our own */
+        static uint8_t now;
+        now ^= 1; /* the other one, for this one may just be drawn */
+        PointerShape & s = shapes[now];
+        int w = 0, h = 0, x = 0, y = 0;
+        static_assert( PointerShape::NONE == 255 && PointerShape::W == PointerShape::H );
+        if ( !arena->pointerRead( which, s.px[0], PointerShape::W, w, h, x, y ) )
+            return screenPointerShape( nullptr );
+        s.w = static_cast<uint8_t>( w );
+        s.h = static_cast<uint8_t>( h );
+        s.x = static_cast<uint8_t>( x );
+        s.y = static_cast<uint8_t>( y );
+        screenPointerShape( &s );
+    }
+
+    /* its colours are counted from what is there now */
+    void battlePaint()
+    {
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        arena->all();
+        h3::paletteEnd( true );
+        arena->all();
+        screenPalette( h3::palette );
+        pointerShow( arena->pointer() );
+    }
+
+    void battleShow()
+    {
+        plain();
+        const uint64_t t = time_us_64();
+        h4::World::Host h[2];
+        h4::Arena::Foe foe[2];
+        h4::Spot at;
+        bool sea = false;
+        void * const room = h3::bigAlloc( sizeof( h4::Arena ) );
+        bool ok = world.hosts( h, at, sea ) && room;
+        for ( int k = 0; k < 2; ++k ) {
+            memcpy( foe[k].army.stack, h[k].stack, sizeof h[k].stack );
+            foe[k].army.luck = h[k].luck;
+            foe[k].army.morale = h[k].morale;
+            foe[k].player = h[k].player;
+            foe[k].mine = !k;
+        }
+        say( "The armies come to the field" );
+        panel.close(); /* there is no memory for both */
+        arena = room ? new ( room ) h4::Arena : nullptr;
+        own.made = 0;
+        ok = ok && h3::paletteBegin() && arena->open( own, pack, view, map, world, foe[0], foe[1], at, sea, static_cast<uint32_t>( time_us_64() ) | 1, h3screen, canvas );
+        if ( !ok ) {
+            say( "%s", h4::lastError );
+            sleep_ms( 3000 );
+            h3::bigFree( room );
+            arena = nullptr;
+            world.spare();
+            view.rest();
+            mapShow( true );
+            return;
+        }
+        isOver = false;
+        battleFrames = battleMs = battleWorst = 0;
+        const uint32_t loaded = since( t );
+        arena->count();
+        battlePaint();
+        printf( "h4: a battle: loaded in %lu ms, %lu pictures unpacked, %lu missing, palette %.1f dB, PSRAM free %u KB\n", loaded, own.made, arena->missing, h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+
+    void battleLeave()
+    {
+        const h4::World::Outcome o = arena->battle().outcome();
+        const bool town_ = world.against() == h4::World::A_TOWN;
+        printf( "h4: the battle is over: won %d, fled %d, %d turns, the computer's longest thought %lu ms\n", o.won, o.fled, arena->battle().turn(), arena->slowest );
+        plain();
+        arena->close();
+        arena->~Arena();
+        h3::bigFree( arena );
+        arena = nullptr;
+        own.sync();
+        pack.sync();
+        world.fought( o );
+        if ( !mapShow( true ) )
+            return;
+        if ( world.chosen >= 0 )
+            follow( 0 );
+        const h4::Thing * const t = town_ ? world.thingAt( world.entered ) : nullptr;
+        taken = world.say->kind == h4::Say::TELLS ? ownTown( t ) : -1;
+        hear();
+        if ( !notice.is() )
+            taken = -1;
+    }
+
+    /* once in the loop */
+    void battleStep( const int px, const int py, const uint32_t clock, const bool click )
+    {
+        const int was = arena->pointer();
+        arena->point( px, py );
+        if ( click )
+            arena->click( px, py );
+        const uint64_t t = time_us_64();
+        const bool goes = isOver || arena->step( clock );
+        const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
+        battleMs += us / 1000;
+        battleWorst = std::max( battleWorst, us / 1000 );
+        ++battleFrames;
+        if ( !goes ) {
+            isOver = true;
+            if ( !h3::paletteBegin() || !arena->results() ) {
+                printf( "h4: %s\n", h4::lastError );
+                h3::paletteEnd( true );
+                return battleLeave();
+            }
+            battlePaint();
+            printf( "h4: %lu pictures of the battle, %.1f ms each, the worst %lu; the results after %lu ms\n", battleFrames, static_cast<double>( battleMs ) / battleFrames, battleWorst, since( t ) );
+            return;
+        }
+        if ( arena->leaves() )
+            return battleLeave();
+        if ( arena->pointer() != was )
+            pointerShow( arena->pointer() );
+    }
+
     void townDid( const h4::TownScreen::Click what )
     {
         if ( what == h4::TownScreen::LEAVES )
@@ -539,6 +673,13 @@ namespace
                 answer( notice.key( k != KEY_ESC ) );
             return;
         }
+        if ( arena ) {
+            static const uint8_t KEYS[][2] = { { KEY_D, 'd' }, { KEY_W, 'w' }, { KEY_A, 'a' }, { KEY_M, 'm' }, { KEY_R, 'r' }, { KEY_ENTER, '\n' }, { KEY_ESC, 27 } };
+            for ( const auto & to : KEYS )
+                if ( to[0] == k )
+                    arena->key( to[1] );
+            return;
+        }
         if ( ( k == KEY_N || k == KEY_P ) && !world.walking() )
             nextMap( k == KEY_N ? 1 : -1 );
         else if ( !ready ) {
@@ -615,11 +756,13 @@ int main()
             say( "archives: %lu files, %lu ms", store.count(), since( t ) );
         else
             say( "%s: %s", DATA, h4::lastError );
-        if ( data && !pack.open( file, store ) )
-            say( "%s: %s", file, h4::lastError );
+        char figures_[40];
+        snprintf( figures_, sizeof figures_, "%s/heroes4b.bin", OWN );
+        if ( data && ( !pack.open( file, store ) || !own.open( figures_, store ) ) )
+            say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -644,7 +787,9 @@ int main()
         h3::alive();
         screenAlive();
         if ( receive() && ready ) {
-            if ( inTown )
+            if ( arena )
+                arena->all();
+            else if ( inTown )
                 town.all();
             else
                 show.all();
@@ -664,7 +809,15 @@ int main()
         screenPointer( true, px, py );
         const uint64_t t = time_us_64();
         const uint32_t clock = static_cast<uint32_t>( now / 1000 );
-        if ( inTown ) {
+        if ( arena ) {
+            battleStep( px, py, clock, input.click );
+            last = time_us_64();
+        }
+        else if ( !notice.is() && !inTown && world.against() != h4::World::PEACE ) {
+            battleShow();
+            last = time_us_64();
+        }
+        else if ( inTown ) {
             town.point( px, py );
             town.step( clock, 10000 );
             if ( input.click ) {
@@ -698,9 +851,8 @@ int main()
                     continue;
                 }
                 if ( e == h4::World::MET && world.met >= 0 ) {
-                    char name[40];
-                    world.nameOf( world.army( world.met ), name, sizeof name );
-                    tell( "%s: there are no battles yet", name );
+                    if ( !world.challenge() )
+                        tellArmy(); /* one's own: they do not meet yet */
                 }
                 else if ( e == h4::World::ENTERED ) {
                     world.visit();

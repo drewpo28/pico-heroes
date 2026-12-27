@@ -333,6 +333,7 @@ namespace h4
         _relics = 0;
         _at = -1;
         jumped = false;
+        _against = PEACE;
         memset( _keys, 0, sizeof _keys );
         memset( _flag, 0, sizeof _flag );
         memset( _arrow, 0, sizeof _arrow );
@@ -352,6 +353,10 @@ namespace h4
             if ( what == NONE )
                 continue;
             if ( was == NONE )
+                is = i;
+            else if ( what & HERO && _deeds && _deeds[what & ~HERO].dead )
+                continue;
+            else if ( was & HERO && _deeds && _deeds[was & ~HERO].dead )
                 is = i;
             else if ( what & HERO )
                 is = !( was & HERO ) || _map->hero[what & ~HERO].level > _map->hero[was & ~HERO].level ? i : is;
@@ -418,6 +423,12 @@ namespace h4
         const Hero & h = _map->hero[hero];
         const char k = TRADES[h.trade < sizeof TRADES - 1 ? h.trade : 0];
         return static_cast<int>( strchr( "LODCNM", k >= 'a' ? k - 32 : k ) - "LODCNM" );
+    }
+
+    bool World::casts( const int hero ) const
+    {
+        const Hero & h = _map->hero[hero];
+        return TRADES[h.trade < sizeof TRADES - 1 ? h.trade : 0] >= 'a';
     }
 
     int World::figure( const Army & a )

@@ -516,7 +516,7 @@ namespace h4
                 h3::alive();
             const Spot s{ a.row, a.column, from.level, ( a.flags & UP ) != 0 };
             const bool water = a.flags & SEA;
-            const int kept = n == first ? -1 : guarded( s ); /* until there are battles, who stands before an enemy may go away */
+            const int kept = n == first ? -1 : guarded( s ); /* who stands before an enemy already may go away */
             const uint32_t level = m.cells() * s.level;
             const uint32_t ground = _fast[level + ( s.up ? m.index( s.row, s.column ) : n )];
             const bool slow = s.up || ground & SLOW;

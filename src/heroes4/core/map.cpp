@@ -825,14 +825,20 @@ namespace h4
                 if ( t.kind == MONSTER )
                     r.band.level = static_cast<uint8_t>( more.n && more.s[more.n - 1] >= '1' && more.s[more.n - 1] <= '4' ? more.s[more.n - 1] - '0' : 0 );
                 r.linked = TOWNS;
-                r.guarded = false;
+                r.guarded = r.manned = false;
                 r.text = { nullptr, 0 };
                 r.number = i;
                 if ( b.ok )
                     r.object( static_cast<Kind>( t.kind ), v, more.is( "scroll" ) || more.is( "parchment" ), t );
                 if ( const uint8_t kind = kindOf( is ); kind && b.ok ) {
                     const char * const digit = std::find_if( more.s, more.s + more.n, []( const char c ) { return c >= '1' && c <= '9'; } );
-                    Place p{ i, Store::hash( more.s, more.n ), 0, kind, static_cast<uint8_t>( digit < more.s + more.n ? *digit - '0' : 0 ), r.linked, r.guarded };
+                    Place p{ i, Store::hash( more.s, more.n ), 0, kind, static_cast<uint8_t>( digit < more.s + more.n ? *digit - '0' : 0 ), r.linked, r.guarded, NONE };
+                    if ( r.manned && ( t.kind == OLD_MINE || t.kind == GARRISON ) ) {
+                        r.band.least = r.band.most = 0;
+                        p.band = static_cast<uint16_t>( bands );
+                        if ( b.ok && !h4::more( band, bands, r.band ) )
+                            r.no( "no memory for guards" );
+                    }
                     if ( r.text.n ) {
                         if ( !texts && !h4::more( text, texts, '\0' ) )
                             r.no( "no memory for texts" );

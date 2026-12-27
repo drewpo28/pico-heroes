@@ -228,6 +228,11 @@ namespace h4
         }
         return true;
     }
+    uint8_t * View::spare()
+    {
+        static_assert( sizeof flat_ == SPARE );
+        return reinterpret_cast<uint8_t *>( flat_ );
+    }
     void View::rest()
     {
         _ring.close();
@@ -414,15 +419,20 @@ namespace h4
         return ( edge( column - 1, column ) + edge( column, column + 1 ) ) / 2;
     }
 
-    void H3_FAST( View::tile )( const Canvas & c, const int row, const int column, const int x, const int y )
+    void H3_FAST( View::tile )( const Canvas & c, const int row, const int column, const int x, const int y, const Cell * const even )
     {
         const Map & m = *_map;
         const int level = _level;
-        const Cell & cell = *m.cell( row, column, level );
+        const Cell & cell = even ? *even : *m.cell( row, column, level );
         const int road = cell.over & 3;
         const bool rock = cell.over >> 2 & 3 && !( cell.over >> 4 ); /* solid: black, but it hides what is behind it */
         /* top, left, right, bottom */
-        const int h[4] = { y - m.height( row, column, level ), y + 16 - m.height( row + 1, column, level ), y + 16 - m.height( row, column + 1, level ), y + 32 - m.height( row + 1, column + 1, level ) };
+        int h[4], s[4];
+        for ( int i = 0; i < 4; ++i ) {
+            const int r = row + ( i & 1 ), k = column + ( i >> 1 );
+            h[i] = y + ( ( i & 1 ) + ( i >> 1 ) ) * 16 - ( even ? 0 : m.height( r, k, level ) );
+            s[i] = even ? 16 << 11 : light( r, k, level );
+        }
         if ( std::max( { h[0], h[1], h[2], h[3] } ) <= c.y || std::min( { h[0], h[1], h[2], h[3] } ) >= c.y + c.h )
             return;
         _from = std::max( 0, c.x - x ); /* the columns that are wanted */
@@ -468,8 +478,6 @@ namespace h4
             for ( int i = cell.grounds; i < cell.grounds + cell.roads; ++i )
                 if ( const uint8_t * const k = reach[i].what ? mask( reach[i] ) : nullptr )
                     texture( flat, reach[i].what, true, row, column, k );
-
-        const int s[4] = { light( row, column, level ), light( row + 1, column, level ), light( row, column + 1, level ), light( row + 1, column + 1, level ) };
         for ( int i = _from; i < _to; ++i ) {
             const int k = ( i & 31 ) * 2 + 1;
             const auto between = [k]( const int a, const int b ) { return a * ( 64 - k ) + b * k; };
@@ -654,6 +662,36 @@ namespace h4
             if ( _actor[i].head && _actor[i].level == _level && !_actor[i].box().cut( _looked ).empty() )
                 _seen[_seens++] = static_cast<uint16_t>( i );
         std::sort( _seen, _seen + _seens, [this]( const uint16_t a, const uint16_t c ) { return _actor[a].depth != _actor[c].depth ? _actor[a].depth > _actor[c].depth : a < c; } );
+    }
+
+    /* Where a battle is: the ground around a cell, as if it were even, with nothing on it. Behind the map's edge and in the rock it goes on
+     * as it is nearest to the middle. 0, 0 is the cell's upper corner */
+    void View::land( const Canvas & c, const Spot & at )
+    {
+        const Map & m = *_map;
+        _level = at.level;
+        memset( c.px, 0, c.w * c.h * sizeof *c.px );
+        const auto good = [&]( const int row, const int column ) {
+            const Cell * const k = m.cell( row, column, _level );
+            return k && !( k->over >> 2 & 3 ) ? k : nullptr;
+        };
+        for ( int s = ( ( c.y - 32 ) >> 4 ) - 1; s * 16 < c.y + c.h; ++s )
+            for ( int d = ( ( c.x - 64 ) >> 5 ) - 1; d * 32 < c.x + c.w + 32; ++d ) { /* rows and columns together, columns less rows */
+                if ( ( s ^ d ) & 1 )
+                    continue;
+                const int by = ( s - d ) / 2, right = ( s + d ) / 2;
+                const Cell * k = good( at.row + by, at.column + right );
+                Cell alone;
+                if ( !k ) {
+                    const int n = std::max( { abs( by ), abs( right ), 1 } );
+                    for ( int i = n; i-- && !k; )
+                        k = good( at.row + by * i / n, at.column + right * i / n );
+                    alone = k ? *k : Cell{ 0, GRASS, 0, 0, 0 };
+                    alone.grounds = alone.roads = alone.over = 0;
+                    k = &alone;
+                }
+                tile( c, at.row + by, at.column + right, d * 32 - 32, s * 16, k );
+            }
     }
 
     void H3_FAST( View::draw )( const Canvas & c )

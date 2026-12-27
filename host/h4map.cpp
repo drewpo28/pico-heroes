@@ -10,6 +10,7 @@
  * The unpacked pictures go to the file PACK (build-host/h4pack.bin).
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include "../src/heroes4/core/arena.h"
 #include "../src/heroes4/core/h4.h"
 #include "platform.h"
 
@@ -20,6 +21,8 @@
 #include <cctype>
 #include <cstring>
 #include <string>
+#include <map>
+#include <set>
 #include <vector>
 
 namespace
@@ -103,7 +106,7 @@ int main( int argc, char ** argv )
         return printf( "pack: %s\n", h4::lastError ), 1;
 
     static h4::Font prose;
-    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) )
+    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
     if ( !strcmp( argv[3], "-town" ) ) { /* -town OUT TYPE GROUND */
         const size_t mine = memoryNow;
@@ -182,8 +185,9 @@ int main( int argc, char ** argv )
     /* what a visit answers, and so on until there is nothing more; the window is as one drawn anew */
     int windows = 0, notes = 0, risen = 0, jumps = 0;
     std::vector<std::string> seen;
-    const auto hear = [&]( h4::Show & show, const char * const folder ) {
-        world.visit();
+    const auto hear = [&]( h4::Show & show, const char * const folder, const bool visits = true ) {
+        if ( visits )
+            world.visit();
         for ( int more = 0; more < 9; ++more ) {
             const h4::Say & s = *world.say;
             jumps += world.jumped;
@@ -257,7 +261,331 @@ int main( int argc, char ** argv )
         }
         printf( "WRONG: it never ends\n" ), ++wrong;
     };
+    /* what world.against() asks for: by the rules, or simply won, so that there are armies left to go on with */
+    int fights = 0, victories = 0, fled = 0;
+    const auto fight = [&]( const bool easy ) {
+        h4::World::Host h[2];
+        h4::Spot at;
+        bool sea = false;
+        const h4::World::Against against = world.against();
+        const int mine = world.chosen, met = world.met;
+        if ( !world.hosts( h, at, sea ) ) {
+            printf( "WRONG: nobody to fight with\n" ), ++wrong;
+            return;
+        }
+        h4::World::Outcome o = {};
+        o.fled = -1;
+        for ( int k = 0; k < 2; ++k )
+            for ( int i = 0; i < h4::STACKS; ++i )
+                o.left[k][i] = h[k].stack[i].what == h4::NONE ? -1 : k ? 0 : h[k].stack[i].many;
+        for ( int i = 0, before = 0; easy && i < h4::STACKS; ++i ) /* a hero may fall, but not the first of them */
+            if ( const h4::Stack & k = h[0].stack[i]; k.what != h4::NONE && before++ && k.what & h4::HERO && rand() % 3 == 0 )
+                o.left[0][i] = 0;
+        if ( !easy ) {
+            h4::Battle b;
+            h4::Battle::Side side[2];
+            for ( int k = 0; k < 2; ++k ) {
+                memcpy( side[k].stack, h[k].stack, sizeof side[k].stack );
+                side[k].luck = h[k].luck, side[k].morale = h[k].morale;
+            }
+            const h4::Cell * const c = m.cell( at.row, at.column, at.level );
+            if ( !b.open( world, side[0], side[1], static_cast<h4::Ground>( c ? std::min( c->ground & 31, 8 ) : 1 ), sea, rand() | 1 ) ) {
+                printf( "WRONG: %s\n", h4::lastError ), ++wrong;
+                return;
+            }
+            b.begin();
+            const bool runs = rand() % 2 && world.refuge( world.me ) >= 0;
+            for ( int n = 0; b.acting() >= 0 && n < 4000; ++n ) {
+                if ( runs && n > 3 )
+                    b.flee( 0 );
+                else
+                    b.think();
+                b.forget();
+            }
+            o = b.outcome();
+            b.close();
+        }
+        ++fights;
+        victories += o.won == 0;
+        fled += o.fled == 0;
+        const int32_t left = o.left[0][0];
+        world.fought( o );
+        if ( world.against() != h4::World::PEACE )
+            printf( "WRONG: the battle goes on\n" ), ++wrong;
+        if ( against == h4::World::AN_ARMY && o.won != 1 && world.army( met ).there )
+            printf( "WRONG: the beaten army %d is there\n", met ), ++wrong;
+        if ( o.won == 0 && ( !world.army( mine ).there || world.army( mine ).empty() ) )
+            printf( "WRONG: the winner %d is gone, %d\n", mine, left ), ++wrong;
+        if ( o.won != 0 && o.fled != 0 && ( world.army( mine ).there || world.chosen >= 0 ) )
+            printf( "WRONG: the beaten army %d is still there\n", mine ), ++wrong;
+        if ( o.fled == 0 && world.army( mine ).there && ( world.army( mine ).empty() || world.army( mine ).boat != 255 || !world.ways().there( world.army( mine ).at ) || world.ways().sea( world.army( mine ).at ) ) )
+            printf( "WRONG: army %d fled to nowhere\n", mine ), ++wrong;
+        for ( int i = 0; i < world.armies(); ++i )
+            if ( const h4::Army & a = world.army( i ); a.there && a.empty() && a.boat == 255 )
+                printf( "WRONG: army %d is empty\n", i ), ++wrong;
+    };
 
+    if ( !strcmp( argv[3], "-arena" ) ) { /* -arena BATTLES SEED [FOLDER]: battles as they are seen, half of them clicked at random, against pictures drawn anew */
+        h4::Pack own;
+        const char * const ownFile = getenv( "OWN" ) ? getenv( "OWN" ) : "build-host/h4own.bin";
+        if ( !own.open( ownFile, store ) )
+            return printf( "%s\n", h4::lastError ), 1;
+        int creatures = 0;
+        while ( creatures < world.creatures() && world.creature( creatures ).word[0] && world.creature( creatures ).health )
+            ++creatures;
+        uint32_t seed = static_cast<uint32_t>( number( 5, 1 ) );
+        const auto chance = [&seed]( const int n ) {
+            seed = seed * 1664525u + 1013904223u;
+            return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
+        };
+        const char * const folder = argc > 6 ? argv[6] : nullptr;
+        panel.close();
+        static h4::Arena arena;
+        std::set<std::string> bad;
+        for ( int k = 0; k < number( 4, 4 ); ++k ) {
+            h4::Arena::Foe foe[2];
+            const bool plays = k % 2 == 0;
+            for ( int side = 0; side < 2; ++side ) {
+                const int n = 1 + chance( h4::STACKS );
+                foe[side].player = static_cast<uint8_t>( side ? h4::NOBODY : chance( 6 ) );
+                foe[side].mine = !side && plays;
+                for ( int i = 0; i < h4::STACKS; ++i ) {
+                    h4::Stack & to = foe[side].army.stack[i];
+                    to = { h4::NONE, 0 };
+                    if ( i >= n )
+                        continue;
+                    const int c = chance( creatures );
+                    to = { static_cast<uint16_t>( c ), static_cast<uint16_t>( std::max( 1, 4000 / n / std::max<int>( 1, world.creature( c ).experience ) ) ) };
+                    if ( !chance( 5 ) && m.heroes )
+                        to = { static_cast<uint16_t>( h4::HERO | chance( static_cast<int>( m.heroes ) ) ), 1 };
+                }
+            }
+            h4::Spot at = {};
+            for ( const h4::Cell * c = nullptr; !c || ( c->over >> 2 & 3 ); c = m.cell( at.row, at.column, at.level ) )
+                at = { static_cast<int16_t>( chance( m.size ) ), static_cast<int16_t>( chance( m.size ) ), static_cast<uint8_t>( chance( m.levels ) ), false };
+            if ( !view.wake( groundKb * 1024, ringKb * 1024 ) )
+                return printf( "%s\n", h4::lastError ), 1;
+            own.made = 0;
+            memoryPeak = memoryNow;
+            view.rest();
+            const size_t before = memoryNow;
+            view.wake( groundKb * 1024, ringKb * 1024 );
+            memoryPeak = 0;
+            t = now();
+            h3::paletteBegin();
+            if ( !arena.open( own, pack, view, m, world, foe[0], foe[1], at, false, seed | 1, screen, canvas ) )
+                return printf( "%s\n", h4::lastError ), 1;
+            const double opened = now() - t;
+            arena.count();
+            arena.all();
+            h3::paletteEnd( true );
+            t = now();
+            arena.all();
+            const double first = now() - t, psnr = h3::palettePsnr();
+            uint32_t ms = 1000;
+            int frames = 0, clicks = 0, shots = 0;
+            double steps = 0, worst = 0;
+            const auto keep = [&]() {
+                if ( folder && shots < 14 )
+                    picture( ( std::string( folder ) + "/a" + std::to_string( k ) + "_" + std::to_string( shots++ ) + ".ppm" ).c_str() );
+            };
+            for ( ;; ++frames, ms += 40 ) {
+                t = now();
+                const bool goes = arena.step( ms );
+                steps += now() - t;
+                worst = std::max( worst, now() - t );
+                if ( !goes )
+                    break;
+                if ( frames > 40000 ) {
+                    bad.insert( "no end" );
+                    break;
+                }
+                if ( frames % 97 == 5 ) {
+                    memcpy( again, screen, sizeof screen );
+                    arena.all();
+                    if ( memcmp( again, screen, sizeof screen ) ) {
+                        size_t i = 0;
+                        while ( again[i] == screen[i] )
+                            ++i;
+                        if ( folder ) {
+                            picture( ( std::string( folder ) + "/new.ppm" ).c_str() );
+                            memcpy( screen, again, sizeof screen );
+                            picture( ( std::string( folder ) + "/was.ppm" ).c_str() );
+                            arena.all();
+                        }
+                        bad.insert( "the picture is another when drawn anew: " + std::to_string( i % 640 ) + "," + std::to_string( i / 640 ) + " in " + std::to_string( k ) + " at " + std::to_string( ms ) );
+                    }
+                }
+                if ( plays && !arena.plays() && chance( 3 ) == 0 ) {
+                    const int x = chance( 640 ), y = chance( 480 );
+                    arena.point( x, y );
+                    uint8_t px[40 * 40];
+                    int w, h, ax, ay;
+                    if ( !arena.pointerRead( arena.pointer(), px, 40, w, h, ax, ay ) )
+                        bad.insert( "a pointer is missing" );
+                    ++clicks;
+                    if ( arena.pointer() && chance( 4 ) == 0 ) {
+                        ms += 40;
+                        arena.step( ms );
+                        keep();
+                    }
+                    if ( clicks > 1500 )
+                        arena.runs( true );
+                    else if ( x < 554 || chance( 30 ) == 0 )
+                        arena.click( x, y );
+                }
+                if ( frames == 20 || frames % 150 == 30 )
+                    keep();
+                if ( const char * const w = arena.wrong() )
+                    bad.insert( w );
+            }
+            keep();
+            arena.results();
+            h3::paletteBegin();
+            arena.all();
+            h3::paletteEnd( true );
+            arena.all();
+            shots = std::min( shots, 13 );
+            keep();
+            printf( "battle %d: opened in %.0f ms, new %u, memory %zu KB at most; a picture %.1f ms, %.1f dB; %d frames of %.2f ms, worst %.0f; turns %d, thoughts %u ms, won %d, ring %u\n", k, opened, own.made, ( memoryPeak - before ) >> 10, first,
+                    psnr, frames, steps / std::max( frames, 1 ), worst, arena.battle().turn(), arena.slowest, arena.won(), arena.missing );
+            arena.key( '\n' );
+            if ( !arena.leaves() )
+                bad.insert( "it does not end" );
+            arena.close();
+            if ( memoryNow != before )
+                bad.insert( "it keeps memory " + std::to_string( memoryNow - before ) );
+        }
+        for ( const std::string & w : bad )
+            printf( "WRONG: %s\n", w.c_str() ), ++wrong;
+        printf( "%d wrong\n", wrong );
+        return wrong;
+    }
+    if ( !strcmp( argv[3], "-battle" ) ) { /* -battle BATTLES SEED: armies chosen at random fight by the rules, half of the time played at random */
+        h4::World world;
+        if ( !world.open( m, store, m.seed ) )
+            return printf( "%s\n", h4::lastError ), 1;
+        int creatures = 0;
+        while ( creatures < world.creatures() && world.creature( creatures ).word[0] && world.creature( creatures ).health )
+            ++creatures;
+        uint32_t seed = static_cast<uint32_t>( number( 5, 1 ) );
+        const auto chance = [&seed]( const int n ) {
+            seed = seed * 1664525u + 1013904223u;
+            return static_cast<int>( ( seed >> 8 ) % static_cast<uint32_t>( n ) );
+        };
+        static h4::Battle b;
+        const size_t before = memoryNow;
+        int won[3] = {}, turns = 0, deeds = 0, kinds[12] = {}, mostActs = 0;
+        std::map<std::string, int> words;
+        std::set<std::string> bad;
+        double thinks = 0, longest = 0;
+        for ( int k = 0; k < number( 4, 100 ); ++k ) {
+            h4::Battle::Side side[2];
+            const bool thoughtful = k % 2;
+            for ( auto & s : side ) {
+                const int n = 1 + chance( h4::STACKS );
+                const int worth = 4000;
+                s.luck = static_cast<int8_t>( chance( 11 ) - 5 );
+                for ( int i = 0; i < h4::STACKS; ++i ) {
+                    s.stack[i] = { h4::NONE, 0 };
+                    if ( i >= n )
+                        continue;
+                    if ( !chance( 8 ) && m.heroes ) {
+                        s.stack[i] = { static_cast<uint16_t>( h4::HERO | chance( static_cast<int>( m.heroes ) ) ), 1 };
+                        continue;
+                    }
+                    const int c = chance( creatures );
+                    s.stack[i] = { static_cast<uint16_t>( c ), static_cast<uint16_t>( std::max( 1, worth / n / std::max<int>( 1, world.creature( c ).experience ) ) ) };
+                }
+            }
+            if ( !b.open( world, side[0], side[1], static_cast<h4::Ground>( chance( 9 ) ), !chance( 5 ), seed | 1 ) )
+                return printf( "%s\n", h4::lastError ), 1;
+            for ( int i = 0; i < b.fighters(); ++i )
+                b.feet( i, 3 + chance( 5 ) );
+            for ( int i = chance( 60 ); i > 0; --i ) {
+                const int r = 26 + chance( 60 ), c = 30 + chance( 50 );
+                bool free = true;
+                for ( int j = 0; j < b.fighters(); ++j )
+                    free = free && ( abs( b.fighter( j ).row - r - 2 ) > 8 || abs( b.fighter( j ).column - c - 2 ) > 8 );
+                const bool brush = !chance( 3 );
+                if ( free )
+                    b.put( { 0, static_cast<int16_t>( r ), static_cast<int16_t>( c ), static_cast<uint8_t>( 1 + chance( 4 ) ), static_cast<uint8_t>( 1 + chance( 4 ) ), !brush, brush, !brush && chance( 2 ) != 0 } );
+            }
+            b.begin();
+            for ( int step = 0; b.over() == h4::Battle::GOES_ON && step < 4000; ++step ) {
+                const int who = b.acting(), many = b.fighter( who ).many;
+                (void)many;
+                bool did = false;
+                if ( thoughtful || b.rages( who ) || step > 150 ) {
+                    t = now();
+                    b.think();
+                    const double ms = now() - t;
+                    thinks += ms;
+                    longest = std::max( longest, ms );
+                    did = true;
+                }
+                for ( int tries = 0; tries < 30 && !did; ++tries ) {
+                    const int whom = chance( b.fighters() );
+                    int r = 0, c = 0, is;
+                    switch ( chance( 6 ) ) {
+                    case 0:
+                    case 1:
+                        did = whom != who && b.commander( whom ) != b.commander( who ) && b.angle( whom, chance( 360 ), r, c, is ) && b.strike( whom, r, c );
+                        break;
+                    case 2:
+                        did = b.shoot( whom );
+                        break;
+                    case 3:
+                        did = b.landing( 24 + chance( 62 ), 30 + chance( 50 ), r, c ) && b.walk( r, c );
+                        break;
+                    case 4:
+                        b.wait();
+                        did = true;
+                        break;
+                    default:
+                        if ( chance( 3 ) )
+                            break;
+                        b.defend();
+                        did = true;
+                    }
+                }
+                if ( !did )
+                    b.defend();
+                ++deeds;
+                mostActs = std::max( mostActs, b.acts() );
+                for ( int i = 0; i < b.acts(); ++i ) {
+                    ++kinds[b.act( i ).kind];
+                    if ( b.act( i ).word )
+                        ++words[b.act( i ).word];
+                    if ( const h4::Act & a = b.act( i ); a.kind == h4::Act::WALK )
+                        for ( int j = 1; j < a.steps; ++j )
+                            if ( abs( b.step( a.from + j ).row - b.step( a.from + j - 1 ).row ) > 1 || abs( b.step( a.from + j ).column - b.step( a.from + j - 1 ).column ) > 1 )
+                                bad.insert( "a way with a hole" );
+                }
+                if ( const char * const w = b.wrong() )
+                    bad.insert( w );
+                b.forget();
+            }
+            if ( b.over() == h4::Battle::GOES_ON )
+                bad.insert( "no end" );
+            else
+                ++won[b.over() - 1];
+            turns += b.turn();
+        }
+        printf( "%d battles of %d creatures: %d the first won, %d the second, %d nobody; %.1f turns and %.1f deeds each; at most %d acts at once\n", number( 4, 100 ), creatures, won[0], won[1], won[2],
+                static_cast<double>( turns ) / number( 4, 100 ), static_cast<double>( deeds ) / number( 4, 100 ), mostActs );
+        printf( "walks %d, blows %d, answers %d, shots %d, wounds %d, falls %d, mended %d; the computer thinks %.2f ms at most, %.0f in all\n", kinds[0], kinds[1], kinds[2], kinds[3], kinds[4], kinds[5], kinds[6], longest, thinks );
+        for ( const auto & w : words )
+            printf( "%s %d, ", w.first.c_str(), w.second );
+        printf( "\n" );
+        for ( const std::string & w : bad )
+            printf( "WRONG: %s\n", w.c_str() ), ++wrong;
+        b.close();
+        if ( memoryNow != before )
+            printf( "it keeps memory\n" ), ++wrong;
+        printf( "%d wrong\n", wrong );
+        return wrong;
+    }
     if ( !strcmp( argv[3], "-towns" ) ) { /* -towns DAYS SEED: what is built, hired and moved about at random keeps to the rules */
         srand( number( 5, 1 ) );
         const auto bad = [&]( const int i, const char * const what ) { printf( "WRONG: town %d %s: %s\n", i, world.town( i ).name, what ), ++wrong; };
@@ -514,7 +842,12 @@ int main( int argc, char ** argv )
                 }
                 show.go( m.x( t.row, t.column ) - 320, m.y( t.row, t.column ) - 240, t.level );
                 world.entered = s;
-                hear( show, argc > 5 && !round ? argv[5] : nullptr );
+                const char * const folder = argc > 5 && !round ? argv[5] : nullptr;
+                hear( show, folder );
+                if ( world.against() != h4::World::PEACE ) {
+                    fight( rand() % 8 );
+                    hear( show, folder, false );
+                }
                 ++been;
                 while ( show.step( 0, 1000000 ) )
                     ;
@@ -532,7 +865,7 @@ int main( int argc, char ** argv )
         for ( int k = 0; k < h4::MATERIALS; ++k )
             if ( world.funds[world.me][k] < 0 )
                 printf( "WRONG: %d of %d\n", world.funds[world.me][k], k ), ++wrong;
-        printf( "%u places, %d visits, %d are not reached; %d windows, %d notes, %d risen, %d jumps, %u artifacts; memory at most %zu KB\n%d wrong\n", m.places, been, away, windows, notes, risen, jumps, world.relics(),
+        printf( "%u places, %d visits, %d are not reached; %d windows, %d notes, %d risen, %d jumps, %d battles, %d won, %u artifacts; memory at most %zu KB\n%d wrong\n", m.places, been, away, windows, notes, risen, jumps, fights, victories, world.relics(),
                 memoryPeak >> 10, wrong );
     }
     else if ( !strcmp( argv[3], "-view" ) ) {
@@ -670,6 +1003,9 @@ int main( int argc, char ** argv )
                     h4::Spot to;
                     if ( !world.cellAt( show.x() + rand() % 640, show.y() + rand() % 480, a.at.level, to ) )
                         continue;
+                    if ( day * 2 >= number( 4, 10 ) && tries < 6 ) /* to somebody else */
+                        if ( const h4::Army & b = world.army( rand() % world.armies() ); b.there && b.owner != world.me && b.at.level == a.at.level )
+                            to = b.at;
                     t = now();
                     const bool is = world.plan( to );
                     slowest = std::max( slowest, now() - t );
@@ -697,8 +1033,18 @@ int main( int argc, char ** argv )
                     cells += left - a.left;
                     met += e == h4::World::MET;
                     entered += e == h4::World::ENTERED;
+                    if ( e == h4::World::MET && !world.challenge() && world.army( world.met ).owner != world.me )
+                        printf( "WRONG: army %d cannot be fought\n", world.met ), ++wrong;
                     if ( e == h4::World::ENTERED )
                         hear( show, nullptr );
+                    if ( world.against() != h4::World::PEACE ) {
+                        fight( rand() % 3 );
+                        hear( show, nullptr, false );
+                        if ( world.chosen < 0 ) {
+                            whole( "a lost battle" );
+                            break;
+                        }
+                    }
                     tired += e == h4::World::TIRED;
                     sailed += !ship && a.boat != 255;
                     landed += ship && a.boat == 255;
@@ -746,8 +1092,8 @@ int main( int argc, char ** argv )
                     aims += m.index( to.row, to.column ) >= 0;
             printf( "%d of 200 aimed\n", aims );
         }
-        printf( "%d walks (%d frames, %d movement), no way %d; tired %d, met %d, entered %d, sailed %d, landed %d; way at most %.1f ms, %u cells; missing %u, %u; memory at most %zu KB\n%d wrong\n", goes, moved, cells, none, tired, met,
-                entered, sailed, landed, slowest, looked, view.missing, world.missing, memoryPeak >> 10, wrong );
+        printf( "%d walks (%d frames, %d movement), no way %d; tired %d, met %d, entered %d, sailed %d, landed %d; %d battles, %d won, %d fled; way at most %.1f ms, %u cells; missing %u, %u; memory at most %zu KB\n%d wrong\n", goes, moved, cells, none, tired, met,
+                entered, sailed, landed, fights, victories, fled, slowest, looked, view.missing, world.missing, memoryPeak >> 10, wrong );
         if ( argc > 6 )
             picture( argv[6] );
     }

@@ -675,7 +675,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.2 | what is taken and visited, the player's resources |
 | 3.3 (done, hw-confirmed 2026-12-26 on DV) | the fog, the game's own panel around the map |
 | 3.4 (done, hw-confirmed 2026-12-27 on DV) | towns: building, hiring, the garrison, the tavern, ships |
-| 3.5 and on | battle, magic, the computer's players |
+| 3.5 (done, hw-confirmed 2026-12-27 on DV) | battles: with armies, guards, garrisons and towns, but without magic and walls |
+| 3.6 and on | magic, sieges, the computer's players |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -806,6 +807,29 @@ ships, a captured town, the portal, the largest maps, the other boards.
 
 Not there yet: governors, caravans, the prison, the creatures' transformer, the blacksmith's goods, the spells of guilds and libraries, the seminary, the university, the mana vortex; what a building does for an army that comes is done
 without a word about it. A portrait stands where the game shows the moving creature, words where it shows the abilities' icons.
+
+### Stage 3.5: battles
+
+- `battle.cpp`, the rules, which know nothing of pictures: a field of 102 x 102 cells, creatures of several cells, the order by speed and morale, waiting and defending, walking, flying and jumping, blows by the side they come from,
+  answers, shots shortened by distance and by what stands in the way, luck, 54 abilities of the creatures and ten ills, and how the computer decides. What is done comes out as a list of Acts, played one after another.
+- `arena.cpp`: the field on the map's own ground at 15/32 of the game's figures, obstacles by the game's table, figures, missiles, the labels, the cells within reach, the panel, the game's own pointers.
+  `results.cpp`: the game's window at the end; the field is seen where the game shows its film.
+- `wars.cpp`, the map's part: an army that is met, a garrison and a held town are fought at once; the guards of dwellings (level 2 and up), mines and abandoned mines are asked about first in the game's words. Then the losses, the experience
+  shared by the heroes, wounds till the next day, a dead hero who comes to life again in a town, artifacts of the beaten, blessings that end, the flight to the nearest town. An army that stands beside an enemy it walked to can only fight it.
+- Memory: the panel and the map's grounds go while there is a battle; 3.9 MB at most is needed. The figures have a file of their own, `/pico-heroes/heroes4b.bin`, for a pack holds 8192 pictures and there are 8100 sequences of battle.
+  The pointer's two pictures lie in the fast memory that the map's ground is mixed in: Z0 has nothing else free.
+- Checks: `h4map DATA MAP -battle BATTLES SEED` (the rules, half of the deeds at random), `-arena BATTLES SEED [FOLDER]` (seen, half of them clicked at random, each 97th picture against one drawn anew); `-visit` and `-army` fight what they meet.
+
+On the PC with a limit of 7.75 MB: 105 maps, 0 wrong in each of `-visit` (516 battles), `-army 30` (238 battles, 28 of them left by flight), `-seat 60`, `-towns 16`, `-walk`, and the six towns; 63 battles of `-arena` on eleven maps, 460 of `-battle`; four of these ways
+under the sanitizers.
+SRAM of the fullest image: OL 94.2 %, M2 94.4, M1 97.7, DV 97.8, Z0 99.9.
+
+On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27 with A Land Without a King: a battle lost, three won, one left by retreat, with the keys and the mouse, and the way back to the map each time. A battle opens in 3.5 s when its
+figures are unpacked for the first time, in 2.2 later; 0.5 to 2.1 ms for a picture on the average, up to 0.5 s once when a figure does something for the first time ever; 1 s before the window at the end; the computer thinks
+14 ms at most; 3.6 MB of PSRAM stay free. NOT hw-tested: the guards of a place and their question, a garrison, a town, a battle at sea, large armies, the other boards.
+
+Not there yet: magic, walls and towers, prisoners (heroes who lose are gone), who joins or runs away, creature banks, the options and the surrender in the panel, the creature's window on the right button, words when a hero's level rises, the
+difficulty, one's own two armies that meet.
 
 ### The start page with four games
 
