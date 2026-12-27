@@ -688,7 +688,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.7 (done, hw-confirmed 2026-12-27 on DV) | sieges: walls, the gate, towers, the moat |
 | 3.8 (done, hw-confirmed 2026-12-27 on DV) | the computer's players, how the game is won and lost |
 | 3.9 (done, hw-confirmed 2026-12-27 on DV) | saved games, the menu of the panel's first button |
-| 3.10 and on | spells for the map, skills, creature banks, sound |
+| 3.10 (done, hw-confirmed 2026-12-27 on DV) | skills: what is offered at a new level, what they do in battle, on the map and in towns |
+| 3.11 and on | Diplomacy and Charm, Stealth, places that teach, spells for the map, creature banks, sound |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -932,6 +933,31 @@ On the PC with a limit of 7.75 MB, 105 maps: 0 wrong in `-save 8` with two seeds
 hw-confirmed 2026-12-27 on DV at 504 MHz, A Land Without a King (152 x 152) and Three Queens: the menu; saved under the proposed name, a typed one and over an old one after the question, 36 and 80 KB in 0.06 to 0.1 s; the window is
 there after 1.0 s; saved by itself on two mornings, 0.08 s each; an autosave loaded by the button and by a double click, a game of another map loaded, about 3 s; restart; main menu. NOT hw-tested: the largest maps, a list longer than the
 window, a card that is full or pulled out while it writes, the other boards.
+
+### Stage 3.10: skills
+
+- `skills.cpp`: the 36 skills, what each step of one needs of the others, at most five families; the 48 classes, by the families a hero knows best. Up to three are offered: more of what is known first, and of the
+  class's own families, then what is new, weighed by the game's own `table.skill_weights`; a map may forbid some. The computer's heroes choose for themselves, so does every hero that comes with a level already.
+- `choice.cpp`: the game's own window, `layers.dialog.choose_skill`, over the map or a town, for each new level of the person's heroes one after another (`World::ripe()`). It takes 1.7 MB at most, so the map rests meanwhile.
+  What came with a skill (spells of a school that is begun, the fallen who live again, the dead who are raised) is told on the map afterwards (`World::tidings()`).
+- In battle: Tactics, Offense, Defense and Leadership for the army; Combat, Melee, Archery and Magic Resistance for the hero (two blows or shots from the third or fourth step on, shots at all only with Archery), the schools' own
+  skills for spells and spell points. On the map: Scouting, Pathfinding, Seamanship, Estates, Mining, Summoning, faster spell points; after a battle Resurrection and Necromancy; Nobility makes the creatures of the town the hero
+  governs grow faster (the one who comes to it first, or who is better at it).
+- Corrected on the way: from the third level on each asks for 20 % more experience than the one before, not 12 %.
+- Saved games have version 2: those of stage 3.9 are refused.
+- Missing: Diplomacy and Charm (who joins), Stealth, the gifts of the higher classes, the places and the university that teach skills, the governor shown and chosen in a town.
+- Checks: `h4map DATA MAP -skills HEROES SEED [FOLDER]`: heroes of any class rise up to level 70; what is offered can be learned, no two alike, never less than there is; the window clicked at random against pictures drawn anew.
+  In the other ways the person's heroes learn after each battle and visit.
+- Old mistakes found by the checks: the ring under a large figure was not wiped whole; a figure for which there was no room to be unpacked lost that movement (now the battle's cache gives way); on the largest map,
+  Zanfas's Challenge, no battle could be opened in the test (now the map's and the battle's caches are smaller there).
+
+On the PC with a limit of 7.75 MB, 105 maps: 0 wrong in `-skills 20`, `-rivals 28` and `-save 8` with several seeds, `-seat 60`, `-towns 16`, `-walk`, `-army 30`, `-visit`; the six towns; on some maps `-battle 100`, `-book 60`,
+`-files 100`, `-spells`, `-arena` with and without walls; six runs under the sanitizers. Known: on Zanfas's Challenge one battle of five still lacked the memory for one movement of a figure. SRAM of the fullest image: DV 97.66 %,
+M2 94.27, M1 97.56, Z0 99.82, OL 94.09.
+
+hw-confirmed 2026-12-27 on DV at 504 MHz: on A Land Without a King the window over the map and over a town for several levels one after another (the experience was written into the memory by the probe), there after 1.1 s, a picture 80 ms,
+2.9 MB of PSRAM free over a town; choosing by mouse and keys, the help by the right button. Zanfas's Challenge opens (48 s the first time, when 726 pictures are unpacked), a battle there with a hero who shoots, won, and the map again.
+NOT hw-tested: a level reached by a battle or a visit, what is told of spells, the fallen and the raised, the other boards.
 
 ### The start page with four games
 

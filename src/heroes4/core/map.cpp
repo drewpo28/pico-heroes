@@ -152,11 +152,12 @@ namespace h4
                     if ( const uint32_t is = v == 0 && i >= 37 ? i + 2 : i; from[i >> 3] >> ( i & 7 ) & 1 ) /* two came between them */
                         to[is >> 3] = static_cast<uint8_t>( to[is >> 3] | 1 << ( is & 7 ) );
             }
-            void skills()
+            void skills( uint8_t * const to = nullptr ) /* 5 bytes, a bit for each */
             {
                 if ( b.u8() )
                     no( "a set of skills" );
-                bits( 36 );
+                if ( const uint8_t * const p = b.take( ( 36 + 7 ) / 8 ); p && to )
+                    memcpy( to, p, ( 36 + 7 ) / 8 );
             }
 
             void tree( const Grammar * const words, const int count, const uint32_t version, const int deep )
@@ -788,7 +789,7 @@ namespace h4
         if ( r.flag() )
             b.take( b.u16() );
         if ( r.flag() )
-            r.skills();
+            r.skills( learns );
         if ( r.flag() )
             set();
         if ( version >= 21 && version <= 23 )

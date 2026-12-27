@@ -6,6 +6,7 @@
  * taken from there.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include "skills.h"
 #include "arena.h"
 #include "table.h"
 
@@ -171,6 +172,8 @@ namespace h4
                 const Word w = word( b );
                 if ( k < DOINGS && w.n )
                     m.sequence[k][d] = Store::hash( ".h4d", 4, Store::hash( w.s, w.n, hashed( "actor_sequence." ) ) );
+                if ( k == CONJURES && !_own->store().find( m.sequence[k][d] ) )
+                    m.sequence[k][d] = 0; /* the behemoth names some that the game has not */
             }
             if ( k < DOINGS ) {
                 m.fps[k] = std::max<uint8_t>( fps, 1 );
@@ -186,6 +189,17 @@ namespace h4
         return ok ? _models++ : -1;
     }
 
+    bool Arena::ringOpen()
+    {
+        for ( uint32_t room = RING_; room >= RING_ / 4; room -= RING_ / 8 ) {
+            const bool is = _ring.open( room );
+            void * const left = is ? bigAlloc( 192 * 1024 ) : nullptr; /* for a figure that comes later */
+            bigFree( left );
+            if ( left )
+                return true;
+        }
+        return _ring.open( RING_ / 4 );
+    }
     Head * Arena::head( Model & m, const int doing, const int facing )
     {
         Head *& h = m.head[doing][facing];
@@ -194,7 +208,13 @@ namespace h4
             for ( int d = 0; d < DIRECTIONS; ++d ) /* two directions may have the same pictures */
                 if ( d != facing && m.head[doing][d] && m.sequence[doing][d] == hash )
                     return m.head[doing][d];
-            if ( !( h = _own->sequence( hash, NUM, DEN ) ) ) {
+            h = _own->sequence( hash, NUM, DEN );
+            if ( !h && _own->store().find( hash ) ) { /* no room to unpack it: that of the pictures, which are read again */
+                _ring.close();
+                h = _own->sequence( hash, NUM, DEN );
+                ringOpen();
+            }
+            if ( !h ) {
                 ++missing;
                 hash = 0;
             }
@@ -227,7 +247,7 @@ namespace h4
         if ( !( what & HERO ) )
             return snprintf( to, room, "%s", _world->creature( what ).word );
         const Hero & h = _world->hero( what & ~HERO );
-        return snprintf( to, room, "hero.%s_%s_%s", SCHOOL[_world->schoolOf( what & ~HERO ) % TOWNS], _world->casts( what & ~HERO ) ? "mage" : "fighter", h.man ? "male" : "female" );
+        return snprintf( to, room, "hero.%s_%s_%s", SCHOOL[_world->schoolOf( what & ~HERO ) % TOWNS], _world->casts( what & ~HERO ) ? "mage" : h.skill[skill::ARCHERY] ? "archer" : "fighter", h.man ? "male" : "female" );
     }
     int Arena::comes( const uint16_t what )
     {
@@ -457,7 +477,7 @@ namespace h4
                 show( land_, land_.box(), seen, PICTURE );
                 _ring.close(); /* it knows of this head */
                 bigFree( h );
-                ok = ok && _ring.open( RING_ );
+                ok = ok && ringOpen();
             }
             else
                 _r->thing[_things++] = { h, seen.x, seen.y, static_cast<int16_t>( depthOf( static_cast<float>( row ), static_cast<float>( column ), m->rows, m->columns ) * 4 ), -32000, 32000, false, 0, -1 };
@@ -531,7 +551,7 @@ namespace h4
             _ring.close(); /* it knows of this head */
             bigFree( h );
             h = nullptr;
-            return _ring.open( RING_ );
+            return ringOpen();
         };
         Head * floor = nullptr;
         uint32_t is = 0;
@@ -663,7 +683,7 @@ namespace h4
         bool ok = room && ( !second.walls || sea || _r->fort.read( own.store(), second.kind, second.walls ) ) && land( view, at );
         view.rest();
         ok = ok && _battle.open( world, first.army, second.army, static_cast<Ground>( sea ? WATER : ground <= CAVE ? ground : GRASS ), sea, seed, _r->fort.level ? &_r->fort : nullptr );
-        ok = ok && _ring.open( RING_ ) && _font.open( p.store(), "font.prose_antique.14" ) && _small.open( p.store(), "font.prose_antique.10" ) && _large.open( p.store(), "font.prose_antique.18" );
+        ok = ok && ringOpen() && _font.open( p.store(), "font.prose_antique.14" ) && _small.open( p.store(), "font.prose_antique.10" ) && _large.open( p.store(), "font.prose_antique.18" );
         ok = ok && figures() && walls() && scatter( map, at );
         char name[60];
         for ( int foot = 2; foot < 8 && ok; ++foot )
@@ -1270,7 +1290,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         Look & l = _r->look[a.who];
         const Model & m = _r->model[l.model];
         const bool shot = !what;
-        what = what ? what : "arrow";
+        what = what ? what : f.hero() && _world->casts( f.what & ~HERO ) ? "magic" : "arrow";
         if ( shot && !f.hero() )
             for ( const auto & s : SHOTS )
                 if ( !strcasecmp( s.who, _world->creature( f.what ).word ) )
@@ -1803,8 +1823,13 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         }
         if ( was != _target )
             for ( const int i : { was, _target } )
-                if ( i >= 0 )
-                    mark( { _r->look[i].seen.x - 64, _r->look[i].seen.y - 40, _r->look[i].seen.x + 64, _r->look[i].seen.y + 40 } );
+                if ( i >= 0 ) { /* the ring below it */
+                    const Look & l = _r->look[i];
+                    int x, y;
+                    place( l.row, l.column, l.up, x, y );
+                    if ( Head * const h = _r->mark[1][_battle.fighter( i ).foot & 7] )
+                        mark( boxOf( { h, static_cast<int16_t>( x ), static_cast<int16_t>( y ), 0 } ) );
+                }
     }
     void Arena::point( const int x, const int y )
     {

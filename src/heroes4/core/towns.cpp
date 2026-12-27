@@ -3,6 +3,7 @@
  * at the gate, the tavern, the shipyard. The prices are those of the game's tables, the needs those of its list of the town trees.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include "skills.h"
 #include "table.h"
 
 #include <algorithm>
@@ -477,7 +478,7 @@ namespace h4
         const uint32_t n = _town[town].pool[d] / ONE;
         return static_cast<int>( std::min<uint32_t>( d == SUMMONED ? n / std::max<int>( _creature[c].experience, 1 ) : n, 9999 ) );
     }
-    int World::growth( const int town, const int d ) const
+    int World::growth( const int town, const int d, const int fine ) const
     {
         const int c = livesIn( town, d );
         if ( c < 0 )
@@ -489,7 +490,9 @@ namespace h4
         for ( int i = 0; i < _towns; ++i ) /* the grail of Might */
             if ( _town[i].type == 5 && _town[i].built >> GRAIL & 1 && ( i == town || ( owner < PLAYERS && where( _town[i] ).owner == owner ) ) )
                 more += i == town ? 100 : 25;
-        return _creature[c].growth * ( 100 + more ) / 100;
+        if ( const int lord = governor( town ); lord >= 0 )
+            more += 10 * _map->hero[lord].skill[skill::NOBILITY];
+        return _creature[c].growth * ( 100 + more ) / fine;
     }
     void World::summon( const int town, const int creature )
     {
@@ -572,7 +575,7 @@ namespace h4
                 gain( owner, GOLD, ( t.built >> CITY_HALL & 1 ? 1000 : t.built >> TOWN_HALL & 1 ? 750 : 500 ) + ( t.built >> GRAIL & 1 ? 3000 : 0 ) );
                 for ( int d = 0; d < DWELLINGS; ++d )
                     if ( livesIn( i, d ) >= 0 )
-                        t.pool[d] = std::min<uint32_t>( t.pool[d] + growth( i, d ) * ONE / WEEK, 9999 * ONE );
+                        t.pool[d] = std::min<uint32_t>( t.pool[d] + growth( i, d, 1 ) * ONE / ( 100 * WEEK ), 9999 * ONE );
             }
             else
                 for ( int d = 0; d <= DWELLINGS; ++d ) { /* they go inside until twice as many are there as still wait */
@@ -786,7 +789,7 @@ namespace h4
             Deeds & d = _deeds[hero];
             const auto by = []( int8_t & v ) { v = static_cast<int8_t>( std::min( v + 3, 120 ) ); };
             if ( which == 0 )
-                raise( hero, 1000 );
+                raise( hero, 1000, me == eye );
             else if ( which == 1 )
                 by( d.attack );
             else if ( which == 2 )
@@ -818,6 +821,7 @@ namespace h4
             for ( const Stack & k : s ) /* the dead live again */
                 if ( k.what != NONE && k.what & HERO )
                     _deeds[k.what & ~HERO].dead = false, _deeds[k.what & ~HERO].hurt = 0;
+            settles( town, s );
             study( town, s );
             int guild = -1;
             while ( guild < 4 && has( GUILD + guild + 1 ) )
@@ -913,7 +917,9 @@ namespace h4
         gain( me, GOLD, -o.cost );
         _hired[o.row / 8] = static_cast<uint8_t>( _hired[o.row / 8] | 1 << o.row % 8 );
         t.tavern = WEEK;
-        return into( t.stack, static_cast<uint16_t>( HERO | is ), 1 );
+        into( t.stack, static_cast<uint16_t>( HERO | is ), 1 );
+        settles( town, t.stack );
+        return true;
     }
 
     /* ---- ships ---- */

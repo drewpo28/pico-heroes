@@ -570,6 +570,8 @@ namespace h4
                     cost = ground >> ROAD && road ? ( road == 2 ? 100 : 75 ) : ( there >> COST & 15 ) * 25;
                     if ( easy && cost > 100 && easy >> ( m.cell( t.row, t.column, t.level )->ground & 31 ) & 1 )
                         cost = 100;
+                    else if ( less && cost > 100 && !( ground >> ROAD && road ) )
+                        cost = std::max( cost, 100 + less ) - less;
                 }
                 if ( d & 1 )
                     cost += cost / 2;

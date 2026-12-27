@@ -1,11 +1,9 @@
 /*
  * pico-heroes - see magic.h: the spells as the archives have them, who knows them and where they are learned.
- *
- * Not yet: the skills. A hero's schools are those the map gives it; whom it gives none, and who is hired, has the school of its class, one level more for each
- * FOR_ONE levels of its own.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "magic.h"
+#include "skills.h"
 #include "table.h"
 
 #include <algorithm>
@@ -15,9 +13,7 @@ namespace h4
 {
     namespace
     {
-        constexpr int FOR_ONE = 4;
-        /* where the skills lie in what the map says of a hero */
-        enum { SCHOOLS_ = 4, HEALING_ = 21, MAGIC_SKILLS = 36 };
+        constexpr int SCHOOLS_ = 4; /* where the schools lie among the skills */
         constexpr uint8_t WELLS[5] = { 21, 24, 27, 30, 33 }, POWERS[5] = { 22, 25, 28, 31, 34 };
         constexpr int SORCERY = 32;
 
@@ -139,49 +135,31 @@ namespace h4
     }
 
     /* ---- heroes ---- */
-    /* a new one, or one of the map */
+    /* a new one, or one of the map: that says what it knows, or it knows what its class begins with; the levels it has more than that taught it something */
     void World::taught( const int hero )
     {
         Hero & h = _map->hero[hero];
         Deeds & d = _deeds[hero];
-        d.level = std::max<uint8_t>( h.level, 1 );
-        if ( !h.skilled && casts( hero ) ) {
-            const int k = alignmentOf( hero ), is = std::min( 1 + ( d.level - 1 ) / FOR_ONE, 5 );
-            if ( k < 5 )
-                h.skill[SCHOOLS_ + k] = h.skill[WELLS[k]] = static_cast<uint8_t>( is );
-        }
+        h.first = static_cast<uint8_t>( basicOf( hero ) + 1 );
+        uint8_t own[skill::SKILLS] = {};
+        skill::begins( h.trade, own );
         for ( int i = 0; i < _spells && i < 188; ++i )
             if ( h.known[i >> 3] >> ( i & 7 ) & 1 && _spell[i].is( TEACHABLE ) )
                 d.known[i >> 3] = static_cast<uint8_t>( d.known[i >> 3] | 1 << ( i & 7 ) );
-        /* each has a spell of its school's first level to begin with */
-        for ( int k = 0; k < 5; ++k )
-            if ( h.skill[SCHOOLS_ + k] ) {
-                bool some = false;
-                int n = 0;
-                for ( int i = 0; i < _spells; ++i )
-                    if ( _spell[i].school == k && _spell[i].is( TEACHABLE ) ) {
-                        some = some || knows( hero, i );
-                        n += _spell[i].level == 1 && _spell[i].is( COMBAT );
-                    }
-                if ( some || !n )
-                    continue;
-                n = static_cast<int>( chance( static_cast<uint32_t>( n ) ) );
-                for ( int i = 0; i < _spells; ++i )
-                    if ( _spell[i].school == k && _spell[i].is( TEACHABLE ) && _spell[i].level == 1 && _spell[i].is( COMBAT ) && !n-- )
-                        learnSpell( hero, i );
-            }
+        if ( !h.skilled )
+            for ( int k = 0; k < skill::SKILLS; ++k )
+                if ( own[k] )
+                    learnSkill( hero, k, false );
+        constexpr int HIGH = 40;
+        int is = 1;
+        for ( int k = 0; k < skill::SKILLS; ++k )
+            is += h.skill[k] - ( h.trade < 11 ? own[k] : 0 );
+        is = std::clamp( is, 1, HIGH );
+        d.level = static_cast<uint8_t>( h.level ? std::min<int>( h.level, is ) : is );
+        d.experience = h4::needs( std::min<int>( h.level ? h.level : is, skill::LAST_LEVEL ) );
+        ripens( hero );
+        h.trade = static_cast<uint8_t>( skill::tradeOf( h.skill, h.trade ) );
         d.points = static_cast<int16_t>( mostPoints( hero ) );
-    }
-    /* what more levels bring, till there are skills to choose from */
-    void World::ripens( const int hero, const int from )
-    {
-        Hero & h = _map->hero[hero];
-        for ( int level = from + 1; level <= _deeds[hero].level; ++level )
-            for ( int k = 0; k < 5 && ( level - 1 ) % FOR_ONE == 0; ++k )
-                if ( uint8_t & is = h.skill[SCHOOLS_ + k]; is && is < 5 ) {
-                    ++is;
-                    h.skill[WELLS[k]] = static_cast<uint8_t>( std::min( h.skill[WELLS[k]] + 1, 5 ) );
-                }
     }
     int World::schoolLevel( const int hero, const int school ) const
     {

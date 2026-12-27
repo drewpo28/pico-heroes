@@ -152,7 +152,7 @@ namespace h4
     int Battle::guard( const Spell & s, const Fighter & f ) const
     {
         static const Can WARDS[5] = { LIFE_WARD, ORDER_WARD, DEATH_WARD, CHAOS_WARD, NATURE_WARD };
-        const int is = f.is( NO_MAGIC ) ? 0 : f.is( MOST_MAGIC ) ? 25 : f.is( HALF_MAGIC ) ? 50 : 100;
+        const int is = f.is( NO_MAGIC ) ? 0 : f.is( MOST_MAGIC ) ? 25 : f.is( HALF_MAGIC ) ? 50 : 100 - f.ward;
         return s.school < 5 && f.is( WARDS[s.school] ) ? ( is + 1 ) / 2 : is;
     }
     int32_t Battle::raised( const int spell, const int whom ) const

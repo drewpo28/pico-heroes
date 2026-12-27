@@ -32,6 +32,7 @@
 #include "../core/arena.h"
 #include "../core/book.h"
 #include "../core/files.h"
+#include "../core/skills.h"
 #include "../core/h4.h"
 #include "../core/save.h"
 #include "frank/input.h"
@@ -76,7 +77,7 @@ namespace
     h4::Notice notice;
     h4::Panel panel;
     h4::Say question H3_COLD; /* before the start page */
-    enum Asking : uint8_t { NO, LEAVING, RESTARTING } asking; /* what the window is about, when it is not about the world */
+    enum Asking : uint8_t { NO, LEAVING, RESTARTING, TIDING } asking; /* what the window is about, when it is not about the world */
     int taken = -1; /* the town whose capture the window tells of: then into it */
     bool bare; /* the panel is away */
     h4::Pack own; /* the figures of battles */
@@ -85,6 +86,8 @@ namespace
     h4::GuildBook guild H3_COLD; /* over the town */
     h4::Files files H3_COLD; /* instead of the map */
     h4::Scroll menu H3_COLD; /* over it */
+    h4::Choice choice H3_COLD; /* instead of the map or of a town */
+    int rising = -1; /* the hero it is about; -1: none, and the map is awake */
     h4::SaveCard card[MOST_SAVES] H3_COLD;
     char lastName[h4::SaveCard::NAME] H3_COLD; /* of the game that was saved or loaded last */
     int cards;
@@ -100,7 +103,7 @@ namespace
     void plain()
     {
         screenPointerShape( nullptr );
-        static uint8_t rgb[256][3];
+        static uint8_t rgb[256][3] H3_COLD;
         memset( rgb[255], 255, 3 );
         screenPointer( false );
         screenClear( 0 );
@@ -279,6 +282,8 @@ namespace
 
     bool mapLoad( const char * saved = nullptr );
     void townShow( int which );
+    void townPaint();
+    void choiceDone();
 
     /* what the others have done is told in the morning, and whether the game is over */
     void morning()
@@ -530,6 +535,70 @@ namespace
             ask( what == h4::Scroll::RESTART ? RESTARTING : LEAVING );
     }
 
+    /* ---- a hero of a new level ---- */
+    void choiceShow( const int hero )
+    {
+        const uint64_t t = time_us_64();
+        plain();
+        if ( rising < 0 && !inTown ) {
+            view.rest();
+            panel.close(); /* there is no memory for both */
+        }
+        rising = hero;
+        if ( !h3::paletteBegin() || !choice.open( pack, world, hero, h3screen, canvas ) ) {
+            printf( "h4: %s\n", h4::lastError );
+            choice.close();
+            h3::paletteEnd( true );
+            world.ripens( hero ); /* it chooses by itself */
+            return choiceDone();
+        }
+        const uint32_t loaded = since( t );
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        choice.all();
+        h4::Notice::count( pack, canvas );
+        h3::paletteEnd( true );
+        const uint64_t t2 = time_us_64();
+        choice.all();
+        screenPalette( h3::palette );
+        printf( "h4: a new level: %d skills, loaded in %lu ms, all in %lu ms, a picture %lu ms, palette %.1f dB, PSRAM free %u KB\n", choice.many(), loaded, since( t ), since( t2 ), h3::palettePsnr(),
+                static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    /* one was chosen: the next hero or level, else what was there before */
+    void choiceDid()
+    {
+        world.levelUp( rising, choice.chosen(), true );
+        choice.close();
+        if ( const int next = world.ripe(); next >= 0 )
+            return choiceShow( next );
+        choiceDone();
+    }
+    void choiceDone()
+    {
+        rising = -1;
+        plain();
+        if ( inTown )
+            townPaint();
+        else
+            mapShow( true );
+    }
+    /* what came with it is told on the map, one after another; false: nothing */
+    bool tidingShow()
+    {
+        if ( !world.tidings( question ) )
+            return false;
+        question.x = static_cast<int16_t>( mapX( SCREEN_W / 2 ) );
+        question.y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
+        if ( !notice.open( pack, font, question, mapX( 0 ), mapY( 0 ) ) ) {
+            tell( "%s", h4::lastError );
+            return true;
+        }
+        asking = TIDING;
+        show.over( &notice );
+        paintOver( notice.box() );
+        return true;
+    }
+
     /* the computer's players have their turns; first: those before the person on the first day */
     void turns( const bool first )
     {
@@ -579,6 +648,8 @@ namespace
         asking = NO;
         taken = -1;
         menu.close();
+        choice.close();
+        rising = -1;
         town.close();
         notice.close();
         panel.close();
@@ -1064,6 +1135,11 @@ namespace
         if ( menu.is() )
             return k == KEY_ESC ? menuClose() : void();
         const uint8_t letter = k == KEY_LEFT || k == KEY_PAGE_UP ? '<' : k == KEY_RIGHT || k == KEY_PAGE_DOWN ? '>' : k == KEY_ESC || k == KEY_ENTER || k == KEY_C ? 27 : 0;
+        if ( choice.is() ) {
+            if ( choice.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k >= KEY_1 && k < KEY_1 + 3 ? static_cast<uint8_t>( '1' + k - KEY_1 ) : letter ) )
+                choiceDid();
+            return;
+        }
         if ( book.is() )
             return bookDid( book.key( letter ) );
         if ( guild.is() ) {
@@ -1166,7 +1242,7 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -1191,7 +1267,9 @@ int main()
         h3::alive();
         screenAlive();
         if ( receive() && ready ) {
-            if ( book.is() )
+            if ( choice.is() )
+                choice.all();
+            else if ( book.is() )
                 book.all();
             else if ( guild.is() )
                 guild.all();
@@ -1219,7 +1297,15 @@ int main()
         screenPointer( true, px, py );
         const uint64_t t = time_us_64();
         const uint32_t clock = static_cast<uint32_t>( now / 1000 );
-        if ( book.is() ) {
+        if ( choice.is() ) {
+            choice.point( px, py );
+            if ( input.ask )
+                choice.ask( px, py );
+            else if ( input.click && choice.click( px, py ) )
+                choiceDid();
+            last = time_us_64();
+        }
+        else if ( book.is() ) {
             book.point( px, py );
             if ( input.click )
                 bookDid( book.click( px, py ) );
@@ -1256,6 +1342,12 @@ int main()
             battleStep( px, py, clock, input.click );
             last = time_us_64();
         }
+        else if ( const int hero = notice.is() || world.walking() || world.against() != h4::World::PEACE ? -1 : world.ripe(); hero >= 0 ) {
+            choiceShow( hero );
+            last = time_us_64();
+        }
+        else if ( !notice.is() && !inTown && !world.walking() && world.against() == h4::World::PEACE && !world.turning() && tidingShow() )
+            last = time_us_64();
         else if ( !notice.is() && !inTown && world.against() != h4::World::PEACE ) {
             turnFought += world.turning();
             battleShow();

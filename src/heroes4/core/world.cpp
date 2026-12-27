@@ -5,6 +5,7 @@
  * fights yet, and only one player moves. What stands on the map is in places.cpp.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include "skills.h"
 #include "table.h"
 
 #include <algorithm>
@@ -77,7 +78,7 @@ namespace h4
             c.growth = static_cast<uint8_t>( t.number( 17 ) );
             c.experience = static_cast<uint16_t>( t.number( 25 ) );
         }
-        return spells( s );
+        return spells( s ) && weights( s );
     }
 
     /* monsters by their level or their worth: of all that fit each has the same chance; a third of their worth is of another kind */
@@ -341,6 +342,9 @@ namespace h4
         _visits = _gifts = 0;
         if ( _spell )
             bigFree( _spell );
+        bigFree( _weight );
+        _weight = nullptr;
+        _tides = 0;
         _spell = nullptr;
         _spells = 0;
         _town = nullptr;
@@ -436,17 +440,21 @@ namespace h4
         return ok ? _figures++ : -1;
     }
 
-    int World::alignmentOf( const int hero ) const
+    /* Its town and its looks are those of the class it began with; before that is known, of the first class of its kind */
+    int World::basicOf( const int hero ) const
     {
         const Hero & h = _map->hero[hero];
-        const char k = TRADES[h.trade < sizeof TRADES - 1 ? h.trade : 0];
+        return h.first ? h.first - 1 : static_cast<int>( strchr( TRADES, TRADES[h.trade < sizeof TRADES - 1 ? h.trade : 0] ) - TRADES );
+    }
+    int World::alignmentOf( const int hero ) const
+    {
+        const char k = TRADES[basicOf( hero )];
         return static_cast<int>( strchr( "LODCNM", k >= 'a' ? k - 32 : k ) - "LODCNM" );
     }
 
     bool World::casts( const int hero ) const
     {
-        const Hero & h = _map->hero[hero];
-        return TRADES[h.trade < sizeof TRADES - 1 ? h.trade : 0] >= 'a';
+        return TRADES[basicOf( hero )] >= 'a';
     }
 
     int World::figure( const Army & a )
@@ -457,8 +465,7 @@ namespace h4
             snprintf( name, sizeof name, "ships.%s", TOWN_WORD[a.boat % TOWNS] );
         else if ( s.what & HERO ) {
             const Hero & h = _map->hero[s.what & ~HERO];
-            const char k = TRADES[h.trade < sizeof TRADES - 1 ? h.trade : 0];
-            snprintf( name, sizeof name, "hero.%s_%s_%s", TOWN_WORD[alignmentOf( s.what & ~HERO )], k >= 'a' ? "magic" : "might", h.man ? "male" : "female" );
+            snprintf( name, sizeof name, "hero.%s_%s_%s", TOWN_WORD[alignmentOf( s.what & ~HERO )], casts( s.what & ~HERO ) ? "magic" : "might", h.man ? "male" : "female" );
         }
         else
             snprintf( name, sizeof name, "%s", _creature[s.what].word );
@@ -488,9 +495,10 @@ namespace h4
             snprintf( to, room, "%s", _creature[s.what].name );
     }
 
-    /* an army is as fast as the slowest creatures; the heroes keep up with the fastest */
-    int World::mostOf( const Army & a, const bool, const bool tomorrow ) const
+    /* an army is as fast as the slowest creatures; the heroes keep up with the fastest. All ships are as fast as one another, but for a seaman's; on land who finds the ways helps */
+    int World::mostOf( const Army & a, const bool sea, const bool tomorrow ) const
     {
+        static const uint16_t SAILS[] = { 1500, 1875, 2250, 3000, 3750, 4500 }, FINDS[] = { 100, 100, 100, 100, 125, 150 };
         const auto points = []( const int move ) { return std::min( 3000, move * 100 * 11 / 25 + 1200 ); };
         int slowest = 0;
         bool some = false;
@@ -501,6 +509,8 @@ namespace h4
                 some = true;
             }
         int is = some ? slowest : a.empty() ? 0 : points( 24 );
+        if ( const int k = _deeds ? bestOf( a.stack, sea ? skill::SEAMANSHIP : skill::PATHFINDING ) : 0; is )
+            is = sea ? SAILS[k] : is * FINDS[k] / 100;
         for ( int i = 0; is && _march && i < 4; ++i ) /* and what the boosters give */
             if ( _march[&a - _army].left[i] > ( tomorrow ? 1 : 0 ) )
                 is += FASTER[i];
@@ -627,8 +637,8 @@ namespace h4
     {
         int range = a.boat != 255 ? 3 : 0;
         for ( const Stack & s : a.stack )
-            if ( s.what != NONE )
-                range = std::max( range, s.what & HERO ? 10 : 9 );
+            if ( s.what != NONE && !( s.what & HERO && _deeds[s.what & ~HERO].dead ) )
+                range = std::max( range, s.what & HERO ? 10 + _map->hero[s.what & ~HERO].skill[skill::SCOUTING] : 9 );
         _fog.look( a.at.row, a.at.column, 1, 1, a.at.level, range );
     }
 
@@ -721,6 +731,7 @@ namespace h4
         _ways.easy = 0;
         for ( int i = 0; i < 5; ++i )
             _ways.easy |= _march[chosen].left[4 + i] ? 1u << EASIER[i] : 0;
+        _ways.less = static_cast<uint32_t>( eases( a.stack ) );
         _steps = _ways.find( a.at, a.boat != 255, left, most, to, _way, WAY );
         arrows();
         return _steps > 0;

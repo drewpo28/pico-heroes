@@ -16,8 +16,7 @@ namespace h4
         const char *const SAVES = "layers.dialog.save_game", *const LOADS = "layers.dialog.load_game", *const BUTTON = "layers.button.large", *const BAR = "layers.control.vertical_scroll",
                    *const MENU = "layers.dialog.scroll_menu";
         const char * const STATE[] = { "Released", "Pressed", "Disabled" };
-        constexpr int NUM = 4, DEN = 5;
-        constexpr uint16_t BLACK = 0x0020, LIGHT = 0xCE59, WHITE = 0xFFFF, BLUE = 25;
+        constexpr uint16_t BLACK = INK, LIGHT = GLINT, WHITE = 0xFFFF, BLUE = 25;
         void blue( const Canvas & c, const Box & b )
         {
             const Box on = b.cut( c.box() );
@@ -26,34 +25,6 @@ namespace h4
                 for ( int x = on.x0; x < on.x1; ++x, ++p )
                     *p = mix( *p, BLUE, 8 );
             }
-        }
-        /* in one row from the left or in the middle; what is too long is cut */
-        void words( const Canvas & c, const Font & f, const Box & b, const char * const s, const bool middle, const uint16_t colour, const uint16_t shade )
-        {
-            if ( b.cut( c.box() ).empty() )
-                return;
-            char cut[80];
-            size_t n = std::min( strlen( s ), sizeof cut - 1 );
-            memcpy( cut, s, n );
-            for ( cut[n] = 0; n && f.width( cut ) > b.x1 - b.x0; cut[--n] = 0 )
-                ;
-            f.draw( c, middle ? ( b.x0 + b.x1 - f.width( cut ) ) / 2 : b.x0, ( b.y0 + b.y1 - f.height() ) / 2, cut, colour, shade );
-        }
-        void put( const Canvas & c, const Box & clip, const Part & p, const int x = 0, const int y = 0 )
-        {
-            if ( p.data )
-                skinDraw( c, clip, p.ref, p.data, true, x, y );
-        }
-        bool groups( Pack & p, const char * const * const names, const int n )
-        {
-            bool ok = true;
-            for ( int i = 0; i < n; ++i ) {
-                Head * const h = p.group( names[i], NUM, DEN );
-                ok = ok && h;
-                bigFree( h );
-                h3::alive();
-            }
-            return p.sync() && ok;
         }
     }
 
@@ -86,7 +57,7 @@ namespace h4
             return false;
         }
         memset( static_cast<void *>( _r ), 0, sizeof *_r );
-        Head * h = p.group( saving ? SAVES : LOADS, NUM, DEN );
+        Head * h = p.group( saving ? SAVES : LOADS, 4, 5 );
         bool ok = h != nullptr;
         const auto read = [&]( Part & to, const char * const layer ) { ok = ok && partRead( p, to, h, hashed( layer ) ); };
         const auto box = [&]( const char * const layer ) {
@@ -109,7 +80,7 @@ namespace h4
         const Box yes = box( saving ? "save_location" : "load_location" ), no = box( "cancel_location" ), bar = box( "scrollbar_location" );
         bigFree( h );
 
-        h = p.group( BUTTON, NUM, DEN );
+        h = p.group( BUTTON, 4, 5 );
         ok = ok && h;
         for ( int i = 0; i < 3; ++i )
             read( _r->button[i], STATE[i] );
@@ -121,7 +92,7 @@ namespace h4
         _r->words = _r->words.moved( -one.x0, -one.y0 );
 
         /* the bar is as long as it has to be: its middle is repeated */
-        h = p.group( BAR, NUM, DEN );
+        h = p.group( BAR, 4, 5 );
         ok = ok && h;
         const char * const PIECE[] = { "Background", "Up_Released", "Down_Released", "Thumb" };
         for ( int i = 0; i < 4; ++i )
@@ -463,7 +434,7 @@ namespace h4
     void Scroll::count( Pack & p, uint16_t * const canvas )
     {
         const Canvas c{ canvas, 0, 0, 128, 64 };
-        Head * const h = p.group( MENU, NUM, DEN );
+        Head * const h = p.group( MENU, 4, 5 );
         for ( const char * const layer : { "background", "top_bar", "frame 010" } ) {
             Part a = {};
             if ( !h || !partRead( p, a, h, hashed( layer ) ) || !a.data )
@@ -487,7 +458,7 @@ namespace h4
             return false;
         }
         memset( static_cast<void *>( _r ), 0, sizeof *_r );
-        Head * const h = p.group( MENU, NUM, DEN );
+        Head * const h = p.group( MENU, 4, 5 );
         bool ok = h != nullptr;
         const auto read = [&]( Part & to, const char * const layer ) { ok = ok && partRead( p, to, h, hashed( layer ) ); };
         read( _r->top, "top_bar" );

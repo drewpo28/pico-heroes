@@ -170,6 +170,9 @@ namespace h4
         bool skilled;      /* the map says what it can do */
         uint8_t skill[36]; /* 0..5: four, the five schools of magic, then those of each; and the spells it knows */
         uint8_t known[24];
+        uint8_t first;     /* the basic class it began with + 1: that says where it belongs and how it looks, also when it is of a higher one */
+        uint8_t offered;   /* at which level the skill Combat was offered last */
+        uint8_t town;      /* that it governs, + 1; 0: none yet */
     };
 
     /* what is taken, claimed or visited; the order is that of nothing */
@@ -251,6 +254,11 @@ namespace h4
         uint8_t playing = 0, human = 0; /* a bit for each player */
         bool usual = true; /* who is left alone, or has all the towns, wins; otherwise only what the map's own events say */
         uint8_t kinds[PLAYERS] = {};    /* bits of the towns each can have */
+        uint8_t learns[5] = { 255, 255, 255, 255, 255 }; /* a bit for each skill that heroes may begin with there */
+        bool mayLearn( const int skill ) const
+        {
+            return learns[skill >> 3] >> ( skill & 7 ) & 1;
+        }
         uint32_t bands = 0, heroes = 0, sites = 0;
         Band * band = nullptr;
         Site * site = nullptr;
@@ -803,6 +811,7 @@ namespace h4
         void renew( const Thing & was, const Head & h, const View & v );       /* it is gone, or bars nothing more */
         const Fog * fog = nullptr; /* no way leads through the dark */
         uint32_t easy = 0; /* the grounds that cost no more than grass: a bit for each */
+        uint32_t less = 0; /* and so much less the others cost, down to grass */
 
         enum Held : uint8_t { FREE, OWN, SHIP, ENEMY };
         void hold( const Spot & s, Held who );
@@ -916,6 +925,7 @@ namespace h4
         int16_t hurt;          /* wounds, till the next day */
         bool dead;             /* till it comes to a town */
         uint8_t known[26];     /* a bit for each spell; it can cast those of the levels its schools have */
+        uint16_t calls;        /* what its Summoning has gathered: so much experience creatures may be worth */
     };
     struct March /* what an army has from what it visited */
     {
@@ -965,6 +975,16 @@ namespace h4
         char life[500];
     };
 
+    uint32_t needs( int level ); /* the experience a hero has when it comes to a level */
+    void replaced( char * s, uint32_t room, const char * what, const char * by ); /* every such %word of a text */
+    struct Tiding /* what the person is told of a hero's skill */
+    {
+        enum Kind : uint8_t { STUDIES, RETURNS, RISES } kind; /* spells that came with it; the fallen, who live again; the dead of the enemy */
+        uint8_t skill;
+        uint16_t hero;
+        Stack what[STACKS];
+    };
+
     class Table;
     struct Spell; /* magic.h */
     class Battle;
@@ -983,6 +1003,19 @@ namespace h4
         void rests( int hero ); /* it has them all again */
         int schoolLevel( int hero, int school ) const; /* 0..5 */
         bool learnSpell( int hero, int spell );
+        /* skills.cpp */
+        int choices( int hero, uint8_t ( &to )[3] );      /* the skills it is offered at its next level; how many */
+        void levelUp( int hero, int skill, bool tells );  /* it has it now, and learned that; -1: nothing */
+        int ripe() const; /* a hero of the person's who may choose one: Choice; -1 */
+        int earned( int hero ) const;                     /* the level its experience is enough for */
+        void ripens( int hero );                          /* it chooses by itself, till it has that */
+        void learnSkill( int hero, int skill, bool tells );
+        bool tidings( Say & s );                          /* what is told of it, one after another, till it says false */
+        void nameOfSkill( int skill, char * to, uint32_t room ) const;
+        int basicOf( int hero ) const;                    /* the basic class it began with */
+        int bestOf( const Stack ( &s )[STACKS], int skill, int * who = nullptr ) const; /* how well the best one there knows it, who lives */
+        int governor( int town ) const; /* a hero, -1 */
+        int playerOf( int hero ) const; /* NOBODY */
         struct Told /* what the texts say of a spell */
         {
             const char * name;
@@ -1019,7 +1052,7 @@ namespace h4
         /* who is hired: 0..7 of the dwellings, SUMMONED */
         int livesIn( int town, int dwelling ) const; /* a creature, -1 */
         int waiting( int town, int dwelling ) const;
-        int growth( int town, int dwelling ) const; /* in a week */
+        int growth( int town, int dwelling, int fine = 100 ) const; /* in a week; fine 1: a hundred times as many, exactly */
         int payable( int town, int dwelling ) const; /* of those who wait; 0 also when there is no room */
         bool roomFor( int town, int creature ) const;
         bool hire( int town, int dwelling, int n );
@@ -1200,8 +1233,15 @@ namespace h4
     private:
         bool tables( const Store & s );
         bool spells( const Store & s );
+        bool weights( const Store & s );
         void taught( int hero );
-        void ripens( int hero, int from );
+        int weightOf( int hero, int skill ) const;
+        int likes( int hero, const uint8_t ( &from )[3], int n );
+        void tide( const Tiding & t );
+        int eases( const Stack ( &s )[STACKS] ) const;
+        void wakes( int hero, int owner, Stack ( &with )[STACKS] );
+        void afterwards( Stack ( &won )[STACKS], const Stack ( &own )[STACKS], const Stack ( &theirs )[STACKS], bool tells );
+        void settles( int town, const Stack ( &s )[STACKS] );
         void guilds( Town & t, const uint8_t * must, const uint8_t * may );
         void study( int town, const Stack ( &s )[STACKS] );
         void monsters( const Thing & t, Army & a );
@@ -1212,7 +1252,7 @@ namespace h4
         void add( Town & t, int building );
         void grow();
         int newArmy();
-        void raise( int hero, uint32_t experience );
+        void raise( int hero, uint32_t experience, bool asked ); /* asked: the person chooses what it learns, when ripe() says so */
         void moor();
         void quarters( int army, int town ); /* the artifacts of an army that is no more, and back */
         bool into( Stack ( &s )[STACKS], uint16_t what, int n ) const;
@@ -1336,6 +1376,9 @@ namespace h4
         uint32_t _heroRoom = 0;
         int _towns = 0, _calls = 0, _room = 0, _spells = 0;
         Spell * _spell = nullptr;
+        uint8_t * _weight = nullptr; /* how likely each skill is for each class */
+        Tiding _tide[6] = {};
+        int _tides = 0;
         int _armies = 0, _creatures = 0, _figures = 0, _steps = 0, _shown = 0;
         uint32_t _chance = 1;
         /* the walk: so many steps of _way today, how long they are, and what is played on the way */

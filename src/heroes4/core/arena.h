@@ -176,6 +176,7 @@ namespace h4
             char words[1000], title[40], won[24], lost[24], losses[2][24];
         };
         int model( const char * name );
+        bool ringOpen(); /* as large as there is room for */
         Head * head( Model & m, int doing, int facing );
         bool figures();
         bool scatter( const Map & map, const Spot & at );

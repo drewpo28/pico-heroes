@@ -204,27 +204,30 @@ namespace h4
 
     bool View::wake( const uint32_t groundBytes, const uint32_t ringBytes )
     {
-        rest();
-        bool ring = _ring.open( ringBytes );
         const int most = std::min<int>( SLOTS, static_cast<int>( groundBytes / Pack::GROUND ) );
-        while ( _slots < most && ( _slot[_slots].data = static_cast<uint8_t *>( bigAlloc( Pack::GROUND ) ) ) )
-            ++_slots;
-        /* something is left for the others: a figure that is unpacked while one plays */
-        void * rest_ = nullptr;
-        while ( _slots > 4 && !( rest_ = bigAlloc( LEFT ) ) ) {
-            bigFree( _slot[--_slots].data );
-            _slot[_slots].data = nullptr;
-        }
-        /* the largest map: the objects' memory gives way, too */
-        for ( uint32_t less = ringBytes * 3 / 4; ring && !rest_ && !( rest_ = bigAlloc( LEFT ) ) && less >= ringBytes / 2; less -= ringBytes / 8 ) {
-            _ring.close();
-            ring = _ring.open( less );
-        }
-        bigFree( rest_ );
-        if ( _slots < 4 || !ring ) {
-            lastError = "no memory for the pictures of the map";
+        /* on the largest maps the objects' memory gives way; at last there is little left for the others, too */
+        for ( uint32_t ring = ringBytes, left = LEFT;; ring -= ringBytes / 8 ) {
             rest();
-            return false;
+            const bool is = _ring.open( ring );
+            while ( _slots < most && ( _slot[_slots].data = static_cast<uint8_t *>( bigAlloc( Pack::GROUND ) ) ) )
+                ++_slots;
+            /* something is left for the others: a figure that is unpacked while one plays */
+            void * rest_ = bigAlloc( left );
+            while ( _slots > 4 && !rest_ ) {
+                bigFree( _slot[--_slots].data );
+                _slot[_slots].data = nullptr;
+                rest_ = bigAlloc( left );
+            }
+            bigFree( rest_ );
+            if ( is && rest_ && _slots >= 4 )
+                break;
+            if ( ring <= ringBytes / 2 && left < LEFT ) {
+                rest();
+                lastError = "no memory for the pictures of the map";
+                return false;
+            }
+            if ( ring <= ringBytes / 2 )
+                left = LEFT / 4, ring = ringBytes + ringBytes / 8;
         }
         return true;
     }

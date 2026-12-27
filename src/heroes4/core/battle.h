@@ -36,6 +36,10 @@ namespace h4
         int32_t many, first, hurt; /* first: at the beginning; hurt: the wounds of the one who has some */
         int16_t health, least, most;
         float offence[2], defence[2]; /* hand to hand, from far */
+        float skin, pierce[2]; /* what of its defence is its own nature's; how much of that in others this one overcomes */
+        uint8_t ward;          /* of a hero: by 100 how often no magic does anything to it */
+        uint8_t finds;         /* and how well it knows the ways, 0..5 */
+        uint8_t leads[4];      /* and what the creatures with it have from it: Lead, 0..5 */
         int16_t speed, move, shots;
         int16_t luck, morale;
         uint32_t worth; /* experience for one */
@@ -51,6 +55,7 @@ namespace h4
         int8_t bound; /* by whom, -1 */
         int8_t roll;  /* of this turn, against the morale */
         bool moved, waits, defends, answered, mended, sick, rose;
+        enum Lead : uint8_t { TACTICS, OFFENCE, DEFENCE, SPIRITS };
         bool is( const Can c ) const
         {
             return can >> c & 1;
@@ -300,6 +305,7 @@ namespace h4
         }
         int at( int row, int column ) const; /* who stands there, -1 */
         static bool covers( int foot, int row, int column );
+        static float overcomes( const Fighter & by, float skin, bool shot ); /* so many times more it does to such a skin */
         static float away( const Fighter & a, const Fighter & b ); /* between their sides, in cells */
         uint32_t looked = 0;
         const char * wrong() const; /* for tests: nullptr, or what is not as it must be */
@@ -385,13 +391,18 @@ namespace h4
         void acts_( Fighter & f );  /* it does something: what ends then */
         int luckOf( const Fighter & f ) const
         {
-            return f.ill[UNLUCKY] ? -10 : f.ill[LUCKY] ? 10 : f.luck;
+            return f.ill[UNLUCKY] ? -10 : f.ill[LUCKY] ? 10 : f.luck + led( f, Fighter::SPIRITS );
         }
         int moraleOf( const Fighter & f ) const
         {
-            return f.is( UNDEAD ) || f.is( MACHINE ) ? f.morale : f.ill[SAD] ? -10 : f.ill[GLAD] ? 10 : f.morale;
+            return f.is( UNDEAD ) || f.is( MACHINE ) ? f.morale : f.ill[SAD] ? -10 : f.ill[GLAD] ? 10 : f.morale + led( f, Fighter::SPIRITS );
         }
         bool barred( int who, int whom ) const; /* it may not strike it */
+        void led();                             /* who leads the creatures now */
+        int led( const Fighter & f, const Fighter::Lead k ) const
+        {
+            return f.hero() ? 0 : _led[f.side ^ ( f.ill[CHARMED] != 0 )][k];
+        }
         void infect( int by, int whom, Ill ill, int turns, const char * word );
         int32_t chance( int32_t below );
         double value( int whom, int32_t damage ) const;
@@ -410,6 +421,7 @@ namespace h4
         bool _sea = false;
         uint32_t _chance = 1;
         int64_t _hits[2] = {};
+        uint8_t _led[2][4] = {};
         int _change[2] = {};
         uint8_t *_cell = nullptr, *_who = nullptr, *_sum = nullptr, *_slow = nullptr;
         Node * _node = nullptr;

@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "battle.h"
+#include "skills.h"
 
 #include <algorithm>
 #include <cmath>
@@ -247,9 +248,27 @@ namespace h4
             f.hurt = std::min<int32_t>( d.hurt, f.health - 1 );
             f.speed = static_cast<int16_t>( std::max( 1, 6 + d.speed + ( d.spells & 2 ? 3 : 0 ) ) );
             f.move = 2400;
-            f.offence[0] = std::max( 0.5f, 1 + d.attack * 0.1f );
-            f.offence[1] = std::max( 0.5f, 1 + d.attack * 0.07f );
-            f.defence[0] = f.defence[1] = std::max( 0.5f, 1 + d.defence * 0.1f );
+            /* what its skills make of it */
+            static const float STRIKES[] = { 1, 1.5f, 2, 3, 4, 4 }, AIMS[] = { 0.7f, 1, 1.5f, 2, 3, 3 }, STANDS_[] = { 1, 1.5f, 2, 3, 4, 6 }, CUTS[] = { 1, 1.5f, 2, 3, 4, 6 }, PRICKS[] = { 1, 1, 1.5f, 2, 2, 2 };
+            static const uint8_t WARDS[] = { 0, 30, 50, 70, 80, 100 };
+            const uint8_t( &knows )[skill::SKILLS] = w.hero( k.what & ~HERO ).skill;
+            const int fights = knows[skill::FIGHTING], shoots = knows[skill::ARCHERY], sails = _sea ? knows[skill::SEAMANSHIP] : 0;
+            f.offence[0] = std::max( 0.5f, STRIKES[fights] + d.attack * 0.1f );
+            f.offence[1] = std::max( 0.5f, AIMS[shoots] + d.attack * 0.07f );
+            f.defence[0] = f.defence[1] = std::max( 0.5f, STANDS_[knows[skill::TOUGHNESS]] + d.defence * 0.1f );
+            f.skin = 1;
+            f.pierce[0] = CUTS[fights];
+            f.pierce[1] = PRICKS[shoots];
+            f.ward = WARDS[knows[skill::RESISTANCE]];
+            f.finds = knows[skill::PATHFINDING];
+            f.can = of( HAND_TO_HAND ) | ( fights > 2 ? of( STRIKES_FIRST ) : 0 ) | ( fights > 4 ? of( TWO_BLOWS ) : 0 ) | ( shoots ? of( SHOOTS ) : 0 ) | ( shoots > 1 ? of( OVER_ALL ) : 0 ) | ( shoots > 2 ? of( FAR_SHOT ) : 0 ) |
+                    ( shoots > 3 ? of( SHOT_FIRST ) : 0 ) | ( shoots > 4 ? of( TWO_SHOTS ) : 0 ) | ( f.ward == 100 ? of( NO_MAGIC ) : 0 );
+            f.own = f.can;
+            f.shots = static_cast<int16_t>( shoots ? shoots > 4 ? 24 : 12 : 0 );
+            f.leads[Fighter::TACTICS] = std::max<uint8_t>( knows[skill::TACTICS], sails );
+            f.leads[Fighter::OFFENCE] = std::max<uint8_t>( knows[skill::OFFENSE], sails );
+            f.leads[Fighter::DEFENCE] = std::max<uint8_t>( knows[skill::DEFENSE], sails );
+            f.leads[Fighter::SPIRITS] = knows[skill::LEADERSHIP];
             f.worth = ( d.level + 1 ) * 100u;
             f.points = d.points;
             for ( int i = 0; i < w.spells(); ++i )
@@ -278,6 +297,8 @@ namespace h4
             if ( f.is( SHOOTS ) && !f.is( HAND_TO_HAND ) )
                 f.offence[0] *= 0.5f;
             f.defence[0] = f.defence[1] = std::max<int>( c.defence, 1 ) * 0.1f * ( f.is( GHOSTLY ) ? 2 : 1 ) * ( f.is( STONE_SKIN ) ? 1.25f : 1 );
+            f.skin = std::max<int>( c.defence, 1 ) * 0.1f;
+            f.pierce[0] = f.pierce[1] = 1;
             if ( f.is( BONES ) )
                 f.defence[1] *= 2;
             if ( _sea && f.is( AT_SEA ) ) {
@@ -374,6 +395,7 @@ namespace h4
             if ( !_level || !f.side )
                 mark( i, true );
         }
+        led();
         if ( _level )
             musters();
         _turn = 1;
@@ -480,11 +502,11 @@ namespace h4
         for ( int i = 0; i < SIZE * SIZE; ++i )
             _node[i] = { AFAR, AFAR };
         const bool above = f.is( FLIES ) || f.is( JUMPS );
-        const bool sure = f.ill[SURE_FOOTED] != 0;
+        const bool sure = f.ill[SURE_FOOTED] || f.finds > 2;
         const int move = moveOf( f ), more = f.is( JUMPS ) ? 0 : move / 4;
         int bare = STEP, brush = STEP;
         if ( !above && !sure && _ground < static_cast<int>( sizeof HARD ) ) {
-            const int less = f.alignment < TOWNS && HOME[f.alignment] == _ground ? 25 : 0;
+            const int less = ( f.alignment < TOWNS && HOME[f.alignment] == _ground ? 25 : 0 ) + ( f.finds ? 25 : 0 );
             bare = std::max( STEP, HARD[_ground] - less );
             brush = std::max( STEP, HARD[_ground] + 50 - less );
         }
@@ -573,7 +595,8 @@ namespace h4
     }
     int Battle::moveOf( const Fighter & f ) const
     {
-        const int is = f.move + ( f.ill[HASTED] ? 300 : 0 );
+        const int k = led( f, Fighter::TACTICS );
+        const int is = f.move + ( f.ill[HASTED] ? 300 : 0 ) + ( k ? 150 + 150 * k : 0 );
         return f.ill[AGED] || f.ill[SLOWED] ? is / 2 : is;
     }
     int Battle::costTo( const int row, const int column ) const
@@ -640,7 +663,7 @@ namespace h4
     /* ---- numbers ---- */
     float Battle::offenceOf( const Fighter & f, const bool shot ) const
     {
-        float v = f.offence[shot] * ( f.tower >= 0 ? 2 : 1 );
+        float v = f.offence[shot] * ( f.tower >= 0 ? 2 : 1 ) * ( 1 + 0.1f * static_cast<float>( led( f, Fighter::OFFENCE ) ) );
         if ( !shot && inWater( f ) )
             v *= 0.75f;
         if ( f.ill[BOUND] )
@@ -667,7 +690,7 @@ namespace h4
     }
     float Battle::defenceOf( const Fighter & f, const bool shot ) const
     {
-        float v = f.defence[shot] * ( f.tower >= 0 ? 2 : 1 );
+        float v = f.defence[shot] * ( f.tower >= 0 ? 2 : 1 ) * ( 1 + 0.1f * static_cast<float>( led( f, Fighter::DEFENCE ) ) );
         if ( inWater( f ) )
             v *= 0.8f;
         if ( f.defends )
@@ -688,6 +711,20 @@ namespace h4
             v *= 1.25f; /* at home in the brush */
         return v;
     }
+    /* what is no better than nothing of a skin is not overcome */
+    float Battle::overcomes( const Fighter & by, const float skin, const bool shot )
+    {
+        return by.pierce[shot] > skin ? std::max( skin, 1.0f ) : by.pierce[shot];
+    }
+    void Battle::led()
+    {
+        memset( _led, 0, sizeof _led );
+        for ( int i = 0; i < _n; ++i )
+            for ( int k = 0; k < 4 && _f[i].hero() && _f[i].alive(); ++k ) {
+                uint8_t & is = _led[commander( i )][k];
+                is = std::max( is, _f[i].leads[k] );
+            }
+    }
     int32_t Battle::harm( int32_t damage, const Fighter & by, const Fighter & to, const bool shot, const int far ) const
     {
         if ( !shot && by.is( CHARGES ) && far > 500 )
@@ -700,7 +737,7 @@ namespace h4
             static const float BONUS[4] = { 1, 1.25f, 1.5f, 2 };
             damage = static_cast<int32_t>( is == 1 ? static_cast<float>( damage ) / BONUS[_level] : static_cast<float>( damage ) * BONUS[_level] );
         }
-        damage = static_cast<int32_t>( static_cast<float>( damage ) * std::clamp( offenceOf( by, shot ) / defenceOf( to, shot ), 0.05f, 20.0f ) );
+        damage = static_cast<int32_t>( static_cast<float>( damage ) * std::clamp( offenceOf( by, shot ) * overcomes( by, to.skin, shot ) / defenceOf( to, shot ), 0.05f, 20.0f ) );
         if ( ( by.alignment == 0 && to.is( LIFE_WARD ) ) || ( by.alignment == 2 && to.is( DEATH_WARD ) ) || ( by.alignment == 3 && to.is( CHAOS_WARD ) ) || ( by.alignment == 1 && to.is( ORDER_WARD ) ) ||
              ( by.alignment == 4 && to.is( NATURE_WARD ) ) )
             damage = damage * 2 / 3;
@@ -917,7 +954,8 @@ namespace h4
     bool Battle::resists( const Fighter & f )
     {
         const int most = f.is( NO_MAGIC ) ? 100 : f.is( MOST_MAGIC ) ? 75 : f.is( HALF_MAGIC ) ? 50 : 0;
-        return most && chance( 100 ) < most;
+        const int is = 100 - ( 100 - most ) * ( 100 - f.ward ) / 100;
+        return is && chance( 100 ) < is;
     }
     void Battle::infect( const int by, const int whom, const Ill ill, const int turns, const char * const word )
     {
@@ -1367,7 +1405,7 @@ namespace h4
     /* ---- whose turn it is ---- */
     int Battle::speedOf( const Fighter & f ) const
     {
-        const int s = ( f.speed + ( f.ill[HASTED] ? 3 : 0 ) ) / ( f.ill[AGED] || f.ill[SLOWED] ? 2 : 1 ) + ( f.roll < -moraleOf( f ) ? 0 : 1000 ) + ( f.roll < moraleOf( f ) ? 1000 : 0 );
+        const int s = ( f.speed + led( f, Fighter::TACTICS ) + ( f.ill[HASTED] ? 3 : 0 ) ) / ( f.ill[AGED] || f.ill[SLOWED] ? 2 : 1 ) + ( f.roll < -moraleOf( f ) ? 0 : 1000 ) + ( f.roll < moraleOf( f ) ? 1000 : 0 );
         return f.waits ? -s : s;
     }
     bool Battle::before( const Fighter & a, const Fighter & b ) const
@@ -1459,6 +1497,7 @@ namespace h4
     void Battle::next()
     {
         spirits();
+        led();
         for ( ;; ) {
             bool lives[2] = {};
             for ( int i = 0; i < _n; ++i )

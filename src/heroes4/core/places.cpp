@@ -258,17 +258,6 @@ namespace h4
                 p = strchr( p, '|' ) + 1;
             return Store::hash( p, static_cast<uint32_t>( upTo( p, '|' ) - p ) );
         }
-        /* experience a hero has at a level: from the third on each needs an eighth or so more than the one before */
-        uint32_t needs( const int level )
-        {
-            uint32_t all = 0;
-            for ( uint32_t i = 2, step = 1000; i <= static_cast<uint32_t>( level ); ++i ) {
-                all += step;
-                if ( i > 2 )
-                    step = ( step * 112 / 100 + 50 ) / 100 * 100;
-            }
-            return all;
-        }
         /* every such %word of a text becomes the other */
         void change( char * const s, const uint32_t room, const char * const what, const char * const by )
         {
@@ -293,6 +282,21 @@ namespace h4
             change( s, room, " of %spell_name", "" );
             change( s, room, "Level %spell_level %magic_type ", "" );
         }
+    }
+    void replaced( char * const s, const uint32_t room, const char * const what, const char * const by )
+    {
+        change( s, room, what, by );
+    }
+    /* from the third level on each needs a fifth more than the one before, in whole hundreds */
+    uint32_t needs( const int level )
+    {
+        uint32_t all = 0;
+        for ( uint32_t i = 2, step = 1000; i <= static_cast<uint32_t>( level ); ++i ) {
+            all += step;
+            if ( i > 2 )
+                step = step * 12 / 1000 * 100;
+        }
+        return all;
     }
 
     /* ---- at the start ---- */
@@ -404,8 +408,7 @@ namespace h4
                 purse[i] = PURSE[i];
         for ( uint32_t i = 0; i < m.heroes; ++i ) {
             Deeds & d = _deeds[i];
-            d.level = std::max<uint8_t>( m.hero[i].level, 1 );
-            d.experience = h4::needs( d.level );
+            d.level = 1; /* taught() makes it what it is */
         }
         char file[80];
         for ( uint32_t i = 0; i < m.places; ++i ) {
@@ -653,6 +656,16 @@ namespace h4
                 d -= d > 0;
         for ( uint32_t i = 0; i < _map->heroes; ++i ) /* a night heals */
             _deeds[i].hurt = 0;
+        const auto rises = [this]( Stack ( &s )[STACKS], const int owner ) {
+            for ( int i = 0; i < STACKS && owner < PLAYERS; ++i )
+                if ( s[i].what != NONE && s[i].what & HERO )
+                    wakes( s[i].what & ~HERO, owner, s );
+        };
+        for ( int i = 0; i < _armies; ++i )
+            if ( _army[i].there )
+                rises( _army[i].stack, _army[i].owner );
+        for ( int i = 0; i < _towns; ++i )
+            rises( _town[i].stack, where( _town[i] ).owner );
     }
 
     const State * World::stateOf( const Thing & t ) const
@@ -822,24 +835,21 @@ namespace h4
             more( _visit, _visits, Pair{ static_cast<uint16_t>( _at ), static_cast<uint16_t>( hero ) } );
         return false;
     }
-    void World::raise( const int hero, const uint32_t experience )
+    void World::raise( const int hero, const uint32_t experience, const bool asked )
     {
-        Deeds & d = _deeds[hero];
-        d.experience += experience;
-        const int was = d.level;
-        while ( d.level < 60 && d.experience >= h4::needs( d.level + 1 ) )
-            ++d.level;
-        ripens( hero, was );
+        _deeds[hero].experience += experience;
+        if ( !asked )
+            ripens( hero );
     }
     void World::learn( const int hero, const uint32_t experience )
     {
-        Deeds & d = _deeds[hero];
-        const int before = d.level;
-        raise( hero, experience );
+        const int before = earned( hero );
+        raise( hero, experience, me == eye );
+        const int now = earned( hero );
         char whose[40];
         const char * const name = _map->hero[hero].name;
-        if ( d.level > before )
-            snprintf( whose, sizeof whose, "%s (%d)", name[0] ? name : "a hero", d.level );
+        if ( now > before )
+            snprintf( whose, sizeof whose, "%s (%d)", name[0] ? name : "a hero", now );
         else
             snprintf( whose, sizeof whose, "%s", name[0] ? name : "a hero" );
         iconOf( "experience", static_cast<int32_t>( experience ), EXPERIENCE, whose );
@@ -899,8 +909,7 @@ namespace h4
         visited( hero, true );
         tells( "paid" );
         put( cost, material );
-        const Deeds & d = _deeds[hero];
-        learn( hero, h4::needs( d.level + 1 ) - d.experience );
+        learn( hero, h4::needs( earned( hero ) + 1 ) - _deeds[hero].experience );
     }
 
     /* ---- from one place to another ---- */

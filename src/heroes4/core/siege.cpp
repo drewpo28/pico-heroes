@@ -310,7 +310,8 @@ namespace h4
         gate_.foot = 2;
         gate_.row = _gate.row;
         gate_.column = static_cast<int16_t>( std::clamp<int>( f.column + f.foot / 2 - 1, _gate.column, _gate.column + _gate.columns - 2 ) );
-        gate_.defence[0] = gate_.defence[1] = 1;
+        gate_.defence[0] = gate_.defence[1] = gate_.skin = 1;
+        gate_.side = 1;
         for ( int left = 1 + f.is( TWO_BLOWS ) + ( f.ill[QUICK] != 0 ); left-- > 0 && _gate.left > 0; ) {
             f.facing = static_cast<uint8_t>( facingTo( f, gate_ ) );
             const int32_t is = std::min( { roll( f, gate_, false, _far ), static_cast<int32_t>( BLOW ), static_cast<int32_t>( _gate.left ) } );

@@ -1,5 +1,5 @@
 /*
- * pico-heroes - see h4.h: what the windows over the whole screen have in common (book.cpp, files.cpp)
+ * pico-heroes - see h4.h: what the windows over the whole screen have in common (book.cpp, files.cpp, choice.cpp)
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once
@@ -35,5 +35,34 @@ namespace h4
                     toPalette( c, screen + y * SHOW_W + x, SHOW_W );
                 h3::alive();
             }
+    }
+    constexpr uint16_t INK = 0x0020, GLINT = 0xCE59; /* the letters and what lights them from below */
+    /* in one row from the left or in the middle; what is too long is cut */
+    inline void words( const Canvas & c, const Font & f, const Box & b, const char * const s, const bool middle, const uint16_t colour, const uint16_t shade )
+    {
+        if ( b.cut( c.box() ).empty() )
+            return;
+        char cut[80];
+        size_t n = std::min( strlen( s ), sizeof cut - 1 );
+        memcpy( cut, s, n );
+        for ( cut[n] = 0; n && f.width( cut ) > b.x1 - b.x0; cut[--n] = 0 )
+            ;
+        f.draw( c, middle ? ( b.x0 + b.x1 - f.width( cut ) ) / 2 : b.x0, ( b.y0 + b.y1 - f.height() ) / 2, cut, colour, shade );
+    }
+    inline void put( const Canvas & c, const Box & clip, const Part & p, const int x = 0, const int y = 0 )
+    {
+        if ( p.data )
+            skinDraw( c, clip, p.ref, p.data, true, x, y );
+    }
+    inline bool groups( Pack & p, const char * const * const names, const int n )
+    {
+        bool ok = true;
+        for ( int i = 0; i < n; ++i ) {
+            Head * const h = p.group( names[i], 4, 5 );
+            ok = ok && h;
+            bigFree( h );
+            h3::alive();
+        }
+        return p.sync() && ok;
     }
 }

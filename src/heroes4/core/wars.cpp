@@ -243,18 +243,21 @@ namespace h4
         const Against was = _against;
         if ( was == PEACE || chosen < 0 )
             return false;
-        Stack *const side[2] = { _army[chosen].stack, defenders() };
+        Stack( *const side[2] )[STACKS] = { &_army[chosen].stack, &defenders() };
         const int who[2] = { chosen, was == AN_ARMY ? met : -1 }, town = refuge( me );
         _against = PEACE;
         say->kind = Say::NOTHING;
         jumped = false;
         /* the losses, and what they teach */
         uint32_t worth[2] = {};
+        Stack lost[2][STACKS] = {};
+        for ( auto & l : lost )
+            none( l );
         if ( was == A_PLACE )
             listOf( _map->band[_map->place[_at].band].stack, true, _beaten, sizeof _beaten );
         for ( int k = 0; k < 2; ++k )
             for ( int i = 0; i < STACKS; ++i ) {
-                Stack & s = side[k][i];
+                Stack & s = ( *side[k] )[i];
                 const int32_t left = o.left[k][i];
                 if ( s.what == NONE || left < 0 )
                     continue;
@@ -270,6 +273,8 @@ namespace h4
                 }
                 const int32_t gone = std::max<int32_t>( s.many - left, 0 );
                 worth[k] += static_cast<uint32_t>( gone ) * _creature[s.what].experience;
+                if ( gone )
+                    lost[k][i] = { s.what, static_cast<uint16_t>( gone ) };
                 s.many = static_cast<uint16_t>( std::min<int32_t>( left, s.many ) );
                 if ( !s.many )
                     s = { NONE, 0 };
@@ -278,22 +283,25 @@ namespace h4
             if ( i >= 0 )
                 _march[i].blessed = 0, _march[i].luck = _march[i].morale = 0;
         if ( o.won >= 0 ) { /* shared by the heroes, the higher ones get more */
+            const Thing * const at = o.won && who[1] < 0 ? thingAt( entered ) : nullptr;
+            const bool ours = ( !o.won ? _army[chosen].owner : who[1] >= 0 ? _army[who[1]].owner : at ? at->owner : NOBODY ) == eye;
+            afterwards( *side[o.won], lost[o.won], lost[1 - o.won], ours );
             uint32_t all = 0;
             const auto share = [&]( const auto & does ) {
                 for ( int i = 0; i < STACKS; ++i )
-                    if ( const Stack & s = side[o.won][i]; s.what != NONE && s.what & HERO && !_deeds[s.what & ~HERO].dead )
+                    if ( const Stack & s = ( *side[o.won] )[i]; s.what != NONE && s.what & HERO && !_deeds[s.what & ~HERO].dead )
                         does( s.what & ~HERO );
             };
             share( [&]( const int h ) { all += _deeds[h].level + 2u; } );
             const uint32_t sum = all;
-            share( [&]( const int h ) { raise( h, static_cast<uint32_t>( static_cast<uint64_t>( worth[1 - o.won] ) * ( _deeds[h].level + 2u ) / sum ) ); } );
+            share( [&]( const int h ) { raise( h, static_cast<uint32_t>( static_cast<uint64_t>( worth[1 - o.won] ) * ( _deeds[h].level + 2u ) / sum ), ours ); } );
         }
         /* who is beaten */
         for ( int k = 0; k < 2; ++k ) {
             if ( o.won == k )
                 continue;
             if ( who[k] < 0 )
-                std::fill( side[k], side[k] + STACKS, Stack{ NONE, 0 } );
+                none( *side[k] );
             else if ( o.fled != k || !flees( who[k], k ? refuge( _army[who[k]].owner ) : town ) )
                 vanish( who[k], o.won >= 0 && who[o.won] >= 0 ? who[o.won] : -1 );
         }

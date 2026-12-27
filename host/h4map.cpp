@@ -6,6 +6,7 @@
  *   h4map DATA MAP -walk STEPS SEED                          scrolled at random, against pictures drawn anew
  *   h4map DATA MAP -visit SEED [FOLDER]                      each place of the map is visited, against pictures drawn anew; a picture of each kind
  *   h4map DATA MAP -army DAYS SEED [OUT.ppm]                 armies are sent about for so many days, against pictures drawn anew
+ *   h4map DATA MAP -skills HEROES SEED [FOLDER]              heroes rise to the last level; the window where a skill is chosen, against pictures drawn anew
  *   h4map DATA - -town OUT.ppm TYPE GROUND [OUT2.ppm]        a town with all its buildings
  * The unpacked pictures go to the file PACK (build-host/h4pack.bin).
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -15,6 +16,8 @@
 #include "../src/heroes4/core/files.h"
 #include "../src/heroes4/core/h4.h"
 #include "../src/heroes4/core/save.h"
+#include "../src/heroes4/core/skills.h"
+#include "../src/heroes4/core/window.h"
 #include "platform.h"
 
 #include <algorithm>
@@ -109,7 +112,7 @@ int main( int argc, char ** argv )
         return printf( "pack: %s\n", h4::lastError ), 1;
 
     static h4::Font prose;
-    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
+    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
     if ( !strcmp( argv[3], "-town" ) ) { /* -town OUT TYPE GROUND */
         const size_t mine = memoryNow;
@@ -188,7 +191,32 @@ int main( int argc, char ** argv )
     /* what a visit answers, and so on until there is nothing more; the window is as one drawn anew */
     int windows = 0, notes = 0, risen = 0, jumps = 0;
     std::vector<std::string> seen;
+    /* who has the experience learns, and is told what came with it */
+    int learned = 0, tidings = 0;
+    const auto learn = [&]() {
+        for ( int who = world.ripe(), n = 0; who >= 0; who = world.ripe() ) {
+            uint8_t offer[h4::skill::OFFERS];
+            const int many = world.choices( who, offer ), level = world.deeds( who ).level;
+            world.levelUp( who, many ? offer[level % many] : -1, true );
+            ++learned;
+            if ( getenv( "TOLD" ) )
+                printf( "learned: %s, level %d, %s\n", world.hero( who ).name, level + 1, many ? h4::skill::WORD[offer[level % many]] : "nothing" );
+            if ( world.deeds( who ).level != level + 1 || ++n > 500 ) {
+                printf( "WRONG: a hero does not rise\n" ), ++wrong;
+                break;
+            }
+        }
+        static h4::Say told;
+        while ( world.tidings( told ) ) {
+            ++tidings;
+            if ( !told.text[0] || strchr( told.text, '%' ) || !told.icons || told.kind != h4::Say::TELLS )
+                printf( "WRONG: what is told of a skill: %s\n", told.text ), ++wrong;
+            else if ( getenv( "TOLD" ) )
+                printf( "told: %s\n", told.text );
+        }
+    };
     const auto hear = [&]( h4::Show & show, const char * const folder, const bool visits = true ) {
+        learn();
         if ( visits )
             world.visit();
         for ( int more = 0; more < 9; ++more ) {
@@ -344,6 +372,7 @@ int main( int argc, char ** argv )
         for ( int i = 0; i < world.armies(); ++i )
             if ( const h4::Army & a = world.army( i ); a.there && a.empty() && a.boat == 255 )
                 printf( "WRONG: army %d is empty\n", i ), ++wrong;
+        learn();
     };
 
     if ( !strcmp( argv[3], "-arena" ) ) { /* -arena BATTLES SEED [FOLDER]: battles as they are seen, half of them clicked at random, against pictures drawn anew */
@@ -364,6 +393,10 @@ int main( int argc, char ** argv )
         static h4::Arena arena;
         std::set<std::string> bad;
         std::map<std::string, int> chosen;
+        for ( uint32_t h = 1; h < m.heroes; h += 2 ) { /* and what fighters know, some of it, the others */
+            m.hero[h].skill[h4::skill::ARCHERY] = static_cast<uint8_t>( chance( 6 ) );
+            m.hero[h].skill[h4::skill::FIGHTING] = static_cast<uint8_t>( chance( 6 ) );
+        }
         for ( uint32_t h = 0; h < m.heroes; h += 2 ) { /* half of the heroes know everything there is */
             std::fill( std::begin( m.hero[h].skill ), std::end( m.hero[h].skill ), static_cast<uint8_t>( 5 ) );
             for ( int i = 0; i < world.spells(); ++i )
@@ -1192,6 +1225,165 @@ int main( int argc, char ** argv )
                 printf( "WRONG: %d of %d\n", world.funds[world.me][k], k ), ++wrong;
         printf( "%u places, %d visits, %d are not reached; %d windows, %d notes, %d risen, %d jumps, %d battles (%d sieges, %d for towns, %d taken), %d won, %u artifacts; memory at most %zu KB\n%d wrong\n", m.places, been, away, windows, notes, risen, jumps, fights, besieged, stormed, taken, victories, world.relics(),
                 memoryPeak >> 10, wrong );
+    }
+    else if ( !strcmp( argv[3], "-skills" ) ) { /* -skills HEROES SEED [FOLDER]: heroes rise from the first level to the last, by what is offered; now and then in the window */
+        namespace sk = h4::skill;
+        srand( number( 5, 1 ) );
+        const char * const folder = argc > 6 ? argv[6] : nullptr;
+        std::set<std::string> bad;
+        std::map<int, int> trades, kinds;
+        if ( !m.heroes )
+            return printf( "no heroes\n0 wrong\n" ), 0;
+        view.rest();
+        panel.close();
+        static h4::Choice choice;
+        const size_t resting = memoryNow;
+        int windows = 0, clicks = 0, none = 0;
+        double slowest = 0, drawn = 0;
+        size_t most = 0;
+        for ( int n = 0; n < number( 4, 100 ); ++n ) {
+            const int who = rand() % static_cast<int>( m.heroes );
+            h4::Hero & h = m.hero[who];
+            h4::Deeds & d = const_cast<h4::Deeds &>( world.deeds( who ) );
+            memset( h.skill, 0, sizeof h.skill );
+            const int basic = rand() % 11;
+            h.trade = static_cast<uint8_t>( basic );
+            h.first = static_cast<uint8_t>( basic + 1 );
+            h.offered = 0;
+            sk::begins( basic, h.skill );
+            d.level = 1;
+            d.hurt = 0;
+            memset( d.known, 0, sizeof d.known );
+            const int until = 1 + rand() % sk::LAST_LEVEL;
+            for ( int level = 1; level < until; ++level ) {
+                uint8_t was[sk::SKILLS], offer[sk::OFFERS];
+                memcpy( was, h.skill, sizeof was );
+                int many, k;
+                const auto valid = [&]( const int one ) {
+                    if ( one < 0 || one >= sk::SKILLS )
+                        return false;
+                    return was[one] < sk::MOST && sk::ripe( was, one ) && ( was[one] || m.mayLearn( one ) ) && ( was[sk::familyOf( one )] || one < sk::FAMILIES );
+                };
+                if ( rand() % 60 == 0 || ( folder && n < 12 && level == until - 1 ) ) {
+                    ++windows;
+                    memoryPeak = memoryNow;
+                    h3::paletteBegin();
+                    double t0 = now();
+                    if ( !choice.open( pack, world, who, screen, canvas ) )
+                        return printf( "WRONG: the window: %s\n", h4::lastError ), 1;
+                    slowest = std::max( slowest, now() - t0 );
+                    choice.all();
+                    h4::Notice::count( pack, canvas );
+                    h3::paletteEnd( true );
+                    t0 = now();
+                    choice.all();
+                    drawn = std::max( drawn, now() - t0 );
+                    many = choice.many();
+                    for ( int i = 0; i < many; ++i )
+                        offer[i] = static_cast<uint8_t>( choice.offer( i ) );
+                    if ( const char * const w = choice.wrong() )
+                        bad.insert( w );
+                    if ( folder )
+                        picture( ( std::string( folder ) + "/skills" + std::to_string( windows ) + ".ppm" ).c_str() );
+                    bool done = false;
+                    for ( int i = 0; i < 25 && !done; ++i, ++clicks ) {
+                        int x = rand() % 640, y = rand() % 480;
+                        if ( many && rand() % 3 == 0 ) {
+                            const int on = rand() % many;
+                            const h4::Box b = choice.at( on );
+                            x = ( b.x0 + b.x1 ) / 2, y = ( b.y0 + b.y1 ) / 2;
+                        }
+                        choice.point( x, y );
+                        switch ( rand() % 4 ) {
+                        case 0:
+                            choice.ask( x, y );
+                            break;
+                        case 1:
+                            done = choice.key( static_cast<uint8_t>( "123<>\033"[rand() % 6] ) );
+                            break;
+                        default:
+                            done = choice.click( x, y );
+                        }
+                        if ( const char * const w = choice.wrong() )
+                            bad.insert( w );
+                        memcpy( again, screen, sizeof screen );
+                        choice.all();
+                        if ( memcmp( again, screen, sizeof screen ) )
+                            bad.insert( "the window is another when drawn anew" );
+                        if ( folder && i == 6 )
+                            picture( ( std::string( folder ) + "/skills" + std::to_string( windows ) + "b.ppm" ).c_str() );
+                    }
+                    for ( int i = 0; i < 2 && !done; ++i ) /* the first may only close what was told */
+                        done = choice.key( '\n' );
+                    if ( !done )
+                        bad.insert( "Enter does not decide" );
+                    k = choice.chosen();
+                    most = std::max( most, memoryPeak - resting );
+                    choice.close();
+                    if ( memoryNow != resting )
+                        bad.insert( "the window keeps memory" );
+                }
+                else {
+                    many = world.choices( who, offer );
+                    k = many ? offer[rand() % many] : -1;
+                }
+                ++kinds[many];
+                if ( many < 0 || many > sk::OFFERS )
+                    bad.insert( "too many offers" );
+                for ( int i = 0; i < many; ++i ) {
+                    if ( !valid( offer[i] ) )
+                        bad.insert( std::string( "offered but not ripe: " ) + sk::WORD[offer[i]] );
+                    for ( int j = 0; j < i; ++j )
+                        if ( offer[i] == offer[j] )
+                            bad.insert( "offered twice" );
+                }
+                int may_ = 0;
+                for ( int i = 0; i < sk::SKILLS; ++i )
+                    may_ += valid( i );
+                if ( many < std::min( may_, 2 ) )
+                    bad.insert( "less is offered than there is" );
+                none += !many;
+                world.levelUp( who, k, rand() % 4 == 0 );
+                static h4::Say told;
+                while ( world.tidings( told ) ) { /* the spells that came with it */
+                    ++tidings;
+                    if ( !told.text[0] || strchr( told.text, '%' ) || !told.icons )
+                        bad.insert( std::string( "what is told: " ) + told.text );
+                    else if ( folder && tidings == 1 ) {
+                        h4::Notice notice;
+                        h3::paletteBegin();
+                        memset( screen, 0, sizeof screen );
+                        told.x = 320, told.y = 240;
+                        if ( !notice.open( pack, prose, told, 0, 0 ) )
+                            return printf( "WRONG: %s\n", h4::lastError ), 1;
+                        h4::Notice::count( pack, canvas );
+                        h3::paletteEnd( true );
+                        h4::pieces( notice.box(), screen, canvas, [&]( const h4::Canvas & c ) { memset( c.px, 0, c.w * c.h * sizeof *c.px ); notice.draw( c ); } );
+                        picture( ( std::string( folder ) + "/told.ppm" ).c_str() );
+                        notice.close();
+                    }
+                }
+                int changed = 0;
+                for ( int i = 0; i < sk::SKILLS; ++i )
+                    changed += h.skill[i] != was[i] + ( i == k );
+                if ( changed || d.level != level + 1 )
+                    bad.insert( "it learned something else" );
+                if ( sk::families( h.skill ) > sk::MOST )
+                    bad.insert( "too many families" );
+                if ( h.trade >= sk::CLASSES )
+                    bad.insert( "no such class" );
+            }
+            ++trades[h.trade];
+        }
+        for ( const auto & [trade, n] : trades )
+            printf( "%s %d, ", sk::CLASS[trade], n );
+        printf( "\noffers:" );
+        for ( const auto & [many, n] : kinds )
+            printf( " %d: %d times;", many, n );
+        for ( const std::string & s : bad )
+            printf( "\nWRONG: %s", s.c_str() ), ++wrong;
+        printf( "\n%d windows, %zu KB, opened in %.0f ms, drawn in %.1f ms, %d clicks, %d times spells\n%d wrong\n", windows, most >> 10, slowest, drawn, clicks, tidings, wrong );
+        return wrong;
     }
     else if ( !strcmp( argv[3], "-files" ) ) { /* -files CLICKS SEED [FOLDER]: the menu that rolls out, and the windows of saved games, clicked at random */
         srand( number( 5, 1 ) );

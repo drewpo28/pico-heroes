@@ -34,7 +34,7 @@ namespace h4
     struct World::Rank
     {
         int32_t hits, health, shots;
-        float deals[2], stands[2]; /* one of them: hand to hand, from far */
+        float deals[2], stands[2], skin, pierce[2]; /* one of them: hand to hand, from far */
         uint32_t worth;
         int16_t speed, bolts, bolt; /* what a hero can cast yet, and the harm of it */
         uint8_t slot;
@@ -48,6 +48,7 @@ namespace h4
     int World::ranks( const Stack ( &s )[STACKS], const bool sea, Rank ( &to )[STACKS] )
     {
         int n = 0;
+        uint8_t leads[4] = {};
         for ( int i = 0; i < STACKS; ++i ) {
             if ( s[i].what == NONE || ( s[i].what & HERO && _deeds[s[i].what & ~HERO].dead ) )
                 continue;
@@ -65,18 +66,31 @@ namespace h4
             for ( int k = 0; k < 2; ++k ) {
                 r.deals[k] = static_cast<float>( f.least + f.most ) * 0.5f * f.offence[k];
                 r.stands[k] = f.defence[k];
+                r.pierce[k] = f.pierce[k];
             }
+            r.skin = f.skin;
+            r.deals[0] *= f.is( TWO_BLOWS ) ? 2 : 1;
+            r.deals[1] *= f.is( TWO_SHOTS ) ? 2 : 1;
+            for ( int k = 0; k < 4 && r.hero; ++k )
+                leads[k] = std::max( leads[k], f.leads[k] );
             if ( r.hero && casts( s[i].what & ~HERO ) && f.casts() ) {
                 r.bolts = static_cast<int16_t>( f.points / 4 );
                 r.bolt = static_cast<int16_t>( 20 + 6 * f.level );
             }
         }
+        for ( Rank * r = to; r < to + n; ++r )
+            for ( int k = 0; k < 2 && !r->hero; ++k ) {
+                r->deals[k] *= ( 1 + 0.1f * static_cast<float>( leads[Fighter::OFFENCE] ) ) * ( 1 + 0.02f * static_cast<float>( leads[Fighter::SPIRITS] ) );
+                r->stands[k] *= 1 + 0.1f * static_cast<float>( leads[Fighter::DEFENCE] );
+                r->speed = static_cast<int16_t>( r->speed + ( k ? leads[Fighter::TACTICS] : 0 ) );
+            }
         return n;
     }
 
     /* who wins, -1: nobody; luck: how far one battle is from another, by 100 */
     int World::clash( Rank ( &r )[2][STACKS], const int ( &n )[2], const int walls, const int luck )
     {
+        const auto over = []( const Rank & by, const Rank & to, const bool shot ) { return by.pierce[shot] > to.skin ? std::max( to.skin, 1.0f ) : by.pierce[shot]; };
         const auto lives = [&]( const int k ) { return std::any_of( r[k], r[k] + n[k], []( const Rank & x ) { return x.hits > 0; } ); };
         for ( int turn = 0; turn < 60; ++turn ) {
             for ( auto & side : r )
@@ -103,7 +117,7 @@ namespace h4
                     const Rank & b = r[1 - side][i];
                     if ( b.hits <= 0 )
                         continue;
-                    float h = near ? static_cast<float>( a.many() ) * a.deals[shot] / b.stands[shot] : 0;
+                    float h = near ? static_cast<float>( a.many() ) * a.deals[shot] * over( a, b, shot ) / b.stands[shot] : 0;
                     if ( walls && !side )
                         h /= 1 + 0.25f * static_cast<float>( walls );
                     else if ( walls )
@@ -119,7 +133,7 @@ namespace h4
                 Rank & b = r[1 - side][whom];
                 const auto rolled = [&]( const float h ) { return std::max<int32_t>( 1, static_cast<int32_t>( h * static_cast<float>( luck ? 100 - luck + static_cast<int>( chance( static_cast<uint32_t>( 2 * luck + 1 ) ) ) : 100 ) / 100 ) ); };
                 const bool cast = bolt && ( !near || static_cast<float>( a.bolt ) >= harm );
-                const float back = cast || shot || b.answered ? 0 : static_cast<float>( b.many() ) * b.deals[0] / a.stands[0];
+                const float back = cast || shot || b.answered ? 0 : static_cast<float>( b.many() ) * b.deals[0] * over( b, a, false ) / a.stands[0];
                 b.hits -= rolled( harm );
                 if ( cast )
                     --a.bolts;
@@ -575,6 +589,7 @@ namespace h4
         _ways.easy = 0;
         for ( int i = 0; i < 5; ++i )
             _ways.easy |= _march[chosen].left[4 + i] ? 1u << EASIER[i] : 0;
+        _ways.less = static_cast<uint32_t>( eases( a.stack ) );
         /* the enemies who had better not find it */
         Spot fear[8];
         int fears = 0;
