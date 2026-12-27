@@ -13,7 +13,7 @@ namespace h4
 {
     namespace
     {
-        constexpr uint32_t SIGN = 0x56533448, VERSION = 4; /* H4SV */
+        constexpr uint32_t SIGN = 0x56533448, VERSION = 5; /* H4SV */
         const char * const OTHER_VERSION = "This game was saved by another version.";
         uint32_t summed( uint32_t s, const uint8_t * p, uint32_t n )
         {
@@ -22,10 +22,6 @@ namespace h4
             return s;
         }
         constexpr uint32_t SUM_FROM = 2166136261u;
-        constexpr uint32_t tag( const char ( &s )[5] )
-        {
-            return static_cast<uint32_t>( s[0] ) | static_cast<uint32_t>( s[1] ) << 8 | static_cast<uint32_t>( s[2] ) << 16 | static_cast<uint32_t>( s[3] ) << 24;
-        }
     }
 
     void Ark::flush()
@@ -142,6 +138,8 @@ namespace h4
         _armies = static_cast<int>( armies );
         if ( !a.all( tag( "RELC" ), _relic, _relics ) || !a.grown( tag( "VIST" ), _visit, _visits, 1u << 20 ) || !a.grown( tag( "GIFT" ), _gift, _gifts, 1u << 20 ) || !a.grown( tag( "DIPL" ), _diploma, _diplomas, 1u << 20 ) )
             return false;
+        if ( !passStage( a ) )
+            return a.ok = false;
         uint32_t been = _been ? m.places + 1 : 0; /* what the computer's players remember */
         if ( !a.list( tag( "BEEN" ), 1, been ) || ( been && been != m.places + 1 ) )
             return a.ok = false;
@@ -166,7 +164,7 @@ namespace h4
 
     uint32_t gameSave( const Ark::Put to, const char * const mapFile, const uint32_t when, Map & m, World & w )
     {
-        if ( w.walking() || w.turning() || w.against() != World::PEACE ) {
+        if ( w.walking() || w.turning() || w.acting() || w.against() != World::PEACE ) {
             lastError = "The game cannot be saved just now.";
             return 0;
         }

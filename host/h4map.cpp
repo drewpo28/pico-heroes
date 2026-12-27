@@ -19,6 +19,7 @@
 #include "../src/heroes4/core/h4.h"
 #include "../src/heroes4/core/lesson.h"
 #include "../src/heroes4/core/sheet.h"
+#include "../src/heroes4/core/script.h"
 #include "../src/heroes4/core/save.h"
 #include "../src/heroes4/core/skills.h"
 #include "../src/heroes4/core/window.h"
@@ -58,6 +59,119 @@ namespace
     }
 }
 
+/* the bytes of all scripts are gone through once: do they end where they should, and which words there are */
+namespace
+{
+    uint32_t wordsOf[3][64], eventsOf[8], questsAll, longest, longs;
+    std::vector<std::pair<char, uint32_t>> namesWanted;
+    struct Walk
+    {
+        const h4::Map & m;
+        const uint8_t * p;
+        bool ok;
+        uint32_t get( const int n )
+        {
+            uint32_t v = 0;
+            if ( p + n > m.code + m.codes )
+                return ok = false, 0;
+            for ( int i = 0; i < n; ++i )
+                v |= static_cast<uint32_t>( *p++ ) << 8 * i;
+            return v;
+        }
+        void text()
+        {
+            const uint32_t n = get( 2 );
+            longest = std::max( longest, n );
+            longs += n > 999;
+            p += n;
+            ok = ok && !get( 1 );
+        }
+        void tree( const int kind )
+        {
+            using namespace h4::script;
+            const Grammar * const list[3] = { ACTIONS, CONDITIONS, NUMBERS };
+            const int all[3] = { ACTS, IFS, NUMBERS_ };
+            const int is = static_cast<int>( get( 1 ) );
+            if ( !ok || is >= all[kind] ) {
+                ok = false;
+                return;
+            }
+            ++wordsOf[kind][is];
+            if ( const char who = !kind && is == GOSUB ? 'e' : !kind && is == DETONATE ? 'd' : kind != 1 ? 0 : is == HAS_HERO || is == IS_DEAD || is == IS_IMPRISONED || is == OWNS_HERO ? 'h' : is == OWNS_TOWN ? 't' : 0 )
+                if ( Walk w{ m, p, true }; who )
+                    namesWanted.push_back( { who, ( is == HAS_HERO || is == OWNS_HERO || is == OWNS_TOWN ) && kind == 1 ? ( w.get( 1 ), w.get( 4 ) ) : w.get( 4 ) } );
+            for ( const char * c = list[kind][is].has; *c && ok; ++c )
+                switch ( *c ) {
+                case '1': case 'p': get( 1 ); break;
+                case '2': case 'h': get( 2 ); break;
+                case '4': case 's': case 'a': get( 4 ); break;
+                case 't': text(); break;
+                case 'm': p += 28; break;
+                case 'A': p += 4 * get( 2 ); break;
+                case 'c': ok = get( 2 ) < m.bands && ok; break;
+                case 'B': tree( 1 ); break;
+                case 'N': tree( 2 ); break;
+                default: {
+                    const uint32_t n = get( 4 );
+                    const uint8_t * const end = p + n;
+                    for ( uint32_t k = *c == 'X' ? 1 : get( 2 ); k-- && ok; )
+                        tree( 0 );
+                    ok = ok && p == end;
+                }
+                }
+        }
+    };
+    bool scriptsWalk( const h4::Map & m )
+    {
+        const auto wrong = [&]( const char * const what, const uint32_t i ) {
+            printf( "WRONG: %s %u\n", what, i );
+            return false;
+        };
+        for ( uint32_t i = 0; i < m.events; ++i ) {
+            const h4::Event & e = m.event[i];
+            Walk w{ m, m.code + e.at, true };
+            if ( e.at )
+                w.tree( 0 );
+            if ( e.head ) {
+                w.p = m.code + e.head;
+                w.text();
+                w.p += 28;
+            }
+            if ( !w.ok || w.p > m.code + m.codes || ( e.hero != h4::NONE && e.hero >= m.heroes ) || ( e.of != h4::Event::ALL && !( e.of >> 31 ) /* an army of World's by now */ && e.of >= m.things ) )
+                return wrong( "event", i );
+            ++eventsOf[e.kind];
+        }
+        for ( uint32_t i = 0; i < m.quests; ++i ) {
+            const h4::Quest & q = m.quest[i];
+            for ( const uint32_t t : { q.name, q.log, q.offer, q.still, q.question, q.over } )
+                if ( Walk w{ m, m.code + t, true }; t && ( w.text(), !w.ok ) )
+                    return wrong( "a text of quest", i );
+            for ( const uint32_t t : { q.visit, q.done } )
+                if ( Walk w{ m, m.code + t, true }; t && ( w.tree( 0 ), !w.ok ) )
+                    return wrong( "a script of quest", i );
+            if ( Walk w{ m, m.code + q.asks, true }; w.tree( 1 ), !w.ok )
+                return wrong( "the condition of quest", i );
+        }
+        questsAll += m.quests;
+        printf( "    scripts %u KB, events %u, quests %u\n", m.codes >> 10, m.events, m.quests );
+        return true;
+    }
+    void scriptsTell()
+    {
+        static const char * const KIND[8] = { "dawn", "called", "steady", "placed", "begins", "loses", "wins", "enters" };
+        for ( int i = 0; i < 8; ++i )
+            printf( "%s %u, ", KIND[i], eventsOf[i] );
+        printf( "quests %u; the longest text %u, over 999: %u\n", questsAll, longest, longs );
+        for ( int k = 0; k < 3; ++k ) {
+            const h4::script::Grammar * const list[3] = { h4::script::ACTIONS, h4::script::CONDITIONS, h4::script::NUMBERS };
+            const int all[3] = { h4::script::ACTS, h4::script::IFS, h4::script::NUMBERS_ };
+            for ( int i = 0; i < all[k]; ++i )
+                printf( "%s %u, ", list[k][i].word, wordsOf[k][i] );
+            printf( "\n" );
+        }
+    }
+}
+
 int main( int argc, char ** argv )
 {
     if ( argc < 3 )
@@ -90,10 +204,13 @@ int main( int argc, char ** argv )
             mostKept = std::max( mostKept, memoryNow - before );
             printf( "%-44s v%d %dx%dx%d, maps %d, %u KB, things %u, pictures %u (%u missing), reaches %u, memory %zu, at most %zu KB, %.0f ms\n", file, m.version, m.size, m.size, m.levels, m.maps, m.unpacked >> 10,
                     m.things, m.models, missing, m.reaches, ( memoryNow - before ) >> 10, ( memoryPeak - before ) >> 10, now() - t );
+            if ( !scriptsWalk( m ) )
+                ++wrong;
             m.close();
             if ( memoryNow != before )
                 printf( "it keeps memory\n" ), ++wrong;
         }
+        scriptsTell();
         printf( "%d maps, %d wrong; memory at most %zu KB, kept %zu KB\n", argc - 2, wrong, most >> 10, mostKept >> 10 );
         return wrong ? 1 : 0;
     }
@@ -219,6 +336,7 @@ int main( int argc, char ** argv )
                 printf( "told: %s\n", told.text );
         }
     };
+    bool own = false; /* the words are the map's own */
     const auto hear = [&]( h4::Show & show, const char * const folder, const bool visits = true ) {
         learn();
         if ( visits )
@@ -228,10 +346,10 @@ int main( int argc, char ** argv )
             jumps += world.jumped;
             if ( s.kind == h4::Say::NOTHING )
                 return;
-            if ( strchr( s.text, '%' ) || strchr( s.title, '%' ) || strchr( s.left, '%' ) || strchr( s.right, '%' ) || !( s.text[0] || s.title[0] ) )
+            if ( ( !own && ( strchr( s.text, '%' ) || strchr( s.title, '%' ) || strchr( s.left, '%' ) || strchr( s.right, '%' ) ) ) || !( s.text[0] || s.title[0] ) )
                 printf( "WRONG: words of %s: %s | %s | %s\n", s.title, s.text, s.left, s.right ), ++wrong;
             for ( int i = 0; i < s.icons; ++i )
-                if ( !isalnum( static_cast<unsigned char>( s.icon[i].words[0] ) ) && s.icon[i].words[0] != '+' )
+                if ( !isalnum( static_cast<unsigned char>( s.icon[i].words[0] ) ) && s.icon[i].words[0] != '+' && s.icon[i].words[0] != '-' )
                     printf( "WRONG: under a picture of %s: %s\n", s.title, s.icon[i].words ), ++wrong;
             if ( s.kind < h4::Say::TELLS ) {
                 s.kind == h4::Say::NOTE ? ++notes : ++risen;
@@ -382,6 +500,25 @@ int main( int argc, char ** argv )
             if ( const h4::Army & a = world.army( i ); a.there && a.empty() && a.boat == 255 )
                 printf( "WRONG: army %d is empty\n", i ), ++wrong;
         learn();
+    };
+    /* what the map's events do then, till there is nothing more */
+    const auto happen = [&]( h4::Show & show, const char * const folder ) {
+        own = true;
+        for ( int n = 0; n < 400; ++n ) {
+            learn();
+            if ( world.against() != h4::World::PEACE && !world.heralds() )
+                fight( rand() % 8 );
+            else if ( world.busy() )
+                world.stir();
+            else {
+                own = false;
+                return;
+            }
+            if ( world.say->kind != h4::Say::NOTHING )
+                hear( show, folder, false );
+        }
+        printf( "WRONG: the events never end\n" ), ++wrong;
+        own = false;
     };
 
     if ( !strcmp( argv[3], "-arena" ) ) { /* -arena BATTLES SEED [FOLDER]: battles as they are seen, half of them clicked at random, against pictures drawn anew */
@@ -1161,9 +1298,10 @@ int main( int argc, char ** argv )
         panel.leaving( question, show.x() - show.window().x0 + 320, show.y() - show.window().y0 + 240 );
         const h4::Box system{ 592, 17, 625, 51 };
         h4::Notice leave;
+        h4::Box turned;
         if ( panel.at( ( system.x0 + system.x1 ) / 2, ( system.y0 + system.y1 ) / 2 ).hit != h4::Panel::LEAVE )
             printf( "WRONG: no way out in the panel\n" ), ++wrong;
-        if ( question.kind != h4::Say::ASKS || !strstr( question.text, "Main Menu" ) || !leave.open( pack, prose, question, show.x() - show.window().x0, show.y() - show.window().y0 ) || leave.key( true ) != 1 || leave.key( false ) != 0 )
+        if ( question.kind != h4::Say::ASKS || !strstr( question.text, "Main Menu" ) || !leave.open( pack, prose, question, show.x() - show.window().x0, show.y() - show.window().y0 ) || leave.key( true, turned ) != 1 || leave.key( false, turned ) != 0 )
             printf( "WRONG: the question before the main menu: %s\n", question.text ), ++wrong;
         else {
             panel.point( ( system.x0 + system.x1 ) / 2, ( system.y0 + system.y1 ) / 2 );
@@ -1212,13 +1350,14 @@ int main( int argc, char ** argv )
                 hear( show, folder );
                 if ( world.against() != h4::World::PEACE ) {
                     stormed += foreign;
-                    fight( rand() % 8 );
-                    hear( show, folder, false );
+                    happen( show, folder );
                 }
                 else if ( foreign && t.owner != world.me && world.say->kind != h4::Say::TELLS )
                     printf( "WRONG: nothing happens at town %u\n", i - m.places ), ++wrong;
+                happen( show, folder );
                 taken += foreign && t.owner == world.me;
                 ++been;
+                world.ending = h4::World::GOES_ON;
                 while ( show.step( 0, 1000000 ) )
                     ;
                 tell( show );
@@ -2090,6 +2229,124 @@ int main( int argc, char ** argv )
         printf( "%d clicks, %d names taken\n%d wrong\n", clicks, taken, wrong );
         return wrong;
     }
+    else if ( !strcmp( argv[3], "-events" ) ) { /* -events ROUNDS SEED [FOLDER]: all that the map's scripts say happens, and its quests are heard and answered */
+        h4::Show show;
+        show.open( view, m, screen, canvas );
+        show.letters( &prose );
+        framed( show );
+        world.lift( true );
+        const int seed = number( 5, 1 );
+        srand( static_cast<unsigned>( seed ) );
+        show.go( 0, 0, 0 );
+        const char * const folder = argc > 6 ? argv[6] : nullptr;
+        /* whom and what the scripts name */
+        int unknown = 0;
+        {
+            std::vector<uint32_t> heroes, towns, events, marks;
+            const auto add = []( std::vector<uint32_t> & to, const char * const s ) { to.push_back( h4::script::named( s, static_cast<uint32_t>( strlen( s ) ) ) ); };
+            for ( uint32_t i = 0; i < m.heroes; ++i )
+                add( heroes, m.hero[i].name );
+            for ( int i = 0; i < world.towns(); ++i )
+                add( towns, world.town( i ).name );
+            for ( uint32_t i = 0; i < m.events; ++i )
+                if ( m.event[i].kind == h4::Event::CALLED )
+                    events.push_back( m.event[i].name );
+            for ( uint32_t i = 0; i < m.places; ++i )
+                if ( h4::KIND[m.place[i].kind].is == h4::IS_DELETER )
+                    add( marks, m.text + m.place[i].text );
+            namesWanted.clear();
+            scriptsWalk( m );
+            for ( const auto & [kind, name] : namesWanted ) {
+                const auto & in = kind == 'h' ? heroes : kind == 't' ? towns : kind == 'e' ? events : marks;
+                if ( std::find( in.begin(), in.end(), name ) == in.end() )
+                    ++unknown, printf( "  nobody is called so: %c %08x\n", kind, name );
+            }
+        }
+        int done = 0, asked = 0, reached = 0;
+        const auto fine = [&]( const char * const what, const uint32_t i ) {
+            for ( int p = 0; p < h4::PLAYERS; ++p )
+                for ( const int32_t f : world.funds[p] )
+                    if ( f < 0 )
+                        printf( "WRONG: funds of %d after %s %u\n", p, what, i ), ++wrong;
+            for ( int k = 0; k < world.armies(); ++k ) {
+                const h4::Army & a = world.army( k );
+                if ( a.there && a.empty() && a.boat == 255 )
+                    printf( "WRONG: army %d is empty after %s %u\n", k, what, i ), ++wrong;
+                for ( const h4::Stack & s : a.stack )
+                    if ( a.there && s.what != h4::NONE && ( !s.many || ( s.what & h4::HERO ? ( s.what & ~h4::HERO ) >= static_cast<int>( m.heroes ) : s.what >= world.creatures() ) ) )
+                        printf( "WRONG: a stack of army %d after %s %u\n", k, what, i ), ++wrong;
+            }
+            if ( world.tale.circles )
+                printf( "WRONG: %s %u runs in a circle\n", what, i ), ++wrong, world.tale.circles = 0;
+            world.ending = h4::World::GOES_ON;
+        };
+        const auto someone = [&] {
+            world.choose( world.nextArmy( rand() % std::max( 1, world.armies() ) ) );
+            return world.chosen >= 0;
+        };
+        for ( int round = 0; round < number( 4, 2 ); ++round ) {
+            for ( uint32_t i = 0; i < m.events && world.plays( world.me ); ++i ) {
+                if ( !someone() )
+                    break;
+                world.rouse( i );
+                happen( show, folder );
+                fine( "event", i );
+                ++done;
+            }
+            for ( int again_ = 0; again_ < 2; ++again_ ) /* to hear it, and to come back */
+                for ( uint32_t i = 0; i < m.places && world.plays( world.me ); ++i ) {
+                    const h4::Thing & t = m.thing[m.place[i].thing];
+                    const h4::Is is = h4::KIND[m.place[i].kind].is;
+                    const h4::Head * const h = view.headOf( t );
+                    if ( !h || !( is == h4::IS_HUT || is == h4::IS_QUEST_GATE || is == h4::IS_QUEST_GUARD || is == h4::IS_BOX || is == h4::IS_PRISON ) || !someone() )
+                        continue;
+                    bool found = false;
+                    h4::Spot s{ 0, 0, t.level, false };
+                    for ( int r = 0; r < h->rows && !found; ++r )
+                        for ( int c = 0; c < h->columns && !found; ++c ) {
+                            s.row = static_cast<int16_t>( t.row + r ), s.column = static_cast<int16_t>( t.column + c );
+                            found = world.thingAt( s ) == &t;
+                        }
+                    if ( !found )
+                        continue;
+                    show.go( m.x( t.row, t.column ) - 320, m.y( t.row, t.column ) - 240, t.level );
+                    world.entered = s;
+                    hear( show, folder );
+                    happen( show, folder );
+                    fine( "place", i );
+                    ++asked;
+                }
+            /* on foot to the marks that are near */
+            for ( uint32_t i = 0; i < m.places && world.plays( world.me ); ++i )
+                if ( const h4::Thing & t = m.thing[m.place[i].thing]; h4::KIND[m.place[i].kind].is == h4::IS_TRIGGER && someone() ) {
+                    const h4::Spot to{ static_cast<int16_t>( t.row ), static_cast<int16_t>( t.column ), t.level, false };
+                    if ( t.level != world.army( world.chosen ).at.level || !world.plan( to ) || !world.go( 0 ) )
+                        continue;
+                    uint32_t clock = 0;
+                    const int who = world.chosen;
+                    for ( int k = 0; k < 40 && world.walking(); ++k ) {
+                        while ( world.walking() )
+                            world.walk( clock += 5000 );
+                        happen( show, folder );
+                        if ( world.chosen == who )
+                            world.resumes( clock );
+                    }
+                    reached += world.chosen == who && world.army( who ).at.is( to );
+                    fine( "mark", i );
+                }
+            world.choose( -1 );
+            world.endDay();
+            for ( int k = 0; k < 60 && show.step( 0, 1000000 ); ++k )
+                ;
+            tell( show );
+            memcpy( again, screen, sizeof screen );
+            show.all();
+            if ( memcmp( again, screen, sizeof screen ) )
+                printf( "WRONG: the map after the events of round %d\n", round ), ++wrong;
+        }
+        printf( "%u events, %u quests: %d happened, %d visits, %d marks reached; %u in all, %u quests done, %d windows, %d battles, %d names unknown; memory at most %zu KB\n%d wrong\n", m.events, m.quests, done, asked, reached, world.tale.events,
+                world.tale.quests, windows, fights, unknown, memoryPeak >> 10, wrong );
+    }
     else if ( !strcmp( argv[3], "-save" ) ) { /* -save DAYS SEED: every other day the game is saved, played a day on, loaded again and played the same day: it is the same */
         h4::Show show;
         const auto shown = [&]() {
@@ -2143,6 +2400,14 @@ int main( int argc, char ** argv )
         const auto plays = [&]( const int seed ) {
             srand( seed );
             clock = 1000;
+            for ( int k = 0; k < 200 && world.busy(); ++k ) {
+                world.stir();
+                if ( world.against() != h4::World::PEACE && !world.busy() )
+                    fight( true );
+                else if ( world.say->kind >= h4::Say::ASKS )
+                    world.answer( rand() % 2 );
+            }
+            world.say->kind = h4::Say::NOTHING;
             for ( int i = 0; i < world.armies() && i < 200; ++i ) {
                 if ( !world.army( i ).there || world.army( i ).owner != world.me || world.army( i ).empty() )
                     continue;
@@ -2159,9 +2424,13 @@ int main( int argc, char ** argv )
                         world.challenge();
                     else if ( e == h4::World::ENTERED )
                         world.visit();
-                    for ( int k = 0; k < 9; ++k ) {
-                        if ( world.against() != h4::World::PEACE )
+                    for ( int k = 0; k < 90; ++k ) {
+                        if ( world.against() != h4::World::PEACE && world.heralds() )
+                            world.stir();
+                        else if ( world.against() != h4::World::PEACE )
                             fight( true );
+                        else if ( world.busy() && world.say->kind < h4::Say::ASKS )
+                            world.stir();
                         else if ( world.say->kind >= h4::Say::ASKS )
                             world.answer( rand() % ( 1 + std::max<int>( 1, world.say->kind == h4::Say::CHOOSES ? world.say->rows : 1 ) ) );
                         else
@@ -2195,7 +2464,7 @@ int main( int argc, char ** argv )
             if ( a.size() != b.size() || i < a.size() ) {
                 std::string in; /* the last list that begins before it */
                 for ( size_t k = std::min( i, a.size() - 12 ) + 1; k-- > sizeof( h4::SaveHead ) && in.empty(); )
-                    for ( const char * const t : { "THNG", "PLCE", "BAND", "HERO", "MODL", "DEED", "STAT", "TOWN", "HIRE", "MRCH", "ARMY", "RELC", "VIST", "GIFT", "BEEN", "SEEN", "KNOW" } )
+                    for ( const char * const t : { "THNG", "PLCE", "BAND", "HERO", "MODL", "DEED", "STAT", "TOWN", "HIRE", "MRCH", "ARMY", "RAN ", "VALU", "RELC", "VIST", "GIFT", "BEEN", "SEEN", "KNOW" } )
                         if ( !memcmp( &a[k], t, 4 ) )
                             in = std::string( t ) + " + " + std::to_string( i - k - 12 );
                 printf( "WRONG: day %d, %s: %zu and %zu bytes, another one at %zu, in %s\n", day, what, a.size(), b.size(), i, in.c_str() ), ++wrong;
@@ -2538,13 +2807,14 @@ int main( int argc, char ** argv )
                     if ( e == h4::World::ENTERED )
                         hear( show, nullptr );
                     if ( world.against() != h4::World::PEACE ) {
-                        fight( rand() % 3 );
-                        hear( show, nullptr, false );
+                        happen( show, nullptr );
                         if ( world.chosen < 0 ) {
                             whole( "a lost battle" );
                             break;
                         }
                     }
+                    else
+                        happen( show, nullptr );
                     tired += e == h4::World::TIRED;
                     sailed += !ship && a.boat != 255;
                     landed += ship && a.boat == 255;

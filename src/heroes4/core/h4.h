@@ -182,7 +182,7 @@ namespace h4
         IS_MINE, IS_DWELLING, IS_ANY_DWELLING, IS_WINDMILL, IS_WEEKLY, IS_ANY_WEEKLY,
         IS_BOOSTER, IS_LODGE, IS_FOUNTAIN, IS_LUCKY, IS_MANA, IS_ARENA, IS_TRAINING, IS_STONE, IS_SPRING, IS_TREE, IS_TEMPLE, IS_ANY_TEMPLE,
         IS_PORTAL, IS_ONE_WAY, IS_EXIT, IS_WHIRLPOOL, IS_TUNNEL, IS_TENT, IS_GATE, IS_GUARD, IS_CHAIN, IS_TOWER, IS_MAPS, IS_WINDOW, IS_EYE, IS_OLD_MINE, IS_GARRISON, IS_SHRINE, IS_ANY_SHRINE,
-        IS_SCHOOL, IS_ALTAR, IS_ANY_ALTAR, IS_OTHER
+        IS_SCHOOL, IS_ALTAR, IS_ANY_ALTAR, IS_HUT, IS_QUEST_GATE, IS_QUEST_GUARD, IS_BOX, IS_PRISON, IS_TRIGGER, IS_DELETER, IS_OTHER
     };
     struct Kinds /* places.cpp */
     {
@@ -210,7 +210,7 @@ namespace h4
     {
         uint32_t thing; /* of Map::thing: they are in this order */
         uint32_t sort;  /* the hash of the second word */
-        uint32_t text;  /* of Map::text, 0: none */
+        uint32_t text;  /* of Map::text, 0: none; of a prison: the hero */
         uint8_t kind;   /* of KIND */
         uint8_t number; /* the last digit of the second word */
         uint8_t linked; /* an alignment, TOWNS: any */
@@ -222,6 +222,25 @@ namespace h4
     {
         uint32_t thing;
         uint8_t may[5], must[5];
+    };
+
+    /* ---- the scripts of a map: their bytes are in Map::code, see script.h ---- */
+    struct Event
+    {
+        enum Kind : uint8_t { DAWN, CALLED, STEADY, PLACED, BEGINS, LOSES, WINS, ENTERS }; /* on some days, when a script says so, again and again, where an army steps; before a battle and after it, at a visit */
+        uint32_t at;   /* the script, 0: none */
+        uint32_t head; /* a text, then seven amounts that the player gets; 0: none */
+        uint32_t name; /* script::named() */
+        uint32_t of;   /* of Map::thing, ALL: the map's */
+        uint16_t hero; /* NONE: not a hero's */
+        uint16_t first, every; /* the day; then all so many days, 0: once */
+        uint8_t kind, players, who, turn; /* bits: of six players and of nobody; 1 a person, 2 the computer; only in the owner's turn */
+        static constexpr uint32_t ALL = 0xFFFFFFFF;
+    };
+    struct Quest /* texts, scripts and the condition in Map::code; 0: none */
+    {
+        uint32_t of; /* of Map::thing */
+        uint32_t name, log, offer, still, visit, asks, question, done, over;
     };
 
     struct Row
@@ -282,6 +301,10 @@ namespace h4
         uint32_t courses = 0;
         Course * course = nullptr;
         const Course * courseOf( uint32_t thing ) const; /* nullptr: the map does not say */
+        uint32_t codes = 0, events = 0, quests = 0;
+        uint8_t * code = nullptr;
+        Event * event = nullptr;
+        Quest * quest = nullptr; /* in the order of their things */
         int modelOf( uint32_t hash ); /* a new one if need be; -1: there are too many */
 
         static constexpr uint32_t MODELS = 4096;
@@ -919,7 +942,7 @@ namespace h4
         uint8_t icons, rows;
         int16_t x, y, level; /* in the map's picture: over the place */
         int16_t of[16];   /* what each row stands for */
-        char title[56], text[1000], left[96], right[96]; /* the chest's two sides */
+        char title[56], text[2000], left[96], right[96]; /* the chest's two sides */
         char row[16][48];
         Icon icon[8];
     };
@@ -939,6 +962,7 @@ namespace h4
         int16_t hurt;          /* wounds, till the next day */
         bool dead;             /* till it comes to a town */
         uint8_t known[26];     /* a bit for each spell; it can cast those of the levels its schools have */
+        int16_t body;          /* so much more health than its level gives */
         uint16_t calls;        /* what its Summoning has gathered: so much experience creatures may be worth */
     };
     struct March /* what an army has from what it visited */
@@ -1038,6 +1062,19 @@ namespace h4
             return who[how][0].what != NONE;
         }
     };
+
+    struct Cue /* whom a script is about */
+    {
+        uint16_t own, other, hero; /* stacks; its army or garrison, the other one; NONE */
+        uint8_t player, foe;       /* their owners */
+        bool inside;               /* own is a garrison */
+        uint32_t thing;            /* of Map::thing */
+    };
+    struct Beat; /* events.cpp */
+    namespace kept /* words of the game that are always there: _word[], after the materials */
+    {
+        enum Kept { AND = MATERIALS, EXPERIENCE, LUCK, MORALE, MOVEMENT, QUICK, DAMAGE, POINTS, HEALTH, DEFENCE, DAY, KEPTS };
+    }
 
     class Table;
     struct Spell; /* magic.h */
@@ -1156,6 +1193,17 @@ namespace h4
         static constexpr int32_t SHIP_GOLD = 1000, SHIP_WOOD = 10;
         bool phrase( const char * key, char * to, uint32_t room ) const; /* of the game's words; false: empty */
 
+        /* events.cpp: what the map's own events, quests and scripts do */
+        bool busy() const;   /* there is something to be done: stir(), as soon as nothing else is shown */
+        bool stir();         /* on with it; true: say has something for the person, or there is a battle. Then busy() again */
+        bool acting() const; /* it is in the middle of it */
+        bool heralds();      /* before a battle: what happens then; true: stir() first, and ask again */
+        bool resumes( uint32_t ms ); /* the army that something happened to on its way goes on */
+        void comes( const Thing & t ); /* the chosen army is in a town of its own */
+        bool questDone( uint32_t place ) const; /* by the player whose turn it is */
+        const Quest * questOf( uint32_t thing ) const;
+        void rouse( uint32_t event ); /* for tests: that one happens now */
+
         int32_t funds[PLAYERS][MATERIALS] = {};
         Say * say = nullptr;
         void visit(); /* what was ENTERED: the answer is in say */
@@ -1242,10 +1290,10 @@ namespace h4
         int32_t strength( const Stack ( &s )[STACKS] ) const;
         struct
         {
-            uint32_t battles, towns, visits, buildings, heroes, ships;
+            uint32_t battles, towns, visits, buildings, heroes, ships, quests, events, circles;
         } tale = {}; /* what they did, for tests */
         /* wars.cpp: a battle is to be fought, against whom */
-        enum Against : uint8_t { PEACE, AN_ARMY, A_PLACE, A_CASTLE };
+        enum Against : uint8_t { PEACE, AN_ARMY, A_PLACE, A_CASTLE, A_SCRIPT };
         struct Host
         {
             Stack stack[STACKS];
@@ -1257,10 +1305,7 @@ namespace h4
         {
             return _against;
         }
-        void spare() /* there is no battle after all */
-        {
-            _against = PEACE;
-        }
+        void spare(); /* there is no battle after all */
         bool challenge(); /* the army that was MET; false: it is no enemy */
         bool hosts( Host ( &h )[2], Spot & at, bool & sea );
         bool fought( const Outcome & o ); /* then there may be something to say */
@@ -1312,6 +1357,49 @@ namespace h4
         uint32_t missing = 0;
 
     private:
+        struct Play;
+        Play * _stage = nullptr;
+        bool stage( const uint16_t * who );
+        void unstage();
+        bool passStage( struct Ark & a );
+        Stack * stacksOf( uint16_t whose );
+        uint16_t armyFor( const Cue & c, int target );
+        int heroFor( const Cue & c, int target );
+        int playerFor( const Cue & c, int target ) const;
+        int heroCalled( uint32_t name ) const;
+        int townCalled( uint32_t name ) const;
+        int cellOf( int hero ) const;
+        bool holder( const h4::Event & e, Cue & c );
+        int32_t numberOf( uint32_t & at, const Cue & c );
+        bool conditionOf( uint32_t & at, const Cue & c );
+        bool holdsRelic( uint16_t whose, int relic ) const;
+        bool shows( uint32_t text, Say::Kind kind );
+        int arises( const Stack & s, int owner, const Spot & beside );
+        void changed( uint16_t whose );
+        void owned( const Thing & t );
+        void detonates( uint32_t name );
+        bool acts( Beat & f );
+        bool allows( const h4::Event & e, int owner ) const;
+        bool happens( uint32_t i, const Beat & f, Cue & c );
+        bool replies( int choice );
+        void dawns();
+        void settlesDown();
+        void calls( uint8_t kind, uint32_t of, uint16_t hero, const Cue & c );
+        void settled( int won, bool script );
+        void orphans( int army, bool forever );
+        Stack ( &foes() )[STACKS];
+        bool farewell( char * to, uint32_t room ) const;
+        bool marked( const Spot & at, uint32_t * which = nullptr ) const;
+        void treads( bool goesOn );
+        void placed( uint32_t name, uint32_t thing );
+        bool meets( const Quest & q, int army );
+        void gates( int army );
+        void opens( Thing & t, State & s, bool open );
+        void questVisit();
+        bool quest( Beat & f );
+        void frees( int place );
+        void unchain( int place ); /* places.cpp: a guard and its chains are gone */
+
         bool tables( const Store & s );
         bool spells( const Store & s );
         bool weights( const Store & s );
@@ -1431,7 +1519,7 @@ namespace h4
         void icon( Say::Set set, uint32_t layer, const char * caption );
         void iconOf( int material, int32_t n, bool daily = false );
         void iconOf( const char * stat, int32_t n, int word, const char * whose = nullptr );
-        void give( int relic );
+        void give( int relic, uint16_t to = NONE ); /* to an army, or HERO | a town; NONE: the chosen army */
         void nameOf( int relic, bool article, char * to, uint32_t room );
         void tells( const char * key );
         int heroesOf( const Army & a, uint16_t ( &who )[STACKS] ) const;
@@ -1485,6 +1573,7 @@ namespace h4
         uint32_t _chance = 1;
         /* the walk: so many steps of _way today, how long they are, and what is played on the way */
         bool _walks = false, _enters = false;
+        uint8_t _wasBoat = 255;
         Spot _asked = {}; /* of the last plan() */
         int _today = 0, _done = 0, _length = 0, _spent = 0, _frames[3] = {}, _rounds = 0;
         uint32_t _since = 0;
@@ -1541,7 +1630,7 @@ namespace h4
         bool covers( const Box & b ) const;  /* nothing under it is seen there */
         bool point( int x, int y, Box & changed );
         int click( int x, int y, Box & changed ); /* as World::answer(), -1: nothing yet */
-        int key( bool yes ) const;
+        int key( bool yes, Box & changed ); /* a text too long for the screen: first its next page, and -1 */
         static bool prepare( Pack & p );                   /* all its pictures into the file, while there is memory */
         static void count( Pack & p, uint16_t * canvas ); /* their colours, for the palette */
 
@@ -1552,6 +1641,7 @@ namespace h4
         void rows( const Canvas & c, const char * rows, int n, const Box & in ) const;
         int at( int x, int y ) const;
         void place();
+        bool turn( Box & changed );
         static constexpr int ICONS = 8;
         const Say * _say = nullptr;
         const Font * _font = nullptr;
@@ -1560,10 +1650,10 @@ namespace h4
         {
             Frame box, paper;
             Part banner, title, ok[3], cancel[3], icon[ICONS], chest[8];
-            char text[1100], words[ICONS + 2][72];
+            char text[2100], words[ICONS + 2][72];
         };
         Pictures * _p = nullptr;
-        int _rows = 0, _lines[ICONS + 2] = {}, _over = 0, _picked = 0;
+        int _rows = 0, _page = 0, _from = 0, /* so many rows at once, and the first of them */ _lines[ICONS + 2] = {}, _over = 0, _picked = 0;
         Box _box = {}, _text = {}, _paper = {}, _yes = {}, _no = {}, _icon[ICONS] = {}, _word[ICONS + 2] = {}, _list = {};
     };
 

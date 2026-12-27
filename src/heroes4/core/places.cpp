@@ -4,6 +4,7 @@
  * Not yet: what teaches skills and spells, trade and hiring. For one player so far.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include "script.h"
 #include "table.h"
 
 #include <algorithm>
@@ -84,17 +85,19 @@ namespace h4
                            { "shipyard", IS_OTHER },
                            { "blacksmith", IS_OTHER },
                            { "trading_post", IS_OTHER },
-                           { "seers_hut", IS_OTHER },
-                           { "quest_gate", IS_OTHER },
-                           { "quest_guard", IS_OTHER },
+                           { "seers_hut", IS_HUT },
+                           { "quest_gate", IS_QUEST_GATE },
+                           { "quest_guard", IS_QUEST_GUARD },
                            { "ferry", IS_OTHER },
                            { "cartographer", IS_MAPS },
                            { "lighthouse", IS_OTHER },
-                           { "pandoras_box", IS_OTHER },
-                           { "prison", IS_OTHER },
+                           { "pandoras_box", IS_BOX },
+                           { "prison", IS_PRISON },
                            { "tavern", IS_OTHER },
                            { "port", IS_OTHER },
                            { "town", IS_OTHER },
+                           { "event_trigger", IS_TRIGGER },
+                           { "deletion_marker", IS_DELETER },
                            { nullptr, IS_NOTHING } };
 
     const uint16_t FASTER[4] = { 500, 1000, 750, 100 };
@@ -235,7 +238,7 @@ namespace h4
         /* the words World keeps: the materials, then these */
         const char * const KEPT[] = { "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems", "and.dialog", "experience.dialog", "luck.dialog", "morale.dialog", "movement.dialog", "speed.dialog", "damage.dialog", "spell_points.dialog",
                                       "hit_points.dialog", "defense.misc", "day.text" };
-        enum Kept { AND = MATERIALS, EXPERIENCE, LUCK, MORALE, MOVEMENT, QUICK, DAMAGE, POINTS, HEALTH, DEFENCE, DAY, KEPTS };
+        using namespace kept;
         static_assert( sizeof KEPT / sizeof *KEPT == KEPTS );
 
         uint32_t hashed( const char * const s )
@@ -433,6 +436,12 @@ namespace h4
             };
             if ( p.band != NONE )
                 ready( m.band[p.band].stack, -1 );
+            if ( KIND[p.kind].is == IS_PRISON ) {
+                Stack one[STACKS];
+                std::fill( one, one + STACKS, Stack{ NONE, 0 } );
+                one[0].what = static_cast<uint16_t>( HERO | p.text );
+                ready( one, -1 );
+            }
             switch ( KIND[p.kind].is ) {
             case IS_ANY_PILE: {
                 const int k = static_cast<int>( chance( MATERIALS ) );
@@ -827,9 +836,9 @@ namespace h4
     }
 
     /* an artifact is the army's: nobody wears it yet */
-    void World::give( const int relic )
+    void World::give( const int relic, const uint16_t to )
     {
-        const Pair p{ static_cast<uint16_t>( chosen ), static_cast<uint16_t>( relic ) };
+        const Pair p{ to == NONE ? static_cast<uint16_t>( chosen ) : to, static_cast<uint16_t>( relic ) };
         if ( !more( _gift, _gifts, p ) )
             return;
         char name[56];
@@ -1084,9 +1093,7 @@ namespace h4
                 return false;
             }
             t.owner = static_cast<uint8_t>( me );
-            flags();
-            _fog.begin();
-            watch();
+            owned( t );
             return true;
         };
         /* the other ends, of its own colour: chosen when there are several */
@@ -1268,11 +1275,11 @@ namespace h4
             if ( t.owner != me && p.guarded )
                 _against = A_PLACE;
             else {
+                const bool mine = t.owner == me;
                 t.owner = static_cast<uint8_t>( me );
                 passes();
-                flags();
-                _fog.begin();
-                watch();
+                if ( !mine )
+                    owned( t );
             }
             break;
         case IS_DWELLING:
@@ -1489,6 +1496,17 @@ namespace h4
             put( "%keymaster_tent_name", names );
             break;
         }
+        case IS_HUT:
+        case IS_QUEST_GATE:
+        case IS_QUEST_GUARD:
+            questVisit();
+            break;
+        case IS_BOX: /* whatever its events are */
+            placed( p.text ? script::named( _map->text + p.text, static_cast<uint32_t>( strlen( _map->text + p.text ) ) ) : 0, p.thing );
+            break;
+        case IS_PRISON:
+            frees( _at );
+            break;
         case IS_CHAIN:
         case IS_NOTHING:
             break;
@@ -1496,6 +1514,9 @@ namespace h4
             note( "nothing happens here yet" );
         }
         _table = nullptr;
+        if ( t.owner == me && _against == PEACE && ( is == IS_MINE || is == IS_OLD_MINE || is == IS_GARRISON ) )
+            comes( t );
+        settlesDown();
     }
 
     bool World::hasKey( const Place & p ) const
@@ -1506,6 +1527,8 @@ namespace h4
 
     void World::answer( const int choice )
     {
+        if ( replies( choice ) )
+            return;
         const Say::Kind was = say->kind;
         const int of = choice > 0 && choice <= say->rows ? say->of[choice - 1] : -1;
         say->kind = Say::NOTHING;
@@ -1568,30 +1591,36 @@ namespace h4
                 jump( static_cast<uint32_t>( of ) );
             break;
         case IS_GUARD:
-            if ( choice > 0 ) { /* and every chain that touches it, or one that does */
-                const auto near = [this]( const Thing & a, const Thing & b ) {
-                    const Head *const g = _view->headOf( a ), *const h = _view->headOf( b );
-                    if ( !g || !h || a.level != b.level )
-                        return false;
-                    const int r = std::max( b.row - a.row - g->rows, a.row - b.row - h->rows ), c = std::max( b.column - a.column - g->columns, a.column - b.column - h->columns );
-                    return r <= 0 && c <= 0 && ( r < 0 || c < 0 );
-                };
-                uint16_t * const list = static_cast<uint16_t *>( bigAlloc( _map->places * sizeof( uint16_t ) ) );
-                uint32_t n = 0;
-                if ( list )
-                    list[n++] = static_cast<uint16_t>( _at );
-                for ( uint32_t k = 0; k < n; ++k )
-                    for ( uint32_t i = 0; i < _map->places; ++i )
-                        if ( KIND[_map->place[i].kind].is == IS_CHAIN && std::find( list, list + n, i ) == list + n && near( _map->thing[_map->place[list[k]].thing], _map->thing[_map->place[i].thing] ) )
-                            list[n++] = static_cast<uint16_t>( i );
-                for ( uint32_t k = 0; k < n; ++k )
-                    take( _map->thing[_map->place[list[k]].thing] );
-                bigFree( list );
-            }
+            if ( choice > 0 )
+                unchain( _at );
             break;
         default:
             break;
         }
         _table = nullptr;
+        settlesDown();
+    }
+
+    /* and every chain that touches it, or one that does */
+    void World::unchain( const int place )
+    {
+        const auto near = [this]( const Thing & a, const Thing & b ) {
+            const Head *const g = _view->headOf( a ), *const h = _view->headOf( b );
+            if ( !g || !h || a.level != b.level )
+                return false;
+            const int r = std::max( b.row - a.row - g->rows, a.row - b.row - h->rows ), c = std::max( b.column - a.column - g->columns, a.column - b.column - h->columns );
+            return r <= 0 && c <= 0 && ( r < 0 || c < 0 );
+        };
+        uint16_t * const list = static_cast<uint16_t *>( bigAlloc( _map->places * sizeof( uint16_t ) ) );
+        uint32_t n = 0;
+        if ( list )
+            list[n++] = static_cast<uint16_t>( place );
+        for ( uint32_t k = 0; k < n; ++k )
+            for ( uint32_t i = 0; i < _map->places; ++i )
+                if ( KIND[_map->place[i].kind].is == IS_CHAIN && std::find( list, list + n, i ) == list + n && near( _map->thing[_map->place[list[k]].thing], _map->thing[_map->place[i].thing] ) )
+                    list[n++] = static_cast<uint16_t>( i );
+        for ( uint32_t k = 0; k < n; ++k )
+            take( _map->thing[_map->place[list[k]].thing] );
+        bigFree( list );
     }
 }

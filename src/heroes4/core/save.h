@@ -20,6 +20,10 @@ namespace h4
         char title[64];                     /* the map's name */
     };
     /* a file that is written or read through a small room: a whole copy has no place beside a large map */
+    constexpr uint32_t tag( const char ( &s )[5] )
+    {
+        return static_cast<uint32_t>( s[0] ) | static_cast<uint32_t>( s[1] ) << 8 | static_cast<uint32_t>( s[2] ) << 16 | static_cast<uint32_t>( s[3] ) << 24;
+    }
     struct Ark
     {
         using Put = bool ( * )( uint32_t at, const void * from, uint32_t n );

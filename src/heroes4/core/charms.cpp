@@ -53,7 +53,7 @@ namespace h4
     int World::healthOf( const int hero ) const
     {
         const Deeds & d = _deeds[hero];
-        const int is = 100 + 10 * ( std::max<int>( d.level, 1 ) - 1 );
+        const int is = std::max( 10, 100 + 10 * ( std::max<int>( d.level, 1 ) - 1 ) + d.body );
         return d.spells & 4 ? is + ( is + 2 ) / 4 : is; /* VIGOR */
     }
     bool World::castable( const int hero, const int spell ) const
@@ -97,6 +97,7 @@ namespace h4
     void World::grounds( const int army, const bool calls )
     {
         const March & m = _march[army];
+        gates( army );
         _ways.easy = m.finds ? 0xFFFFFFFFu : 0;
         for ( int i = 0; i < 5; ++i )
             _ways.easy |= m.left[4 + i] ? 1u << EASIER[i] : 0;

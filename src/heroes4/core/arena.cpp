@@ -1942,8 +1942,13 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     bool Arena::key( const uint8_t letter )
     {
         if ( _r->notice.is() ) {
-            if ( letter == '\n' || letter == 27 )
-                answer( _r->notice.key( letter == '\n' ) );
+            if ( letter != '\n' && letter != 27 )
+                return true;
+            Box changed;
+            const int choice = _r->notice.key( letter == '\n', changed );
+            if ( !changed.empty() )
+                paint( changed );
+            answer( choice );
             return true;
         }
         if ( _ends ) {

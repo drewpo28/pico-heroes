@@ -116,7 +116,7 @@ namespace h4
 
     Stack ( &World::defenders() )[STACKS]
     {
-        return _against == AN_ARMY ? _army[met].stack : _against == A_CASTLE ? _town[townOf( *thingAt( entered ) )].stack : _map->band[_map->place[_at].band].stack;
+        return _against == A_SCRIPT ? foes() : _against == AN_ARMY ? _army[met].stack : _against == A_CASTLE ? _town[townOf( *thingAt( entered ) )].stack : _map->band[_map->place[_at].band].stack;
     }
 
     bool World::hosts( Host ( &h )[2], Spot & at, bool & sea )
@@ -142,6 +142,10 @@ namespace h4
             at = b.at;
             sea = _ways.sea( at );
         }
+        else if ( _against == A_SCRIPT ) {
+            at = a.at;
+            sea = _ways.sea( at );
+        }
         else if ( const Thing * const t = thingAt( entered ); t && t->owner < PLAYERS )
             h[1].player = t->owner;
         if ( const Thing * const t = _against == A_CASTLE ? thingAt( entered ) : nullptr ) {
@@ -163,6 +167,7 @@ namespace h4
     void World::vanish( const int army, const int heir )
     {
         Army & a = _army[army];
+        orphans( army, false );
         for ( uint32_t i = 0; i < _gifts; )
             if ( _gift[i].a != army )
                 ++i;
@@ -283,7 +288,7 @@ namespace h4
             if ( i >= 0 )
                 _march[i].blessed = 0, _march[i].luck = _march[i].morale = 0;
         if ( o.won >= 0 ) { /* shared by the heroes, the higher ones get more */
-            const Thing * const at = o.won && who[1] < 0 ? thingAt( entered ) : nullptr;
+            const Thing * const at = o.won && who[1] < 0 && was != A_SCRIPT ? thingAt( entered ) : nullptr;
             const bool ours = ( !o.won ? _army[chosen].owner : who[1] >= 0 ? _army[who[1]].owner : at ? at->owner : NOBODY ) == eye;
             afterwards( *side[o.won], lost[o.won], lost[1 - o.won], ours );
             uint32_t all = 0;
@@ -313,8 +318,9 @@ namespace h4
         watch();
         ++changes;
         ++owns;
+        settled( o.won, was == A_SCRIPT );
         /* what was guarded is the winner's */
-        if ( o.won == 0 && was != AN_ARMY ) {
+        if ( o.won == 0 && ( was == A_PLACE || was == A_CASTLE ) ) {
             if ( was == A_PLACE )
                 _map->place[_at].guarded = false;
             visit();

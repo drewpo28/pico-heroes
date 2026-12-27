@@ -631,6 +631,7 @@ namespace h4
         if ( i == _room )
             return -1;
         _armies = std::max( _armies, i + 1 );
+        orphans( i, true );
         _army[i] = {};
         _march[i] = {};
         for ( Stack & k : _army[i].stack )
@@ -989,9 +990,8 @@ namespace h4
             say->kind = Say::TELLS;
             phrase( "town_captured_town.misc", say->text, sizeof say->text );
             t.owner = static_cast<uint8_t>( me );
-            flags();
-            _fog.begin();
-            watch();
+            owned( t );
+            comes( t );
         }
         put( "%town_name", say->title );
         _table = nullptr;

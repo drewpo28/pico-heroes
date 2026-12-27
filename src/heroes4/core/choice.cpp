@@ -263,7 +263,7 @@ namespace h4
         char s[24];
         snprintf( s, sizeof s, "%d-%d", 16 + 16 * over / 10, 24 + 24 * over / 10 );
         words( c, _small, _r->harmText, s, true, INK, GLINT );
-        snprintf( s, sizeof s, "%d", 100 + 10 * over );
+        snprintf( s, sizeof s, "%d", 100 + 10 * over + _world->deeds( _hero ).body );
         words( c, _small, _r->healthText, s, true, INK, GLINT );
         rows( [&]( const int k, const int is, const Box & b ) {
             if ( b.cut( all_ ).empty() )

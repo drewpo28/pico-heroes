@@ -309,7 +309,9 @@ namespace h4
         const int pl = g.inside.x0 - g.all.x0, pr = g.all.x1 - g.inside.x1, pt = g.inside.y0 - g.all.y0, pb = g.all.y1 - g.inside.y1;
         /* long texts leave less for the rest: they are as wide as they may be */
         _rows = wrap( s.text, WIDE, _p->text, sizeof _p->text );
-        const int textW = widest( _p->text, _rows ), textH = _rows * line;
+        if ( !_page )
+            _page = _rows;
+        const int textW = widest( _p->text, _rows ), textH = _page * line;
         int inner = 0;
         const Box banner = _p->banner.ref.box();
         if ( s.title[0] )
@@ -378,6 +380,10 @@ namespace h4
         if ( two )
             _no = around( one ? middle + SPACE / 2 : middle - bw / 2, y, bw, bh );
         _box = { 0, 0, left + inner + right, y + bh + bottom };
+        if ( const int over = _box.y1 - SHOW_H; over > 0 && _page > 4 ) { /* page after page */
+            _page = std::max( 4, _page - ( over + line - 1 ) / line );
+            place();
+        }
     }
 
     /* ---- drawing ---- */
@@ -454,7 +460,10 @@ namespace h4
         }
         if ( _rows ) {
             frameDraw( c, _p->paper, _paper );
-            rows( c, _p->text, _rows, _text );
+            const char * p = _p->text;
+            for ( int i = 0; i < _from; ++i )
+                p += strlen( p ) + 1;
+            rows( c, p, std::min( _page, _rows - _from ), _text );
         }
         if ( !_list.empty() ) {
             const Frame & g = _p->paper;
@@ -512,10 +521,23 @@ namespace h4
             changed = _p->chest[C_GOLD].ref.box().with( _p->chest[C_LEARN].ref.box() ).with( _p->chest[C_GOLD_ON].ref.box() ).with( _p->chest[C_LEARN_ON].ref.box() ).moved( _box.x0, _box.y0 );
             return -1;
         }
-        return is == 1 ? key( true ) : is == 2 ? 0 : is > 2 ? is - 2 : -1;
+        if ( !is && in( _paper, x, y ) )
+            turn( changed );
+        return is == 1 ? key( true, changed ) : is == 2 ? 0 : is > 2 ? is - 2 : -1;
     }
-    int Notice::key( const bool yes ) const
+    bool Notice::turn( Box & changed )
     {
+        if ( !_page || _from + _page >= _rows )
+            return false;
+        _from += _page;
+        changed = _paper;
+        return true;
+    }
+    int Notice::key( const bool yes, Box & changed )
+    {
+        changed = {};
+        if ( yes && turn( changed ) )
+            return -1;
         if ( !yes )
             return _say->kind == Say::CHEST ? -1 : 0; /* one of the two has to be taken */
         if ( _say->kind == Say::CHEST )

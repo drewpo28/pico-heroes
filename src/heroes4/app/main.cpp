@@ -80,7 +80,7 @@ namespace
     h4::Panel panel;
     h4::Say question H3_COLD; /* before the start page */
     enum Asking : uint8_t { NO, LEAVING, RESTARTING, TIDING } asking; /* what the window is about, when it is not about the world */
-    int taken = -1; /* the town whose capture the window tells of: then into it */
+    int taken = -1; /* the town that was taken or come to: into it, when all has been told */
     bool bare; /* the panel is away */
     h4::Pack own; /* the figures of battles */
     h4::Arena * arena; /* while there is a battle */
@@ -337,14 +337,22 @@ namespace
                 mapLoad();
                 return;
             }
-            if ( const int which = taken; which >= 0 ) {
-                taken = -1;
-                townShow( which );
-            }
             return;
         }
         world.answer( choice );
         hear();
+    }
+
+    /* the map's scripts go on, till something of theirs is to be seen */
+    void stirs()
+    {
+        world.jumped = false;
+        world.stir();
+        world.say->x = static_cast<int16_t>( mapX( SCREEN_W / 2 ) );
+        world.say->y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
+        hear();
+        if ( bare )
+            tellPurse();
     }
 
     void choose( const int army )
@@ -1292,9 +1300,13 @@ namespace
     void key( const uint8_t k )
     {
         if ( notice.is() ) {
-            if ( k == KEY_ENTER || k == KEY_ESC || k == KEY_SPACE )
-                answer( notice.key( k != KEY_ESC ) );
-            return;
+            if ( k != KEY_ENTER && k != KEY_ESC && k != KEY_SPACE )
+                return;
+            h4::Box changed;
+            const int choice = notice.key( k != KEY_ESC, changed );
+            if ( !changed.empty() )
+                paintOver( changed );
+            return answer( choice );
         }
         if ( files.is() ) {
             using F = h4::Files;
@@ -1333,7 +1345,7 @@ namespace
         }
         if ( ( k == KEY_N || k == KEY_P ) && !world.walking() && !world.turning() )
             nextMap( k == KEY_N ? 1 : -1 );
-        else if ( ready && world.turning() )
+        else if ( ready && ( world.turning() || ( !inTown && world.busy() ) ) )
             return;
         else if ( !ready ) {
             if ( k == KEY_ESC )
@@ -1544,11 +1556,30 @@ int main()
             choiceShow( hero );
             last = time_us_64();
         }
+        else if ( !notice.is() && !inTown && !world.turning() && world.ending != h4::World::GOES_ON ) {
+            morning();
+            last = time_us_64();
+        }
+        else if ( !notice.is() && !inTown && !world.walking() && world.against() == h4::World::PEACE && !world.turning() && world.busy() ) {
+            stirs();
+            last = time_us_64();
+        }
         else if ( !notice.is() && !inTown && !world.walking() && world.against() == h4::World::PEACE && !world.turning() && tidingShow() )
             last = time_us_64();
         else if ( !notice.is() && !inTown && world.against() != h4::World::PEACE ) {
-            turnFought += world.turning();
-            battleShow();
+            if ( world.heralds() )
+                stirs();
+            else {
+                turnFought += world.turning();
+                battleShow();
+            }
+            last = time_us_64();
+        }
+        else if ( taken >= 0 && !notice.is() && !inTown && !world.walking() && !world.turning() ) {
+            const int which = taken;
+            taken = -1;
+            if ( world.where( world.town( which ) ).owner == world.me )
+                townShow( which );
             last = time_us_64();
         }
         else if ( world.turning() )
@@ -1575,14 +1606,15 @@ int main()
             }
         }
         else {
-            const bool walks = world.walking();
+            const bool walks = world.walking() || world.resumes( clock );
             const h4::World::Event e = world.walk( clock );
             if ( walks )
                 follow( 1 );
             if ( e != h4::World::NOTHING ) {
                 const h4::Thing * const t = e == h4::World::ENTERED ? world.thingAt( world.entered ) : nullptr;
                 if ( const int own = ownTown( t ); own >= 0 ) {
-                    townShow( own );
+                    world.comes( *t );
+                    taken = own;
                     last = time_us_64();
                     continue;
                 }

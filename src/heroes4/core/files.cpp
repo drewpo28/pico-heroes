@@ -368,8 +368,13 @@ namespace h4
     }
     Files::Did Files::key( const uint8_t k )
     {
-        if ( _ask.is() )
-            return k == ENTER || k == ESC ? asked( _ask.key( k == ENTER ) ) : STAYS;
+        if ( _ask.is() ) {
+            Box changed = {};
+            const int choice = k == ENTER || k == ESC ? _ask.key( k == ENTER, changed ) : -1;
+            if ( !changed.empty() )
+                paint( changed );
+            return asked( choice );
+        }
         switch ( k ) {
         case ESC:
             return LEAVES;

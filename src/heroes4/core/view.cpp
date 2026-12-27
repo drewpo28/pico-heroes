@@ -57,10 +57,10 @@ namespace h4
         {
             return 15 - ( x < 32 ? x : 63 - x ) / 2;
         }
-        /* the marks of the places where events happen */
+        /* the marks of the places where events happen, and of what an event takes away */
         bool editors( const uint32_t model )
         {
-            for ( const char * const s : { "adv_object.editor.event trigger.h4d", "adv_object.editor.event trigger 2.h4d", "adv_object.editor.event trigger 3.h4d" } )
+            for ( const char * const s : { "adv_object.editor.event trigger.h4d", "adv_object.editor.event trigger 2.h4d", "adv_object.editor.event trigger 3.h4d", "adv_object.editor.bomb.h4d" } )
                 if ( Store::hash( s, static_cast<uint32_t>( strlen( s ) ) ) == model )
                     return true;
             return false;

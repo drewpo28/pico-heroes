@@ -788,7 +788,11 @@ namespace h4
         if ( !_x )
             return yes ? STAYS : LEAVES;
         if ( _x->notice.is() ) {
-            answer( _x->notice.key( yes ) );
+            Box b;
+            const int choice = _x->notice.key( yes, b );
+            if ( !b.empty() )
+                paint( b );
+            answer( choice );
             return STAYS;
         }
         if ( !_x->deal.is() ) {

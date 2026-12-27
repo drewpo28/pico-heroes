@@ -178,6 +178,7 @@ Shrines teach one spell each. The arrows turn the pages.
 With enough experience a hero reaches a new level and is offered up to three skills: a click, the arrows or `1` to `3` choose one, the tick or Enter takes it, the right button tells what a skill does. What it leads to, a new class or spells, is told.
 Schools, universities, altars and huts teach skills, a town's seminary or university too (click the building): choose the hero and the skill, `B` or the button with the cap buys the lesson, the right button tells what the skill does.
 Before a battle with a much weaker army a hero with Charm or Diplomacy may win some of it over: the window tells who would come and for how much.
+What the map tells is shown when it happens; a long text has more than one page, OK turns it. Seer's huts and quest guards say what they want, and take it when an army brings it; whoever sits in a prison joins the army that opens it.
 At the end of the day the computer's players have their turns; what you can see of them is shown, and when one attacks you, you command the right side of the field. Who has neither a town nor an army left has lost;
 the last one left has won, or who alone has held towns for three days.
 `N` and `P` are the next map and the one before, Tab shows the map on the whole screen, `V` lifts the fog.

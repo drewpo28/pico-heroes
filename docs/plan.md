@@ -691,7 +691,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.10 (done, hw-confirmed 2026-12-27 on DV) | skills: what is offered at a new level, what they do in battle, on the map and in towns |
 | 3.11 (done; the places that teach hw-confirmed 2026-12-27 on DV) | Diplomacy and Charm, places that teach |
 | 3.12 (done, hw-confirmed 2026-12-27 on DV but a ship that comes) | spells on the map, what is known of an army |
-| 3.13 and on | Stealth, scrolls and potions, creature banks, map events, sound |
+| 3.13 (done on the PC, 2026-12-27) | the maps' scripts: events, quests, Pandora's boxes, prisons |
+| 3.14 and on | creature banks and the other places, hiring on the map; artifacts that are worn, scrolls, potions; sound; Stealth, class gifts, governors, caravans; difficulty, allies, surrender |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -998,10 +999,23 @@ the file of the pictures has grown from 96 MB and goes on; the marks of events a
 - Missing: the map spells of scrolls and potions (Mana, Speed, Morale, Luck, Strength, Health, Endurance, Precognition, the freezing ones), Water Walk, which nobody teaches; the same window for towns and garrisons.
 - Checks: `h4map DATA MAP -charms SPELLS SEED [FOLDER]`: spells at random by heroes made up at random, the points, the wounds, the ships, the place of the army, the windows clicked at random against pictures drawn anew.
 
-On the PC with a limit of 7.75 MB: `-charms 45` over 105 maps, 0 wrong. The other checks of the list, the sanitizers and the boards but DV were still to be run when this was committed.
+On the PC with a limit of 7.75 MB: `-charms 45` over 105 maps, 0 wrong. Afterwards the other checks of the list, 0 wrong too.
 
 hw-confirmed 2026-12-27 on DV at 504 MHz, with a hero who was given all spells through the probe: the book on the map's page (loaded in 0.43 s, 4.7 MB of PSRAM free), Heal with one and with two wounded heroes, Visions, Mire with
 its web over the imps, Town Gate into the town and the map again, Pathfinding, Summon Ship refused in the game's window (no ship); the window about a neutral army (there after 0.6 s, 5.4 MB free). NOT hw-tested: a ship that comes, a spell that is resisted, the other boards.
+
+### Stage 3.13: the maps' scripts
+
+- `script.h` is the grammar (what an action, a condition and a number are made of), `map.cpp` keeps the scripts of a map as bytes (16 KB at most), `events.cpp` runs them: a row of frames, so that a window, a question or a
+  battle may stand between two steps, and `World::stir()` goes on where it stopped. 105 maps have 936 events and 174 quests.
+- When: on a day, again and again while a player's turn goes on, when a script calls, where an army steps on a mark, before a battle, after it is won or lost, at a visit. An army stops at a mark and goes on by itself if there was nothing to see.
+- Seer's huts, quest gates and quest guards; a Pandora's box runs the placed events of its name; a prison's hero joins the army or stands beside it. The marks of the map editor are not drawn.
+- The computer's players run their scripts too; a text is shown to the person only in the person's own turn, as in the original. A script may end the game: its own text is told then.
+- A text that is too long for the screen (1918 letters are the longest) is shown page after page: OK, or a click on the paper, turns it. The original has a bar to scroll there.
+- Saved games have version 5: those before are refused.
+- Checks: `h4map DATA MAP...` walks all scripts to their last byte; `h4map DATA MAP -events ROUNDS SEED [FOLDER]` makes every event of a map happen, visits all huts, gates, boxes and prisons and walks onto the marks.
+
+On the PC with a limit of 7.75 MB: `-events 2` over 105 maps, 0 wrong. The firmware is built for the five boards (SRAM of the fullest image: OL 94.1 %, M2 94.3, M1 97.6, DV 97.7, Z0 99.8). NOT hw-tested. The rest of the list was running when this was committed.
 
 ### The start page with four games
 

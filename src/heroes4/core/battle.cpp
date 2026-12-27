@@ -238,7 +238,7 @@ namespace h4
             f.alignment = static_cast<uint8_t>( w.schoolOf( k.what & ~HERO ) );
             f.least = static_cast<int16_t>( 16 + 16 * over / 10 );
             f.most = static_cast<int16_t>( 24 + 24 * over / 10 );
-            f.health = static_cast<int16_t>( 100 + 10 * over );
+            f.health = static_cast<int16_t>( std::max( 10, 100 + 10 * over + d.body ) );
             if ( d.spells & 1 ) { /* what the fountains gave till this battle */
                 f.least = static_cast<int16_t>( f.least + ( f.least + 3 ) / 4 );
                 f.most = static_cast<int16_t>( f.most + ( f.most + 3 ) / 4 );

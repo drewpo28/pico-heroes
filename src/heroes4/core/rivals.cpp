@@ -246,14 +246,7 @@ namespace h4
             if ( is != IS_GATE && is != IS_GARRISON )
                 continue;
             Thing & t = _map->thing[p.thing];
-            const bool open = is == IS_GATE ? hasKey( p ) : t.owner == me;
-            if ( t.kind == GONE || open == ( t.kind == A_WAY ) )
-                continue;
-            if ( open )
-                _state[i].left = t.kind;
-            t.kind = open ? A_WAY : _state[i].left;
-            if ( const Head * const h = _view->headOf( t ) )
-                _ways.renew( t, *h, *_view );
+            opens( t, _state[i], is == IS_GATE ? hasKey( p ) : t.owner == me );
         }
     }
 
@@ -331,6 +324,11 @@ namespace h4
                 _mind[i] = { NONE, NONE, 0, false };
             _phase = TOWNS_;
             _which = 0;
+            dawns();
+            chosen = -1;
+            talks();
+            if ( _phase == FIGHT )
+                return FIGHTS;
             return THINKS;
         }
         case TOWNS_:
@@ -378,13 +376,19 @@ namespace h4
             }
             else if ( e == ENTERED ) {
                 const Thing * const t = thingAt( entered );
-                if ( const int town = t && t->owner == me ? townOf( *t ) : -1; town >= 0 )
-                    drills( town );
+                if ( const int town = t && t->owner == me ? townOf( *t ) : -1; town >= 0 ) {
+                    comes( *t );
+                    talks();
+                    if ( chosen == was && _phase != FIGHT )
+                        drills( town );
+                }
                 else {
                     visit();
                     talks();
                 }
             }
+            else if ( acting() ) /* it stepped on something, and may still go on */
+                talks();
             else if ( e == MET || e == TIRED )
                 _mind[was].sleeps = true;
             return _phase == FIGHT ? FIGHTS : THINKS;
@@ -411,6 +415,7 @@ namespace h4
             return DONE;
         seat( eye );
         begins( eye );
+        dawns();
         for ( int i = 0; i < _armies; ++i )
             stand( i );
         flags();
@@ -439,7 +444,12 @@ namespace h4
     /* what the visit asks, until there is nothing more */
     void World::talks()
     {
-        for ( int more_ = 0; more_ < 12; ++more_ ) {
+        const int place = _at;
+        for ( int more_ = 0; more_ < 60 && ending == GOES_ON; ++more_ ) {
+            if ( _against != PEACE && heralds() ) {
+                stir();
+                continue;
+            }
             if ( _against != PEACE ) {
                 Host h[2];
                 Spot at;
@@ -462,6 +472,10 @@ namespace h4
                 fought( o );
                 continue;
             }
+            if ( busy() && say->kind < Say::ASKS ) {
+                stir();
+                continue;
+            }
             if ( chosen < 0 || say->kind < Say::ASKS )
                 break;
             const Is is = _at >= 0 ? KIND[_map->place[_at].kind].is : IS_NOTHING;
@@ -474,6 +488,8 @@ namespace h4
                 choice = 0;
             answer( choice );
         }
+        if ( _at < 0 )
+            _at = place;
         if ( _at >= 0 && _at < static_cast<int>( _map->places ) )
             _been[_at] = static_cast<uint8_t>( _been[_at] | 1 << me );
         if ( chosen >= 0 )
@@ -599,6 +615,15 @@ namespace h4
             return heroes && !( s.kind >> me & 1 ) ? 500 : 0;
         case IS_TENT:
             return been ? 0 : 3000;
+        case IS_BOX:
+            return been ? 0 : 1500;
+        case IS_PRISON:
+            return std::any_of( _army[chosen].stack, _army[chosen].stack + STACKS, []( const Stack & k ) { return k.what == NONE; } ) ? 4000 : 0;
+        case IS_HUT:
+        case IS_QUEST_GUARD: { /* to hear what it is, and when that is done */
+            const Quest * const q = questOf( p.thing );
+            return !q || questDone( i ) ? 0 : !( s.many >> me & 1 ) ? 800 : meets( *q, chosen ) ? 3000 : 0;
+        }
         case IS_GUARD:
             return hasKey( p ) ? 2500 : 0;
         case IS_TOWER:
@@ -904,7 +929,7 @@ namespace h4
     {
         memset( static_cast<void *>( &s ), 0, sizeof s );
         s.kind = Say::TELLS;
-        const bool some = news( s.text, sizeof s.text );
+        const bool some = farewell( s.text, sizeof s.text ) || news( s.text, sizeof s.text );
         if ( ending != GOES_ON )
             phrase( ending == WON ? "victorious.combat" : "defeated.combat", s.title, sizeof s.title );
         return some || ending != GOES_ON;

@@ -3,7 +3,7 @@
  * gone through: scripts, armies, quests. What is not needed yet is passed over.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-#include "h4.h"
+#include "script.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -67,13 +67,6 @@ namespace h4
                       { "random_temple", RANDOM_TEMPLE },
                       { "school", SCHOOL } };
 
-        /* What the arguments of a script's word are, a letter each:
-         *   1 2 4  bytes   s  a word   m  seven amounts   a  an artifact   A  their number and artifacts   c  seven stacks
-         *   B N X  a condition, a number, an action   L  a number of actions   l  the same, from version 1 on   h  who has the artifact */
-        struct Grammar
-        {
-            const char *word, *has;
-        };
         const char * const ALIGNMENT[TOWNS] = { "life", "order", "death", "chaos", "nature", "might" };
         uint8_t alignment( const Word & w )
         {
@@ -82,20 +75,6 @@ namespace h4
                     return static_cast<uint8_t>( a );
             return TOWNS;
         }
-
-        const Grammar ACTIONS[] = { { "seq", "L" }, { "if", "BXX" }, { "text", "sl" }, { "give_creature", "122" }, { "take_creature", "122" }, { "inc_exp", "14" }, { "inc_level", "11" }, { "win", "1" }, { "lose", "1" },
-                                    { "set_num", "sN" }, { "set_bool", "sB" }, { "gosub", "s" }, { "detonate", "s" }, { "give_material", "1m" }, { "take_material", "1m" }, { "give_artifact", "1A" }, { "rem_artifact", "1A" },
-                                    { "change_owner", "1" }, { "no_op", "" }, { "rem_event", "" }, { "rem_this", "" }, { "set_vc_text", "1s" }, { "set_lc_text", "1s" }, { "set_v_msg", "1s" }, { "set_l_msg", "1s" },
-                                    { "clear_vc_text", "1" }, { "clear_lc_text", "1" }, { "clear_v_msg", "1" }, { "clear_l_msg", "1" }, { "combat", "1cXX" }, { "disable_vc", "1" }, { "enable_vc", "1" }, { "build", "1" },
-                                    { "inc_morale", "11" }, { "dec_morale", "11" }, { "inc_luck", "11" }, { "dec_luck", "11" }, { "give_skill", "111" }, { "inc_skill", "111" }, { "give_spell", "12" }, { "ask", "sXX" },
-                                    { "inc_damage", "121" }, { "inc_max_hp", "121" }, { "inc_max_mana", "121" }, { "inc_speed", "121" }, { "dec_damage", "121" }, { "dec_max_hp", "121" }, { "dec_max_mana", "121" },
-                                    { "dec_speed", "121" }, { "inc_mana", "12" }, { "dec_mana", "12" }, { "inc_move", "11" }, { "inc_pop", "12" }, { "dec_pop", "12" } };
-        const Grammar CONDITIONS[] = { { "true", "" }, { "false", "" }, { "var", "s" }, { "not", "B" }, { "and", "BB" }, { "or", "BB" }, { "==", "NN" }, { ">", "NN" }, { ">=", "NN" }, { "<", "NN" }, { "<=", "NN" },
-                                       { "has_alignment", "11" }, { "has_hero", "1s" }, { "give_skill?", "111" }, { "has_artifact", "ha" }, { "is_dead", "s" }, { "is_imprisoned", "s" }, { "is_alignment", "11" },
-                                       { "is_color", "11" }, { "is_computer", "1" }, { "is_eliminated", "1" }, { "is_human", "1" }, { "owns_hero", "1s" }, { "owns_town", "1s" } };
-        const Grammar NUMBERS[] = { { "lit", "4" }, { "var", "s" }, { "neg", "N" }, { "+", "NN" }, { "-", "NN" }, { "*", "NN" }, { "/", "NN" }, { "%", "NN" }, { "rand", "44" }, { "day", "" }, { "dow", "" }, { "week", "" },
-                                    { "wom", "" }, { "month", "" }, { "creatures", "12" }, { "total_creatures", "1" }, { "total_heroes", "1" }, { "exp_level", "1" }, { "mastery", "11" }, { "materials", "11" },
-                                    { "player", "1" } };
 
         struct Reader
         {
@@ -169,105 +148,231 @@ namespace h4
                     no( "no memory for a school" );
             }
 
-            void tree( const Grammar * const words, const int count, const uint32_t version, const int deep )
+            /* ---- the bytes of a script: see script.h ---- */
+            void put( const uint32_t v, const int bytes )
+            {
+                for ( int i = 0; i < bytes && b.ok; ++i )
+                    if ( !more( map.code, map.codes, static_cast<uint8_t>( v >> 8 * i ) ) )
+                        no( "no memory for scripts" );
+            }
+            void patch( const uint32_t at )
+            {
+                for ( int i = 0; i < 4 && b.ok; ++i )
+                    map.code[at + i] = static_cast<uint8_t>( ( map.codes - at - 4 ) >> 8 * i );
+            }
+            uint32_t say() /* where it is, 0: there is none */
             {
                 const Word w = word( b );
-                const Grammar * g = nullptr;
-                for ( int i = 0; i < count && !g; ++i )
-                    if ( w.is( words[i].word ) )
-                        g = &words[i];
-                if ( !g || deep > 60 )
+                const uint32_t at = map.codes;
+                if ( w.n > 60000 )
+                    no( "a long text" );
+                put( w.n, 2 );
+                for ( uint32_t i = 0; i < w.n && b.ok; ++i )
+                    put( static_cast<uint8_t>( w.s[i] ), 1 );
+                put( 0, 1 );
+                return w.n ? at : 0;
+            }
+            static uint32_t player( const uint32_t p, const uint32_t version ) /* "whose turn it is" came later */
+            {
+                return version < 2 && p ? p + 1 : p;
+            }
+            void relic()
+            {
+                const uint32_t a = b.u16();
+                put( a, 2 );
+                put( a == 124 || a == 166 ? b.u16() : NONE, 2 );
+            }
+            void tree( const script::Grammar * const words, const int count, const uint32_t version, const int deep )
+            {
+                const Word w = word( b );
+                int is = 0;
+                while ( is < count && !w.is( words[is].word ) )
+                    ++is;
+                if ( is == count || deep > 60 )
                     return no( deep > 60 ? "a script goes too deep" : "a word of a script" );
-                for ( const char * c = g->has; *c && b.ok; ++c )
+                put( static_cast<uint32_t>( is ), 1 );
+                for ( const char * c = words[is].has; *c && b.ok; ++c )
                     switch ( *c ) {
                     case '1':
-                        b.u8();
+                        put( b.u8(), 1 );
                         break;
                     case '2':
-                        b.u16();
+                        put( b.u16(), 2 );
                         break;
                     case '4':
-                        b.u32();
+                        put( b.u32(), 4 );
                         break;
-                    case 's':
-                        word( b );
+                    case 'p':
+                        put( player( b.u8(), version ), 1 );
+                        break;
+                    case 's': {
+                        const Word name = word( b );
+                        put( script::named( name.s, name.n ), 4 );
+                        break;
+                    }
+                    case 't':
+                        say();
                         break;
                     case 'm':
-                        b.take( 28 );
+                        for ( int i = 0; i < 7; ++i )
+                            put( b.u32(), 4 );
                         break;
                     case 'a':
-                        artifact();
+                        relic();
                         break;
-                    case 'A':
-                        artifacts();
+                    case 'A': {
+                        const uint32_t n = b.u16();
+                        put( n, 2 );
+                        for ( uint32_t i = 0; i < n && b.ok; ++i )
+                            relic();
                         break;
+                    }
                     case 'c': { /* it is within an army that is being read */
                         const Band mine = band;
+                        band = {};
                         stacks();
+                        put( map.bands, 2 );
+                        if ( b.ok && !more( map.band, map.bands, band ) )
+                            no( "no memory for an army" );
                         band = mine;
                         break;
                     }
-                    case 'h':
-                        b.take( 2 );
+                    case 'h': {
+                        const uint32_t a = b.u8(), who = b.u8();
+                        put( a, 1 );
+                        put( a ? player( who, version ) : who, 1 );
                         break;
+                    }
                     case 'B':
                         condition( version, deep + 1 );
                         break;
                     case 'N':
-                        tree( NUMBERS, sizeof NUMBERS / sizeof *NUMBERS, version, deep + 1 );
+                        tree( script::NUMBERS, script::NUMBERS_, version, deep + 1 );
                         break;
-                    case 'X':
+                    case 'X': {
+                        const uint32_t at = map.codes;
+                        put( 0, 4 );
                         action( version, deep + 1 );
+                        patch( at );
                         break;
-                    case 'l':
-                        if ( version < 1 )
-                            break;
-                        [[fallthrough]];
-                    case 'L':
-                        for ( uint32_t n = b.u16(); n-- && b.ok; )
+                    }
+                    default: { /* l L */
+                        const uint32_t at = map.codes, n = *c == 'l' && version < 1 ? 0 : b.u16();
+                        put( 0, 4 );
+                        put( n, 2 );
+                        for ( uint32_t i = 0; i < n && b.ok; ++i )
                             action( version, deep + 1 );
+                        patch( at );
+                    }
                     }
             }
             void action( const uint32_t version, const int deep )
             {
-                tree( ACTIONS, sizeof ACTIONS / sizeof *ACTIONS, version, deep );
+                tree( script::ACTIONS, script::ACTS, version, deep );
             }
             void condition( const uint32_t version, const int deep )
             {
-                tree( CONDITIONS, sizeof CONDITIONS / sizeof *CONDITIONS, version, deep );
+                tree( script::CONDITIONS, script::IFS, version, deep );
             }
-            void script()
+            uint32_t scripted() /* where it is, 0: it does nothing */
             {
+                if ( !map.codes )
+                    put( 0, 1 ); /* so that 0 is none */
+                const uint32_t at = map.codes;
                 action( b.u16(), 0 );
+                if ( map.codes != at + 7 || map.code[at] != script::SEQ )
+                    return at;
+                map.codes = at; /* a row of no actions */
+                return 0;
             }
 
             /* events; owned: of an object, with a version in front and two bytes of who it is for behind */
+            static constexpr uint16_t MINE = 0xFFFE; /* of the hero that is being read */
+            uint16_t whose = NONE;
+            Event event = {};
             void once()
             {
-                script();
-                word( b );
-                b.take( 28 );
+                const uint16_t of = whose; /* heroes may be in a script */
+                const uint32_t in = number;
+                const uint32_t at = scripted();
+                whose = of;
+                number = in;
+                event = {};
+                event.at = at;
+                event.of = in;
+                event.hero = of;
+                event.players = 127;
+                event.who = 3;
+                const uint32_t text_ = map.codes;
+                const bool speaks = say() != 0;
+                bool gives = false;
+                for ( int i = 0; i < 7; ++i ) {
+                    const uint32_t n = b.u32();
+                    gives = gives || n;
+                    put( n, 4 );
+                }
+                if ( speaks || gives )
+                    event.head = text_;
+                else
+                    map.codes = text_;
+            }
+            uint32_t name()
+            {
+                const Word w = word( b );
+                return script::named( w.s, w.n );
+            }
+            void keep( const uint8_t kind )
+            {
+                event.kind = kind;
+                if ( b.ok && ( event.at || event.head ) && !more( map.event, map.events, event ) )
+                    no( "no memory for events" );
             }
             void timed()
             {
                 version( 0, "a timed event" );
                 once();
-                word( b );
-                b.take( 4 + 2 );
+                event.name = name();
+                event.first = static_cast<uint16_t>( b.u16() );
+                event.every = static_cast<uint16_t>( b.u16() );
+                event.players = static_cast<uint8_t>( b.u8() );
+                event.who = static_cast<uint8_t>( b.u8() );
+                keep( Event::DAWN );
             }
             void called( const bool owned )
             {
                 version( 0, "an event that is called" );
                 once();
-                word( b );
-                b.take( owned ? 2 : 0 );
+                event.name = name();
+                if ( owned )
+                    event.players = static_cast<uint8_t>( b.u8() ), event.who = static_cast<uint8_t>( b.u8() );
+                keep( Event::CALLED );
+            }
+            void placed()
+            {
+                const uint32_t v = version( 1, "a placed event" );
+                once();
+                if ( v )
+                    event.players = static_cast<uint8_t>( b.u8() ), event.who = static_cast<uint8_t>( b.u8() );
+                event.name = name();
+                keep( Event::PLACED );
             }
             void steady( const bool owned )
             {
                 version( 0, "a continuous event" );
-                script();
-                word( b );
-                b.take( owned ? 3 : 0 );
+                const uint16_t of = whose;
+                const uint32_t in = number, at = scripted();
+                whose = of;
+                number = in;
+                event = {};
+                event.at = at;
+                event.of = in;
+                event.hero = of;
+                event.players = 127;
+                event.who = 3;
+                event.name = name();
+                if ( owned )
+                    event.players = static_cast<uint8_t>( b.u8() ), event.who = static_cast<uint8_t>( b.u8() ), event.turn = static_cast<uint8_t>( b.u8() );
+                keep( Event::STEADY );
             }
             void steadies()
             {
@@ -284,7 +389,9 @@ namespace h4
                 for ( int i = 0; i < own && b.ok; ++i ) {
                     version( 0, "an event of an object" );
                     once();
-                    b.take( 2 );
+                    event.players = static_cast<uint8_t>( b.u8() );
+                    event.who = static_cast<uint8_t>( b.u8() );
+                    keep( static_cast<uint8_t>( Event::BEGINS + i ) );
                 }
                 if ( steadyFirst )
                     steadies();
@@ -320,10 +427,24 @@ namespace h4
                     if ( flag() )
                         artifact();
                 artifacts();
+                const uint32_t from = map.events;
+                const uint16_t of = whose;
+                whose = MINE;
                 events( 3, false );
+                whose = of;
                 if ( v >= 9 )
                     b.u8();
                 last = one;
+                began = from;
+            }
+            uint32_t began = 0; /* the first event of that hero; those of others, who are in its scripts, know whose they are by now */
+            void heroKeep()
+            {
+                for ( uint32_t i = began; i < map.events; ++i )
+                    if ( map.event[i].hero == MINE )
+                        map.event[i].hero = static_cast<uint16_t>( map.heroes );
+                if ( b.ok && !more( map.hero, map.heroes, last ) )
+                    no( "no memory for a hero" );
             }
             void stack( Stack & to )
             {
@@ -331,8 +452,7 @@ namespace h4
                 if ( kind == 1 ) {
                     hero();
                     to = { static_cast<uint16_t>( HERO | map.heroes ), 1 };
-                    if ( b.ok && !more( map.hero, map.heroes, last ) )
-                        no( "no memory for a hero" );
+                    heroKeep();
                     return;
                 }
                 if ( kind == 255 )
@@ -369,9 +489,9 @@ namespace h4
                     s = { NONE, 0 };
                 band.least = band.most = 0;
                 band.more = false;
-                t.model = static_cast<uint16_t>( map.bands );
                 if ( v )
                     armyRest( v, t );
+                t.model = static_cast<uint16_t>( map.bands ); /* there may be others in its scripts */
                 if ( b.ok && !more( map.band, map.bands, band ) )
                     no( "no memory for an army" );
             }
@@ -400,7 +520,9 @@ namespace h4
             uint8_t linked = TOWNS; /* the alignment, TOWNS: any */
             bool guarded = false, manned = false; /* somebody is there; the map says who */
             Word text = { nullptr, 0 };
-            uint32_t number = 0; /* of the object */
+            uint32_t number = NOTHING_; /* of the object */
+            uint32_t held = 0;          /* the hero in a prison */
+            static constexpr uint32_t NOTHING_ = 0xFFFFFFFF;
             void link()
             {
                 version( 0, "a link" );
@@ -449,12 +571,27 @@ namespace h4
                 if ( v >= 8 )
                     b.u8();
             }
+            /* a place with a quest: four texts, what happens at each visit, and what is asked for */
+            Quest asked = {};
             void quest()
             {
-                for ( int i = 0; i < 4; ++i )
-                    word( b );
-                script();
+                Quest q = {};
+                q.of = number;
+                if ( !map.codes )
+                    put( 0, 1 );
+                q.name = say();
+                q.log = say();
+                q.offer = say();
+                q.still = say();
+                q.visit = scripted();
+                q.asks = map.codes;
                 condition( b.u16(), 0 );
+                asked = q;
+            }
+            void questKeep()
+            {
+                if ( b.ok && !more( map.quest, map.quests, asked ) )
+                    no( "no memory for quests" );
             }
 
             void object( const Kind kind, const uint32_t v, const bool spell, Thing & t )
@@ -527,24 +664,27 @@ namespace h4
                     t.owner = static_cast<uint8_t>( b.u8() );
                     return;
                 case PRISON:
-                    return hero();
+                    hero();
+                    held = map.heroes;
+                    return heroKeep();
                 case QUEST_GATE:
-                    return quest();
+                    quest();
+                    return questKeep();
                 case QUEST_GUARD:
                     quest();
-                    word( b );
+                    asked.question = say();
                     if ( v >= 2 )
-                        script();
-                    return;
+                        asked.done = scripted();
+                    return questKeep();
                 case HUT:
                     quest();
-                    word( b );
+                    asked.question = say();
                     if ( v < 2 )
-                        word( b );
-                    script();
+                        asked.over = say();
+                    asked.done = scripted();
                     if ( v >= 2 )
-                        word( b );
-                    return;
+                        asked.over = say();
+                    return questKeep();
                 case MONSTER:
                     return monster( v, t );
                 case SHRINE:
@@ -767,11 +907,7 @@ namespace h4
             if ( r.steady( false ), !b.ok )
                 return fail( "continuous event", i );
         for ( uint32_t n = b.u16(), i = 0; i < n; ++i ) {
-            const uint32_t v = r.version( 1, "a placed event" );
-            r.once();
-            b.take( v ? 2 : 0 );
-            word( b );
-            if ( !b.ok )
+            if ( r.placed(), !b.ok )
                 return fail( "placed event", i );
         }
         for ( uint32_t i = 0; i < 12; ++i ) { /* obelisks */
@@ -832,6 +968,7 @@ namespace h4
             t.boat = 255;
             if ( r.flag() ) {
                 t.kind = ARMY;
+                r.number = i;
                 r.army( t );
             }
             else {
@@ -865,6 +1002,8 @@ namespace h4
                     Place p{ i, Store::hash( more.s, more.n ), 0, kind, static_cast<uint8_t>( digit < more.s + more.n ? *digit - '0' : 0 ), r.linked, r.guarded, NONE };
                     if ( t.kind == SHRINE )
                         p.linked = alignment( third );
+                    if ( t.kind == Kind::PRISON )
+                        p.text = r.held;
                     if ( r.manned && ( t.kind == OLD_MINE || t.kind == GARRISON ) ) {
                         r.band.least = r.band.most = 0;
                         p.band = static_cast<uint16_t>( bands );
@@ -892,6 +1031,16 @@ namespace h4
             }
             if ( !b.ok )
                 return fail( "object", i );
+        }
+
+        /* the scripts are often large: no more than they need */
+        if ( codes ) {
+            uint8_t * const to = static_cast<uint8_t *>( bigAlloc( codes ) );
+            if ( to ) {
+                memcpy( to, code, codes );
+                bigFree( code );
+                code = to;
+            }
         }
 
         /* which cells there are, row by row, and which corners */
@@ -985,7 +1134,7 @@ namespace h4
 
     void Map::close()
     {
-        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( course ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
+        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( course ), static_cast<void *>( code ), static_cast<void *>( event ), static_cast<void *>( quest ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
                            static_cast<void *>( _height ) } )
             bigFree( p );
         *this = {};

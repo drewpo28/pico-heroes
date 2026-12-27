@@ -166,8 +166,15 @@ namespace h4
             lastError = "no memory for what there is on the map, or a table is missing";
             return false;
         }
+        uint16_t * const who = static_cast<uint16_t *>( bigAlloc( m.things * sizeof( uint16_t ) + 1 ) ); /* the army each of them is now */
+        if ( !who ) {
+            close();
+            lastError = "no memory for the armies";
+            return false;
+        }
         for ( uint32_t i = 0; i < m.things; ++i ) {
             Thing & t = m.thing[i];
+            who[i] = NONE;
             if ( t.kind != ARMY && t.kind != A_MONSTER )
                 continue;
             Army a = {};
@@ -203,14 +210,17 @@ namespace h4
                     continue;
             }
             a.left = mostOf( a, a.boat != 255 );
+            who[i] = static_cast<uint16_t>( _armies );
             _army[_armies++] = a;
         }
+        const bool staged = stage( who );
+        bigFree( who );
         const bool built = found( s, kind );
         christen( s ); /* whose class and sex are known by now */
         for ( uint32_t i = 0; i < m.heroes; ++i )
             taught( static_cast<int>( i ) );
         _march = static_cast<March *>( bigAlloc( _room * sizeof( March ) ) );
-        if ( !_march || !built ) {
+        if ( !_march || !built || !staged ) {
             close();
             lastError = "no memory for the armies";
             return false;
@@ -328,6 +338,7 @@ namespace h4
                            static_cast<void *>( _state ), static_cast<void *>( _deeds ), static_cast<void *>( _march ), static_cast<void *>( _relic ), static_cast<void *>( _visit ), static_cast<void *>( _gift ), static_cast<void *>( _diploma ), static_cast<void *>( _word ), static_cast<void *>( _town ), static_cast<void *>( _cost ), static_cast<void *>( _hired ), static_cast<void *>( _been ), static_cast<void *>( _mind ) } )
             bigFree( p );
         dismiss();
+        unstage();
         _been = nullptr;
         _mind = nullptr;
         _phase = MINE;
@@ -781,6 +792,8 @@ namespace h4
                 break;
             }
             ++_today;
+            if ( marked( { s.row, s.column, a.at.level, s.up != 0 } ) )
+                break;
         }
         if ( !_today && !_enters )
             return false;
@@ -800,6 +813,7 @@ namespace h4
             ++_rounds;
         _since = ms;
         _from = a.at;
+        _wasBoat = a.boat;
         _walks = true;
         met = -1;
         return true;
@@ -856,6 +870,7 @@ namespace h4
         while ( _done < _today )
             enter( _way[_done++] );
         _walks = false;
+        const bool moved = _today > 0;
         Event e = _today == _steps ? ARRIVED : TIRED;
         if ( _enters ) {
             const Step s = _way[_today];
@@ -922,6 +937,8 @@ namespace h4
         }
         stand( chosen );
         arrows();
+        if ( ( moved || a.boat != _wasBoat ) && e != MET && e != ENTERED )
+            treads( _steps > 0 );
         return e;
     }
 
