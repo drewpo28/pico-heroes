@@ -591,6 +591,8 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     - The view goes beyond the map as in the original (2026-12-27): any tile can be in the middle, and around the map is the frame of stone (`edg.def`). `h3fog` goes to the four corners. hw-confirmed 2026-12-27 (DV): two corners of an XL map.
       The flag on the top of a high picture in the topmost rows, 13 of the 5973 mines of the original's maps (Titans Winter, 87,1), is drawn at the edge, over its mine; `h3fog` tries it, all are
       seen. hw-confirmed 2026-12-26 (DV).
+      A tree in a lower row stands before a mine, as in the original, and hid the flags of 105 of the 2821 mines tried (the gem pond of Buried Treasure, 21,65). The flags are drawn over the
+      trees and the mountains now, still under the heroes: other than the original on purpose. `h3fog` tries every mine of a map. hw-confirmed 2026-12-27 on DV (that pond).
     - Codes (2026-12-26, `cheats.inc`): Tab, a line instead of the one under the map, Enter; the list is in the README. The game is marked (`cheated`, saved from stage 13 on; `Crusade::spare` for a campaign) and
       its result is not among the high scores; none with several persons at the board. `h3cheats` tries them, 0 wrong on all maps of the original. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.

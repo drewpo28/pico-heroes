@@ -735,6 +735,25 @@ namespace h3
         }
     }
 
+    void flagOver( const Band & b, Sprite & s, const int frame, const int x, const int y, const uint8_t colour )
+    {
+        Frame & f = s.frame[frame];
+        const int top = y + f.y - b.y, to = std::min<int>( f.h, b.h - top );
+        const uint8_t * const data = b.w > 0 && to > 0 ? fetch( s, f ) : nullptr;
+        for ( int i = std::max( 0, -top ); data && i < to; ++i ) {
+            int at = x + f.x - b.x;
+            for ( const uint8_t * p = data + rowAt( data, f, i ); *p && at < b.w; ) {
+                const uint8_t op = *p++;
+                const int kind = op >> 6, n = kind == SHADOW ? op & 31 : op & 63;
+                for ( int k = std::max( 0, -at ); kind == FLAG && k < n && at + k < b.w; ++k )
+                    b.px[( top + i ) * b.stride + at + k] = colour;
+                at += n;
+                if ( kind == COPY )
+                    p += n;
+            }
+        }
+    }
+
     void flagInside( const Band & b, Sprite & s, const int frame, const int x, const int y, const uint8_t colour, const int edge )
     {
         Frame & f = s.frame[frame];

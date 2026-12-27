@@ -976,7 +976,8 @@ namespace h3
                     if ( rowsOf[i][0] <= to && rowsOf[i][1] >= from && closeCount < static_cast<int>( sizeof close / sizeof close[0] ) )
                         close[closeCount++] = static_cast<uint16_t>( i );
             }
-            int there = 0;
+            int there = 0, flags = 0;
+            const Visible * flagged[12];
             for ( int i = 0; i < closeCount; ++i ) {
                 there = drawActors( b, there, close[i] );
                 const Visible * v = &visible[close[i]];
@@ -986,6 +987,21 @@ namespace h3
                 Look look;
                 look.flag = static_cast<uint8_t>( t.owner < 8 ? PAL_PLAYER + t.owner : PAL_NEUTRAL );
                 draw( b, *theMap.kind[t.kind].sprite, v->frame, v->x, v->y, look );
+                /* the original lets a tree before a mine hide its flag: then nobody sees whose it is. Here the flag is over the
+                 * trees and the mountains, only where they are, and the heroes before it are still over it */
+                if ( visited( theMap.kind[t.kind] ) ) {
+                    if ( t.owner < 8 && flags < static_cast<int>( sizeof flagged / sizeof flagged[0] ) )
+                        flagged[flags++] = v;
+                    continue;
+                }
+                for ( int k = 0; k < flags; ++k ) {
+                    const Visible & f = *flagged[k];
+                    const int l = std::max( v->left, f.left ), u = std::max( v->top, f.top );
+                    const int r = std::min( v->right, f.right ), d = std::min( v->bottom, f.bottom );
+                    if ( l < r && u < d )
+                        flagOver( b.cut( l, u, r - l, d - u ), *theMap.kind[theMap.thing[f.thing].kind].sprite, f.frame, f.x, f.y,
+                                  static_cast<uint8_t>( PAL_PLAYER + theMap.thing[f.thing].owner ) );
+                }
             }
             drawActors( b, there, visibleCount );
             /* the map's edge cuts a high picture, and a mine's flag may be on the top of it: it is seen at the edge then */

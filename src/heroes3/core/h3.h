@@ -164,6 +164,8 @@ namespace h3
     /* x, y: the corner of the full size */
     void draw( const Band & b, Sprite & s, int frame, int x, int y, const Look & look = Look() );
     /* only the flag of a sprite, brought down to the line edge, if all of it is above */
+    /* only the flag of a picture, over what is before it */
+    void flagOver( const Band & b, Sprite & s, int frame, int x, int y, uint8_t colour );
     void flagInside( const Band & b, Sprite & s, int frame, int x, int y, uint8_t colour, int edge );
     bool spriteHit( Sprite & s, int frame, int x, int y ); /* is there anything at this point of the full size */
 

@@ -378,6 +378,32 @@ static void flagsAtEdge( const Archives & a )
     if ( high )
         printf( "%d mines higher than the map, the flags of %d are seen\n", high, seen );
     bad += high != seen;
+    /* a tree before a mine does not hide whose it is */
+    int mines = 0, hid = 0;
+    for ( int i = 0; i < map().things; ++i ) {
+        Thing & t = const_cast<Map &>( map() ).thing[i];
+        if ( map().kind[t.kind].id != 53 || !map().kind[t.kind].sprite || t.x >= map().size || t.y >= map().size )
+            continue;
+        const uint8_t was = t.owner;
+        int n = 0;
+        viewSet( ( t.x - 9 ) * 32, ( t.y - 8 ) * 32, t.z );
+        screenStep( 0 );
+        for ( const int owner : { 0, 1 } ) {
+            t.owner = static_cast<uint8_t>( owner );
+            touchAll();
+            present( out, band, WINDOW, 0, 0, nullptr, nullptr, 0 );
+            if ( !owner )
+                memcpy( before, out, sizeof out );
+        }
+        for ( size_t k = 0; k < sizeof out; ++k )
+            n += out[k] == PAL_PLAYER + 1 && before[k] == PAL_PLAYER;
+        t.owner = was;
+        ++mines;
+        if ( n < 8 )
+            printf( "WRONG: the flag of the mine at %d, %d, %d is not seen\n", t.x, t.y, t.z ), ++hid;
+    }
+    printf( "%d mines, the flags of %d are hidden\n", mines, hid );
+    bad += hid;
     /* the map's corners can be in the middle of the view, and the stone is around them */
     for ( int k = 0; k < 4; ++k ) {
         const int side = map().size * 32, far = k & 1 ? 9999 : -9999, low = k & 2 ? 9999 : -9999;
