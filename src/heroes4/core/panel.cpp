@@ -511,10 +511,10 @@ namespace h4
         /* what there is */
         _armies = _towns = 0;
         for ( int i = 0; i < w.armies() && _armies < LISTED; ++i )
-            if ( const Army & a = w.army( i ); a.there && a.owner == w.me && !a.empty() )
+            if ( const Army & a = w.army( i ); a.there && a.owner == w.eye && !a.empty() )
                 _list[_armies++] = static_cast<uint16_t>( i );
         for ( uint32_t i = 0; i < _map->things && _towns < LISTED; ++i )
-            if ( const Thing & t = _map->thing[i]; ( t.kind == A_TOWN || t.kind == ANY_TOWN ) && t.owner == w.me && t.many < TOWNS )
+            if ( const Thing & t = _map->thing[i]; ( t.kind == A_TOWN || t.kind == ANY_TOWN ) && t.owner == w.eye && t.many < TOWNS )
                 _town[_towns++] = static_cast<uint16_t>( i );
         _firstArmy = std::clamp( _firstArmy, 0, std::max( 0, _armies - ROWS ) );
         _firstTown = std::clamp( _firstTown, 0, std::max( 0, _towns - ROWS ) );
@@ -536,7 +536,7 @@ namespace h4
         static const int16_t RES[MATERIALS][3] = { { 429, 477, 555 }, { 358, 406, 555 }, { 305, 353, 556 }, { 204, 252, 556 }, { 153, 201, 556 }, { 102, 150, 556 }, { 255, 303, 556 } };
         for ( int i = 0; i < MATERIALS; ++i ) {
             char n[16];
-            snprintf( n, sizeof n, "%ld", static_cast<long>( w.funds[w.me][i] ) );
+            snprintf( n, sizeof n, "%ld", static_cast<long>( w.funds[std::min( w.eye, PLAYERS - 1 )][i] ) );
             words( to( Box{ RES[i][0], RES[i][2], RES[i][1], RES[i][2] + 18 } ), n, INK, _font );
         }
         /* the day */

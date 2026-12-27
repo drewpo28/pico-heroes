@@ -13,6 +13,7 @@
  *   click on a group divides it, Enter and Esc answer a window, Esc without one: back to the map
  *   a battle begins with an army that is not the player's, or with who guards a place: D defends, W waits, M strikes instead of shooting, A lets the
  *   computer go on, R retreats; Enter or a click at its end: back to the map. The figures go to /pico-heroes/heroes4b.bin
+ *   after the end of the day the computer's players have their turns: what one sees of their ways is shown, and a battle when they come to one of the player's
  *   N, P the next map and the one before, U the level under, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -80,6 +81,9 @@ namespace
     bool isOver; /* its results are shown */
     uint32_t battleFrames, battleMs, battleWorst; /* what a picture of it takes */
     h4::Font font;
+    uint64_t turnFrom H3_COLD; /* the others' turns: what they take, and where the picture was */
+    uint32_t turnWorst H3_COLD, turnFought H3_COLD;
+    int turnX H3_COLD, turnY H3_COLD, turnLevel H3_COLD;
 
     /* ---- plain text: while something is loaded, and what was measured ---- */
     void plain()
@@ -246,11 +250,24 @@ namespace
 
     void townShow( int which );
 
+    /* what the others have done is told in the morning, and whether the game is over */
+    void morning()
+    {
+        if ( !world.news( question ) )
+            return;
+        question.x = static_cast<int16_t>( mapX( SCREEN_W / 2 ) );
+        question.y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
+        if ( !notice.open( pack, font, question, mapX( 0 ), mapY( 0 ) ) )
+            return tell( "%s", h4::lastError );
+        show.over( &notice );
+        paintOver( notice.box() );
+    }
+
     void answer( const int choice )
     {
         if ( choice < 0 )
             return;
-        if ( leaving && choice )
+        if ( ( leaving && choice ) || world.ending != h4::World::GOES_ON )
             startPageStart();
         const bool asked = world.say->kind >= h4::Say::ASKS;
         const h4::Box b = notice.box();
@@ -300,6 +317,48 @@ namespace
         return true;
     }
 
+    /* the computer's players have their turns; first: those before the person on the first day */
+    void turns( const bool first )
+    {
+        turnFrom = time_us_64();
+        turnWorst = turnFought = 0;
+        turnLevel = show.level(), turnX = show.x(), turnY = show.y();
+        world.yield( first );
+    }
+    /* once in the loop */
+    void turnStep( const uint32_t clock )
+    {
+        const uint64_t from = time_us_64();
+        h4::World::Turn is;
+        do {
+            const uint64_t t = time_us_64();
+            is = world.rival( clock );
+            turnWorst = std::max( turnWorst, since( t ) );
+        } while ( is == h4::World::THINKS && since( from ) < 20 );
+        if ( is == h4::World::WALKS && world.chosen >= 0 ) {
+            const h4::Spot & at = world.army( world.chosen ).at;
+            if ( world.fog().at( at.row, at.column, at.level ) == h4::Fog::SEEN )
+                follow( 1 );
+        }
+        if ( is != h4::World::DONE ) {
+            show.step( clock, is == h4::World::WALKS ? 8000 : 2000 );
+            return;
+        }
+        pack.sync(); /* what was unpacked meanwhile */
+        show.go( turnX, turnY, turnLevel );
+        printf( "h4: day %d: the others took %lu ms, the longest step %lu, battles with the person %lu; %u battles, %u towns, %u visits, %u buildings, %u heroes; PSRAM free %u KB\n", world.day, since( turnFrom ), turnWorst, turnFought,
+                static_cast<unsigned>( world.tale.battles ), static_cast<unsigned>( world.tale.towns ), static_cast<unsigned>( world.tale.visits ), static_cast<unsigned>( world.tale.buildings ), static_cast<unsigned>( world.tale.heroes ),
+                static_cast<unsigned>( frank_psram_free() / 1024 ) );
+        panelTell();
+        if ( bare )
+            tellPurse();
+        if ( world.chosen >= 0 )
+            tellArmy();
+        else
+            tell( "Day %d", world.day );
+        morning();
+    }
+
     bool mapLoad()
     {
         town.close();
@@ -346,6 +405,7 @@ namespace
         printf( "h4: palette %lu ms, %.1f dB; the first picture %lu ms, again %lu ms, missing %lu\n", colours, h3::palettePsnr(), first, since( t ), view.missing );
         choose( world.nextArmy( -1 ) );
         screenPalette( h3::palette );
+        turns( true );
         return true;
     }
 
@@ -442,7 +502,7 @@ namespace
             foe[k].army.luck = h[k].luck;
             foe[k].army.morale = h[k].morale;
             foe[k].player = h[k].player;
-            foe[k].mine = !k;
+            foe[k].mine = h[k].player == world.eye;
             foe[k].army.drawn = k;
             foe[k].walls = h[k].walls;
             foe[k].kind = h[k].kind;
@@ -483,7 +543,7 @@ namespace
         own.sync();
         pack.sync();
         world.fought( o );
-        if ( !mapShow( true ) )
+        if ( !mapShow( true ) || world.turning() )
             return;
         if ( world.chosen >= 0 )
             follow( 0 );
@@ -694,14 +754,8 @@ namespace
 
     void endDay()
     {
-        world.endDay();
-        pack.sync(); /* what was unpacked meanwhile */
-        if ( bare )
-            tellPurse();
-        if ( world.chosen >= 0 )
-            tellArmy();
-        else
-            tell( "Day %d", world.day );
+        noteTill = static_cast<uint32_t>( time_us_64() / 1000 );
+        turns( false );
     }
 
     void otherLevel()
@@ -792,8 +846,10 @@ namespace
                     arena->key( to[1] );
             return;
         }
-        if ( ( k == KEY_N || k == KEY_P ) && !world.walking() )
+        if ( ( k == KEY_N || k == KEY_P ) && !world.walking() && !world.turning() )
             nextMap( k == KEY_N ? 1 : -1 );
+        else if ( ready && world.turning() )
+            return;
         else if ( !ready ) {
             if ( k == KEY_ESC )
                 startPageStart();
@@ -944,9 +1000,12 @@ int main()
             last = time_us_64();
         }
         else if ( !notice.is() && !inTown && world.against() != h4::World::PEACE ) {
+            turnFought += world.turning();
             battleShow();
             last = time_us_64();
         }
+        else if ( world.turning() )
+            turnStep( clock );
         else if ( inTown ) {
             town.point( px, py );
             town.step( clock, 10000 );

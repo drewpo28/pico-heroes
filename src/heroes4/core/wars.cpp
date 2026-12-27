@@ -233,7 +233,7 @@ namespace h4
         if ( is == a.figure )
             return;
         a.figure = is;
-        for ( int k = 0; k < 4 && is >= 0 && a.owner == me; ++k )
+        for ( int k = 0; k < 4 && is >= 0 && a.owner == eye; ++k )
             for ( int d = 0; d < DIRECTIONS; ++d )
                 head( _figure[is], k, d );
     }

@@ -686,7 +686,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.5 (done, hw-confirmed 2026-12-27 on DV) | battles: with armies, guards, garrisons and towns, but without magic and walls |
 | 3.6 (done, hw-confirmed 2026-12-27 on DV) | magic: spells in battle, the spell book, the guilds, shrines |
 | 3.7 (done, hw-confirmed 2026-12-27 on DV) | sieges: walls, the gate, towers, the moat |
-| 3.8 and on | spells for the map, the computer's players |
+| 3.8 (done, hw-confirmed 2026-12-27 on DV) | the computer's players, how the game is won and lost |
+| 3.9 and on | spells for the map, skills, creature banks, saved games, sound |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -882,6 +883,34 @@ hw-confirmed 2026-12-27 on DV at 504 MHz (A Land Without a King; its own town wa
 after 1.0 s, 3.6 MB of PSRAM stay free. Seen: the walls, the towers, the moat, blows at the gate, the flight and its results. NOT hw-tested: a gate broken, a tower climbed, a town taken after a won siege, the other boards.
 
 Not there yet: a town's garrison is not helped by the army at its gate, the buildings that help the defence, spells against walls.
+
+### Stage 3.8: the computer's players
+
+- `rivals.cpp`. A computer's player has its turn by the orders a person has: the same ways, movement, funds, visits, buildings. It knows of the map what it has seen: a bit for each player, one for four cells
+  in a row (a byte for each cell was too much for Zanfas' Challenge). How it decides is our own; the rules were learned from homm4-decomp, no code is taken from there.
+- In the morning each of its towns builds one thing, hires a hero when there are too few, then creatures, and sends an army out unless a stronger enemy is near. An army goes where the most is to be had for the way
+  there: one search over the map, then every place, town, army and the edge of what is known is weighed by its worth in gold. A battle is reckoned before it is begun.
+- A battle no person takes part in is decided without a field (`World::reckon`): the same strengths, rounds and answers, but no places. Against 162 battles by the full rules on 53 maps: the same winner in 154, and
+  about the same losses. One against the person is fought on the field, the person has the right side.
+- `World::yield()`, then `rival()` again and again until it is `DONE`: a turn goes in small steps, so that the picture and the pointer go on. A walk is shown where the person sees it, another one is done at once.
+- Border gates and garrisons are open for one player and shut for another: `passes()` at the beginning of each turn.
+- The end, as in the original: who has neither a town nor an army is out, and what was his is nobody's; the last one left wins; a person who alone has towns wins after three days. A map can say that only its own events decide
+  (`Map::usual`): then there is only the defeat. The computer does not win by towns alone.
+- An army that a map puts on a barred cell may leave it now (one map has such).
+- Checks: `h4map DATA MAP -rivals DAYS SEED`. Odd seed: one player is a person who only defends himself; even: computers only. After each day: funds, armies, gates, who is out, nothing left of the others' turns; every
+  fourth day the picture against one drawn anew. `RECKON=1` with `-visit`: each battle both ways.
+
+On the PC with a limit of 7.75 MB, 105 maps, 28 days: 0 wrong with either seed (with a person 1877 battles, 53 of them the person's, 61 towns taken, 15416 visits, 3292 buildings, 449 heroes hired, 7 defeats; the computers alone 2504
+battles, 90 towns, one victory); eight maps for 14 days under the sanitizers. A day of all takes 0.8 s on the PC at worst. 0 wrong in `-visit`, `-army 30`, `-seat 60`, `-towns 16`, `-walk`, the six towns, 600 of `-battle`, 60 of `-arena`.
+Two older things were found on the way: a siege in which neither side came to the other went on for ever (after 40 turns the besieged go out now), and a spell could be chosen while a question was open (only in the check).
+SRAM of the fullest image: DV 97.71 %, M2 94.32, M1 97.71, Z0 99.86, OL 94.14.
+
+hw-confirmed 2026-12-27 on DV at 504 MHz: A Land Without a King, two computers, 0.3 to 0.8 s for their turns, 0.15 s the longest step; Three Queens, 0.2 to 1.0 s, 3.7 s when one of them was seen on its way. On the sixth day one of
+them attacked: the battle was loaded in 2.7 s and fought by the computer for both, its results, the town taken, the window of the defeat and the way back to the start page. NOT hw-tested: the largest maps, a victory, a siege of the person's
+town with a garrison, the other boards.
+
+Not there yet: allies (teams on a map are ignored), levels of difficulty, spells for the map, two armies that meet, caravans, prisoners, neutral armies that move, hiring in dwellings on the map; ships are bought but seldom used;
+the films of the end: a window of the game's says who won.
 
 ### The start page with four games
 

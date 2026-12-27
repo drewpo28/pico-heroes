@@ -249,6 +249,7 @@ namespace h4
 
         int version = 0, size = 0, levels = 0, maps = 0; /* maps: how many there are in the file */
         uint8_t playing = 0, human = 0; /* a bit for each player */
+        bool usual = true; /* who is left alone, or has all the towns, wins; otherwise only what the map's own events say */
         uint8_t kinds[PLAYERS] = {};    /* bits of the towns each can have */
         uint32_t bands = 0, heroes = 0, sites = 0;
         Band * band = nullptr;
@@ -526,7 +527,7 @@ namespace h4
         }
         bool dark( const uint32_t cell ) const /* its index, those of the level before counted */
         {
-            return _cell && !lifted && !( _cell[cell] & 3 );
+            return who < PLAYERS ? !( _other[cell >> 2] >> who & 1 ) : _cell && !lifted && !( _cell[cell] & 3 );
         }
         Seen best( const Thing & t, int rows, int columns ) const
         {
@@ -542,11 +543,13 @@ namespace h4
         void begin();
         void look( int row, int column, int rows, int columns, int level, int range, Seen how = SEEN, Which which = ALL );
         int end( View & v ); /* how many cells are not as before */
+        uint8_t who = NOBODY; /* a computer's player has its turn: begin(), look() and dark() are about what it knows */
         bool lifted = false; /* there is none: for tests, and who wants to look around */
 
     private:
         const Map * _map = nullptr;
         uint8_t * _cell = nullptr;
+        uint8_t * _other = nullptr; /* a bit for each computer's player who knows one of the four cells there */
     };
 
     /* ---- the picture of a map ---- */
@@ -801,6 +804,11 @@ namespace h4
 
         /* the cheapest way; 0: there is none. left, most: movement today, a day, on land and at sea */
         int find( const Spot & from, bool atSea, const int ( &left )[2], const int ( &most )[2], const Spot & to, Step * steps, int room );
+        /* the same in two parts, to choose between: to nullptr: everywhere, as far as limit; then what it costs, and the way to one */
+        bool search( const Spot & from, bool atSea, const int ( &left )[2], const int ( &most )[2], const Spot * to, uint32_t limit = 0xFFFFFFFF );
+        static constexpr uint32_t NEVER = 0xFFFFFFFF;
+        uint32_t costTo( const Spot & to ) const;
+        int path( const Spot & from, const Spot & to, Step * steps, int room ) const;
         static int costOf( int ground );
         uint32_t looked = 0; /* cells, the last time */
 
@@ -951,6 +959,7 @@ namespace h4
 
     class Table;
     struct Spell; /* magic.h */
+    class Battle;
     class World
     {
     public:
@@ -1083,7 +1092,35 @@ namespace h4
         Event walk( uint32_t ms ); /* once more while it walks */
         int met = -1; /* the army it came to */
         Spot entered = {}; /* where the object is */
-        void endDay();
+        void endDay(); /* the next day begins, the others have had their turns */
+
+        struct Outcome /* of the chosen army, then of the other */
+        {
+            int8_t won, fled;        /* the side, -1 */
+            int32_t left[2][STACKS]; /* -1: it was not there */
+            int16_t hurt[2][STACKS]; /* the wounds of heroes */
+            int16_t points[2][STACKS]; /* their spell points; -1: none */
+        };
+
+        /* ---- the computer's players (rivals.cpp) ---- */
+        int eye = 0; /* the person, who looks at the screen; NOBODY: the computer plays for all */
+        enum Turn : uint8_t { THINKS, WALKS, FIGHTS, DONE }; /* WALKS: it is seen; FIGHTS: hosts() with the person, then fought() */
+        void yield( bool first = false ); /* the person's turn is over: rival() again and again until it is DONE, then it is the next day; first: before the first day, for those who come before the person */
+        Turn rival( uint32_t ms );
+        bool turning() const
+        {
+            return _phase != MINE;
+        }
+        enum Ending : uint8_t { GOES_ON, WON, LOST } ending = GOES_ON;
+        bool news( char * to, uint32_t room ); /* what the person is told in the morning; false: nothing */
+        bool news( Say & s );                  /* the same as a window, also how the game ended */
+        bool plays( int player ) const;        /* it is still in the game */
+        bool reckon( Outcome & o );            /* a battle without a field */
+        int32_t strength( const Stack ( &s )[STACKS] ) const;
+        struct
+        {
+            uint32_t battles, towns, visits, buildings, heroes;
+        } tale = {}; /* what they did, for tests */
         /* wars.cpp: a battle is to be fought, against whom */
         enum Against : uint8_t { PEACE, AN_ARMY, A_PLACE, A_CASTLE };
         struct Host
@@ -1092,13 +1129,6 @@ namespace h4
             int8_t luck, morale;
             uint8_t player; /* NOBODY */
             uint8_t walls, kind; /* what it stands behind: 0 nothing.. 3 a castle; the town's kind, TOWNS: a garrison */
-        };
-        struct Outcome /* of the chosen army, then of the other */
-        {
-            int8_t won, fled;        /* the side, -1 */
-            int32_t left[2][STACKS]; /* -1: it was not there */
-            int16_t hurt[2][STACKS]; /* the wounds of heroes */
-            int16_t points[2][STACKS]; /* their spell points; -1: none */
         };
         Against against() const /* after visit(), answer() and challenge() */
         {
@@ -1191,6 +1221,46 @@ namespace h4
         bool flees( int army, int town );
         void reshape( int army );
         const char * wordAnd() const;
+        /* rivals.cpp */
+        struct Rank;
+        enum Phase : uint8_t { MINE, NEXT, TOWNS_, ARMIES, GOES, FIGHT };
+        struct Mind /* of an army, for today */
+        {
+            uint16_t place, town; /* where it was last */
+            uint8_t plans;
+            bool sleeps;
+        };
+        bool judge();
+        void dismiss();
+        int ranks( const Stack ( &s )[STACKS], bool sea, Rank ( &to )[STACKS] );
+        int clash( Rank ( &r )[2][STACKS], const int ( &n )[2], int walls, int luck );
+        int32_t gains( const Stack ( &theirs )[STACKS], int walls, bool sea );
+        int32_t worthOf( uint32_t place, int heroes, const uint16_t ( &who )[STACKS] );
+        bool aims();
+        void passes();
+        void seat( int player );
+        Turn turns( uint32_t ms );
+        Turn back();
+        bool visible() const;
+        void talks();
+        void drills( int town );
+        void rules( int town );
+        void judged();
+        void falls( int player );
+        void ends();
+        void holds();
+        bool hasKey( const Place & p ) const; /* places.cpp */
+        Battle * _judge = nullptr;
+        uint8_t * _been = nullptr; /* a bit for each player who was at the place */
+        Mind * _mind = nullptr;
+        Phase _phase = MINE;
+        bool _mute = false, _seen = false, _wasGoing = false; /* _mute: nobody reads the words */
+        int _turn = 0, _which = 0, _wasChosen = -1;
+        Spot _wasTo = {};
+        uint8_t _outs = 0, _fallen = 0, _sails = 0, _held = 0;
+        int8_t _sole = -1; /* the person when nobody else has towns, and _held for so many days */
+        bool _usual = false;
+        int sole() const;
         /* places.cpp */
         bool settle( const Store & s );
         bool relics( const Store & s );
@@ -1230,6 +1300,7 @@ namespace h4
         void stand( int army );
         void point( const Spot & s, int & x, int & y ) const; /* the upper corner of a cell as high as one stands */
         void arrows();
+        void sees( const Army & a );
         void watch(); /* what is seen now from everything that is the player's */
         Fog _fog;
         Ways::Held heldBy( const Army & a ) const;

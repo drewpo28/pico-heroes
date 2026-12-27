@@ -289,6 +289,12 @@ namespace h4
         }
         f.flesh = f.health;
     }
+    const Fighter & Battle::muster( const World & w, const Stack & k, const bool sea )
+    {
+        _sea = sea;
+        become( w, _f[0], k );
+        return _f[0];
+    }
     bool Battle::add( const World & w, const Side & s, const int side )
     {
         /* the middles, as the loose order has them */

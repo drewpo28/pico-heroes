@@ -471,14 +471,18 @@ namespace h4
 
     int Ways::find( const Spot & from, const bool atSea, const int ( &left )[2], const int ( &most )[2], const Spot & to, Step * const steps, const int room )
     {
+        return search( from, atSea, left, most, &to ) ? path( from, to, steps, room ) : 0;
+    }
+    bool Ways::search( const Spot & from, const bool atSea, const int ( &left )[2], const int ( &most )[2], const Spot * const to, const uint32_t limit )
+    {
         const Map & m = *_map;
         uint32_t here = 0;
         for ( const Bridge * b = _bridge; b < _bridge + _bridges; ++b )
             here += b->level == from.level;
-        const int first = node( from ), last = to.level == from.level ? node( to ) : -1;
+        const int first = node( from ), last = to && to->level == from.level ? node( *to ) : -1;
         looked = 0;
-        if ( first < 0 || last < 0 || first == last )
-            return 0;
+        if ( first < 0 || ( to && last < 0 ) || first == last )
+            return false;
         memset( static_cast<void *>( _node ), 0, ( m.cells() + here ) * sizeof( Node ) );
         int heap = 0;
         const auto sift = [&]( int i ) { /* towards the root */
@@ -508,7 +512,7 @@ namespace h4
                 _node[moved].heap = static_cast<uint16_t>( i + 1 );
             }
             ++looked;
-            if ( n == last )
+            if ( n == last || a.cost > limit )
                 break;
             if ( a.flags & ENTERS )
                 continue;
@@ -519,7 +523,8 @@ namespace h4
             const int kept = n == first ? -1 : guarded( s ); /* who stands before an enemy already may go away */
             const uint32_t level = m.cells() * s.level;
             const uint32_t ground = _fast[level + ( s.up ? m.index( s.row, s.column ) : n )];
-            const bool slow = s.up || ground & SLOW;
+            const bool stuck = n == first && !s.up && _bits[level + n] & SOLID; /* a map may put an army where nobody can stand */
+            const bool slow = stuck || s.up || ground & SLOW;
             for ( int d = 0; d < DIRECTIONS; ++d ) {
                 if ( kept >= 0 && kept != d )
                     continue;
@@ -535,7 +540,7 @@ namespace h4
                 const uint16_t is = _bits[level + cell];
                 const uint32_t there = _fast[level + cell];
                 const Held who = static_cast<Held>( is >> ( t.up ? 14 : 12 ) & 3 );
-                const bool solid = t.up ? !( is & SPAN ) : is & SOLID, walled = slow ? wall( s, d ) : !( ground >> d & 1 );
+                const bool solid = t.up ? !( is & SPAN ) : is & SOLID, walled = stuck ? false : slow ? wall( s, d ) : !( ground >> d & 1 );
                 const bool in = who != FREE || ( is & ENTRY && entry( s, d ) ), barred = solid || who == OWN || who == ENEMY || walled;
                 if ( barred && ( !in || ( !solid && ( who != FREE || d & 1 ) && walled ) ) )
                     continue;
@@ -582,7 +587,19 @@ namespace h4
                 sift( where ? where - 1 : heap - 1 );
             }
         }
-        if ( !( _node[last].flags & KNOWN ) )
+        return true;
+    }
+
+    /* after a search from there */
+    uint32_t Ways::costTo( const Spot & to ) const
+    {
+        const int n = node( to );
+        return n < 0 || !( _node[n].flags & KNOWN ) ? NEVER : _node[n].cost;
+    }
+    int Ways::path( const Spot & from, const Spot & to, Step * const steps, const int room ) const
+    {
+        const int first = node( from ), last = to.level == from.level ? node( to ) : -1;
+        if ( first < 0 || last < 0 || first == last || !( _node[last].flags & KNOWN ) )
             return 0;
         /* back from the end */
         int count = 0;

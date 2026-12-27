@@ -264,7 +264,8 @@ int main( int argc, char ** argv )
     };
     /* what world.against() asks for: by the rules, or simply won, so that there are armies left to go on with */
     int besieged = 0, fights = 0, victories = 0, fled = 0;
-    const auto fight = [&]( const bool easy ) {
+    const auto fight = [&]( const bool quickly ) {
+        const bool easy = quickly && !getenv( "RECKON" );
         h4::World::Host h[2];
         h4::Spot at;
         bool sea = false;
@@ -299,8 +300,10 @@ int main( int argc, char ** argv )
                 printf( "WRONG: %s\n", h4::lastError ), ++wrong;
                 return;
             }
+            h4::World::Outcome quick = {}; /* RECKON=1: what the computers' battles without a field make of it */
+            const bool compared = getenv( "RECKON" ) && world.reckon( quick );
             b.begin();
-            const bool runs = rand() % 2 && world.refuge( world.me ) >= 0;
+            const bool runs = !compared && rand() % 2 && world.refuge( world.me ) >= 0;
             for ( int n = 0; b.acting() >= 0 && n < 4000; ++n ) {
                 if ( runs && n > 3 )
                     b.flee( 0 );
@@ -310,6 +313,16 @@ int main( int argc, char ** argv )
             }
             o = b.outcome();
             b.close();
+            if ( compared ) {
+                double had[2] = {}, left[2][2] = {};
+                for ( int k = 0; k < 2; ++k )
+                    for ( int i = 0; i < h4::STACKS; ++i )
+                        if ( const h4::Stack & x = h[k].stack[i]; x.what != h4::NONE ) {
+                            const double each = x.what & h4::HERO ? 400 : world.creature( x.what ).experience;
+                            had[k] += each * x.many, left[0][k] += each * std::max<int>( 0, o.left[k][i] ), left[1][k] += each * std::max<int>( 0, quick.left[k][i] );
+                        }
+                printf( "RECKON walls %d had %.0f %.0f won %d %d left %.2f %.2f\n", h[1].walls, had[0], had[1], o.won, quick.won, left[0][o.won == 1] / had[o.won == 1], left[1][quick.won == 1] / had[quick.won == 1] );
+            }
         }
         ++fights;
         victories += o.won == 0;
@@ -420,6 +433,15 @@ int main( int argc, char ** argv )
                 if ( !goes )
                     break;
                 if ( frames > 40000 ) {
+                    const h4::Battle & b = arena.battle();
+                    printf( "no end: battle %d, turn %d, gate %d of %d, acts %d\n", k, b.turn(), b.gate().left, b.gate().most, b.acting() );
+                    printf( "clicks %d, over %d, acts:", clicks, b.over() );
+                    for ( int i = 0; i < b.acts(); ++i )
+                        printf( " %d(%d,%d)", b.act( i ).kind, b.act( i ).who, b.act( i ).whom );
+                    puts( "" );
+                    for ( int i = 0; i < b.fighters(); ++i )
+                        if ( const h4::Fighter & f = b.fighter( i ); f.alive() )
+                            printf( "  %d side %d: %s %d,%d foot %d tower %d many %d shots %d speed %d bound %d\n", i, b.commander( i ), f.hero() ? "hero" : world.creature( f.what ).word, f.row, f.column, f.foot, f.tower, f.many, f.shots, f.move, f.ill[h4::BOUND] );
                     bad.insert( "no end" );
                     break;
                 }
@@ -474,7 +496,7 @@ int main( int argc, char ** argv )
                         arena.step( ms );
                     }
                     if ( clicks > 1500 )
-                        arena.runs( true );
+                        arena.key( 27 ), arena.runs( true ); /* a question may be open yet */
                     else if ( x < 554 || chance( 30 ) == 0 )
                         arena.click( x, y );
                 }
@@ -1168,6 +1190,127 @@ int main( int argc, char ** argv )
                 printf( "WRONG: %d of %d\n", world.funds[world.me][k], k ), ++wrong;
         printf( "%u places, %d visits, %d are not reached; %d windows, %d notes, %d risen, %d jumps, %d battles (%d sieges, %d for towns, %d taken), %d won, %u artifacts; memory at most %zu KB\n%d wrong\n", m.places, been, away, windows, notes, risen, jumps, fights, besieged, stormed, taken, victories, world.relics(),
                 memoryPeak >> 10, wrong );
+    }
+    else if ( !strcmp( argv[3], "-rivals" ) ) { /* -rivals DAYS SEED: the computer's players; an odd seed: one player is a person who only defends himself */
+        h4::Show show;
+        show.open( view, m, screen, canvas );
+        show.letters( &prose );
+        framed( show );
+        const int days = number( 4, 28 ), seed = number( 5, 1 );
+        srand( seed );
+        if ( !( seed & 1 ) )
+            world.eye = h4::NOBODY;
+        show.go( 0, 0, 0 );
+        const int eye = world.eye;
+        static h4::Spot began[512]; /* the map maker put some on barred cells */
+        for ( int i = 0; i < std::min( 511, world.armies() ); ++i )
+            began[i] = world.army( i ).at;
+        const auto inGate = [&]( const h4::Spot & s ) { /* it is open for one and shut for the others */
+            for ( uint32_t i = 0; i < m.places; ++i )
+                if ( const h4::Thing & t = m.thing[m.place[i].thing]; t.level == s.level && t.kind != h4::GONE )
+                    if ( const h4::Head * const h = view.headOf( t ); h && ( h->rows == 1 || h->columns == 1 ) && s.row >= t.row && s.row < t.row + h->rows && s.column >= t.column && s.column < t.column + h->columns )
+                        return true;
+            return false;
+        };
+        int seen = 0, mineFights = 0, flown = 0;
+        double worst = 0, all = 0;
+        uint32_t clock = 0, steps = 0;
+        const size_t mine = memoryNow;
+        for ( int day = eye < h4::PLAYERS ? 0 : 1; day <= days && world.ending == h4::World::GOES_ON; ++day ) { /* 0: who comes before the person on the first day */
+            const double from = now();
+            double fighting = 0;
+            world.yield( !day );
+            int n = 0;
+            for ( h4::World::Turn is; ( is = world.rival( clock += 40 ) ) != h4::World::DONE; ++n ) {
+                if ( n > 200000 ) {
+                    printf( "WRONG: day %d never ends\n", day ), ++wrong;
+                    break;
+                }
+                if ( is == h4::World::WALKS ) {
+                    ++seen;
+                    if ( seen % 16 == 0 ) {
+                        const h4::Army & a = world.army( world.chosen );
+                        show.go( m.x( a.at.row, a.at.column ) - 320, m.y( a.at.row, a.at.column ) - 240, a.at.level );
+                        show.step( clock, 100000 );
+                    }
+                }
+                if ( is == h4::World::FIGHTS ) {
+                    const double t0 = now();
+                    ++mineFights;
+                    fight( false );
+                    fighting += now() - t0;
+                }
+            }
+            steps += static_cast<uint32_t>( n );
+            const double took = now() - from - fighting;
+            worst = std::max( worst, took ), all += took;
+            if ( world.me != eye && eye < h4::PLAYERS )
+                printf( "WRONG: it is the turn of %d\n", world.me ), ++wrong;
+            if ( world.day != day + 1 && world.ending == h4::World::GOES_ON )
+                printf( "WRONG: it is day %d and not %d\n", world.day, day + 1 ), ++wrong;
+            if ( world.say->kind != h4::Say::NOTHING || world.against() != h4::World::PEACE || world.walking() )
+                printf( "WRONG: something is left of the others' turns\n" ), ++wrong;
+            for ( int p = 0; p < h4::PLAYERS; ++p )
+                for ( const int32_t f : world.funds[p] )
+                    if ( f < 0 )
+                        printf( "WRONG: funds of %d\n", p ), ++wrong;
+            for ( int i = 0; i < world.armies(); ++i ) {
+                const h4::Army & a = world.army( i );
+                if ( !a.there )
+                    continue;
+                if ( a.empty() && a.boat == 255 )
+                    printf( "WRONG: army %d is empty\n", i ), ++wrong;
+                if ( a.owner < h4::PLAYERS && !inGate( a.at ) && !a.at.is( began[i < 512 ? i : 511] ) && ( !world.ways().there( a.at ) || ( world.ways().sea( a.at ) != ( a.boat != 255 ) && !a.at.up ) ) )
+                    printf( "WRONG: army %d stands nowhere, day %d: %d %d %d%s, of %d, boat %d, there %d, sea %d\n", i, day, a.at.row, a.at.column, a.at.level, a.at.up ? " up" : "", a.owner, a.boat, world.ways().there( a.at ), world.ways().sea( a.at ) ), ++wrong;
+
+                if ( a.owner < h4::PLAYERS && !world.plays( a.owner ) )
+                    printf( "WRONG: army %d is of one who is out\n", i ), ++wrong;
+                for ( int k = 0; k < i; ++k )
+                    if ( world.army( k ).there && world.army( k ).at.is( a.at ) && !a.at.is( began[std::min( i, 511 )] ) )
+                        printf( "WRONG: armies %d and %d in one place, day %d\n", k, i, day ), ++wrong;
+                for ( const h4::Stack & s : a.stack )
+                    if ( s.what != h4::NONE && ( !s.many || ( !( s.what & h4::HERO ) && s.what >= world.creatures() ) ) )
+                        printf( "WRONG: a stack of army %d\n", i ), ++wrong;
+            }
+            for ( int i = 0; i < world.towns(); ++i )
+                if ( const uint8_t p = world.where( world.town( i ) ).owner; p < h4::PLAYERS && !world.plays( p ) )
+                    printf( "WRONG: town %d is of one who is out\n", i ), ++wrong;
+            if ( char s[400]; world.news( s, sizeof s ) ) {
+                printf( "  day %d: %s\n", world.day, s );
+                if ( strchr( s, '%' ) )
+                    printf( "WRONG: words\n" ), ++wrong;
+            }
+            if ( day % 4 == 0 ) {
+                for ( int i = 0; i < 40 && show.step( clock, 1000000 ); ++i )
+                    ;
+                tell( show );
+                memcpy( again, screen, sizeof screen );
+                show.all();
+                if ( memcmp( again, screen, sizeof screen ) )
+                    printf( "WRONG: the map on day %d\n", day ), ++wrong;
+            }
+            h3::alive();
+        }
+        for ( int i = 0; i < world.armies(); ++i )
+            flown += world.army( i ).there && world.army( i ).owner < h4::PLAYERS && world.army( i ).boat != 255;
+        for ( int p = 0; p < h4::PLAYERS; ++p ) {
+            if ( !( m.playing >> p & 1 ) )
+                continue;
+            int have = 0, armies = 0, places = 0;
+            int64_t strong = 0;
+            for ( int i = 0; i < world.towns(); ++i )
+                if ( world.where( world.town( i ) ).owner == p )
+                    ++have, strong += world.strength( world.town( i ).stack );
+            for ( int i = 0; i < world.armies(); ++i )
+                if ( const h4::Army & a = world.army( i ); a.there && a.owner == p && !a.empty() )
+                    ++armies, strong += world.strength( a.stack );
+            for ( uint32_t i = 0; i < m.places; ++i )
+                places += m.thing[m.place[i].thing].owner == p;
+            printf( "  %d%s: %d towns, %d armies, %lld strong, %d places, %d gold%s\n", p, p == eye ? " (the person)" : "", have, armies, static_cast<long long>( strong ), places, world.funds[p][0], world.plays( p ) ? "" : ", out" );
+        }
+        printf( "%s, day %d: %u battles, %d with the person, %u towns taken, %u visits, %u buildings, %u heroes, %d at sea, %d steps seen; a day %.0f ms, the worst %.0f, %u steps; memory %zu KB more, at most %zu KB\n%d wrong\n",
+                world.ending == h4::World::WON ? "won" : world.ending == h4::World::LOST ? "lost" : "goes on", world.day, world.tale.battles, mineFights, world.tale.towns, world.tale.visits, world.tale.buildings, world.tale.heroes, flown, seen,
+                all / std::max( 1, world.day - 1 ), worst, steps, ( memoryNow - std::min( memoryNow, mine ) ) >> 10, memoryPeak >> 10, wrong );
     }
     else if ( !strcmp( argv[3], "-view" ) ) {
         const int level = number( 9, 0 );

@@ -1855,7 +1855,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     /* what was chosen in the book */
     void Arena::choose( const int spell )
     {
-        if ( spell < 0 || !ours() || plays() || !_battle.canCast( spell ) )
+        if ( spell < 0 || _r->notice.is() || !ours() || plays() || !_battle.canCast( spell ) )
             return;
         if ( _world->spell( spell ).aims() )
             return mind( spell );

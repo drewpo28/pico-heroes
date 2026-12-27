@@ -732,8 +732,7 @@ namespace h4
         for ( int i = 0; i < 2; ++i )
             if ( r.flag() )
                 word( b );
-        if ( version >= 25 )
-            b.u8();
+        usual = version < 25 || b.u8();
         if ( version >= 24 )
             scene(), scene();
         if ( version >= 27 )

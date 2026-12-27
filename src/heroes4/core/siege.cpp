@@ -355,6 +355,8 @@ namespace h4
     /* ---- the computer ---- */
     bool Battle::keeps( const int who ) const
     {
+        if ( turn() > 40 )
+            return false; /* the others find no way to the gate: then out to them */
         if ( !_level || !commander( who ) || !shut() || !guards( _f[who] ) || _f[who].poison )
             return false;
         double worth[2] = {};

@@ -268,6 +268,7 @@ namespace h4
         }
         bool flee( int side ); /* everything that is left is lost, but for heroes; false: it is over */
         World::Outcome outcome() const;
+        const Fighter & muster( const World & w, const Stack & k, bool sea ); /* what it is worth, without a battle */
         int fled() const
         {
             return _fled;

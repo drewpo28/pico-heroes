@@ -19,19 +19,32 @@ namespace h4
             return false;
         }
         memset( _cell, 0, m.cells() * m.levels );
+        if ( m.playing & ( m.playing - 1 ) ) {
+            _other = static_cast<uint8_t *>( bigAlloc( ( m.cells() * m.levels >> 2 ) + 1 ) );
+            if ( !_other ) {
+                close();
+                lastError = "no memory for the fog";
+                return false;
+            }
+            memset( _other, 0, ( m.cells() * m.levels >> 2 ) + 1 );
+        }
         _map = &m;
         return true;
     }
     void Fog::close()
     {
         bigFree( _cell );
-        _cell = nullptr;
+        bigFree( _other );
+        _cell = _other = nullptr;
+        who = NOBODY;
         _map = nullptr;
     }
 
     /* the low two bits are what is, the next two what will be */
     void Fog::begin()
     {
+        if ( who < PLAYERS )
+            return;
         for ( uint32_t i = 0, n = _map->cells() * _map->levels; i < n; ++i )
             _cell[i] = static_cast<uint8_t>( ( _cell[i] & 3 ) | ( _cell[i] & 3 ? KNOWN << 2 : 0 ) );
     }
@@ -50,6 +63,11 @@ namespace h4
                     continue;
                 if ( which != ALL && ( ( _map->cell( r, c, level )->ground & 31 ) == WATER ) != ( which == SEA ) )
                     continue;
+                if ( who < PLAYERS ) {
+                    uint8_t & known = _other[( _map->cells() * level + i ) >> 2];
+                    known = static_cast<uint8_t>( known | 1 << who );
+                    continue;
+                }
                 uint8_t & is = _cell[_map->cells() * level + i];
                 if ( ( is >> 2 ) < how )
                     is = static_cast<uint8_t>( ( is & 3 ) | how << 2 );
@@ -59,6 +77,8 @@ namespace h4
     int Fog::end( View & v )
     {
         int changed = 0;
+        if ( who < PLAYERS )
+            return 0;
         for ( int l = 0; l < _map->levels; ++l )
             for ( int r = 0; r < _map->size; ++r )
                 for ( int c = 0; c < _map->size; ++c ) {

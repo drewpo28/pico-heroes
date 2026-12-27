@@ -398,6 +398,8 @@ namespace h4
     bool World::phrase( const char * const key, char * const to, const uint32_t room ) const
     {
         to[0] = 0;
+        if ( _mute )
+            return false;
         for ( Table t( *_store, "strings.text" ); t.row(); )
             if ( t.cell( 0 ).is( key ) ) {
                 copy( to, room, t.cell( 1 ) );
@@ -696,7 +698,7 @@ namespace h4
             a.left = a.left < 0 ? day : std::min<int32_t>( a.left, day );
             if ( const int16_t is = static_cast<int16_t>( figure( a ) ); is != a.figure ) {
                 a.figure = is;
-                for ( int k = 0; k < 4 && is >= 0; ++k )
+                for ( int k = 0; k < 4 && is >= 0 && a.owner == eye; ++k )
                     for ( int d = 0; d < DIRECTIONS; ++d )
                         head( _figure[is], k, d );
             }
@@ -961,7 +963,7 @@ namespace h4
         const int i = townOf( t );
         if ( i < 0 )
             return false;
-        Table texts( *_store, "table.adventure object" );
+        Table texts( *_store, _mute ? "" : "table.adventure object" );
         _table = &texts;
         snprintf( say->title, sizeof say->title, "%s", _town[i].name );
         const bool held = std::any_of( _town[i].stack, _town[i].stack + STACKS, []( const Stack & s ) { return s.what != NONE; } );

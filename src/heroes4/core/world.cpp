@@ -217,6 +217,7 @@ namespace h4
         me = 0;
         while ( me < PLAYERS - 1 && !( m.human >> me & 1 ) )
             ++me;
+        eye = me;
         return true;
     }
 
@@ -314,8 +315,16 @@ namespace h4
             for ( Head * h : colour )
                 bigFree( h );
         for ( void * p : { static_cast<void *>( _army ), static_cast<void *>( _creature ), static_cast<void *>( _figure ), static_cast<void *>( _way ), static_cast<void *>( _ring ), static_cast<void *>( say ),
-                           static_cast<void *>( _state ), static_cast<void *>( _deeds ), static_cast<void *>( _march ), static_cast<void *>( _relic ), static_cast<void *>( _visit ), static_cast<void *>( _gift ), static_cast<void *>( _word ), static_cast<void *>( _town ), static_cast<void *>( _cost ), static_cast<void *>( _hired ) } )
+                           static_cast<void *>( _state ), static_cast<void *>( _deeds ), static_cast<void *>( _march ), static_cast<void *>( _relic ), static_cast<void *>( _visit ), static_cast<void *>( _gift ), static_cast<void *>( _word ), static_cast<void *>( _town ), static_cast<void *>( _cost ), static_cast<void *>( _hired ), static_cast<void *>( _been ), static_cast<void *>( _mind ) } )
             bigFree( p );
+        dismiss();
+        _been = nullptr;
+        _mind = nullptr;
+        _phase = MINE;
+        _outs = _fallen = _sails = _held = 0;
+        _sole = -1;
+        ending = GOES_ON;
+        tale = {};
         _army = nullptr;
         _creature = nullptr;
         _figure = nullptr;
@@ -517,7 +526,7 @@ namespace h4
         Actor body = {}, flag = {}, ring = {};
         const int16_t depth = static_cast<int16_t>( -1 - a.at.row - a.at.column );
         /* in the fog one does not see who is there, but for a ship that stands */
-        if ( a.there && a.figure >= 0 && ( a.owner == me || _fog.at( a.at.row, a.at.column, a.at.level ) >= ( a.empty() ? Fog::KNOWN : Fog::SEEN ) ) ) {
+        if ( a.there && a.figure >= 0 && ( a.owner == eye || _fog.at( a.at.row, a.at.column, a.at.level ) >= ( a.empty() ? Fog::KNOWN : Fog::SEEN ) ) ) {
             Figure & f = _figure[a.figure];
             Head * h = head( f, doing, a.facing );
             if ( !h )
@@ -527,7 +536,7 @@ namespace h4
             if ( a.owner < PLAYERS )
                 flag = { _flag[a.owner], static_cast<int16_t>( x + f.flagX ), static_cast<int16_t>( y + f.flagY ), depth, 0, a.at.level, static_cast<uint8_t>( _flag[a.owner] ? _flag[a.owner]->fps : 0 ), NONE };
         }
-        if ( army == chosen && a.there ) {
+        if ( army == chosen && a.there && me == eye ) {
             ring = { _ring, static_cast<int16_t>( x ), static_cast<int16_t>( y + 16 ), depth, 0, a.at.level, static_cast<uint8_t>( _ring ? _ring->fps : 0 ), NONE };
         }
         if ( army == chosen || chosen < 0 )
@@ -598,7 +607,20 @@ namespace h4
         flags();
         _fog.begin();
         watch();
+        judged(); /* who has nothing from the beginning */
+        _usual = _map->usual && sole() != eye && std::any_of( _town, _town + _towns, [this]( const Town & t ) { return where( t ).owner < PLAYERS; } );
+        _fallen = 0;
+        ending = GOES_ON;
         return p.sync();
+    }
+
+    void World::sees( const Army & a )
+    {
+        int range = a.boat != 255 ? 3 : 0;
+        for ( const Stack & s : a.stack )
+            if ( s.what != NONE )
+                range = std::max( range, s.what & HERO ? 10 : 9 );
+        _fog.look( a.at.row, a.at.column, 1, 1, a.at.level, range );
     }
 
     /* after _fog.begin(), which may have been told of more: what the armies and the objects of the player see */
@@ -606,13 +628,8 @@ namespace h4
     {
         for ( int i = 0; i < _armies; ++i ) {
             const Army & a = _army[i];
-            if ( !a.there || a.owner != me || a.empty() )
-                continue;
-            int range = a.boat != 255 ? 3 : 0;
-            for ( const Stack & s : a.stack )
-                if ( s.what != NONE )
-                    range = std::max( range, s.what & HERO ? 10 : 9 );
-            _fog.look( a.at.row, a.at.column, 1, 1, a.at.level, range );
+            if ( a.there && a.owner == me && !a.empty() )
+                sees( a );
         }
         for ( uint32_t i = 0; i < _map->things; ++i ) {
             const Thing & t = _map->thing[i];
@@ -622,7 +639,7 @@ namespace h4
         }
         if ( _fog.end( *_view ) && ++changes )
             for ( int i = 0; i < _armies; ++i )
-                if ( _army[i].owner != me )
+                if ( _army[i].owner != eye )
                     stand( i );
     }
     void World::lift( const bool is )
@@ -630,7 +647,7 @@ namespace h4
         _fog.lifted = is;
         ++changes;
         for ( int i = 0; i < _armies; ++i )
-            if ( _army[i].owner != me )
+            if ( _army[i].owner != eye )
                 stand( i );
     }
 
@@ -665,7 +682,7 @@ namespace h4
     void World::arrows()
     {
         int n = 0;
-        if ( chosen >= 0 )
+        if ( chosen >= 0 && me == eye )
             for ( int i = 0; i < _steps && n < ARROWS; ++i ) {
                 const Step & s = _way[i];
                 const Spot at{ s.row, s.column, _army[chosen].at.level, s.up != 0 };
@@ -862,6 +879,10 @@ namespace h4
         a.left = std::max<int32_t>( 0, a.left - ( static_cast<int>( s.cost ) - _spent ) );
         _spent = static_cast<int>( s.cost );
         _ways.hold( a.at, heldBy( a ) );
+        if ( me != eye ) {
+            sees( a );
+            return;
+        }
         _fog.begin();
         watch();
     }

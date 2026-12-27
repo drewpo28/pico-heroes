@@ -721,7 +721,7 @@ namespace h4
 
     void World::nameOf( const int relic, const bool article, char * const to, const uint32_t room )
     {
-        Table t( *_store, RELICS );
+        Table t( *_store, _mute ? "" : RELICS );
         to[0] = 0;
         for ( int i = -2; t.row(); ++i )
             if ( i == relic ) {
@@ -996,7 +996,7 @@ namespace h4
             snprintf( say->text, sizeof say->text, "+%d %s", s.many, _word[s.kind] );
             return take( t );
         }
-        Table texts( *_store, TEXTS );
+        Table texts( *_store, _mute ? "" : TEXTS );
         _table = &texts;
         nameOf( t, say->title, sizeof say->title );
         uint16_t who[STACKS];
@@ -1143,7 +1143,7 @@ namespace h4
         case IS_ANY_POTION:
             say->kind = Say::TELLS;
             if ( s.what[0] != NONE ) {
-                Table relic( *_store, RELICS );
+                Table relic( *_store, _mute ? "" : RELICS );
                 for ( int i = -2; relic.row(); ++i )
                     if ( i == s.what[0] )
                         copy( say->text, sizeof say->text, relic.cell( 8 ) );
@@ -1222,9 +1222,7 @@ namespace h4
                 _against = A_PLACE;
             else {
                 t.owner = static_cast<uint8_t>( me );
-                t.kind = A_WAY;
-                if ( h )
-                    _ways.renew( t, *h, *_view );
+                passes();
                 flags();
                 _fog.begin();
                 watch();
@@ -1425,20 +1423,12 @@ namespace h4
                 const bool had = _keys[me] >> k & 1;
                 _keys[me] = static_cast<uint8_t>( _keys[me] | 1 << k );
                 tells( had ? "empty" : "initial" );
-                for ( uint32_t i = 0; i < _map->places && !had; ++i ) { /* the gates of its colour stand open */
-                    Thing & g = _map->thing[_map->place[i].thing];
-                    if ( KIND[_map->place[i].kind].is != IS_GATE || _map->place[i].sort != p.sort || g.kind >= A_WAY )
-                        continue;
-                    g.kind = A_WAY;
-                    if ( const Head * const head = _view->headOf( g ) )
-                        _ways.renew( g, *head, *_view );
-                }
+                passes(); /* the gates of its colour stand open */
             }
             break;
         case IS_GATE:
         case IS_GUARD: {
-            const int k = among( p.sort, KEYS );
-            const bool has = k >= 0 && _keys[me] >> k & 1;
+            const bool has = hasKey( p );
             tells( has ? "accepted" : "denied" );
             say->kind = has && is == IS_GUARD ? Say::ASKS : Say::TELLS;
             Place tent = p;
@@ -1456,6 +1446,12 @@ namespace h4
         _table = nullptr;
     }
 
+    bool World::hasKey( const Place & p ) const
+    {
+        const int k = among( p.sort, KEYS );
+        return k >= 0 && _keys[me] >> k & 1;
+    }
+
     void World::answer( const int choice )
     {
         const Say::Kind was = say->kind;
@@ -1466,7 +1462,7 @@ namespace h4
         jumped = false;
         if ( was < Say::ASKS || _at < 0 || chosen < 0 )
             return;
-        Table texts( *_store, TEXTS );
+        Table texts( *_store, _mute ? "" : TEXTS );
         _table = &texts;
         const Place & p = _map->place[_at];
         Thing & t = _map->thing[p.thing];
