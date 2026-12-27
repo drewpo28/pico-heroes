@@ -319,6 +319,7 @@ namespace h1
         }
         void paint( const Town & t ); /* its pictures, as it is now: a village or a castle */
         void take( int x, int y ); /* what lies there is taken away; what is behind it stays */
+        bool settles( int x, int y, int breed ); /* some of these creatures come to live there; false: it is not empty land */
         uint32_t chance( uint32_t n ); /* 0 to n - 1 */
         const uint8_t * note( int i, uint32_t & size ) const; /* what the author said of a town or a hero; nullptr: nothing */
         int notes() const
@@ -734,6 +735,7 @@ namespace h1
         bool dig(); /* the chosen one; what is to be said of it is in tale. false: he did not dig */
         int unearthed = -1; /* the artifact, by the last dig() */
         int puzzled = -1; /* so many pieces I had before the obelisk I have just been to; the window sets it back */
+        bool advised = false; /* a seer has told me of the others; as above */
         int day = 1, me = 0, chosen = -1; /* chosen: one of my heroes */
         void choose( int hero );
         enum Outcome : int8_t { LOST_IT = -1, GOES_ON, WON };
@@ -743,6 +745,12 @@ namespace h1
 
         /* the way of the chosen one */
         bool plan( int x, int y ); /* false: there is none, and no way is shown */
+        int farTo( int x, int y ); /* for the chosen one, in points; -1: no way. Remembered until he or the day is another, or unaim() */
+        int pointer( int x, int y ); /* over this cell: a picture of advmice.icn */
+        void unaim() /* something may be another on the map */
+        {
+            _farOf.who = -1;
+        }
         bool planned( int x, int y ) const
         {
             return _route && _steps && _route[_steps - 1] == x * SIZE + y;
@@ -774,7 +782,7 @@ namespace h1
         void join(); /* he takes them */
         /* how a battle of the chosen one has ended. left: what is alive of his army, theirs: of the other hero's, or [0] the monsters.
            The loser is gone; fled: he can be hired again. gain: of who has won. Afterwards it is as at a step: he has come to something, perhaps */
-        void fought( bool won, const Stack left[STACKS], const Stack theirs[STACKS], int32_t gain, bool fled = false );
+        void fought( bool won, const Stack left[STACKS], const Stack theirs[STACKS], int32_t gain, bool fled = false, int32_t ransom = 0 ); /* ransom: he paid that to the other and keeps his army */
         int levels = 0; /* so many by the last battle, and of what more */
         uint8_t more[4] = {};
 
@@ -861,6 +869,7 @@ namespace h1
         Burg * _burg = nullptr;
         Hero * _free = nullptr; /* all of them, by their id; only of those who are not in the game it is true */
         uint8_t _offer[PLAYERS][2] = {};
+        uint64_t _whole = 0; /* by their id: who has surrendered this week and waits with his army */
         int _siege = -1; /* the town he fights for */
         Map * _map = nullptr;
         Hero _hero[MOST_HEROES];
@@ -869,6 +878,15 @@ namespace h1
         Kingdom _kingdom[PLAYERS];
         int8_t _townOwner[TOWNS], _mineOwner[MINES];
         uint8_t * _seen = nullptr, * _flag = nullptr;
+        bool ways( int goal, int32_t * cost, uint8_t * from ); /* from the chosen one to this cell; -1: to all of them */
+        struct Far
+        {
+            int16_t who, at, left, day;
+        };
+        static constexpr uint16_t NO_WAY = 0xFFFF;
+        Far _farOf = { -1, 0, 0, 0 };
+        uint16_t * _far = nullptr, _foeFar = NO_WAY;
+        int _foeAt = -1;
         uint16_t * _route = nullptr;
         Arrow * _arrow = nullptr;
         Actor _actor[MOST_HEROES + SHIPS]; /* the ships after the heroes */
@@ -1093,6 +1111,8 @@ namespace h1
 
     /* ---- the window of the adventure options, and what opens from it: the book, the picture of the whole world, the door, the puzzle of the
        obelisks; and the summary of the kingdom ---- */
+    class World;
+    void drawStandings( const Canvas & c, const World & w, const Font & font, const Icn & flags, int rows ); /* over stonebak.bmp; flags: flag32.icn */
     class Sorcery
     {
     public:
@@ -1101,7 +1121,7 @@ namespace h1
         {
             close();
         }
-        enum Way { OPTIONS_FIRST, BOOK_FIRST, WORLD_FIRST, PUZZLE_FIRST, KINGDOM_FIRST, DIG_FIRST, WAYS };
+        enum Way { OPTIONS_FIRST, BOOK_FIRST, WORLD_FIRST, PUZZLE_FIRST, KINGDOM_FIRST, DIG_FIRST, SEER_FIRST, WAYS };
         bool open( const Agg & a, World & w, const Map & m, const View & v, Way way, uint8_t * screen, uint8_t * band, int bandSize );
         void close(); /* what it covered is there again */
         bool isOpen() const
@@ -1125,7 +1145,7 @@ namespace h1
         }
 
     private:
-        enum Pane : uint8_t { NO_PANE, OPTIONS, BOOK, WORLD, DOOR, PUZZLES, KINGDOM };
+        enum Pane : uint8_t { NO_PANE, OPTIONS, BOOK, WORLD, DOOR, PUZZLES, KINGDOM, SEER };
         enum Item { NONE = -1, OKAY, SEE_WORLD = 10, PUZZLE, CAST, DIG, ENOUGH, EXIT = 20, PAGES = 30, ITEMS = PAGES + Book::ITEMS };
         void pane( Pane p );
         Box paneBox() const;
@@ -1140,6 +1160,7 @@ namespace h1
         void kingdomOpen();
         void drawKingdom( const Canvas & c ) const;
         void dig();
+        void seerOpen();
         void part( Box b );
         bool shows( int layer ) const;
         bool known( int x, int y, int layer = NO_SPELL ) const;

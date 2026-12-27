@@ -501,6 +501,7 @@ namespace h1
         }
         if ( kind == AN_ORACLE ) {
             tale.say( false, "Shrine\n\nWithin the ornate shrine sits a blind seer. After explaining the intent of your journey, the seer activates his crystal ball, allowing you to see the strengths and weaknesses of your opponents." );
+            advised = _kingdom[h.owner].human;
             return told();
         }
         if ( kind == A_WHIRLPOOL ) { /* it may take half of the weakest, and nothing is said of it */

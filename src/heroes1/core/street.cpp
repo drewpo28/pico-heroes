@@ -416,6 +416,35 @@ namespace h1
         const Box b = boxOf( EXIT_PAGE );
         h1::draw( c, _swap.frame( _hot == EXIT_PAGE ), b.x0, b.y0 );
     }
+    /* who is the first, the second...: a thieves' guild knows some of the rows, a seer all of them */
+    void drawStandings( const Canvas & c, const World & w, const Font & font, const Icn & flags, const int rows )
+    {
+        static const char * const PLACES[PLAYERS] = { "First", "Second", "Third", "Fourth" };
+        for ( int i = 0; i < PLAYERS; ++i )
+            font.middle( c, 294 + i * 97, 3 + BIG, PLACES[i] );
+        for ( int row = 0; row < World::STANDINGS; ++row ) {
+            const int y = 30 + row * 26;
+            font.text( c, 238 - font.width( STANDING[row] ), y + BIG, STANDING[row] );
+            if ( row >= rows )
+                continue;
+            static const uint8_t TIED[PLAYERS] = { 0, 3, 1, 2 }; /* who are equal stand together: blue, yellow, green, red */
+            bool told[PLAYERS] = {};
+            for ( int place = 0; place < PLAYERS; ++place ) {
+                int64_t best = -1;
+                for ( int p = 0; p < PLAYERS; ++p )
+                    if ( !told[p] && w.kingdom( p ).plays )
+                        best = std::max( best, w.standing( p, row ) );
+                int same = 0, who[PLAYERS];
+                for ( const uint8_t p : TIED )
+                    if ( best >= 0 && !told[p] && w.kingdom( p ).plays && w.standing( p, row ) == best ) {
+                        who[same++] = p;
+                        told[p] = true;
+                    }
+                for ( int k = 0; k < same; ++k )
+                    put( c, flags.frame( who[k] * 2 + 1 ), 294 + place * 97 - ( 18 + ( same - 1 ) * 16 ) / 2 + k * 16, y );
+            }
+        }
+    }
     void Street::drawPage( const Canvas & c ) const
     {
         if ( c.box.empty() )
@@ -473,36 +502,12 @@ namespace h1
             drawBar( c, "Town Population Information and Statistics" );
         }
         else if ( _page == THIEVES_PAGE ) {
-            static const char * const PLACES[PLAYERS] = { "First", "Second", "Third", "Fourth" };
-            static const uint8_t KNOWN[5] = { 0, 3, 5, 7, 8 };
             const int owner = _world->ownerOf( town() );
             int guilds = 0;
             for ( int i = 0; i < _map->towns; ++i )
                 guilds += _world->ownerOf( _map->town[i] ) == owner && _world->burg( i ).has( THIEVES );
-            for ( int i = 0; i < PLAYERS; ++i )
-                _font.middle( c, 294 + i * 97, 3 + BIG, PLACES[i] );
-            for ( int row = 0; row < World::STANDINGS; ++row ) {
-                const int y = 30 + row * 26;
-                _font.text( c, 238 - _font.width( STANDING[row] ), y + BIG, STANDING[row] );
-                if ( row >= KNOWN[std::min( guilds, 4 )] )
-                    continue;
-                static const uint8_t TIED[PLAYERS] = { 0, 3, 1, 2 }; /* who are equal stand together: blue, yellow, green, red */
-                bool told[PLAYERS] = {};
-                for ( int place = 0; place < PLAYERS; ++place ) {
-                    int64_t best = -1;
-                    for ( int p = 0; p < PLAYERS; ++p )
-                        if ( !told[p] && _world->kingdom( p ).plays )
-                            best = std::max( best, _world->standing( p, row ) );
-                    int same = 0, who[PLAYERS];
-                    for ( const uint8_t p : TIED )
-                        if ( best >= 0 && !told[p] && _world->kingdom( p ).plays && _world->standing( p, row ) == best ) {
-                            who[same++] = p;
-                            told[p] = true;
-                        }
-                    for ( int k = 0; k < same; ++k )
-                        put( c, _things.frame( who[k] * 2 + 1 ), 294 + place * 97 - ( 18 + ( same - 1 ) * 16 ) / 2 + k * 16, y );
-                }
-            }
+            static const uint8_t KNOWN_ROWS[5] = { 0, 3, 5, 7, World::STANDINGS };
+            drawStandings( c, *_world, _font, _things, KNOWN_ROWS[std::min( guilds, 4 )] );
             drawBar( c, "Thieves' Guild: Player Rankings" );
         }
         else if ( _page == GUILD_PAGE ) {

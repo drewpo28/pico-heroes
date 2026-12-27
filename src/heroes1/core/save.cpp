@@ -13,7 +13,7 @@ namespace h1
 {
     namespace
     {
-        constexpr uint32_t MAGIC = 0x56533148, VERSION = 3; /* H1SV */
+        constexpr uint32_t MAGIC = 0x56533148, VERSION = 4; /* H1SV */
 
         void bytes( Ark & a, void * const p, const size_t n )
         {
@@ -65,6 +65,7 @@ namespace h1
         one( a, w._townOwner );
         one( a, w._mineOwner );
         one( a, w._offer );
+        one( a, w._whole );
         one( a, w._relics );
         one( a, w._townName );
         bytes( a, w._seen, SIZE * SIZE );
@@ -107,6 +108,7 @@ namespace h1
         w._question = World::NO_QUESTION;
         w._jumped = w._told = w._grown = w._hires = w._dies = w._guarded = w._fighting = false;
         w.who = w.unearthed = w.puzzled = -1;
+        w.advised = false;
         if ( ok )
             w.flags();
         w.touch( { 0, 0, WHOLE, WHOLE } );

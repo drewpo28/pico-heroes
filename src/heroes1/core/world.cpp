@@ -121,6 +121,7 @@ namespace h1
         _flag = static_cast<uint8_t *>( bigAlloc( SIZE * SIZE ) );
         _route = static_cast<uint16_t *>( bigAlloc( SIZE * SIZE * sizeof( uint16_t ) ) );
         _arrow = static_cast<Arrow *>( bigAlloc( SIZE * SIZE * sizeof( Arrow ) ) );
+        _far = static_cast<uint16_t *>( bigAlloc( SIZE * SIZE * sizeof( uint16_t ) ) ); /* without it there are no pointers */
         if ( !_seen || !_flag || !_route || !_arrow ) {
             close();
             lastError = "no memory for the game";
@@ -253,10 +254,11 @@ namespace h1
     }
     void World::close()
     {
-        for ( void * const p : { static_cast<void *>( _seen ), static_cast<void *>( _flag ), static_cast<void *>( _route ), static_cast<void *>( _arrow ), static_cast<void *>( _site ), static_cast<void *>( _burg ), static_cast<void *>( _free ) } )
+        for ( void * const p : { static_cast<void *>( _seen ), static_cast<void *>( _flag ), static_cast<void *>( _route ), static_cast<void *>( _far ), static_cast<void *>( _arrow ), static_cast<void *>( _site ), static_cast<void *>( _burg ), static_cast<void *>( _free ) } )
             bigFree( p );
         _seen = _flag = nullptr;
-        _route = nullptr;
+        _route = _far = nullptr;
+        unaim();
         _arrow = nullptr;
         _map = nullptr;
         _heroes = _steps = _at = _dirts = _progress = 0;
@@ -271,6 +273,7 @@ namespace h1
         _lies = false;
         _finder = -1;
         unearthed = puzzled = -1;
+        advised = false;
         _question = NO_QUESTION;
         _jumped = _told = _grown = _hires = _dies = _guarded = _fighting = false;
         chosen = -1;
@@ -407,15 +410,10 @@ namespace h1
     }
 
     /* the cheapest first, and of the same price the one found first; so the way is the original's among equals */
-    bool World::plan( const int tx, const int ty )
+    bool World::ways( const int goal, int32_t * const cost, uint8_t * const from )
     {
-        if ( _walking || chosen < 0 )
-            return false;
-        forget();
         const Hero & h = _hero[chosen];
-        const int start = h.x * SIZE + h.y, goal = tx * SIZE + ty;
-        if ( !Map::in( tx, ty ) || goal == start || _map->at( tx, ty ).second & BLOCKED )
-            return false;
+        const int start = h.x * SIZE + h.y;
         constexpr int LABELS = 8192, COSTS = 13; /* a step costs 12 at most */
         struct Label
         {
@@ -423,12 +421,10 @@ namespace h1
             uint16_t cell;
             int16_t next;
         };
-        int32_t * const cost = static_cast<int32_t *>( bigAlloc( SIZE * SIZE * sizeof( int32_t ) ) );
-        uint8_t * const from = static_cast<uint8_t *>( bigAlloc( SIZE * SIZE ) );
         Label * const label = static_cast<Label *>( bigAlloc( LABELS * sizeof( Label ) ) );
         bool found = false;
         looked = 0;
-        if ( cost && from && label ) {
+        if ( label ) {
             std::fill( cost, cost + SIZE * SIZE, FAR );
             int16_t first[COSTS], last[COSTS], unused = -1;
             std::fill( first, first + COSTS, -1 );
@@ -476,19 +472,101 @@ namespace h1
                         put( next, c );
                     }
                 }
-            found = found || cost[goal] < FAR;
-            if ( found ) {
-                for ( int c = goal; c != start && _steps < SIZE * SIZE; c -= DX[from[c]] * SIZE + DY[from[c]] )
-                    _route[_steps++] = static_cast<uint16_t>( c );
-                std::reverse( _route, _route + _steps );
-            }
+        }
+        bigFree( label );
+        return found || ( goal >= 0 && cost[goal] < FAR );
+    }
+    bool World::plan( const int tx, const int ty )
+    {
+        if ( _walking || chosen < 0 )
+            return false;
+        forget();
+        const Hero & h = _hero[chosen];
+        const int start = h.x * SIZE + h.y, goal = tx * SIZE + ty;
+        if ( !Map::in( tx, ty ) || goal == start || _map->at( tx, ty ).second & BLOCKED )
+            return false;
+        int32_t * const cost = static_cast<int32_t *>( bigAlloc( SIZE * SIZE * sizeof( int32_t ) ) );
+        uint8_t * const from = static_cast<uint8_t *>( bigAlloc( SIZE * SIZE ) );
+        const bool found = cost && from && ways( goal, cost, from );
+        if ( found ) {
+            for ( int c = goal; c != start && _steps < SIZE * SIZE; c -= DX[from[c]] * SIZE + DY[from[c]] )
+                _route[_steps++] = static_cast<uint16_t>( c );
+            std::reverse( _route, _route + _steps );
         }
         bigFree( cost );
         bigFree( from );
-        bigFree( label );
         if ( found )
             arrows();
         return found;
+    }
+
+    /* how far it is for the chosen one, in points; -1: there is no way. All of them are looked for at once, when somebody asks first */
+    int World::farTo( const int x, const int y )
+    {
+        const Hero & h = _hero[chosen];
+        const int goal = x * SIZE + y;
+        const bool foe = _map->at( x, y ).kind == A_MONSTER; /* the cells he holds are free for who goes for him */
+        const Far now = { static_cast<int16_t>( chosen ), static_cast<int16_t>( h.x * SIZE + h.y ), h.left, static_cast<int16_t>( day ) };
+        const bool known_ = !memcmp( &now, &_farOf, sizeof now );
+        if ( _map->at( x, y ).second & BLOCKED || !_far )
+            return -1;
+        if ( !known_ || ( foe && _foeAt != goal ) ) {
+            int32_t * const cost = static_cast<int32_t *>( bigAlloc( SIZE * SIZE * sizeof( int32_t ) ) );
+            uint8_t * const from = static_cast<uint8_t *>( bigAlloc( SIZE * SIZE ) );
+            if ( cost && from && !known_ ) {
+                ways( -1, cost, from );
+                for ( int i = 0; i < SIZE * SIZE; ++i )
+                    _far[i] = static_cast<uint16_t>( std::min<int32_t>( cost[i], NO_WAY ) );
+                _farOf = now;
+                _foeAt = -1;
+            }
+            if ( cost && from && foe ) {
+                _foeFar = static_cast<uint16_t>( ways( goal, cost, from ) ? cost[goal] : NO_WAY );
+                _foeAt = goal;
+            }
+            const bool ok = cost && from;
+            bigFree( cost );
+            bigFree( from );
+            if ( !ok )
+                return -1;
+        }
+        const int far = foe ? _foeFar : _far[goal];
+        return far == NO_WAY ? -1 : far;
+    }
+    /* the picture of advmice.icn for the pointer over a cell; the rules are the original's as OpenHeroes1 found them */
+    int World::pointer( const int x, const int y )
+    {
+        enum { ARROW = 0, HELMET = 2, CASTLE, HORSE, SWORD, SHIP, ANCHOR, MEETING, VISIT, DAYS = 6, RED_SHIP = 28 };
+        if ( !Map::in( x, y ) || _walking || !( lifted || _seen[x * SIZE + y] >> me & 1 ) )
+            return ARROW;
+        const int who_ = heroAt( x, y );
+        const bool mine = who_ >= 0 && _hero[who_].owner == me;
+        int town = -1;
+        for ( int i = 0; i < _map->towns; ++i )
+            if ( _map->town[i].x == x && _map->town[i].y == y )
+                town = i;
+        if ( mine && ( chosen < 0 || who_ == chosen ) )
+            return HELMET;
+        if ( chosen < 0 )
+            return town >= 0 && _townOwner[town] == me ? CASTLE : ARROW;
+        const Hero & h = _hero[chosen];
+        const int far = farTo( x, y ), days = far <= h.left ? 0 : std::min( 3, ( far - h.left ) / std::max( mostOf( h ), 1 ) + 1 ), more_ = days * DAYS;
+        const bool sea = _map->ground( x, y ) == WATERY;
+        const uint8_t kind = _map->at( x, y ).kind;
+        if ( mine )
+            return MEETING + more_;
+        if ( who_ >= 0 && ( sea || !h.sails() ) )
+            return SWORD + more_;
+        if ( far < 0 )
+            return ARROW;
+        if ( h.sails() )
+            return !sea ? ANCHOR + more_ : kind == A_BUOY || kind == A_WHIRLPOOL ? RED_SHIP + days : SHIP + more_;
+        if ( moors( h, x, y ) )
+            return SHIP + more_;
+        if ( kind == A_MONSTER || ( town >= 0 && _townOwner[town] != me ) )
+            return SWORD + more_;
+        const bool taken = kind == A_SKELETON || kind == A_CHEST || kind == A_CAMPFIRE || kind == A_LAMP || kind == A_RESOURCE || kind == AN_ARTIFACT;
+        return ( !taken && guard( x, y ) >= 0 ? SWORD : scenery( kind ) ? HORSE : VISIT ) + more_;
     }
 
     void World::forget()
@@ -796,15 +874,24 @@ namespace h1
         if ( chosen < 0 )
             chosen = nextHero( -1 );
     }
-    void World::fought( const bool won, const Stack left[STACKS], const Stack theirs[STACKS], const int32_t gain, const bool fled )
+    void World::fought( const bool won, const Stack left[STACKS], const Stack theirs[STACKS], const int32_t gain, const bool fled, const int32_t ransom )
     {
         forget();
         levels = 0;
         std::fill( more, more + 4, 0 );
         const bool guards = _fighting;
         const int town = _siege;
-        const auto away = [this]( const int player, const int id ) { /* he can be hired again */
-            _offer[player][_map->chance( 2 )] = static_cast<uint8_t>( id );
+        const auto away = [this, ransom]( const int player, const int id, const int to, const Stack * const army ) { /* he can be hired again */
+            uint8_t & o = _offer[player][_map->chance( 2 )];
+            if ( o < HEROES )
+                _whole &= ~( uint64_t( 1 ) << o );
+            o = static_cast<uint8_t>( id );
+            if ( !ransom )
+                return;
+            std::copy( army, army + STACKS, _free[id].army );
+            _whole |= uint64_t( 1 ) << id;
+            _kingdom[player].funds[GOLD] -= ransom;
+            _kingdom[to].funds[GOLD] += ransom;
         };
         _fighting = false;
         _siege = -1;
@@ -833,10 +920,10 @@ namespace h1
             else if ( !guards )
                 _map->at( foeX, foeY ).amount = static_cast<uint8_t>( std::clamp<int>( theirs[0].many, 1, JOINS - 1 ) );
             _arrives = false;
-            const int id = _hero[chosen].id, player = _hero[chosen].owner;
+            const int id = _hero[chosen].id, player = _hero[chosen].owner, to = who >= 0 ? _hero[who].owner : player;
             remove( chosen );
             if ( fled )
-                away( player, id );
+                away( player, id, to, left );
             chosen = nextHero( -1 );
             return;
         }
@@ -845,9 +932,10 @@ namespace h1
             const int id = _hero[who].id, player = _hero[who].owner;
             if ( !fled )
                 rob( _hero[who], _hero[chosen] );
+            const int to = _hero[chosen].owner;
             remove( who );
             if ( fled )
-                away( player, id );
+                away( player, id, to, theirs );
             who = -1;
             if ( town >= 0 ) /* it falls with him; who has won stands before it still */
                 capture( town, _hero[chosen].owner );

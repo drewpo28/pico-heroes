@@ -233,7 +233,7 @@ namespace h1
     {
         constexpr int OPT_X = 159, OPT_Y = 40, OPT_W = 322, OPT_H = 236; /* the options */
         constexpr int SIDE = 144, SIDE_X = 480, SIDE_Y = 16; /* the panel on the right */
-        constexpr int DOT = 6, WORLD_X = 24, WORLD_Y = 24, GROUNDS = 62, BIG = 12;
+        constexpr int DOT = 6, WORLD_X = 24, WORLD_Y = 24, GROUNDS = 62, BIG = 12, STONE_H = 262;
         constexpr Box PANEL = { SIDE_X, SIDE_Y, SIDE_X + SIDE, SIDE_Y + SIDE }, LAND = { 16, 16, 464, 464 };
         constexpr int BLINK_MS[2] = { 375, 325 };
 
@@ -274,6 +274,8 @@ namespace h1
             kingdomOpen();
         else if ( way == DIG_FIRST )
             dig();
+        else if ( way == SEER_FIRST )
+            seerOpen();
         else {
             _paper = pictureLoad( a, "apanel.bmp", OPT_W, OPT_H );
             if ( _paper && _buttons.load( a, "apanel.icn" ) )
@@ -301,7 +303,7 @@ namespace h1
     }
     Box Sorcery::paneBox() const
     {
-        return _pane == OPTIONS ? room( OPT_X, OPT_Y, OPT_W, OPT_H ) : _pane == BOOK ? Book::BOX : _pane == WORLD || _pane == PUZZLES || _pane == KINGDOM ? Box{ 0, 0, W, H } : _pane == DOOR ? PANEL : Box{};
+        return _pane == OPTIONS ? room( OPT_X, OPT_Y, OPT_W, OPT_H ) : _pane == BOOK ? Book::BOX : _pane == WORLD || _pane == PUZZLES || _pane == KINGDOM ? Box{ 0, 0, W, H } : _pane == SEER ? Box{ 0, 0, W, STONE_H } : _pane == DOOR ? PANEL : Box{};
     }
     /* another one, or none: what the last one covered is back, and what it needed is gone */
     void Sorcery::pane( const Pane p )
@@ -597,6 +599,16 @@ namespace h1
         picture( 21 + ( _hot == EXIT ), b.x0, b.y0 );
     }
 
+    /* ---- what the seer sees ---- */
+    void Sorcery::seerOpen()
+    {
+        _world->advised = false;
+        pane( NO_PANE );
+        _paper = pictureLoad( *_agg, "stonebak.bmp", W, STONE_H );
+        const bool ok = _paper && _flags.load( *_agg, "flag32.icn" ) && _letters.load( *_agg, "system.icn" ) && _buttons.load( *_agg, "swapbtn.icn" );
+        pane( ok ? SEER : NO_PANE );
+    }
+
     /* ---- he digs where he stands ---- */
     void Sorcery::dig()
     {
@@ -687,6 +699,15 @@ namespace h1
         }
         else if ( _pane == KINGDOM )
             drawKingdom( c );
+        else if ( _pane == SEER ) {
+            paste( c, _paper + 6, paneBox() );
+            drawStandings( c, *_world, _font, _flags, World::STANDINGS );
+            drawMirror( c, _letters.frame( 0 ), 278, 239 );
+            h1::draw( c, _letters.frame( 0 ), 279, 239 );
+            _font.middle( c, 279, 240 + BIG, "Shrine - Player Rankings" );
+            const Box b = boxOf( EXIT );
+            h1::draw( c, _buttons.frame( _hot == EXIT ), b.x0, b.y0 );
+        }
         if ( _message.isOpen() )
             _message.draw( c );
     }
@@ -707,7 +728,7 @@ namespace h1
         case ENOUGH:
             return room( OPT_X + 112, OPT_Y + 184, 96, 25 );
         case EXIT:
-            return _pane == DOOR ? room( 512, 119, 80, 25 ) : _pane == PUZZLES ? room( 512, 123, 80, 25 ) : _pane == KINGDOM ? room( 552, 450, 80, 25 ) : room( 513, 130, 80, 25 );
+            return _pane == DOOR ? room( 512, 119, 80, 25 ) : _pane == PUZZLES ? room( 512, 123, 80, 25 ) : _pane == KINGDOM ? room( 552, 450, 80, 25 ) : _pane == SEER ? room( 550, 236, 80, 25 ) : room( 513, 130, 80, 25 );
         default:
             return {};
         }
@@ -830,7 +851,7 @@ namespace h1
             if ( done == i )
                 return act( i, false );
         }
-        else if ( ask && !held && ( _pane == DOOR || _pane == KINGDOM ) && !_message.isOpen() )
+        else if ( ask && !held && ( _pane == DOOR || _pane == KINGDOM || _pane == SEER ) && !_message.isOpen() )
             return act( EXIT, false );
         else if ( ask && !held && i != NONE && i != OKAY )
             return act( i, true );

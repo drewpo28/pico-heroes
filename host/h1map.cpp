@@ -225,7 +225,7 @@ namespace
                     printf( "WRONG: %s, day %d: %s, %d %d\n", name, w.day, what, x, y );
             };
             double told = 0, planned = 0;
-            int tells = 0, plans = 0, compared = 0, count[World::EVENTS] = {}, none = 0, far = 0;
+            int tells = 0, plans = 0, compared = 0, count[World::EVENTS] = {}, none = 0, far = 0, shapes[32] = {};
             uint32_t looked = 0;
             const auto update = [&] {
                 const double t = now();
@@ -408,6 +408,11 @@ namespace
                         looked = std::max( looked, w.looked );
                         update();
                         none += !is;
+                        w.unaim();
+                        const int away = w.farTo( gx, gy ), shape = w.pointer( gx, gy );
+                        if ( ( away >= 0 ) != is || away > 20000 || shape < 0 || shape > 31 || shape == 1 || ( is && !shape && !v.scene.dark( gx, gy ) ) )
+                            bad( "the pointer", away, shape );
+                        ++shapes[std::clamp( shape, 0, 31 )];
                         if ( !is ) {
                             if ( w.steps() )
                                 bad( "a way that is none", gx, gy );
@@ -756,6 +761,10 @@ namespace
                 wrong += *p != 0xA5;
             for ( const uint8_t * p = band + Show::VIEW * Show::BAND; p < band + sizeof band; ++p )
                 wrong += *p != 0xA5;
+            printf( "pointers:" );
+            for ( const int n : shapes )
+                printf( " %d", n );
+            printf( "\n" );
             printf( "%s: %d heroes, %d days; steps %d, taken %d, mines %d (%d of %d owned), towns %d, monsters %d, heroes met %d (%d friends), told %d, guards %d, hired %d, moved %d, lost %d, artifacts %d; %d joined, %d won, %d lost, %d with nobody left, %d levels; ways %d (%d none, %d not today) %.2f ms, %u cells; told in %.2f ms, compared %d\n",
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, starts, days, count[World::STEPPED], count[World::TOOK], count[World::OWNED], owned, m.mines, count[World::CAME], count[World::MET_MONSTER],
                     count[World::MET_HERO], friends, count[World::TOLD], count[World::MET_GUARD], hired, count[World::MOVED], count[World::LOST], carried, joined, victories, defeats, bothDead, grown, plans, none, far, planned / std::max( plans, 1 ), looked, told / tells, compared );
@@ -817,7 +826,7 @@ namespace
             if ( !human )
                 const_cast<Kingdom &>( w.kingdom( w.me ) ).human = false;
             w.lifted = !human;
-            uint32_t ms = 1000, walks = 0, fields = 0, calls = 0, out_ = 0;
+            uint32_t ms = 1000, walks = 0, fields = 0, calls = 0, out_ = 0, yields = 0, came = 0;
             double worst = 0, all = 0, slow = 0;
             int turns = 0, ends = 0, repainted = 0;
             bool plays[PLAYERS];
@@ -917,17 +926,33 @@ namespace
                                 two.keep = w.keep( town );
                                 two.guards = w.guard( town ).army;
                             }
+                            const int whose = one.hero->owner, id = two.hero ? two.hero->id : -1;
+                            one.purse = w.kingdom( whose ).funds[GOLD];
+                            two.purse = w.kingdom( w.me ).funds[GOLD];
+                            const int gold = one.purse + two.purse;
                             Battle b;
                             Script none;
                             b.open( one, two, 1 + fields * 77 );
                             for ( int who; ( who = b.next( none ) ) != Battle::OVER && b.rounds() < 300; )
-                                if ( who >= 0 )
-                                    b.play( who, none );
+                                if ( who >= 0 ) {
+                                    if ( fields % 2 && b.unit( who ).side && b.can( who, { Action::YIELD, -1, -1 } ) )
+                                        b.act( who, { Action::YIELD, -1, -1 }, none );
+                                    else
+                                        b.play( who, none );
+                                }
                             Stack x[STACKS], y[STACKS];
                             b.survivors( 0, x );
                             b.survivors( 1, y );
                             const bool won = b.winner() == 0;
-                            w.fought( won, x, y, won ? b.experienceFor( 0 ) : b.winner() == 1 ? b.experienceFor( 1 ) : 0, b.fled() );
+                            w.fought( won, x, y, won ? b.experienceFor( 0 ) : b.winner() == 1 ? b.experienceFor( 1 ) : 0, b.fled(), b.sold() ? b.ransom( 1 ) : 0 );
+                            if ( b.sold() ) {
+                                ++yields;
+                                const int o = w.offer( w.me, 0 ).id == id ? 0 : 1;
+                                if ( w.offer( w.me, o ).id != id || !std::equal( y, y + STACKS, w.offer( w.me, o ).army, []( const Stack & p, const Stack & q ) { return p.kind == q.kind && p.many == q.many; } ) )
+                                    bad( "who has surrendered does not wait with his army", id, o );
+                                if ( w.kingdom( whose ).funds[GOLD] + w.kingdom( w.me ).funds[GOLD] != gold || w.kingdom( w.me ).funds[GOLD] < 0 || w.kingdom( w.me ).funds[GOLD] != two.purse - b.ransom( 1 ) )
+                                    bad( "the ransom", b.ransom( 1 ), gold );
+                            }
                         }
                     }
                     const double took = now() - t;
@@ -946,7 +971,19 @@ namespace
                     outcome = o;
                 }
                 w.choose( w.nextHero( -1 ) );
+                const auto beasts = [&m] {
+                    int n = 0;
+                    for ( int c = 0; c < SIZE * SIZE; ++c )
+                        n += m.at( c / SIZE, c % SIZE ).kind == A_MONSTER;
+                    return n;
+                };
+                const int wild = beasts();
                 w.endDay();
+                if ( const int more = beasts() - wild; more ) {
+                    came += more;
+                    if ( w.day % 28 != 1 || more < 0 || more > 90 || !strstr( w.tale.text, "population doubles" ) )
+                        bad( "creatures from nowhere", more, w.day );
+                }
                 if ( human )
                     w.begun( w.me );
                 w.tell( v.scene );
@@ -965,9 +1002,9 @@ namespace
                 ++towns[w.ownerOf( m.town[i] ) + 1];
             for ( int i = 0; i < m.mines; ++i )
                 mines += w.mineOwner( i ) >= 0;
-            printf( "%s: day %d, %d left, %d fell, %u banished; towns %d of nobody, %d %d %d %d; mines %d of %d; plans %u (%u cells each), steps %u, seen %u, battles %u (%u won), on the field %u, built %u, hired %u, heroes %u, ships %u, holes %u (%d right), mission %d by day %d: %d; a turn %.1f ms, the worst %.0f, a call %.1f at most\n",
+            printf( "%s: day %d, %d left, %d fell, %u banished; towns %d of nobody, %d %d %d %d; mines %d of %d; plans %u (%u cells each), steps %u, seen %u, battles %u (%u won), on the field %u (%u surrendered), %u came in a month, built %u, hired %u, heroes %u, ships %u, holes %u (%d right), mission %d by day %d: %d; a turn %.1f ms, the worst %.0f, a call %.1f at most\n",
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, w.day, left(), ends, out_, towns[0], towns[1], towns[2], towns[3], towns[4], mines, m.mines, r.count.plans, r.count.looked / std::max( r.count.plans, 1u ), r.count.steps, walks,
-                    r.count.battles, r.count.won, fields, r.count.built, r.count.hired, r.count.heroes, r.count.ships, r.count.digs, dugUp, w.setup.mission, ended_, outcome, all / std::max( turns, 1 ), worst, slow );
+                    r.count.battles, r.count.won, fields, yields, came, r.count.built, r.count.hired, r.count.heroes, r.count.ships, r.count.digs, dugUp, w.setup.mission, ended_, outcome, all / std::max( turns, 1 ), worst, slow );
         }
         if ( memoryNow != before )
             printf( "WRONG: %s: %zu bytes are left\n", name, memoryNow - before ), ++wrong;
@@ -1720,7 +1757,7 @@ namespace
             }
             if ( roll( 3 ) )
                 h.left = static_cast<int16_t>( w.mostOf( h ) );
-            const auto way = static_cast<Sorcery::Way>( w.puzzled >= 0 ? Sorcery::PUZZLE_FIRST : roll( Sorcery::WAYS ) );
+            const auto way = static_cast<Sorcery::Way>( w.puzzled >= 0 ? Sorcery::PUZZLE_FIRST : w.advised ? Sorcery::SEER_FIRST : roll( Sorcery::WAYS ) );
             w.tell( v.scene );
             Box d;
             while ( w.dirty( d ) )
@@ -2162,6 +2199,7 @@ namespace
                 if ( !two.hero )
                     two.guards = hero[1].army;
             }
+            one.purse = two.purse = from % 5 ? 50000 : 0;
             battle.open( one, two, from );
             Arena::Field f;
             f.ground = static_cast<uint8_t>( roll( 7 ) );

@@ -94,6 +94,7 @@ namespace
     int drained; /* what Armageddon has done to the colours */
     h1::Font letters; /* the small ones */
     uint32_t steps, stepUs, stepWorst; /* what a battle costs */
+    uint32_t aimWorst; /* ms: which pointer it is to be */
     uint32_t noteUntil; /* what the status says goes then; 0: it stays */
     char figure[54];
 
@@ -308,6 +309,8 @@ namespace
         water( waterAt );
     }
 
+    /* the point of each picture that points: of advmice.icn, those with a number of days as those without */
+    constexpr uint8_t TIP[10][2] = { { 2, 3 }, { 2, 3 }, { 12, 11 }, { 12, 13 }, { 15, 11 }, { 10, 10 }, { 12, 13 }, { 9, 12 }, { 7, 9 }, { 15, 15 } };
     /* the game's own pointers: of advmice.icn on the map, from 100 on of cmbtmous.icn, from 100 + CHARM on a spell */
     void pointer( const int which )
     {
@@ -330,8 +333,9 @@ namespace
         h1::draw( { s.px[0], PointerShape::W, { 0, 0, PointerShape::W, PointerShape::H } }, f, -f.x, -f.y );
         s.w = static_cast<uint8_t>( std::min<int>( f.w, PointerShape::W ) );
         s.h = static_cast<uint8_t>( std::min<int>( f.h, PointerShape::H ) );
-        s.x = static_cast<uint8_t>( which < 100 ? 2 : f.w / 2 );
-        s.y = static_cast<uint8_t>( which < 100 ? 3 : f.h / 2 );
+        const uint8_t * const tip = TIP[which < 10 ? which : 4 + ( which - 10 ) % 6];
+        s.x = static_cast<uint8_t>( which < 28 ? tip[0] : which < 100 ? 12 : f.w / 2 );
+        s.y = static_cast<uint8_t>( which < 28 ? tip[1] : which < 100 ? 12 : f.h / 2 );
         screenPointerShape( &s );
     }
 
@@ -629,7 +633,7 @@ namespace
         battle.survivors( 0, left );
         battle.survivors( 1, theirs );
         arena.close();
-        world.fought( won, left, theirs, battle.winner() == h1::Battle::NOBODY_WINS ? 0 : battle.experienceFor( battle.winner() ), battle.fled() );
+        world.fought( won, left, theirs, battle.winner() == h1::Battle::NOBODY_WINS ? 0 : battle.experienceFor( battle.winner() ), battle.fled(), battle.sold() ? battle.ransom( 1 - battle.winner() ) : 0 );
         printf( "h1: the battle is %s after %d rounds, %d levels more; %lu steps, %.2f ms each, the worst %.1f\n", won ? "won" : battle.fled() ? "fled" : battle.winner() == h1::Battle::NOBODY_WINS ? "the end of both" : "lost", battle.rounds(), world.levels, steps,
                 stepUs / 1000.0 / std::max<uint32_t>( steps, 1 ), stepWorst / 1000.0 );
         steps = stepUs = stepWorst = 0;
@@ -669,6 +673,8 @@ namespace
         two.flees = two.computer && world.who >= 0 && world.townsOf( world.hero( world.who ).owner );
         defender = world.who >= 0 ? world.hero( world.who ).id : -1;
         two.hero = world.who >= 0 ? &world.papers( world.who ) : nullptr;
+        one.purse = world.kingdom( h.owner ).funds[h1::GOLD];
+        two.purse = foe >= 0 ? world.kingdom( foe ).funds[h1::GOLD] : 0;
         two.kind = static_cast<uint8_t>( world.what );
         two.many = world.much;
         int x = h.x, y = h.y; /* the field is that of who is attacked */
@@ -817,6 +823,12 @@ namespace
                 return;
             world.puzzled = -1;
         }
+        if ( world.advised ) { /* and a seer */
+            sorceryOpen( h1::Sorcery::SEER_FIRST );
+            if ( sorcery.isOpen() )
+                return;
+            world.advised = false;
+        }
         if ( !fates() && !world.kingdom( world.me ).plays ) /* the last of his is gone in his own turn, and others play on */
             turnsBegin();
     }
@@ -948,6 +960,8 @@ namespace
             if ( ++turnAt >= world.players ) {
                 turnAt = -1;
                 world.choose( -1 );
+                printf( "h1: the end of day %d, a pointer took %lu ms at most\n", world.day, aimWorst );
+                aimWorst = 0;
                 if ( world.endDay() ) {
                     weekTale = world.tale;
                     weekFor = 15;
@@ -1595,8 +1609,18 @@ int main()
             spent();
             continue;
         }
-        pointer( 0 );
         const uint32_t clock = static_cast<uint32_t>( now / 1000 );
+        if ( desk.isOpen() || missionOver || street.isOpen() || papers.isOpen() || sorcery.isOpen() || looking || hiring.isOpen() || message.isOpen() || rivalOf >= 0 || world.walking() ) {
+            world.unaim(); /* what is on the map may be another afterwards */
+            pointer( rivalOf >= 0 && !desk.isOpen() && !message.isOpen() );
+        }
+        else if ( pressed == h1::Show::NONE && h1::Show::inWindow( px, py ) ) {
+            const uint64_t t = time_us_64();
+            pointer( world.pointer( ( px - h1::Show::WINDOW.x0 + show.x() ) / h1::TILE, ( py - h1::Show::WINDOW.y0 + show.y() ) / h1::TILE ) );
+            aimWorst = std::max( aimWorst, since( t ) );
+        }
+        else
+            pointer( 0 );
         if ( desk.isOpen() ) {
             desk.step( clock );
             deskWish( desk.mouse( px, py, input.click, input.held, input.ask, input.asks ) );

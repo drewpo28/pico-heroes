@@ -115,6 +115,7 @@ namespace h1
         _seed = seed ? seed : 1;
         _units = _round = 0;
         _now = _fled = -1;
+        _sold = false;
         _last = 1; /* so the attacker begins */
         _first = true;
         _more = false;
@@ -216,6 +217,15 @@ namespace h1
         return sum + ( _army[1 - side].hero && _fled < 0 ? HERO_COUNTS : 0 ) + ( side == 0 && _army[1].keep.town ? HERO_COUNTS : 0 );
     }
 
+    int32_t Battle::ransom( const int side ) const
+    {
+        static const int16_t OTHERS[] = { 50, 200, 250, 650 }; /* rogue, nomad, ghost, genie: nobody hires them out in a town */
+        int32_t sum = 0;
+        for ( int i = 0; i < _units; ++i )
+            if ( const Unit & u = _unit[i]; u.side == side && u.many > 0 )
+                sum += u.many * ( u.kind < 4 * TIERS ? TRADE[u.kind].gold : OTHERS[u.kind - 4 * TIERS] );
+        return sum / 2;
+    }
     void Battle::survivors( const int side, Stack to[STACKS] ) const
     {
         for ( int i = 0; i < STACKS; ++i )
@@ -405,7 +415,9 @@ namespace h1
         case Action::PASS:
             return true;
         case Action::FLEE:
-            return _army[u.side].hero;
+            return _army[u.side].hero && !( u.side && _army[1].keep.town );
+        case Action::YIELD:
+            return _army[0].hero && _army[1].hero && _army[u.side].purse >= ransom( u.side );
         case Action::MOVE:
             return a.to >= 0 && goes;
         case Action::SHOOT:
@@ -651,8 +663,10 @@ namespace h1
             if ( u.kind == ELF && _unit[a.at].many > 0 )
                 shoot( who, a.at, s );
         }
-        else if ( a.what == Action::FLEE )
+        else if ( a.what == Action::FLEE || a.what == Action::YIELD ) {
             _fled = u.side;
+            _sold = a.what == Action::YIELD;
+        }
         if ( u.spell == BERSERK && u.many > 0 && ( a.what == Action::STRIKE || a.what == Action::SHOOT ) ) {
             clear( u );
             s.add( Beat::CALM, who );

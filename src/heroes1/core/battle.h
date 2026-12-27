@@ -70,7 +70,7 @@ namespace h1
 
     struct Action
     {
-        enum What : uint8_t { PASS, MOVE, STRIKE, SHOOT, FLEE } what = PASS;
+        enum What : uint8_t { PASS, MOVE, STRIKE, SHOOT, FLEE, YIELD } what = PASS;
         int8_t to = -1; /* the cell he goes to first; -1: he stays */
         int8_t at = -1; /* whom */
     };
@@ -138,6 +138,7 @@ namespace h1
             int many = 0; /* of the monsters */
             const Stack * guards = nullptr; /* instead of them: those of a town, STACKS of them */
             Keep keep; /* of who is attacked */
+            int32_t purse = 0; /* the gold his player has to buy himself off with */
         };
         void open( const Army & attacker, const Army & defender, uint32_t seed );
         void block( int cell )
@@ -212,6 +213,11 @@ namespace h1
         {
             return _fled >= 0;
         }
+        bool sold() const /* he fled, but paid for it and keeps his army */
+        {
+            return _sold;
+        }
+        int32_t ransom( int side ) const; /* what that costs: half of what those who are left are worth */
         int rounds() const
         {
             return _round;
@@ -278,6 +284,7 @@ namespace h1
         Army _army[2];
         Unit _unit[MOST_UNITS];
         int _units = 0, _now = -1, _last = 1, _speed = 4, _round = 0, _fled = -1;
+        bool _sold = false;
         int _mixed[2] = {}; /* the morale of who is in an army */
         bool _first = true, _more = false; /* more: high morale, and he goes on */
         bool _cast[2] = {};
@@ -355,7 +362,7 @@ namespace h1
             int8_t broken;     /* the wall falls there */
         };
         enum { STAND, WALK, SHOOT, BANKS };
-        enum { NO_PANE, INFO, OPTIONS, ASK, RESULT, NOTE, BOOK };
+        enum { NO_PANE, INFO, OPTIONS, ASK, RESULT, NOTE, BOOK, OFFER };
         static constexpr int SPIRITS = 11, MISSILE_SLOT = MOST_UNITS;
         struct Bank
         {
@@ -407,6 +414,8 @@ namespace h1
         int tentAt( int x, int y ) const;
         void paneOpen( int pane, int who = 0 );
         void paneClose();
+        int general() const; /* whose tent gives orders now */
+        bool may( int button ) const; /* of the general's four */
         void paneDraw( const Canvas & c ) const;
         int paneButtonAt( int x, int y ) const;
         Box paneButtonBox( int i ) const;

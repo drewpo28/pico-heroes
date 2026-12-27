@@ -31,6 +31,7 @@ namespace h1
         constexpr int SPLIT = 10; /* from this picture of .std on: shadows */
         constexpr Box AUTO_BUTTON = { 0, Arena::BAR, 48, Arena::H }, SKIP_BUTTON = { 592, Arena::BAR, 640, Arena::H };
         constexpr int INFO_X = 42, INFO_Y = 58;
+        constexpr int OFF_X = 85, OFF_Y = 137, OFF_W = 470, OFF_H = 205; /* the offer to who gives up */
         constexpr int GEN_X = 195, GEN_Y = 139, GEN_W = 250, GEN_H = 202;
         constexpr int END_X = 159, END_Y = 2, END_W = 320, END_H = 458, OKAY_X = 120, OKAY_Y = 414, SCENE_X = 49, SCENE_Y = 38, SCENE_W = 223, SCENE_H = 125, STRIP = 640;
 
@@ -1276,7 +1277,7 @@ namespace h1
     int Arena::pointer( const int x, const int y )
     {
         constexpr int ARROW = -1, NO = 0, GO = 1, SHOT = 3, GENERAL = 4, VIEW = 5;
-        if ( !_battle || _pane == INFO || _pane == ASK || _pane == RESULT || _pane == NOTE )
+        if ( !_battle || _pane == INFO || _pane == ASK || _pane == RESULT || _pane == NOTE || _pane == OFFER )
             return ARROW;
         if ( _pane == BOOK ) {
             say( _book.hint( _book.at( x, y ) ) );
@@ -1310,7 +1311,7 @@ namespace h1
             return CHARM + k.icon;
         }
         if ( const int side = tentAt( x, y ); side >= 0 ) {
-            say( side == _mine ? "General's Options" : "View Opposing General" );
+            say( side == general() ? "General's Options" : "View Opposing General" );
             return GENERAL;
         }
         int sword = NO;
@@ -1455,7 +1456,7 @@ namespace h1
         constexpr uint8_t ENTER = 13, ESC = 27;
         if ( !_battle || _over )
             return;
-        if ( _pane == ASK ) {
+        if ( _pane == ASK || _pane == OFFER ) {
             if ( k == 'Y' || k == ENTER )
                 paneAct( 0 );
             else if ( k == 'N' || k == ESC )
@@ -1474,6 +1475,8 @@ namespace h1
                 paneAct( 0 );
             else if ( k == 'R' )
                 paneAct( 1 );
+            else if ( k == 'S' )
+                paneAct( 2 );
         }
         else if ( _pane ) {
             if ( k == ENTER || k == ESC || k == ' ' )
@@ -1494,8 +1497,8 @@ namespace h1
         }
         else if ( k == 'C' )
             castAsk();
-        else if ( k == 'H' && _battle->army( _mine ).hero )
-            paneOpen( OPTIONS, _mine );
+        else if ( k == 'H' && _battle->army( general() ).hero )
+            paneOpen( OPTIONS, general() );
         else if ( k == 'T' )
             paneOpen( INFO, _acting );
     }
@@ -1524,6 +1527,12 @@ namespace h1
             t.say( pane == ASK, "%s", pane == ASK ? "Are you sure you want to retreat?" : _note );
             ok = _message.open( *_agg, t, 195, 60 );
             _paneBox = _message.box();
+        }
+        else if ( pane == OFFER ) {
+            snprintf( name, sizeof name, "port%04d.icn", _battle->army( 1 - who ).hero->id );
+            _picture = pictureLoad( *_agg, "surrendr.bmp", OFF_W, OFF_H );
+            ok = _picture && _pane1.load( *_agg, "surrendr.icn" ) && _pane2.load( *_agg, name );
+            _paneBox = { OFF_X, OFF_Y, OFF_X + OFF_W, OFF_Y + OFF_H };
         }
         else if ( pane == RESULT ) {
             const bool won = _battle->winner() == _mine;
@@ -1566,6 +1575,8 @@ namespace h1
     Box Arena::paneButtonBox( const int i ) const
     {
         const Box b = _pane == OPTIONS ? Box{ GEN_X + 15 + 59 * i, GEN_Y + 148, 43, 48 } : Box{ END_X + OKAY_X, END_Y + OKAY_Y, 80, 25 };
+        if ( _pane == OFFER )
+            return { OFF_X + 75 + 204 * i, OFF_Y + 152, OFF_X + 75 + 204 * i + 116, OFF_Y + 152 + 27 };
         return _pane == ASK || _pane == NOTE ? _message.buttonBox( i ) : _pane == BOOK ? _book.boxOf( i ) : _pane == INFO ? Troop().buttonBox( INFO_X, INFO_Y, i ) : Box{ b.x0, b.y0, b.x0 + b.x1, b.y0 + b.y1 };
     }
     int Arena::paneButtonAt( const int x, const int y ) const
@@ -1574,16 +1585,25 @@ namespace h1
             return _message.buttonAt( x, y );
         if ( _pane == BOOK )
             return _message.isOpen() ? -1 : _book.at( x, y );
-        for ( int i = 0; i < ( _pane == OPTIONS ? 4 : 1 ); ++i )
+        for ( int i = 0; i < ( _pane == OPTIONS ? 4 : _pane == OFFER ? 2 : 1 ); ++i )
             if ( inside( paneButtonBox( i ), x, y ) )
                 return i;
         return -1;
     }
+    int Arena::general() const /* two persons at one board: whose turn it is */
+    {
+        return _acting < 0 || _battle->computer( 0 ) || _battle->computer( 1 ) ? _mine : _battle->unit( _acting ).side;
+    }
+    bool Arena::may( const int button ) const
+    {
+        const int side = general();
+        return button == 3 || ( _paneWho == side && ( !button || ( button == 1 ? !( side && _battle->army( 1 ).keep.town ) : _battle->army( 1 - side ).hero != nullptr ) ) );
+    }
     void Arena::paneAct( const int button )
     {
         const int pane = _pane, who = _paneWho;
-        if ( pane == OPTIONS && button != 3 && ( button == 2 || who != _mine ) )
-            return; /* nobody gives up for gold yet */
+        if ( pane == OPTIONS && !may( button ) )
+            return;
         if ( pane == BOOK && button != Book::EXIT ) {
             const int spell = _book.spellOf( button );
             _book.turn( button );
@@ -1608,6 +1628,16 @@ namespace h1
             paneOpen( ASK );
         else if ( pane == ASK && button == 0 )
             perform( { Action::FLEE, -1, -1 } );
+        else if ( pane == OPTIONS && button == 2 )
+            paneOpen( OFFER, who );
+        else if ( pane == OFFER && button == 0 ) {
+            if ( _battle->can( _acting, { Action::YIELD, -1, -1 } ) )
+                perform( { Action::YIELD, -1, -1 } );
+            else {
+                _note = "You don't have enough gold!";
+                paneOpen( NOTE );
+            }
+        }
     }
 
     void Arena::paneDraw( const Canvas & c ) const
@@ -1657,9 +1687,22 @@ namespace h1
             for ( int i = 0; i < 4; ++i ) {
                 const Box b = paneButtonBox( i );
                 at( c, _pane1.frame( 7 + 2 * i + ( _message.pressed == i ) ), b.x0, b.y0 );
-                if ( i != 3 && ( i == 2 || _paneWho != _mine ) )
+                if ( !may( i ) )
                     darken( c, b, _dark );
             }
+        }
+        else if ( _pane == OFFER ) {
+            const Box on = _paneBox.cut( c.box );
+            for ( int y = on.y0; y < on.y1 && on.x0 < on.x1; ++y )
+                memcpy( c.px + ( y - c.box.y0 ) * c.stride + on.x0 - c.box.x0, _picture + 6 + ( y - OFF_Y ) * OFF_W + on.x0 - OFF_X, on.x1 - on.x0 );
+            at( c, _pane1.frame( 4 ), OFF_X + 39, OFF_Y + 32 );
+            at( c, _pane2.frame( 0 ), OFF_X + 44, OFF_Y + 38 );
+            char offer[160];
+            snprintf( offer, sizeof offer, "%s states:\n\n\"I will accept your surrender and grant you and your troops safe passage for the price of %d gold.",
+                      HERO_NAMES[_battle->army( 1 - _paneWho ).hero->id], static_cast<int>( _battle->ransom( _paneWho ) ) );
+            _font.block( &c, OFF_X + 182 + 118, OFF_Y + 38 + 14, 236, 16, offer );
+            for ( int i = 0; i < 2; ++i )
+                at( c, _pane1.frame( 2 * i + ( _message.pressed == i ) ), paneButtonBox( i ).x0, paneButtonBox( i ).y0 );
         }
         else if ( _pane == RESULT )
             result( c );
@@ -1681,7 +1724,7 @@ namespace h1
             h1::draw( c, f, window.x0, window.y0 );
             const int32_t gain = _battle->experienceFor( _mine );
             const int levels = h ? levelOf( h->experience + gain ) - levelOf( h->experience ) : 0;
-            int n = snprintf( s, sizeof s, "%s", _battle->fled() ? "The enemy has fled!" : "A glorious victory!" );
+            int n = snprintf( s, sizeof s, "%s", _battle->sold() ? "The enemy has surrendered!" : _battle->fled() ? "The enemy has fled!" : "A glorious victory!" );
             if ( h )
                 n += snprintf( s + n, sizeof s - n, "\n\nFor valor in combat, %s receives %d experience", name, static_cast<int>( gain ) );
             if ( levels > 0 )
@@ -1694,6 +1737,8 @@ namespace h1
             drawPlain( c, _pane2.frame( _tick % 8 ), 270, 140, 0 );
             if ( !h )
                 snprintf( s, sizeof s, "Your forces suffer a bitter defeat." );
+            else if ( _battle->sold() )
+                snprintf( s, sizeof s, "%s surrenders to the enemy, and departs in shame.", name );
             else if ( _battle->fled() )
                 snprintf( s, sizeof s, "The cowardly %s flees from battle.", name );
             else

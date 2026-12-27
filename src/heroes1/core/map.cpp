@@ -182,6 +182,18 @@ namespace h1
         }
     }
 
+    bool Map::settles( const int x, const int y, const int breed )
+    {
+        Cell & c = at( x, y );
+        if ( c.kind || c.second || c.sprite1 != NO_SPRITE || ground( x, y ) == WATERY )
+            return false;
+        c.kind = A_MONSTER;
+        c.group1 = MONSTERS;
+        c.sprite1 = static_cast<uint8_t>( breed );
+        c.amount = static_cast<uint8_t>( WILD[breed].least + chance( WILD[breed].most - WILD[breed].least + 1 ) );
+        return true;
+    }
+
     void Map::settle()
     {
         for ( int y = 0; y < SIZE; ++y )

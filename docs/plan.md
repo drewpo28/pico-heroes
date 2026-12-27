@@ -1016,3 +1016,16 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
 - Checks: `-menu` opens each lord's every mission; on a `.CMP` map `-rivals` and `-save` play the campaign's rules with an odd seed. 63 such runs were added; all 608 checks, with the sanitizers' part: 0 wrong.
 - On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the choice of the lord, the briefing, the word about missing maps. NOT hw-tested: a mission itself (the maps were not on the card), its end and the next one, the other boards.
 - SRAM of HoMM1's image: 88.97% on OL, 89.15% on M2, 92.44% on M1, 92.54% on DV, 94.70% on Z0.
+
+### Stage 16: surrender, the seer, the pointers, the months of a creature
+
+- Surrender: the general's third button, with the original's window. The price is half of what the living creatures cost and goes to the other player. The hero waits in the tavern, with his whole army till the week is over. A hero cannot retreat from his own town, but he can surrender there.
+  The computer never surrenders.
+- With two persons at one board the general is now that of whose turn it is, not always the attacker's.
+- The seer (the "Shrine" of an oracle) shows how all players stand, in the thieves' guild's table with all its rows.
+- Over the map the pointer tells what a click would do, as the original's: helmet, castle, horse, sword, ship, anchor, two heroes, a visit, with the number of days it takes. All ways are looked for once per step of the hero.
+- In the month of a creature some of them come to live on empty land, one cell in 128.
+- A saved game has a new version once more. The rules and the words come from OpenHeroes1 (MIT).
+- Checks: `-arena` gives up too, `-rivals` surrenders to the computer and counts the ransom and the army, and counts who comes in a month; `-magic` opens the seer's window; `-army` compares the pointer with the way. All 608 checks, with the sanitizers' part: 0 wrong.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the pointers of ground, a chest and the own hero, 2 ms at most to find which. NOT hw-tested: surrender, the seer, the months, the other boards.
+- SRAM of HoMM1's image: 92.55 % on DV.

@@ -224,7 +224,9 @@ namespace h1
             return false;
         _kingdom[player].funds[GOLD] -= HERO_COSTS;
         Hero & h = _hero[before];
-        recruit( h, true );
+        if ( !( _whole >> h.id & 1 ) )
+            recruit( h, true );
+        _whole &= ~( uint64_t( 1 ) << h.id );
         h.left = static_cast<int16_t>( mostOf( h ) );
         offerNew( player, i, ( offer( player, 1 - i ).side + 1 + static_cast<int>( _map->chance( 3 ) ) ) % ANY_SIDE );
         look( player, t.x, t.y, h.side == WARLOCK ? WARLOCK_SEES : HERO_SEES );
@@ -289,6 +291,7 @@ namespace h1
             recruit( h, false );
         }
         memset( _offer, Hero::NOBODY, sizeof _offer );
+        _whole = 0;
 
         for ( int i = 0; i < _map->towns; ++i ) {
             const Town & t = _map->town[i];
@@ -384,6 +387,10 @@ namespace h1
             const int more = month ? ( roll < 150 ? -1 : roll < 270 ? DOUBLED[( roll - 150 ) / 10] : CREATURES ) : roll < 360 ? -1 : ( roll - 360 ) / 5;
             for ( int i = 0; i < _map->towns; ++i )
                 grow( i, more, month );
+            if ( month && more >= 0 && more < CREATURES ) /* they come to live on the map too */
+                for ( int c = 0; c < SIZE * SIZE; ++c )
+                    if ( !_map->chance( 128 ) && heroAt( c / SIZE, c % SIZE ) < 0 && _map->settles( c / SIZE, c % SIZE, more ) )
+                        touchCell( c / SIZE, c % SIZE, 1 );
             const char * const cycle = month ? "month" : "week", * const all = "All dwellings increase population.";
             if ( more < 0 )
                 tale.say( false, "Astrologers proclaim %s of the %s.\n\n%s", cycle, month ? MONTHS[roll / 15] : WEEKS[roll / 24], all );
@@ -397,6 +404,7 @@ namespace h1
             }
             /* other heroes in all taverns, one side after another */
             memset( _offer, Hero::NOBODY, sizeof _offer );
+            _whole = 0;
             for ( int i = 0, side = KNIGHT; i < PLAYERS * 2; ++i )
                 offerNew( i / 2, i % 2, side = ( side + 1 + static_cast<int>( _map->chance( 3 ) ) ) % ANY_SIDE );
         }
