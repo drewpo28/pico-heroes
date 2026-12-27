@@ -8,8 +8,8 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, the
   towns' screens. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
-- **Heroes I**, our own engine as well, plays its scenarios: against the computer or several persons by turns at one board, with towns, battles, spells,
-  sieges, ships, saved games and high scores; no campaigns yet. It needs 16 MB of flash too.
+- **Heroes I**, our own engine as well, plays its scenarios and campaigns: against the computer or several persons by turns at one board, with towns, battles, spells,
+  sieges, ships, saved games and high scores. It needs 16 MB of flash too.
 
 Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
 [Heroes I, III and IV](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
@@ -67,6 +67,7 @@ small letters in names are the same. Leave some 200 MB free: each game makes a s
 |---|---|---|---|
 | **needed** | `DATA/HEROES.AGG` (20 MB) | `/heroes1/data/` | pictures, texts |
 | **needed** | `MAPS/*.MAP` (1.3 MB) | `/heroes1/maps/` | the maps |
+| | `MAPS/CAMP1.CMP` to `CAMP9.CMP` | `/heroes1/maps/` | the campaigns |
 | | `SOUND/*.82M`, on some CDs only | `/heroes1/sound/` | the music; the sounds are in `HEROES.AGG` |
 
 ### Heroes II
@@ -115,7 +116,7 @@ The first start unpacks the towns' pictures, which takes about a minute.
 | `/pico-heroes/campaigns/` | how far each campaign has come |
 | `/pico-heroes/scores.bin`, `triumphs.bin` | high scores, those of campaigns |
 | `/heroes3/maps/random/` | random maps |
-| `/pico-heroes/heroes1/` | Heroes I: saved games (`*.h1s`, `AUTOSAVE` each day), the options, the high scores |
+| `/pico-heroes/heroes1/` | Heroes I: saved games (`*.h1s`, `AUTOSAVE` each day, `SCENWNnn` before each next mission of a campaign), the options, the high scores |
 | `/pico-heroes/heroes4.bin` | the unpacked pictures of Heroes IV, 96 MB; made again if deleted |
 | `/pico-heroes/start.page` | the start screen as it was the last time, 1 MB; made again if deleted |
 | `/heroes2/swap.bin`, `/pico-heroes/swap.bin` | the swap files, 96 MB each; made again if deleted |

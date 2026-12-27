@@ -172,6 +172,16 @@ namespace
             h3::fileClose( f );
         return ok;
     }
+    /* the map's file of these settings */
+    const char * mapFile( const h1::Setup & s )
+    {
+        static char file[16];
+        if ( s.mission )
+            snprintf( file, sizeof file, "CAMP%d.CMP", s.mission );
+        else
+            snprintf( file, sizeof file, "%s", desk.map < desk.mapCount ? cards[desk.map].file : "" );
+        return file;
+    }
     /* the newest first */
     void listSaves()
     {
@@ -253,7 +263,7 @@ namespace
             when = games[0].when + 1;
         uint8_t * const room = static_cast<uint8_t *>( h1::bigAlloc( h1::SAVE_ROOM ) );
         h3::lastError = "no memory for the saved game";
-        const uint32_t n = room ? h1::gameSave( room, h1::SAVE_ROOM, cards[desk.map].file, when, map, world, rival ) : 0;
+        const uint32_t n = room ? h1::gameSave( room, h1::SAVE_ROOM, mapFile( world.setup ), when, map, world, rival ) : 0;
         char path[80];
         savePath( name, path, sizeof path );
         const bool ok = n && fileKeep( path, room, n );
@@ -428,8 +438,10 @@ namespace
     void act( int button );
     void deskOpen( h1::Desk::Pane p );
     bool gameOver;       /* THE_END: won by the only human */
+    bool missionOver = false; /* it is won: the main loop goes on with the next one */
     void rivalStatus( bool anew );
     bool fates();
+    void deskWish( h1::Desk::Wish w );
     void morning( bool first );
     void turnNext();
     void turnsBegin();
@@ -496,6 +508,15 @@ namespace
         else if ( was == END_DAY ) {
             if ( yes )
                 act( -h1::Show::BUTTONS );
+        }
+        else if ( was == THE_END && world.setup.mission ) { /* lost: once more? */
+            const h1::Setup again = world.setup;
+            if ( yes ) {
+                desk.setup = again;
+                deskWish( h1::Desk::BEGIN );
+            }
+            else
+                deskOpen( h1::Desk::MAIN );
         }
         else if ( was == THE_END )
             deskOpen( gameOver ? h1::Desk::TRIUMPH : h1::Desk::MAIN );
@@ -716,7 +737,7 @@ namespace
                 h1::musicPlay( s );
         }
         else if ( desk.isOpen() )
-            h1::musicPlay( desk.pane() == h1::Desk::TRIUMPH || desk.pane() == h1::Desk::NAME ? h1::TRIUMPH_SONG : h1::MENU_SONG );
+            h1::musicPlay( desk.pane() >= h1::Desk::TRIUMPH ? h1::TRIUMPH_SONG : h1::MENU_SONG );
     }
 
     /* what a step has led to, one after another: a window lets go on when it is closed */
@@ -843,6 +864,14 @@ namespace
             }
         h1::Tale t;
         gameOver = false;
+        if ( world.setup.mission ) {
+            const auto o = world.outcome();
+            missionOver = o == h1::World::WON;
+            if ( o != h1::World::LOST_IT )
+                return missionOver;
+            world.lament();
+            return ask( THE_END, world.tale );
+        }
         if ( !humansLeft() )
             t.say( false, alone ? "You have been defeated!" : "All human players have been defeated!" );
         else if ( others && oneSide() && alone ) {
@@ -978,6 +1007,8 @@ namespace
             update();
         if ( rival.ultimate ) {
             rival.ultimate = false;
+            if ( world.setup.mission == h1::THE_EYE ) /* that is told at the end of his turn */
+                return;
             h1::Tale t;
             t.say( false, "The enemy has captured the ultimate artifact!!" );
             if ( ask( FATE, t ) )
@@ -1053,7 +1084,7 @@ namespace
     void deskOpen( const h1::Desk::Pane p )
     {
         using h1::Desk;
-        const bool over = p == Desk::SYSTEM || p == Desk::SAVE || p == Desk::INFO;
+        const bool over = p == Desk::SYSTEM || p == Desk::SAVE || p == Desk::INFO || p == Desk::MISSION;
         const uint64_t t = time_us_64();
         screenPointer( false );
         if ( over ) {
@@ -1093,6 +1124,7 @@ namespace
             return false;
         };
         gameClose();
+        h1::Setup setup = desk.setup;
         if ( saved ) {
             h1::SaveHead h;
             savePath( saved, path, sizeof path );
@@ -1107,10 +1139,15 @@ namespace
             memcpy( &h, save, sizeof h );
             if ( !h1::saveRight( h ) )
                 return fail( "This is not a saved game." );
+            setup = {}; /* the saved one follows */
             int i = 0;
-            while ( i < desk.mapCount && strcasecmp( cards[i].file, h.map ) )
+            if ( h.mission ) {
+                setup.mission = h.mission;
+                i = desk.map;
+            }
+            while ( !h.mission && i < desk.mapCount && strcasecmp( cards[i].file, h.map ) )
                 ++i;
-            if ( i == desk.mapCount ) {
+            if ( !h.mission && i == desk.mapCount ) {
                 snprintf( path, sizeof path, "The map %s is not on the card.", h.map );
                 return fail( path );
             }
@@ -1118,13 +1155,13 @@ namespace
         }
         uint64_t t = time_us_64();
         char file[80];
-        snprintf( file, sizeof file, "%s/%s", MAPS, cards[desk.map].file );
+        snprintf( file, sizeof file, "%s/%s", MAPS, mapFile( setup ) );
         if ( !map.open( file ) )
-            return fail( h3::lastError );
+            return fail( setup.mission && f_stat( file, nullptr ) != FR_OK ? "The campaign's maps, CAMP1.CMP to CAMP9.CMP, are not on the card." : h3::lastError );
         map.begin( time_us_32() );
         const uint32_t read = since( t );
         t = time_us_64();
-        if ( !world.open( map, desk.setup ) || !rival.open( world, map ) || ( saved && !h1::gameLoad( save, size, map, world, rival ) ) || !view.open( agg, map ) || !show.open( agg, view, map, world, h3screen, band ) )
+        if ( !world.open( map, setup ) || !rival.open( world, map ) || ( saved && !h1::gameLoad( save, size, map, world, rival ) ) || !view.open( agg, map ) || !show.open( agg, view, map, world, h3screen, band ) )
             return fail( h3::lastError );
         h1::bigFree( save );
         save = nullptr;
@@ -1172,7 +1209,7 @@ namespace
             char why[80];
             snprintf( why, sizeof why, "%s", h3::lastError );
             printf( "h1: %s\n", why );
-            deskOpen( pane == Desk::LOAD ? Desk::LOAD : Desk::SETUP );
+            deskOpen( pane == Desk::LOAD ? Desk::LOAD : desk.setup.mission ? Desk::LORD : Desk::SETUP );
             if ( desk.isOpen() )
                 desk.say( why );
         };
@@ -1216,12 +1253,14 @@ namespace
         case Desk::TOLD: {
             h1::Scores::Line l = {};
             snprintf( l.who, sizeof l.who, "%s", desk.name );
-            snprintf( l.land, sizeof l.land, "%s", desk.map < desk.mapCount ? cards[desk.map].name : "" );
-            l.value = static_cast<int16_t>( h1::Scores::points( desk.days ) * desk.percent / 100 );
-            desk.scores.add( false, l );
+            const bool campaign = desk.setup.mission;
+            snprintf( l.land, sizeof l.land, "%s", desk.map < desk.mapCount && !campaign ? cards[desk.map].name : "" );
+            l.lord = desk.setup.lord;
+            l.value = static_cast<int16_t>( campaign ? desk.days : h1::Scores::points( desk.days ) * desk.percent / 100 );
+            desk.scores.add( campaign, l );
             ownKeep( "scores.bin", desk.scores );
             desk.close();
-            desk.campaigns = false;
+            desk.campaigns = campaign;
             deskOpen( Desk::SCORES );
             break;
         }
@@ -1233,6 +1272,34 @@ namespace
         default:
             break;
         }
+    }
+
+    /* a mission is won: the next one is made and saved at once, then all is told */
+    void missionWon()
+    {
+        using h1::Desk;
+        missionOver = false;
+        const h1::Setup was = world.setup;
+        const int day = world.day, next = h1::missionAfter( was.lord, was.mission );
+        desk.ended = was.mission;
+        desk.days = day;
+        desk.setup = was;
+        desk.name[0] = 0;
+        printf( "h1: mission %d is won on day %d, next %d\n", was.mission, day, next );
+        if ( next ) {
+            gameClose();
+            desk.setup.campaign( was.lord, next, day + 1 );
+            char file[80], name[16];
+            snprintf( file, sizeof file, "%s/%s", MAPS, mapFile( desk.setup ) );
+            snprintf( name, sizeof name, "SCENWN%02d", h1::missionNumber( was.lord, was.mission ) );
+            bool ok = map.open( file );
+            if ( ok )
+                map.begin( time_us_32() );
+            ok = ok && world.open( map, desk.setup ) && rival.open( world, map ) && gameKeep( name );
+            printf( "h1: %s: %s\n", name, ok ? "ready" : h3::lastError );
+            snprintf( desk.name, sizeof desk.name, "%s", name );
+        }
+        deskOpen( next ? Desk::ENDING : Desk::KING );
     }
 
     /* scrolled as a hand does it, and what it costs */
@@ -1534,6 +1601,10 @@ int main()
             desk.step( clock );
             deskWish( desk.mouse( px, py, input.click, input.held, input.ask, input.asks ) );
             spent();
+            continue;
+        }
+        if ( missionOver ) {
+            missionWon();
             continue;
         }
         if ( const int at = static_cast<int>( clock / WATER_MS % ( h1::WATERS * h1::FOAMS ) ); at != waterAt )

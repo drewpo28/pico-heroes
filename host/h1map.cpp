@@ -772,9 +772,16 @@ namespace
     }
 
     /* another game for each seed: colours, levels, who holds together */
-    h1::Setup setupOf( const uint32_t seed )
+    h1::Setup setupOf( const uint32_t seed, const char * const name )
     {
         h1::Setup s;
+        if ( const char * const c = strstr( name, "CAMP" ); c && strstr( c, ".CMP" ) && seed % 2 ) { /* as a campaign's mission */
+            const int id = c[4] - '0';
+            int lord = static_cast<int>( seed / 2 % 4 );
+            lord = ( lord + ( id == 5 + lord ) ) % 4;
+            s.campaign( lord, id, 1 );
+            return s;
+        }
         s.colour = static_cast<uint8_t>( seed % 4 );
         s.difficulty = static_cast<uint8_t>( seed / 4 % 4 );
         for ( int i = 0; i < 3; ++i )
@@ -788,7 +795,7 @@ namespace
     /* whole games: whoever is out stays out, nobody has debts, everybody is where he can be, each turn ends */
     void rivals( const h1::Agg & a, const char * const name, const int days, const uint32_t chance, const bool human, const char * const out )
     {
-        int dugUp = 0; /* the ultimate artifact, by a computer */
+        int ended_ = 0, outcome = 0, dugUp = 0; /* the ultimate artifact, by a computer */
         using namespace h1;
         const size_t before = memoryNow;
         {
@@ -801,7 +808,7 @@ namespace
             if ( !m.open( name ) )
                 return printf( "WRONG: %s: %s\n", name, h3::lastError ), void( ++wrong );
             m.begin( chance );
-            if ( !w.open( m, setupOf( chance ) ) || !r.open( w, m ) || !v.open( a, m ) || !s.open( a, v, m, w, screen, band ) )
+            if ( !w.open( m, setupOf( chance, name ) ) || !r.open( w, m ) || !v.open( a, m ) || !s.open( a, v, m, w, screen, band ) )
                 return printf( "WRONG: %s: %s\n", name, h3::lastError ), void( ++wrong );
             const auto bad = [&]( const char * const what, const int x, const int y ) {
                 if ( ++wrong < 30 )
@@ -934,6 +941,10 @@ namespace
                         ends += w.falls( k );
                     check();
                 }
+                if ( const auto o = w.outcome(); o && !ended_ ) {
+                    ended_ = w.day;
+                    outcome = o;
+                }
                 w.choose( w.nextHero( -1 ) );
                 w.endDay();
                 if ( human )
@@ -954,9 +965,9 @@ namespace
                 ++towns[w.ownerOf( m.town[i] ) + 1];
             for ( int i = 0; i < m.mines; ++i )
                 mines += w.mineOwner( i ) >= 0;
-            printf( "%s: day %d, %d left, %d fell, %u banished; towns %d of nobody, %d %d %d %d; mines %d of %d; plans %u (%u cells each), steps %u, seen %u, battles %u (%u won), on the field %u, built %u, hired %u, heroes %u, ships %u, holes %u (%d right); a turn %.1f ms, the worst %.0f, a call %.1f at most\n",
+            printf( "%s: day %d, %d left, %d fell, %u banished; towns %d of nobody, %d %d %d %d; mines %d of %d; plans %u (%u cells each), steps %u, seen %u, battles %u (%u won), on the field %u, built %u, hired %u, heroes %u, ships %u, holes %u (%d right), mission %d by day %d: %d; a turn %.1f ms, the worst %.0f, a call %.1f at most\n",
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, w.day, left(), ends, out_, towns[0], towns[1], towns[2], towns[3], towns[4], mines, m.mines, r.count.plans, r.count.looked / std::max( r.count.plans, 1u ), r.count.steps, walks,
-                    r.count.battles, r.count.won, fields, r.count.built, r.count.hired, r.count.heroes, r.count.ships, r.count.digs, dugUp, all / std::max( turns, 1 ), worst, slow );
+                    r.count.battles, r.count.won, fields, r.count.built, r.count.hired, r.count.heroes, r.count.ships, r.count.digs, dugUp, w.setup.mission, ended_, outcome, all / std::max( turns, 1 ), worst, slow );
         }
         if ( memoryNow != before )
             printf( "WRONG: %s: %zu bytes are left\n", name, memoryNow - before ), ++wrong;
@@ -998,13 +1009,45 @@ namespace
                 seed ^= seed << 5;
                 return static_cast<int>( static_cast<uint64_t>( seed ) * n >> 32 );
             };
+            /* each lord's way through the campaign */
+            for ( int lord = 0; lord < 4; ++lord )
+                for ( int id = 1, n = 1, day = 1; id; id = missionAfter( lord, id ), ++n, day += 97 ) {
+                    char file[300];
+                    snprintf( file, sizeof file, "%s/CAMP%d.CMP", dir, id );
+                    Map m;
+                    World o;
+                    Rival r;
+                    Setup s;
+                    s.campaign( lord, id, day );
+                    if ( !m.open( file ) ) {
+                        printf( "WRONG: %s: %s\n", file, h3::lastError ), ++wrong;
+                        break;
+                    }
+                    m.begin( from * 100 + id );
+                    static const uint8_t SIDES[4] = { KNIGHT, BARBARIAN, SORCERESS, WARLOCK };
+                    const bool two = id >= 5 && id < 9;
+                    if ( !o.open( m, s ) || !r.open( o, m ) || o.me != s.colour || o.players != ( two ? 2 : 4 ) || o.players != 1 + s.computers() || o.day != day || missionNumber( lord, id ) != n || id == 5 + lord || strncmp( m.name, missionOf( id ).title, sizeof m.name - 1 ) || o.outcome() )
+                        printf( "WRONG: lord %d, mission %d begins otherwise\n", lord, id ), ++wrong;
+                    const Kingdom & k = o.kingdom( o.me );
+                    if ( k.home < 0 || m.town[k.home].side != SIDES[lord] || !m.town[k.home].castle || o.heroesOf( o.me ) != 1 || k.funds[GOLD] != 10000 || o.offer( o.me, 0 ).side != SIDES[lord] )
+                        printf( "WRONG: lord %d, mission %d: his castle, hero or purse %d\n", lord, id, static_cast<int>( k.funds[GOLD] ) ), ++wrong;
+                    for ( int i = 0; i < PLAYERS; ++i )
+                        if ( const int p = o.order[i]; o.kingdom( p ).plays != ( i < o.players ) || ( i && i < o.players && ( o.kingdom( p ).human || o.kingdom( p ).level != missionOf( id ).level || !o.townsOf( p ) || !o.heroesOf( p ) || o.allies( p, o.order[1] ) != ( id == 9 || i == 1 ) ) ) )
+                            printf( "WRONG: lord %d, mission %d: player %d\n", lord, id, i ), ++wrong;
+                    if ( ( id == 9 ) != ( n == ( 8 ) ) )
+                        printf( "WRONG: lord %d: %d is number %d\n", lord, id, n ), ++wrong;
+                }
             uint32_t ms = 0;
             int seen[Desk::PANES] = {}, wishes[16] = {};
             for ( int p = Desk::MAIN; p < Desk::PANES && shots; ++p ) {
                 screen = first;
                 d.days = 47;
                 d.percent = 85;
+                d.setup = {};
                 d.setup.humans = p == Desk::SETUP ? 2 : 1;
+                if ( p >= Desk::LORD && p != Desk::TRIUMPH && p != Desk::NAME )
+                    d.setup.campaign( p % 4, p == Desk::KING ? 9 : 1 + p % 4, 30 );
+                d.ended = 1 + p % 8;
                 if ( !d.open( a, static_cast<Desk::Pane>( p ), screen.data() ) )
                     printf( "WRONG: %s\n", h3::lastError ), ++wrong;
                 char name[200];
@@ -1014,10 +1057,19 @@ namespace
             }
             for ( int t = 0; t < turns; ++t ) {
                 if ( !d.isOpen() ) {
-                    static const Desk::Pane START[5] = { Desk::MAIN, Desk::MAIN, Desk::SYSTEM, Desk::TRIUMPH, Desk::SAVE };
+                    static const Desk::Pane START[8] = { Desk::MAIN, Desk::MAIN, Desk::MAIN, Desk::SYSTEM, Desk::TRIUMPH, Desk::SAVE, Desk::ENDING, Desk::KING };
+                    const Desk::Pane p = START[roll( 8 )];
                     screen = first;
                     d.days = 1 + roll( 700 );
-                    if ( !d.open( a, START[roll( 5 )], screen.data() ) ) {
+                    if ( p == Desk::ENDING || p == Desk::KING ) {
+                        const int lord = roll( 4 );
+                        d.ended = p == Desk::KING ? 9 : 1 + roll( 4 );
+                        d.setup.campaign( lord, p == Desk::KING ? 9 : missionAfter( lord, d.ended ), d.days );
+                        snprintf( d.name, sizeof d.name, "SCENWN01" );
+                    }
+                    else if ( p == Desk::TRIUMPH || ( p == Desk::SYSTEM && roll( 2 ) ) )
+                        d.setup = {};
+                    if ( !d.open( a, p, screen.data() ) ) {
                         printf( "WRONG: %s\n", h3::lastError ), ++wrong;
                         return;
                     }
@@ -1032,7 +1084,7 @@ namespace
                         y = roll( 480 );
                     }
                 Desk::Wish w = Desk::NOTHING;
-                static const uint8_t KEYS[] = { Papers::BACK, Papers::ENTER, Papers::ESC, Papers::UP, Papers::DOWN, Papers::EARLIER, Papers::LATER, ' ', 'N', 'S', 'A', '7', 'Y', 'H' };
+                static const uint8_t KEYS[] = { Papers::BACK, Papers::ENTER, Papers::ESC, Papers::UP, Papers::DOWN, Papers::EARLIER, Papers::LATER, ' ', 'N', 'S', 'A', '7', 'Y', 'H', 'C', 'I' };
                 const int what = roll( 8 );
                 if ( what < 2 )
                     w = d.key( KEYS[roll( sizeof KEYS )] );
@@ -1056,12 +1108,12 @@ namespace
                 if ( was != screen )
                     printf( "WRONG: turn %d, pane %d: the screen is another than drawn anew\n", t, d.pane() ), ++wrong;
                 const Setup & s = d.setup;
-                if ( s.humans < 1 || s.humans > 4 || s.colour > 3 || s.difficulty > 3 || d.map < 0 || d.map >= d.mapCount || ( w == Desk::BEGIN && !( cards[d.map].humans >> ( s.humans - 1 ) & 1 ) ) || ( ( w == Desk::LOADS || w == Desk::SAVES ) && !*d.name ) )
+                if ( s.humans < 1 || s.humans > 4 || s.colour > 3 || s.difficulty > 3 || d.map < 0 || d.map >= d.mapCount || ( w == Desk::BEGIN && !s.mission && !( cards[d.map].humans >> ( s.humans - 1 ) & 1 ) ) || ( ( w == Desk::LOADS || w == Desk::SAVES ) && !*d.name ) )
                     printf( "WRONG: turn %d: settings that cannot be\n", t ), ++wrong;
                 if ( w == Desk::BEGIN ) { /* and such a game begins */
                     Map m;
                     World o;
-                    if ( !m.open( ( std::string( dir ) + "/" + cards[d.map].file ).c_str() ) )
+                    if ( !m.open( ( std::string( dir ) + "/" + ( s.mission ? "CAMP" + std::to_string( s.mission ) + ".CMP" : cards[d.map].file ) ).c_str() ) )
                         printf( "WRONG: %s\n", h3::lastError ), ++wrong;
                     m.begin( seed );
                     if ( !o.open( m, s ) || o.me != s.colour || o.players != s.humans + s.computers() )
@@ -1075,10 +1127,12 @@ namespace
                     if ( w == Desk::TOLD ) {
                         Scores::Line l = {};
                         snprintf( l.who, sizeof l.who, "%s", d.name );
-                        l.value = static_cast<int16_t>( Scores::points( d.days ) );
-                        d.scores.add( false, l );
+                        const bool c = d.setup.mission;
+                        l.lord = d.setup.lord;
+                        l.value = static_cast<int16_t>( c ? d.days : Scores::points( d.days ) );
+                        d.scores.add( c, l );
                         for ( int i = 1; i < Scores::LINES; ++i )
-                            if ( d.scores.line[0][i].value > d.scores.line[0][i - 1].value || !d.scores.right() )
+                            if ( d.scores.line[0][i].value > d.scores.line[0][i - 1].value || d.scores.line[1][i].value < d.scores.line[1][i - 1].value || !d.scores.right() )
                                 printf( "WRONG: the scores' order\n" ), ++wrong;
                     }
                 }
@@ -1109,7 +1163,7 @@ namespace
                 if ( !m[i].open( name ) )
                     return printf( "WRONG: %s: %s\n", name, h3::lastError ), void( ++wrong );
                 m[i].begin( chance + i ); /* the second one begins otherwise */
-                Setup s = setupOf( chance );
+                Setup s = setupOf( chance, name );
                 s.hill ^= i;
                 if ( !w[i].open( m[i], s ) || !r[i].open( w[i], m[i] ) )
                     return printf( "WRONG: %s: %s\n", name, h3::lastError ), void( ++wrong );

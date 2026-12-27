@@ -1005,4 +1005,14 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
 - On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the summary in 155 ms, an obelisk and its pieces going, digging a day too early and then a hole with nothing in it. NOT hw-tested: finding the artifact, the other boards.
 - SRAM of HoMM1's image: 88.96% on OL, 89.14% on M2, 92.43% on M1, 92.53% on DV, 94.69% on Z0.
 
-Next: campaigns.
+### Stage 15: campaigns
+
+- `src/heroes1/core/campaign.cpp`: the campaigns of the four lords. Each has nine missions less one, for nobody storms his own castle. Who plays, how well, the goals and the words come from OpenHeroes1 (MIT, named in the file).
+- The goals: the town of Gateway; the others' fall (missions 2 and 4); the Eye of Goros, dug up in the ultimate artifact's place; the lords' home castles, against one opponent each; at last the Dragon Citadel, against the others together.
+- The days run on through the whole campaign and make its rating; it has high scores of its own. After a victory the next mission is saved as `SCENWNnn` before it begins; who loses is asked whether to play the mission again.
+  The disk's window tells the mission and can begin it anew.
+- The maps are `CAMP1.CMP` to `CAMP9.CMP` in `/heroes1/maps/`; without them the game says so and stays in the menu.
+- A saved game has a new version once more: those of stage 14 are refused.
+- Checks: `-menu` opens each lord's every mission; on a `.CMP` map `-rivals` and `-save` play the campaign's rules with an odd seed. 63 such runs were added; all 608 checks, with the sanitizers' part: 0 wrong.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the choice of the lord, the briefing, the word about missing maps. NOT hw-tested: a mission itself (the maps were not on the card), its end and the next one, the other boards.
+- SRAM of HoMM1's image: 88.97% on OL, 89.15% on M2, 92.44% on M1, 92.54% on DV, 94.70% on Z0.

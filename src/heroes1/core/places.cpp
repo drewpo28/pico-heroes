@@ -32,7 +32,7 @@ namespace h1
     namespace
     {
         constexpr int PEASANT = 0, ARCHER = 1, GOBLIN = 6, DWARF = 13, DRAGON = 23, ROGUE = 24, NOMAD = 25, GHOST = 26, GENIE = 27;
-        constexpr int THE_DRAGONS = 22, FULL_HOUSE = 100, RANSOM = 2500, PRICE = 2000, MOST = 32000;
+        constexpr int FULL_HOUSE = 100, RANSOM = 2500, PRICE = 2000, MOST = 32000;
         constexpr char NO_ROOM[] = "You are unable to recruit at this time, your ranks are full.";
 
         struct Dwelling
@@ -418,7 +418,7 @@ namespace h1
             const bool grave = _here->kind == A_GRAVEYARD;
             static const uint8_t GHOSTS[4] = { 10, 15, 25, 50 };
             what = _here->kind == AN_ARTIFACT ? ROGUE : _here->kind == DRAGON_CITY ? DRAGON : GHOST;
-            much = what == DRAGON ? 5 : grave ? GHOSTS[_here->many & 3] : 50;
+            much = what == DRAGON ? dragons() : grave ? GHOSTS[_here->many & 3] : 50;
             return MET_GUARD;
         }
         if ( _hires ) {
@@ -594,7 +594,7 @@ namespace h1
             if ( some ) {
                 const int stuff = gold ? static_cast<int>( GOLD ) : s->what, many = !gold ? 2 : now ? 1000 : 500; /* the first week is only half a one */
                 _kingdom[h.owner].funds[stuff] += many;
-                s->week = static_cast<int8_t>( std::min( now, 127 ) );
+                s->week = static_cast<int16_t>( now );
                 tale.say( false, "%s\n\nThe keeper of the mill announces: \"Milord, I have been working very hard to provide you with %s, come back next week for more.\"", gold ? "Mill" : "Windmill",
                           gold ? "this gold" : "these resources" );
                 tale.show( stuff, many );

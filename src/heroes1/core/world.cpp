@@ -29,7 +29,6 @@ namespace h1
         constexpr int32_t RICH[STUFFS] = { 30, 10, 30, 10, 10, 10, 10000 }; /* the computer's */
         constexpr int32_t YIELD[STUFFS] = { 2, 1, 2, 1, 1, 1, 1000 };
         constexpr int CASTLE_PAYS = 1000, TOWN_PAYS = 250;
-        constexpr uint8_t THE_LIGHTHOUSE = 23, THE_DRAGONS = 22; /* among the mines */
         constexpr int HERO_SEES = 4, WARLOCK_SEES = 6, TOWN_SEES = 5;
         constexpr int HERO_RECORD = 75, EACH = 9;
         constexpr int32_t FAR = 1 << 30;
@@ -131,7 +130,7 @@ namespace h1
         memset( _flag, 0, SIZE * SIZE );
         memset( _mineOwner, -1, sizeof _mineOwner );
         memset( _townOwner, -1, sizeof _townOwner );
-        day = 1;
+        day = setup.mission ? setup.since : 1;
         lifted = false;
 
         /* the first human has the colour he has chosen, the others any; the computers come after the humans */
@@ -142,6 +141,11 @@ namespace h1
         std::swap( order[0], order[setup.colour % PLAYERS] );
         for ( int i = 1; i < PLAYERS; ++i )
             std::swap( order[i], order[i + static_cast<int>( m.chance( PLAYERS - i ) )] );
+        uint8_t seat[PLAYERS]; /* the colour of the author's players */
+        for ( int i = 0; i < PLAYERS; ++i )
+            seat[i] = order[std::min( i, players - 1 )];
+        if ( setup.mission )
+            enlist( m, seat );
         me = order[0];
 
         /* whose the towns are: as the author says, or each player gets one of the four castles to start in */
@@ -150,9 +154,9 @@ namespace h1
             if ( const uint8_t * const p = m.deed( m.town[i] ) ) {
                 said = true;
                 if ( const int o = static_cast<int8_t>( p[1] ); o >= 0 )
-                    _townOwner[i] = static_cast<int8_t>( order[std::min( o, players - 1 )] );
+                    _townOwner[i] = static_cast<int8_t>( seat[std::min( o, PLAYERS - 1 )] );
             }
-        if ( !said ) {
+        if ( !said && !setup.mission ) {
             int castles[PLAYERS], n = 0;
             for ( int i = 0; i < m.towns && n < PLAYERS; ++i )
                 if ( m.town[i].start )
@@ -175,8 +179,8 @@ namespace h1
                         return l;
                 return uint8_t{};
             }();
-            k.team = static_cast<uint8_t>( setup.hill && !k.human ? PLAYERS : p );
-            memcpy( k.funds, k.human ? PURSE[( turn ? setup.other[turn - 1] : setup.difficulty ) % 4] : RICH, sizeof k.funds );
+            k.team = static_cast<uint8_t>( ( setup.hill || setup.mission == THE_CITY ) && !k.human ? PLAYERS : p );
+            memcpy( k.funds, k.human || setup.mission ? PURSE[( turn && !setup.mission ? setup.other[turn - 1] : setup.difficulty ) % 4] : RICH, sizeof k.funds );
             k.home = -1;
             k.days = -1;
             for ( int i = 0; i < m.towns; ++i )
@@ -206,7 +210,7 @@ namespace h1
             m.take( x, y );
             if ( !p || size != HERO_RECORD || p[0] >= PLAYERS || p[16] >= HEROES )
                 continue;
-            const int owner = order[std::min<int>( p[0], players - 1 )];
+            const int owner = seat[p[0]];
             const int before = _heroes, side = std::find( FACES, FACES + ANY_SIDE, p[16] / EACH ) - FACES;
             create( owner, side, x, y && gate( m.at( x, y - 1 ).kind ) ? y - 1 : y, p[16] );
             if ( _heroes == before )
@@ -238,7 +242,7 @@ namespace h1
         }
         bury();
         for ( int p = 0; p < PLAYERS; ++p ) {
-            const int side = static_cast<int>( m.chance( ANY_SIDE ) );
+            const int side = setup.mission && _kingdom[p].home >= 0 ? m.town[_kingdom[p].home].side : static_cast<int>( m.chance( ANY_SIDE ) );
             offerNew( p, 0, side );
             offerNew( p, 1, ( side + 1 + static_cast<int>( m.chance( 3 ) ) ) % ANY_SIDE );
         }
@@ -265,6 +269,7 @@ namespace h1
         _sites = levels = 0;
         _buried = -1;
         _lies = false;
+        _finder = -1;
         unearthed = puzzled = -1;
         _question = NO_QUESTION;
         _jumped = _told = _grown = _hires = _dies = _guarded = _fighting = false;

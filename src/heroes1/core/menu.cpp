@@ -125,7 +125,7 @@ namespace h1
         close();
         _agg = &a;
         _screen = screen;
-        _front = p != SYSTEM && p != INFO && p != SAVE;
+        _front = p != SYSTEM && p != INFO && p != SAVE && p != MISSION;
         _page = static_cast<uint8_t *>( bigAlloc( W * H ) );
         _back = _front ? nullptr : static_cast<uint8_t *>( bigAlloc( W * H ) );
         uint8_t rgb[256][3];
@@ -187,12 +187,12 @@ namespace h1
             const char * name;
             int16_t w, h;
         } ARTS_[ARTS] = { { "heroes.bmp", 640, 480 }, { "redback.bmp", 194, 410 }, { "newgame.bmp", 322, 459 }, { "request.bmp", 320, 331 }, { "reqextra.bmp", 320, 141 }, { "cpanel.bmp", 322, 459 }, { "sceninfo.bmp", 322, 459 },
-                          { "hiscore.bmp", 640, 480 }, { "credits.bmp", 640, 480 }, { "congrats.bmp", 640, 480 } };
-        static const char * const SETS_[SETS] = { "btnmain.icn", "btnnewgm.icn", "btnhotst.icn", "newgame.icn", "request.icn", "scroll2.icn", "scroll.icn", "cpanel.icn", "sceninfo.icn", "hiscore.icn", "minimon.icn", "system.icn", "buybuild.icn" };
+                          { "hiscore.bmp", 640, 480 }, { "credits.bmp", 640, 480 }, { "congrats.bmp", 640, 480 }, { "campback.bmp", 428, 287 } };
+        static const char * const SETS_[SETS] = { "btnmain.icn", "btnnewgm.icn", "btnhotst.icn", "newgame.icn", "request.icn", "scroll2.icn", "scroll.icn", "cpanel.icn", "sceninfo.icn", "hiscore.icn", "minimon.icn", "system.icn", "buybuild.icn", "btncmpgn.icn", "campaign.icn" };
         const auto bit = []( const int i ) { return 1u << i; };
         const uint32_t menu = bit( HEROES_ ) | bit( RED ), list = bit( OF_LIST ) | bit( OF_SCROLL ) | bit( OF_THUMB );
-        const uint32_t arts[PANES] = { 0, menu, menu, menu, bit( HEROES_ ) | bit( STONE_ ), bit( HEROES_ ) | bit( LIST ) | bit( MORE_ ), bit( HEROES_ ) | bit( LIST ), bit( LIST ), bit( SCORES_ ), bit( CREDITS_ ), bit( PANEL ), bit( INFO_ ), bit( TRIUMPH_ ), bit( TRIUMPH_ ) };
-        const uint32_t sets[PANES] = { 0, bit( OF_MAIN ), bit( OF_NEW ), bit( OF_SEATS ), bit( OF_SETUP ), list, list, list, bit( OF_SCORES ) | bit( SMALL_ONES ), 0, bit( OF_SYSTEM ), bit( OF_INFO ) | bit( OF_SETUP ), 0, bit( OF_NAME ) | bit( OF_FRAME ) };
+        const uint32_t arts[PANES] = { 0, menu, menu, menu, bit( HEROES_ ) | bit( STONE_ ), bit( HEROES_ ) | bit( LIST ) | bit( MORE_ ), bit( HEROES_ ) | bit( LIST ), bit( LIST ), bit( SCORES_ ), bit( CREDITS_ ), bit( PANEL ), bit( INFO_ ), menu, bit( HEROES_ ) | bit( BRIEF_ ), bit( BRIEF_ ), bit( TRIUMPH_ ), bit( TRIUMPH_ ), bit( TRIUMPH_ ), bit( TRIUMPH_ ) };
+        const uint32_t sets[PANES] = { 0, bit( OF_MAIN ), bit( OF_NEW ), bit( OF_SEATS ), bit( OF_SETUP ), list, list, list, bit( OF_SCORES ) | bit( SMALL_ONES ), 0, bit( OF_SYSTEM ), bit( OF_INFO ) | bit( OF_SETUP ), bit( OF_LORDS ), bit( OF_BRIEF ), bit( OF_BRIEF ), 0, bit( OF_NAME ) | bit( OF_FRAME ), 0, bit( OF_NAME ) };
         for ( int i = 0; i < ARTS; ++i )
             if ( arts[p] >> i & 1 && !_art[i] && !( _art[i] = pictureLoad( *_agg, ARTS_[i].name, ARTS_[i].w, ARTS_[i].h ) ) )
                 return false;
@@ -205,6 +205,11 @@ namespace h1
         _first = 0;
         _chosen = -1;
         _fresh = p == NAME;
+        if ( ( p == SETUP || p == SEATS ) && setup.mission ) { /* the last game was a campaign's */
+            const uint8_t humans = setup.humans;
+            setup = {};
+            setup.humans = humans;
+        }
         if ( p == SETUP )
             fit();
         if ( p == MAPS )
@@ -280,8 +285,12 @@ namespace h1
             return room( 310, 14, 320, 331 );
         case SETUP:
             return room( 311, 10, 322, 459 );
+        case BRIEF:
+        case MISSION:
+            return room( 106, 96, 428, 287 );
         case MAIN:
         case NEW_GAME:
+        case LORD:
         case SEATS:
             return room( 399, 35, 194, 410 );
         default:
@@ -306,6 +315,19 @@ namespace h1
             break;
         case NEW_GAME:
             column( OF_NEW, "SCM\x1b", 4 );
+            break;
+        case LORD:
+            column( OF_LORDS, "ISLA\x1b", 4 );
+            break;
+        case BRIEF:
+            add( CANCEL, 163, 234, 99, 28, OF_BRIEF, 0, 27 );
+            break;
+        case MISSION:
+            add( CANCEL, 27, 234, 99, 28, OF_BRIEF, 0, 27 );
+            add( FIRST, 180, 234, 220, 28, OF_BRIEF, 2, 'R' );
+            break;
+        case KING:
+            add( CANCEL, 400, 258, 96, 25, OF_NAME, 1, 27 );
             break;
         case SEATS:
             column( OF_SEATS, "234\x1b", 4 );
@@ -408,15 +430,16 @@ namespace h1
             for ( int y = c.box.y0; y < c.box.y1; ++y )
                 memcpy( c.px + ( y - c.box.y0 ) * c.stride, _back + y * W + c.box.x0, c.box.x1 - c.box.x0 );
         else
-            art( c, _pane == SCORES ? SCORES_ : _pane == CREDITS ? CREDITS_ : _pane == TRIUMPH || _pane == NAME ? TRIUMPH_ : HEROES_, 0, 0 );
+            art( c, _pane == SCORES ? SCORES_ : _pane == CREDITS ? CREDITS_ : _pane >= TRIUMPH ? TRIUMPH_ : HEROES_, 0, 0 );
         if ( p.x1 - p.x0 < W ) {
-            const int far = _pane == MAIN || _pane == NEW_GAME || _pane == SEATS || _pane == SETUP ? 12 : 0;
+            const int far = _pane == MAIN || _pane == NEW_GAME || _pane == LORD || _pane == SEATS || _pane == SETUP || _pane == BRIEF || _pane == MISSION ? 12 : 0;
             darken( c, { p.x0 + far, p.y1, p.x1 + far, p.y1 + far }, _dark );
             darken( c, { p.x1, p.y0 + far, p.x1 + far, p.y1 }, _dark );
         }
         switch ( _pane ) {
         case MAIN:
         case NEW_GAME:
+        case LORD:
         case SEATS:
             art( c, RED, p.x0, p.y0 );
             break;
@@ -543,12 +566,30 @@ namespace h1
             about( c, p.x0, p.y0 + 316, maps[map] );
             break;
         }
+        case BRIEF:
+        case MISSION: {
+            const Mission & m = missionOf( setup.mission );
+            art( c, BRIEF_, p.x0, p.y0 );
+            h1::draw( c, _set[OF_BRIEF].frame( std::max<int>( setup.mission, 1 ) + 3 ), p.x0 + 150, p.y0 + 49 );
+            line( c, _font, p.x0 + 185, p.y0 + 51, 200, -1, m.title );
+            _font.block( &c, p.x0 + 29 + 181, p.y0 + 81 + BIG, 362, 16, m.story );
+            break;
+        }
+        case ENDING:
+            _font.block( &c, 309 + 141, 136 + BIG, 282, 16, missionOf( ended ).ending );
+            break;
+        case KING:
+            snprintf( s, sizeof s, "Our victory was achieved in %d days!", days );
+            _font.block( &c, 300 + 150, 130 + BIG, 300, 14, "My heroes, our foes have been scattered, their castles broken and laid bare.  The great campaign is now complete, and I stand before you as the undisputed High King!" );
+            line( c, _font, 300, 220, 300, 0, s );
+            break;
         case TRIUMPH:
         case NAME: {
             const int base = Scores::points( days ), all = base * percent / 100;
-            line( c, _font, 309, 136, 282, 0, "A Glorious Victory!" );
+            if ( !setup.mission )
+                line( c, _font, 309, 136, 282, 0, "A Glorious Victory!" );
             static const char * const WHAT[5] = { "Days Spent:", "Base Score:", "Difficulty Rating:", "Final Score:", "Ranking:" };
-            for ( int i = 0; i < 5; ++i ) {
+            for ( int i = 0; i < 5 && !setup.mission; ++i ) {
                 line( c, _font, 309, 162 + i * 16, 150, -1, WHAT[i] );
                 snprintf( s, sizeof s, i == 2 ? "%d%%" : "%d", i == 0 ? days : i == 1 ? base : i == 2 ? percent : all );
                 if ( i == 4 ) {
@@ -560,7 +601,8 @@ namespace h1
             if ( _pane == TRIUMPH )
                 break;
             Message::sheet( c, _set[OF_FRAME], _dark, 169, 123, 2 );
-            _font.block( &c, 169 + 151, 164 + BIG, 240, 16, "Victory!\nYour enemies are vanquished." );
+            snprintf( s, sizeof s, setup.mission ? "\nVictory in %d days!" : "Victory!\nYour enemies are vanquished.", days );
+            _font.block( &c, 169 + 151, 164 + BIG, 240, 16, s );
             line( c, _font, 200, 215, 240, 0, "Please enter your name" );
             line( c, _font, 200, 231, 240, 0, "for the high score list." );
             h1::draw( c, _set[OF_FRAME].frame( 3 ), 169 + 25, 122 + 134 );
@@ -644,12 +686,27 @@ namespace h1
             case SCORES:
             case CREDITS:
                 return go( MAIN );
+            case LORD:
             case SEATS:
             case SETUP:
                 setup.humans = 1;
                 return go( NEW_GAME );
             case MAPS:
                 return go( SETUP );
+            case BRIEF:
+                return BEGIN;
+            case ENDING: {
+                char text[160];
+                snprintf( text, sizeof text, "Your campaign has been saved as %s.  Would you like to start the next scenario?", name );
+                ask( text, NOTHING );
+                return NOTHING;
+            }
+            case KING:
+                if ( scores.place( true, days ) < Scores::LINES ) {
+                    snprintf( name, sizeof name, "%s", LORDS[setup.lord % 4] );
+                    return go( NAME );
+                }
+                return CLOSED;
             case TRIUMPH:
                 if ( scores.place( false, Scores::points( days ) * percent / 100 ) < Scores::LINES ) {
                     snprintf( name, sizeof name, "Player" );
@@ -667,11 +724,17 @@ namespace h1
             return go( item == FIRST ? NEW_GAME : item == FIRST + 1 ? LOAD : item == FIRST + 2 ? SCORES : CREDITS );
         case NEW_GAME:
             if ( item == FIRST + 1 )
-                say( "The campaigns are not there yet." );
+                return go( LORD );
             else {
                 setup.humans = 1;
                 return go( item == FIRST ? SETUP : SEATS );
             }
+            break;
+        case LORD:
+            setup.campaign( item - FIRST, 1, 1 );
+            return go( BRIEF );
+        case MISSION:
+            ask( "Are you sure you want to restart? (Your current game will be lost)", BEGIN );
             break;
         case SEATS:
             setup.humans = static_cast<uint8_t>( 2 + item - FIRST );
@@ -733,7 +796,7 @@ namespace h1
             else if ( item == FIRST + 3 )
                 ask( "Are you sure you want to quit? (Your current game will be lost)", QUIT );
             else if ( item == FIRST + 4 )
-                return go( INFO );
+                return go( setup.mission ? MISSION : INFO );
             else {
                 switch ( item - SWITCHES ) {
                 case 0:
@@ -777,6 +840,12 @@ namespace h1
             const Box b = _message.box();
             _message.close();
             part( b );
+            if ( _asked && _pane == ENDING ) {
+                _asked = false;
+                if ( !to( yes ? BRIEF : MAIN ) )
+                    say( lastError );
+                return NOTHING;
+            }
             return _asked && yes ? _then : NOTHING;
         }
         const bool writes = _pane == SAVE || _pane == NAME;
@@ -805,7 +874,7 @@ namespace h1
             }
         Spot s[SPOTS];
         for ( int i = 0, n = spots( s ); i < n; ++i )
-            if ( s[i].key == k || ( k == Papers::ESC && s[i].item == CANCEL ) || ( k == Papers::ENTER && s[i].item == CANCEL && ( _pane == INFO || _pane >= TRIUMPH || _pane == CREDITS ) ) )
+            if ( s[i].key == k || ( k == Papers::ESC && s[i].item == CANCEL ) || ( k == Papers::ENTER && s[i].item == CANCEL && ( _pane == INFO || _pane == BRIEF || _pane == MISSION || _pane >= TRIUMPH || _pane == CREDITS ) ) )
                 return act( s[i].item );
         return NOTHING;
     }

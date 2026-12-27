@@ -35,7 +35,8 @@ namespace h1
     {
         _buried = -1;
         _lies = false;
-        _ultimate = static_cast<uint8_t>( _map->chance( ULTIMATES ) );
+        _finder = -1;
+        _ultimate = static_cast<uint8_t>( setup.mission == THE_EYE ? 0 : _map->chance( ULTIMATES ) );
         std::fill( _guess, _guess + PLAYERS, static_cast<int16_t>( -1 ) );
         std::fill( _trust, _trust + PLAYERS, static_cast<int8_t>( 0 ) );
 
@@ -149,8 +150,11 @@ namespace h1
                 sound( "digsound.82m" );
             if ( here ) {
                 _lies = false;
+                _finder = static_cast<int8_t>( h.owner );
                 unearthed = _ultimate;
                 tale.say( false, "Congratulations! After spending many hours digging here, you have uncovered the %s", RELIC[_ultimate].name );
+                if ( setup.mission == THE_EYE )
+                    tale.say( false, "After spending many hours digging here, you have uncovered the Eye of Goros!!!!" );
             }
             else
                 tale.say( false, "Nothing here.\nWhere could it be?" );

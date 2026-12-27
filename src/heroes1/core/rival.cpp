@@ -23,7 +23,7 @@ namespace h1
         constexpr int CELLS = SIZE * SIZE, BUCKETS = 16, LABELS = 8192;
         constexpr int32_t FAR = 1 << 30, UNKNOWN = INT32_MIN;
         constexpr int ARCHER = 1, GOBLIN = 6, CYCLOPS = 11, SPRITE = 12, PHOENIX = 17, GRIFFIN = 20, DRAGON = 23, ROGUE = 24, GHOST = 26;
-        constexpr int THE_DRAGONS = 22, THE_LIGHTHOUSE = 23, DAY = 60;
+        constexpr int DAY = 60;
         enum Mark : uint8_t { THING = 1, WILD_ONES = 2, SHIP_ = 4, HERO_ = 8, BEATEN = 32 };
         constexpr float BEATS = .6f; /* a way leads past monsters only if they are weaker than that */
         constexpr int32_t BASE[STUFFS] = { 250, 250, 200, 250, 250, 250, 1 };
@@ -734,7 +734,7 @@ namespace h1
             for ( int i = 0; i < _m->mines; ++i )
                 if ( _m->mine[i].kind == THE_DRAGONS && w.allies( w._mineOwner[i], _me ) )
                     return 0;
-            const Fight f = wild( h, DRAGON, 5 );
+            const Fight f = wild( h, DRAGON, w.dragons() );
             sure = f.p;
             return 1500 * gold * mineDays( x, y ) * f.p + static_cast<float>( f.value );
         }

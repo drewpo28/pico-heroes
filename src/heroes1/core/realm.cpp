@@ -410,6 +410,9 @@ namespace h1
         }
         for ( int i = 0; i < _heroes; ++i )
             _hero[i].left = static_cast<int16_t>( mostOf( _hero[i] ) );
+        if ( const Mission & g = missionOf( setup.mission ); setup.mission && g.x >= 0 ) /* who begins the day in the town all is about stays there */
+            if ( const int at = heroAt( g.x, g.y ); at >= 0 )
+                _hero[at].left = 0;
         if ( _steps ) /* the same goal, from the new day on */
             plan( _route[_steps - 1] / SIZE, _route[_steps - 1] % SIZE );
         return newWeek;

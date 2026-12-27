@@ -602,7 +602,7 @@ namespace h1
     {
         pane( NO_PANE );
         _world->dig();
-        _relic = _world->unearthed;
+        _relic = _world->setup.mission == THE_EYE ? -1 : _world->unearthed;
         if ( *_world->tale.text )
             tell( _world->tale );
     }

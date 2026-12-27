@@ -281,6 +281,7 @@ namespace h1
         uint8_t side; /* a Side */
         bool castle, start;
     };
+    constexpr uint8_t THE_DRAGONS = 22, THE_LIGHTHOUSE = 23; /* among the mines */
     struct Mine
     {
         uint8_t x, y, kind; /* a resource: wood, mercury, ore, sulfur, crystal, gems, gold; 22 and 23 the dragons' city and the lighthouse */
@@ -562,6 +563,19 @@ namespace h1
         uint8_t level; /* of the computer, as Setup has it */
         uint8_t team;
     };
+    /* ---- campaigns: the order of the missions, their words and goals ---- */
+    struct Mission
+    {
+        const char * title;
+        uint8_t level; /* of the computers */
+        int8_t x, y;   /* the town it is about; -1: none */
+        const char *story, *ending;
+    };
+    constexpr int MISSIONS = 9, THE_EYE = 3, THE_CITY = 9;
+    extern const char * const LORDS[4];
+    const Mission & missionOf( int id );         /* from 1 on */
+    int missionAfter( int lord, int id );        /* 0: that was the last one */
+    int missionNumber( int lord, int id );       /* how many it is for him */
     struct Setup /* of a new game */
     {
         enum Level : uint8_t { NO_ONE, DUMB, AVERAGE, SMART, GENIUS, LEVELS };
@@ -570,6 +584,9 @@ namespace h1
         uint8_t other[PLAYERS - 1] = { 1, 1, 1 };        /* the difficulty of the other humans */
         uint8_t humans = 1, colour = 0;                  /* so many at this board; the first one's */
         bool hill = false;                               /* King of the Hill: the computers hold together */
+        uint8_t mission = 0, lord = 0;                   /* of a campaign, from 1 on, and whose it is, as LORDS has them */
+        int16_t since = 1;                               /* the day it begins on: they are counted through all missions */
+        void campaign( int lord, int mission, int day ); /* the settings of a mission */
         int computers() const;
         int rating( const Map & m ) const; /* percent */
     };
@@ -719,6 +736,9 @@ namespace h1
         int puzzled = -1; /* so many pieces I had before the obelisk I have just been to; the window sets it back */
         int day = 1, me = 0, chosen = -1; /* chosen: one of my heroes */
         void choose( int hero );
+        enum Outcome : int8_t { LOST_IT = -1, GOES_ON, WON };
+        Outcome outcome() const; /* of a campaign's mission */
+        void lament(); /* in tale, with a question: again? */
         int nextHero( int after ) const; /* one of mine that can go; -1: none */
 
         /* the way of the chosen one */
@@ -792,10 +812,10 @@ namespace h1
             uint8_t x, y, kind;
             uint8_t what;    /* a creature, an artifact, a Stuff, a spell */
             int16_t many;    /* so many of them; which of the fates waits there */
-            int8_t week;     /* the last one it gave something */
+            int16_t week;    /* the last one it gave something */
             uint8_t eyes;    /* the players who were there */
-            uint64_t heroes; /* and the heroes */
             bool spent;
+            uint64_t heroes; /* and the heroes */
         };
         bool settle(); /* the places, before the first day */
         void week();
@@ -808,10 +828,16 @@ namespace h1
         void rob( Hero & from, Hero & to );
         bool clear( int x, int y ) const;
         void bury();
+        void enlist( Map & m, uint8_t seat[PLAYERS] );
+        int dragons() const /* so many guard their city */
+        {
+            return setup.mission == THE_CITY ? 20 : 5;
+        }
         void guess( int player );
         int16_t _buried = -1, _guess[PLAYERS] = {};
         int8_t _trust[PLAYERS] = {};
         uint8_t _ultimate = 0;
+        int8_t _finder = -1; /* who has dug it up */
         bool _lies = false;
         int townNear( const Hero & h ) const; /* -1 */
         int freeRelic(); /* one that is nowhere yet; NO_RELIC */
@@ -1380,14 +1406,15 @@ namespace h1
     {
     public:
         static constexpr int W = 640, H = 480;
-        enum Pane : uint8_t { NO_PANE, MAIN, NEW_GAME, SEATS, SETUP, MAPS, LOAD, SAVE, SCORES, CREDITS, SYSTEM, INFO, TRIUMPH, NAME, PANES };
+        enum Pane : uint8_t { NO_PANE, MAIN, NEW_GAME, SEATS, SETUP, MAPS, LOAD, SAVE, SCORES, CREDITS, SYSTEM, INFO, LORD, BRIEF, MISSION, TRIUMPH, NAME, ENDING, KING, PANES };
+        /* LORD: whose campaign; BRIEF: what a mission is about, before it; MISSION: the same over the map; ENDING: one is won, setup is of the next one; KING: the last one is */
         /* BEGIN: setup, map; LOADS and SAVES: name; NEW and OLD: from the options, he is sure: the menu, or its list of games; TOLD: name, after NAME */
         enum Wish : uint8_t { NOTHING, BEGIN, LOADS, SAVES, NEW, OLD, QUIT, CLOSED, TASTE, TOLD };
         ~Desk()
         {
             close();
         }
-        bool open( const Agg & a, Pane p, uint8_t * screen ); /* SYSTEM, INFO and SAVE lie over what is there */
+        bool open( const Agg & a, Pane p, uint8_t * screen ); /* SYSTEM, INFO, MISSION and SAVE lie over what is there */
         void close(); /* what was there comes back when they lay over it */
         bool isOpen() const
         {
@@ -1416,6 +1443,7 @@ namespace h1
         int days = 1, percent = 100; /* for TRIUMPH, INFO */
         bool campaigns = false;      /* those of SCORES */
         char name[24] = "";
+        int ended = 0;        /* ENDING: the mission that is won */
 
     private:
         enum Item { NONE = -1, OKAY, CANCEL, FIRST = 10, HARD = 20, FOES = 30, COLOUR = 40, HILL, SCENARIO, UP = 50, DOWN, ROWS = 60, SWITCHES = 80, ITEMS = 90 };
@@ -1428,8 +1456,8 @@ namespace h1
             int16_t frame; /* the next one: pressed */
             uint8_t key;
         };
-        enum Set : uint8_t { OF_MAIN, OF_NEW, OF_SEATS, OF_SETUP, OF_LIST, OF_SCROLL, OF_THUMB, OF_SYSTEM, OF_INFO, OF_SCORES, SMALL_ONES, OF_NAME, OF_FRAME, SETS };
-        enum Art : uint8_t { HEROES_, RED, STONE_, LIST, MORE_, PANEL, INFO_, SCORES_, CREDITS_, TRIUMPH_, ARTS };
+        enum Set : uint8_t { OF_MAIN, OF_NEW, OF_SEATS, OF_SETUP, OF_LIST, OF_SCROLL, OF_THUMB, OF_SYSTEM, OF_INFO, OF_SCORES, SMALL_ONES, OF_NAME, OF_FRAME, OF_LORDS, OF_BRIEF, SETS };
+        enum Art : uint8_t { HEROES_, RED, STONE_, LIST, MORE_, PANEL, INFO_, SCORES_, CREDITS_, TRIUMPH_, BRIEF_, ARTS };
         bool to( Pane p );
         int spots( Spot to[SPOTS] ) const;
         Box paneBox() const;

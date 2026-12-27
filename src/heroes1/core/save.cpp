@@ -13,7 +13,7 @@ namespace h1
 {
     namespace
     {
-        constexpr uint32_t MAGIC = 0x56533148, VERSION = 2; /* H1SV */
+        constexpr uint32_t MAGIC = 0x56533148, VERSION = 3; /* H1SV */
 
         void bytes( Ark & a, void * const p, const size_t n )
         {
@@ -43,7 +43,7 @@ namespace h1
 
     bool gamePass( Ark & a, Map & m, World & w, Rival & r )
     {
-        static_assert( sizeof( Hero ) == 116 && sizeof( Burg ) == 144 && sizeof( Kingdom ) == 40 && sizeof( World::Site ) == 24 && sizeof( Setup ) == 10, "a saved game would be another: VERSION" );
+        static_assert( sizeof( Hero ) == 116 && sizeof( Burg ) == 144 && sizeof( Kingdom ) == 40 && sizeof( World::Site ) == 24 && sizeof( Setup ) == 14, "a saved game would be another: VERSION" );
         /* the map */
         bytes( a, m._cell, SIZE * SIZE * sizeof( Cell ) );
         one( a, m.town );
@@ -78,6 +78,7 @@ namespace h1
         one( a, w._buried );
         one( a, w._ultimate );
         one( a, w._lies );
+        one( a, w._finder );
         /* what the computers have in mind */
         one( a, w._guess );
         one( a, w._trust );
@@ -87,6 +88,10 @@ namespace h1
         if ( a.writes || !a.fits )
             return a.fits;
 
+        w.setup.mission = std::min<uint8_t>( w.setup.mission, MISSIONS );
+        w.setup.lord %= 4;
+        if ( w.setup.mission )
+            snprintf( m.name, sizeof m.name, "%s", missionOf( w.setup.mission ).title );
         const auto below = []( const int v, const int n ) { return v >= 0 && v < n; };
         bool ok = w.day > 0 && below( w.me, PLAYERS ) && below( w.players, PLAYERS + 1 ) && below( w._heroes, MOST_HEROES + 1 ) && w.chosen >= -1 && w.chosen < w._heroes && below( m.towns, TOWNS + 1 ) && below( m.mines, MINES + 1 ) && below( w._buried + 1, SIZE * SIZE + 1 ) && below( w._ultimate, RELICS );
         for ( const int g : w._guess )
@@ -130,6 +135,7 @@ namespace h1
         h.when = when;
         h.human = static_cast<uint8_t>( w.me );
         h.humans = w.setup.humans;
+        h.mission = w.setup.mission;
         memcpy( to, &h, sizeof h );
         return h.size;
     }
