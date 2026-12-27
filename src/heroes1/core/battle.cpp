@@ -857,6 +857,8 @@ namespace h1
                 const bool told = c.spell == LIGHTNING || c.spell == SLOW || c.spell == CURSE || c.spell == TURN_UNDEAD || c.spell == BERSERK || c.spell == PARALYZE;
                 if ( told && ( u.breed().can & IMMUNE || u.kind == DWARF ) )
                     s.say( "%s", u.kind == DWARF ? "The Dwarves' magic resistance canceled the spell!" : "Dragons are not affected by magic!" );
+                if ( told && s.n && s.beat[s.n - 1].what == Beat::SAY )
+                    s.beat[s.n - 1].good = true;
                 else
                     quiet();
                 return true;

@@ -1045,6 +1045,7 @@ namespace h1
                     break;
                 }
                 if ( _world->build( _town, _plan ) ) {
+                    sound( "buildtwn.82m" );
                     /* the castle's page goes too; the street is shown as it was, and then the new building */
                     const Box tent = _plan == WALLS ? unionOf( WALLS, 0 ) : Box{};
                     _hidden = _plan;

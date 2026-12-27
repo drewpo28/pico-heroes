@@ -613,7 +613,13 @@ namespace h1
         }
         const uint32_t gone = ms - _since;
         if ( gone < static_cast<uint32_t>( stepMs ) ) {
+            constexpr int LIFTED = 85; /* the third of nine pictures */
+            const int was = _progress;
             _progress = static_cast<int>( gone * 256 / stepMs );
+            if ( const int x = h.x + DX[h.dir], y = h.y + DY[h.dir]; was < LIFTED && _progress >= LIFTED && heard( x, y ) ) {
+                static const uint8_t STEP[7] = { 0, 1, 5, 3, 4, 5, 6 }; /* a Ground's; the snow has none of its own */
+                soundOf( "wsnd", ( stepMs > 1000 ? 0 : 20 ) + STEP[std::min( _map->ground( x, y ), 6 )], 50 );
+            }
             return NOTHING;
         }
         _since += gone < 2u * stepMs ? static_cast<uint32_t>( stepMs ) : gone; /* a long picture between does not make him run */
@@ -658,6 +664,8 @@ namespace h1
         h.x = static_cast<uint8_t>( x );
         h.y = static_cast<uint8_t>( y );
         h.left = 0;
+        if ( heard( x, y ) )
+            sound( "killfade.82m" );
         look( h.owner, x, y, h.side == WARLOCK ? WARLOCK_SEES : HERO_SEES );
     }
 
@@ -689,6 +697,32 @@ namespace h1
         }
     }
 
+    /* what the one before the board can hear: what he does himself, and what he sees */
+    bool World::heard( const int x, const int y ) const
+    {
+        return ( chosen >= 0 && _hero[chosen].owner == me ) || lifted || ( _seen && Map::in( x, y ) && _seen[x * SIZE + y] >> me & 1 );
+    }
+    int World::around( Around * const to, const int most ) const
+    {
+        static const uint8_t PERCENT[] = { 50, 38, 25, 13, 8 }; /* so many cells away */
+        constexpr int FAR = 4;
+        int n = 0;
+        if ( chosen < 0 )
+            return 0;
+        const Hero & h = _hero[chosen];
+        for ( int d = 0; d <= FAR; ++d ) /* the nearest first */
+            for ( int x = h.x - d; x <= h.x + d; ++x )
+                for ( int y = h.y - d; y <= h.y + d; ++y ) {
+                    const int l = std::max( std::abs( x - h.x ), std::abs( y - h.y ) ) == d ? _map->loopAt( x, y ) : -1;
+                    if ( l >= 0 && n < most && std::none_of( to, to + n, [l]( const Around & a ) { return a.loop == l; } ) )
+                        to[n++] = { static_cast<uint8_t>( l ), PERCENT[d] };
+                }
+        return n;
+    }
+    int World::song() const
+    {
+        return chosen < 0 ? -1 : std::min( _map->ground( _hero[chosen].x, _hero[chosen].y ), 6 );
+    }
     World::Event World::arrive( Hero & h )
     {
         const bool is = _arrives;
@@ -826,12 +860,13 @@ namespace h1
     {
         Cell & c = _map->at( x, y );
         what = c.kind;
+        if ( h.owner == me && _kingdom[me].human )
+            musicOnce( songFor( c.kind ) );
         if ( c.kind == A_RESOURCE ) {
             what = std::clamp( c.sprite1 - PILE, 0, STUFFS - 1 );
             much = what == GOLD ? 500 + 100 * static_cast<int>( _map->chance( 6 ) ) : what == WOOD || what == ORE ? 8 + static_cast<int>( _map->chance( 9 ) ) : 3 + static_cast<int>( _map->chance( 5 ) );
             _kingdom[h.owner].funds[what] += much;
-            _map->take( x, y );
-            touchCell( x, y, 1 );
+            vanish( x, y );
             return TOOK;
         }
         if ( c.kind == A_MONSTER ) {

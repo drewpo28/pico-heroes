@@ -17,6 +17,7 @@ namespace
 {
     volatile bool ready, twice, held, inside;
     volatile uint32_t spent, dry;
+    void ( *mixer )( int16_t * );
 }
 
 void speakerHold( const bool on )
@@ -37,9 +38,10 @@ const char * speakerName()
     return ready ? frank_audio_name() : "none";
 }
 
-void speakerStart( const bool hdmi )
+void speakerStart( const bool hdmi, void ( *const mix )( int16_t * ) )
 {
     speakerHold( true );
+    mixer = mix;
     ready = twice = false;
     if ( hdmi && speakerHasHdmi() )
         ready = twice = frank_audio_switch( FRANK_AUDIO_HDMI, h3::SOUND_RATE * 2 ) >= 0;
@@ -69,7 +71,7 @@ void __not_in_flash_func( speakerPump )()
         if ( room >= FRANK_AUDIO_RING )
             dry = dry + 1;
         uint32_t frames[BLOCK];
-        h3::soundMix( reinterpret_cast<int16_t *>( frames ) );
+        mixer( reinterpret_cast<int16_t *>( frames ) );
         if ( twice ) { /* each frame after the mean of it and the one before */
             static uint32_t was;
             uint32_t out[BLOCK * 2];

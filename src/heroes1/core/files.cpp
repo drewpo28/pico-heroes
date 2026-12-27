@@ -81,6 +81,17 @@ namespace h1
         return p;
     }
 
+    uint32_t Agg::sizeOf( const char * const name ) const
+    {
+        const int i = find( name );
+        return i < 0 ? 0 : _entry[i].size;
+    }
+    bool Agg::read( const char * const name, uint8_t * const to, const uint32_t size ) const
+    {
+        const int i = find( name );
+        return i >= 0 && size <= _entry[i].size && h3::fileStream( _file, _entry[i].at, to, size );
+    }
+
     bool paletteRead( const Agg & a, uint8_t to[256][3] )
     {
         uint32_t size = 0;

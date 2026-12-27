@@ -50,7 +50,7 @@ namespace h1
         uint8_t what;
         int8_t who, at; /* at: the other one */
         uint8_t n; /* of path or hit; SWING: 1 if he reaches the one behind too */
-        bool good; /* MORALE, LUCK; MAGIC: a blow has done it */
+        bool good; /* MORALE, LUCK; MAGIC: a blow has done it; SAY: a spell was resisted */
         int16_t many; /* GROW: how many there are now; PAUSE: ms; HURT: a Fire; MAGIC, AREA: the Spell */
         union
         {
@@ -307,6 +307,10 @@ namespace h1
         }
         void all();
         void step( uint32_t ms );
+        int ended() const /* the last window is there: 1, who sits here has won; -1: not yet */
+        {
+            return _pane == RESULT ? _battle->winner() == _mine : -1;
+        }
         bool over() const /* the last window too */
         {
             return _over;
@@ -363,6 +367,7 @@ namespace h1
         void rest( int who );
         void wince( int who );
         void begin( const Beat & b );
+        void cast( int spell ); /* is heard */
         bool play( const Beat & b, int t ); /* true: it is done */
         bool move( const Beat & b, int t );
         void effect( int slot, int who, const Icn & icn, int frame );
@@ -420,6 +425,7 @@ namespace h1
         Font _font, _little;
         Message _message;
         Script _script;
+        int16_t _paces = 0; /* of this beat, heard already */
         int _beat = 0, _acting = -1, _glow = -1;
         bool _playing = false, _over = false, _waiting = false, _begun = false;
         uint32_t _ms = 0, _since = 0, _hold = 0;

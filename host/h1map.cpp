@@ -2131,14 +2131,120 @@ namespace
     }
 }
 
+/* every sound of the archive goes through the mixer; the songs are a folder's of our own making, each byte its song and its place */
+void sounds( const h1::Agg & agg, const char * const folder, const char * const out )
+{
+    std::vector<int16_t> all;
+    int16_t frames[h1::SOUND_BLOCK * 2];
+    const auto mix = [&]( const int blocks ) {
+        int peak = 0;
+        for ( int i = 0; i < blocks; ++i ) {
+            h1::soundFeed();
+            h1::soundMix( frames );
+            all.insert( all.end(), frames, frames + h1::SOUND_BLOCK * 2 );
+            for ( const int16_t f : frames )
+                peak = std::max( peak, std::abs( static_cast<int>( f ) ) );
+        }
+        return peak;
+    };
+    const auto check = [&]( const bool ok, const char * const what ) {
+        if ( !ok )
+            printf( "WRONG: %s\n", what ), ++wrong;
+    };
+    int n = 0;
+    for ( int i = 0; i < agg.count(); ++i )
+        if ( const char * const name = agg.nameOf( i ); strstr( name, ".82m" ) ) {
+            const int blocks = static_cast<int>( ( agg.sizeOf( name ) + h1::SOUND_BLOCK - 1 ) / h1::SOUND_BLOCK );
+            h1::sound( name );
+            const int peak = mix( blocks + 1 );
+            if ( peak < 1000 || h1::soundCount().now )
+                printf( "WRONG: %s: peak %d, %d still there\n", name, peak, h1::soundCount().now ), ++wrong;
+            ++n;
+        }
+    for ( int i = 0; i < 400; ++i ) { /* all at once */
+        h1::soundOf( "move", i * 7 % 28, 100 );
+        h1::soundOf( "spell", i % 19, 100 );
+        const h1::Around near[4] = { { static_cast<uint8_t>( i / 40 ), 50 }, { 20, 13 }, { 14, 8 }, { 10, 25 } };
+        h1::soundAround( near, i % 100 < 60 ? 4 : 0 );
+        mix( 10 );
+    }
+    h1::soundQuiet();
+    mix( 200 );
+    check( !h1::soundCount().now, "it is not quiet" );
+
+    if ( folder ) {
+        /* 0: 300000 bytes, 5: 200000, both ground's; 28: 50000, once; 47: 70000, resumes; 43 is not there */
+        for ( const auto & [track, size] : std::initializer_list<std::pair<int, int>>{ { 0, 300000 }, { 5, 200000 }, { 28, 50000 }, { 47, 70000 } } ) {
+            char path[300];
+            snprintf( path, sizeof path, "%s/heroes%02d.82m", folder, track );
+            FILE * const f = fopen( path, "wb" );
+            for ( int k = 0; f && k < size; ++k )
+                fputc( static_cast<int8_t>( track == 28 ? 100 : track + 20 ), f );
+            if ( f )
+                fclose( f );
+        }
+        const auto level = [&] { return static_cast<int>( frames[0] ); };
+        h1::musicPlay( 0 );
+        mix( 200 );
+        const int sea = level();
+        check( h1::soundCount().song == 0 && sea > 1000, "the first song" );
+        mix( 12000 ); /* more than twice round */
+        check( h1::soundCount().song == 0 && level() == sea, "the first song does not go round" );
+        h1::musicPlay( 5 );
+        mix( 20 );
+        check( h1::soundCount().song == 0 && level() < sea, "it does not fade" );
+        mix( 400 );
+        check( h1::soundCount().song == 5 && level() > sea, "the second song" );
+        h1::musicOnce( 28 );
+        mix( 300 );
+        check( h1::soundCount().song == 28 && level() > 3 * sea, "the one between" );
+        h1::musicPlay( 5 ); /* as the map asks all the time */
+        mix( 3 );
+        mix( 900 );
+        check( h1::soundCount().song == 5, "the one between does not end" );
+        h1::musicPlay( 47 );
+        mix( 30 );
+        mix( 400 );
+        check( h1::soundCount().song == 47, "the tavern's song" );
+        h1::musicPlay( 43 );
+        mix( 200 );
+        check( h1::soundCount().song == -1 && !level(), "a song that is not there" );
+        h1::musicOnce( 43 );
+        h1::musicPlay( 0 );
+        mix( 200 );
+        check( h1::soundCount().song == 0 && level() == sea, "the first song again" );
+        h1::soundLevel( 0, 0 );
+        mix( 5 );
+        check( !level(), "it is not silent" );
+        h1::soundLevel( 1, 10 );
+        mix( 5 );
+        check( level() > 0 && level() < sea / 5, "softly" );
+        h1::musicPlay( -1 );
+        mix( 300 );
+        check( h1::soundCount().song == -1, "the end" );
+    }
+    if ( FILE * const f = out ? fopen( out, "wb" ) : nullptr ) {
+        const uint32_t bytes = static_cast<uint32_t>( all.size() * 2 ), head[11] = { 0x46464952, bytes + 36, 0x45564157, 0x20746d66, 16, 0x20001, h1::SOUND_RATE, h1::SOUND_RATE * 4, 0x100004, 0x61746164, bytes };
+        fwrite( head, 1, sizeof head, f );
+        fwrite( all.data(), 2, all.size(), f );
+        fclose( f );
+    }
+    printf( "%d sounds, %u asked for, %u read; %.0f s of sound; %d wrong\n", n, h1::soundCount().asked, h1::soundCount().loads, static_cast<double>( all.size() ) / 2 / h1::SOUND_RATE, wrong );
+}
+
 int main( int argc, char ** argv )
 {
     if ( argc < 3 )
-        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | MAP -papers [TURNS] [SEED] [SHOTS] | MAP -magic [TURNS] [SEED] [SHOTS] | MAP -town [TURNS] [SEED] [SHOTS] | MAP -rivals [DAYS] [SEED] [HUMAN] [OUT.ppm] | MAPS-DIR -menu [TURNS] [SEED] [SHOTS] | MAP -save [DAYS] [SEED] | - -sprites | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
+        return printf( "h1map HEROES.AGG MAP... | MAP -all OUT.ppm [SEED] | MAP -walk [OUT.ppm] | MAP -army [OUT.ppm] [DAYS] [TIMES] [SEED] | MAP -papers [TURNS] [SEED] [SHOTS] | MAP -magic [TURNS] [SEED] [SHOTS] | MAP -town [TURNS] [SEED] [SHOTS] | MAP -rivals [DAYS] [SEED] [HUMAN] [OUT.ppm] | MAPS-DIR -menu [TURNS] [SEED] [SHOTS] | MAP -save [DAYS] [SEED] | - -sprites | FOLDER -sound [OUT.wav] | - -battle OUT.ppm MS [SEED] [X Y] [KEYS] | - -arena [HOW MANY] [FIRST] | - -rules [HOW MANY]\n" ), 1;
     h1::Agg agg;
     if ( !agg.open( argv[1] ) || !h1::paletteRead( agg, palette ) )
         return printf( "%s\n", h3::lastError ), 1;
-    if ( argc > 3 && !strcmp( argv[3], "-sprites" ) )
+    const bool hears = argc > 3 && !strcmp( argv[3], "-sound" );
+    if ( !h1::soundOpen( agg, hears ? argv[2] : "" ) )
+        return printf( "no sound\n" ), 1;
+    if ( hears )
+        sounds( agg, strcmp( argv[2], "-" ) ? argv[2] : nullptr, argc > 4 ? argv[4] : nullptr );
+    else if ( argc > 3 && !strcmp( argv[3], "-sprites" ) )
         sprites( agg );
     else if ( argc > 5 && !strcmp( argv[3], "-battle" ) )
         battleShot( agg, argv[4], atoi( argv[5] ), argc > 6 ? atoi( argv[6] ) : 1, argc > 7 ? atoi( argv[7] ) : 300, argc > 8 ? atoi( argv[8] ) : 200, argc > 9 ? argv[9] : nullptr );
@@ -2217,6 +2323,11 @@ int main( int argc, char ** argv )
                 printf( "WRONG: %zu bytes are left\n", memoryNow - before ), ++wrong;
         }
         printf( "%d maps, at most %zu KB each\n", argc - 2, most / 1024 );
+    }
+    if ( const h1::SoundCount c = h1::soundCount(); c.asked ) {
+        printf( "%u sounds asked for\n", c.asked );
+        if ( c.missing )
+            printf( "WRONG: %u of them are not there\n", c.missing ), ++wrong;
     }
     printf( "%d wrong\n", wrong );
     return wrong != 0;

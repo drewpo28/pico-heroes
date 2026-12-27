@@ -61,6 +61,8 @@ namespace h1
             return find( name ) >= 0;
         }
         uint8_t * load( const char * name, uint32_t & size ) const; /* bigFree() it; nullptr: lastError */
+        uint32_t sizeOf( const char * name ) const; /* 0: it is not there */
+        bool read( const char * name, uint8_t * to, uint32_t size ) const; /* a sound: no sign of the card */
         int count() const
         {
             return _count;
@@ -289,6 +291,7 @@ namespace h1
     public:
         bool open( const char * name );
         int seats() const; /* so many players can begin on it */
+        int loopAt( int x, int y ) const; /* the sound of a cell; -1: none */
         const uint8_t * deed( const Town & t ) const; /* what the author said of whose it is; nullptr: nothing */
         void close();
         ~Map()
@@ -594,6 +597,8 @@ namespace h1
             return TOWN_NAMES[_townName[&t - _map->town]];
         }
         void nameAt( int x, int y, char to[48] ) const; /* what the right button says of a cell */
+        int around( struct Around * to, int most ) const; /* what is heard where the chosen hero stands: soundAround() */
+        int song() const; /* of the ground he stands on; -1: nobody is chosen */
         static const char * const TOWN_NAMES[TOWNS];
         bool open( Map & m, const Setup & setup = {} ); /* map.begin() has been */
         Setup setup;
@@ -785,6 +790,7 @@ namespace h1
         void enter( Hero & h, Site & s ); /* he has said yes, or was not asked */
         void loot( Hero & h, Site & s );  /* its guards are beaten */
         void vanish( int x, int y );
+        bool heard( int x, int y ) const;
         void rob( Hero & from, Hero & to );
         int townNear( const Hero & h ) const; /* -1 */
         int freeRelic(); /* one that is nowhere yet; NO_RELIC */
@@ -1187,6 +1193,14 @@ namespace h1
         Box boxOf( int item ) const; /* for tests: */
         int at( int x, int y ) const;
         int visitor() const; /* -1 */
+        int side() const
+        {
+            return town().side;
+        }
+        bool inTavern() const
+        {
+            return _window == TAVERN_;
+        }
         bool still() const /* nothing is just appearing */
         {
             return _fresh.empty();
@@ -1279,6 +1293,32 @@ namespace h1
         char name[NAME]; /* the file's, without its ending */
         uint32_t when;   /* the newest one first */
     };
+    /* ---- the sounds: HEROES.AGG's and the CD's music. Before soundOpen(), and for what is not there, all of this does nothing ---- */
+    constexpr int SOUND_RATE = 22050, SOUND_BLOCK = 64; /* frames of one go */
+    bool soundOpen( const Agg & a, const char * songs ); /* the folder with heroes00.82m and so on; it may be missing */
+    void soundLevel( int effects, int music );           /* as Taste has them */
+    void sound( const char * name, int percent = 100 );
+    void soundOf( const char * row, int number, int percent ); /* "move", 7: move07.82m */
+    void soundPick();                                    /* something is taken up: one of five */
+    struct Around
+    {
+        uint8_t loop, percent;
+    };
+    void soundAround( const Around * list, int n ); /* what lies near the hero, over and over; those not named here end */
+    void soundQuiet();                              /* all but the music */
+    enum Song : uint8_t { TOWN_SONG = 29, LOST_SONG = 43, WON_SONG = 44, TAVERN_SONG = 47, MENU_SONG = 48, RIVALS_SONG = 49, TRIUMPH_SONG = 54 }; /* 0 to 6: a Ground's; TOWN_SONG: of four sides */
+    void musicPlay( int song ); /* -1: none */
+    void musicOnce( int song ); /* and then the one before again */
+    int songFor( int kind );    /* a place's; -1: none */
+    void soundFeed();           /* the first core, often */
+    void soundMix( int16_t * frames ); /* the second one: SOUND_BLOCK frames, left and right */
+    struct SoundCount
+    {
+        uint32_t asked, loads, missing;
+        int now, song;
+    };
+    SoundCount soundCount();
+
     struct Taste /* as the options have it */
     {
         uint8_t music = 1, effects = 1; /* 0: none, 1 the loudest, 10 the softest */

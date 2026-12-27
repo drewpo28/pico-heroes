@@ -225,6 +225,7 @@ namespace h1
             close();
             return false;
         }
+        sound( "prebattl.82m" );
         for ( int i = 0; i < b.units(); ++i ) {
             _cell[i] = b.unit( i ).cell;
             _many[i] = b.unit( i ).many;
@@ -362,6 +363,10 @@ namespace h1
         }
         t -= STONE_MS;
         const int k = t / HIT_MS;
+        if ( !_paces ) {
+            _paces = 1;
+            sound( "catsnd02.82m" );
+        }
         if ( k >= CLOUD_FALLS && _works.wall[b.at] != b.many ) {
             _works.wall[b.at] = static_cast<int8_t>( b.many );
             if ( !b.many )
@@ -758,6 +763,11 @@ namespace h1
                 left = dx < 0;
             const int ms = std::max( flies ? static_cast<int>( sqrtf( static_cast<float>( dx * dx + dy * dy ) ) ) * 1000 / FLY : std::max( std::abs( dx ) * 1000 / WALK_X, std::abs( dy ) * 1000 / WALK_Y ), 1 );
             if ( t < ms ) {
+                constexpr int BEAT_MS = STEP_X * 1000 / FLY; /* a flyer's wings are heard once a cell */
+                if ( const int pace = flies ? ( gone + t ) / BEAT_MS : i; pace > _paces ) {
+                    _paces = static_cast<int16_t>( pace );
+                    soundOf( "move", u.kind, 100 );
+                }
                 Look & l = _look[b.who];
                 const int8_t home = _cell[b.who];
                 _cell[b.who] = static_cast<int8_t>( from );
@@ -780,39 +790,70 @@ namespace h1
         return true;
     }
 
+    void Arena::cast( const int spell )
+    {
+        static const int8_t SOUND[] = { 8, 6, 9, 10, 13, -1, -1, 12, 3, 1, 7, 11, 5, -1, -1, 14, 0, 18, 2, 16, -1, -1, -1, 15, 4, 17 }; /* as SPELL has them */
+        if ( spell >= 0 && spell < static_cast<int>( std::size( SOUND ) ) && SOUND[spell] >= 0 )
+            soundOf( "spell", SOUND[spell], 100 );
+    }
     void Arena::begin( const Beat & b )
     {
         const auto middle = [this]( const int who ) { return feetX( _cell[who] ) + ( _battle->unit( who ).wide() ? ( _battle->unit( who ).side ? -STEP_X / 2 : STEP_X / 2 ) : 0 ); };
         switch ( b.what ) {
         case Beat::SAY:
             say( b.text );
+            if ( b.good )
+                sound( "rsbryfzl.82m" );
             break;
         case Beat::WALK:
         case Beat::FLY:
             _glow = -1;
+            _paces = -1;
             break;
         case Beat::SWING:
             _left[b.who] = middle( b.at ) < middle( b.who );
+            soundOf( "atksnd", _battle->unit( b.who ).kind, 100 );
+            break;
+        case Beat::MAGIC:
+        case Beat::JUMP:
+            cast( b.what == Beat::JUMP ? static_cast<int>( TELEPORT ) : b.many );
+            _paces = 0;
+            break;
+        case Beat::MORALE:
+            sound( b.good ? "goodmrle.82m" : "badmrle.82m" );
+            break;
+        case Beat::LUCK:
+            sound( b.good ? "goodluck.82m" : "badluck.82m" );
+            break;
+        case Beat::BOLT:
+            sound( "shoot01.82m" );
             break;
         case Beat::SHOT: {
             const int a = _cell[b.who], to = _cell[b.at];
             _left[b.who] = to % COLS < a % COLS || ( to % COLS == a % COLS && ( a / COLS & 1 ) );
+            soundOf( "shoot", _battle->unit( b.who ).kind, 100 );
             break;
         }
         case Beat::AREA:
             _bare = b.many == ARMAGEDDON;
+            cast( b.many );
             for ( int i = 0; i < _battle->units() && _bare; ++i )
                 rest( i );
             break;
         case Beat::STONE:
             if ( !_hits[CLOUD].count() )
                 _hits[CLOUD].load( *_agg, HITS[CLOUD] );
+            _paces = 0;
+            sound( "catsnd00.82m" );
             break;
         case Beat::HURT:
             if ( !_hits[b.many].count() )
                 _hits[b.many].load( *_agg, HITS[b.many] );
             for ( int i = 0; i < b.n; ++i ) {
                 const Beat::Hit & h = b.hit[i];
+                const auto kind = [&]( const Beat::Hit & o ) { return _battle->unit( o.who ).kind; };
+                if ( std::none_of( b.hit, b.hit + i, [&]( const Beat::Hit & o ) { return kind( o ) == kind( h ); } ) )
+                    soundOf( "wince", kind( h ), 100 );
                 _many[h.who] = h.many;
                 if ( _spell[h.who] == BLIND || _spell[h.who] == PARALYZE )
                     _spell[h.who] = NO_SPELL;
@@ -928,6 +969,10 @@ namespace h1
         case Beat::JUMP: {
             const Icn & icn = spirit( TELEPORT );
             const int k = t / HIT_MS, n = icn.count();
+            if ( k >= n && !_paces ) {
+                _paces = 1;
+                sound( "telein.82m" );
+            }
             if ( k >= n && _cell[b.who] != b.at ) {
                 _cell[b.who] = b.at;
                 rest( b.who );

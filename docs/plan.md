@@ -980,4 +980,17 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   (the others' fall was written into the memory by the probe), the name, the high scores and the options kept over a restart. NOT hw-tested: three and four persons, King of the Hill, a full card, the other boards.
 - SRAM of HoMM1's image: 88.8 % on OL, 89.0 on M2, 92.3 on M1, 92.4 on DV, 94.5 on Z0.
 
-Next: sound, campaigns.
+### Stage 13: sound
+
+- `src/heroes1/core/sound.cpp` mixes the archive's 169 sounds and, if it is there, the music of the CD's folder `SOUND` (`/heroes1/sound/heroes00.82m` and so on). Both are bare signed bytes, one channel, 22050 Hz.
+  The second core mixes, over the loudspeaker code of Heroes III (`speakerStart()` takes the mixer now), to I2S, PWM or HDMI as chosen on the start page. The volumes are those of the game's options.
+- Heard are: steps by the ground, what is taken up, who vanishes, building, the fanfare before a battle, each creature's walking, blow, shot and pain, the spells, luck and courage, the catapult and the tower;
+  near the hero the map's own loops, four at most, softer with each cell. Which is whose comes from OpenHeroes1 (MIT). What another player does is heard only where it is seen.
+- The music: each ground, the four towns, the tavern, four battles, victory and defeat, the others' turns, the menu; a place's own piece comes once and then the ground's again. Our copy of the game has no music,
+  so it was tried only with files made by the test.
+- Checks: `FOLDER -sound` sends each sound through the mixer, 800 at once, and songs that go round, fade, come between and are missing; every other check now says when a sound is asked for that does not exist (it found one mistake): 0 wrong.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27 by the counters, over I2S: steps, loops and a battle, 60 sounds asked for, the second core busy with them for 0.6 % of its time, the ring never empty after the start.
+  1.0 MB of PSRAM goes to it: 4.6 MB are free in a battle. NOT hw-tested: how it sounds, HDMI, PWM, the music, the other boards.
+- SRAM of HoMM1's image: 88.9 % on OL, 89.1 on M2, 92.4 on M1, 92.5 on DV, 94.7 on Z0.
+
+Next: campaigns, the kingdom's overview, digging.

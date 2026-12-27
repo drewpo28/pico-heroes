@@ -2,7 +2,11 @@
 #pragma once
 #include <cstdint>
 
-void speakerStart( bool hdmi ); /* or changes the output */
+namespace h3
+{
+    void soundMix( int16_t * frames );
+}
+void speakerStart( bool hdmi, void ( *mix )( int16_t * ) = h3::soundMix ); /* or changes the output; mix: 64 frames, left and right */
 bool speakerHasHdmi();
 const char * speakerName(); /* the output in use */
 void speakerHold( bool on ); /* on: the second core is out of the mixing, and stays so */

@@ -1,7 +1,7 @@
 /*
  * pico-heroes - Heroes I on the board, as far as it is: the menu, games against the computer and by turns at one board, saved games.
  *
- * From the card: /heroes1/data/HEROES.AGG and /heroes1/maps/ *.map of the original game.
+ * From the card: /heroes1/data/HEROES.AGG and /heroes1/maps/ *.map of the original game; the music of its CD, /heroes1/sound/ *.82m, may be missing.
  * It writes to /pico-heroes/heroes1: the saved games, the options, the best players.
  *   the mouse at the sides, the arrows or a pad: scroll; a click on the small map goes there
  *   a click on the map: the way there, a second one: go; while he walks: stop
@@ -26,6 +26,7 @@
 #include "../../heroes3/app/input.h"
 #include "../../heroes3/board/receive.h"
 #include "../../heroes3/board/screen.h"
+#include "../../heroes3/board/speaker.h"
 #include "../../heroes3/two/two.h"
 #include "../core/battle.h"
 #include "frank/input.h"
@@ -38,15 +39,16 @@
 #include "hardware/clocks.h"
 #include "pico/stdlib.h"
 
-/* for flash.cpp: core 1 reads neither the flash nor the PSRAM here, there is no sound yet */
-void h2displayHold( bool )
+/* for flash.cpp: core 1 reads neither the flash nor the PSRAM while it is on */
+void h2displayHold( const bool on )
 {
+    speakerHold( on );
 }
 
 namespace
 {
     constexpr const char * AGG = "/heroes1/data/HEROES.AGG";
-    constexpr const char * MAPS = "/heroes1/maps", * OWN = "/pico-heroes", * FILES = "/pico-heroes/heroes1", * AUTOSAVE = "AUTOSAVE";
+    constexpr const char * MAPS = "/heroes1/maps", * SONGS = "/heroes1/sound", * OWN = "/pico-heroes", * FILES = "/pico-heroes/heroes1", * AUTOSAVE = "AUTOSAVE";
     constexpr int MOST_MAPS = 120, MOST_SAVES = 200;
     constexpr int ROWS = SCREEN_H / 16, WATER_MS = 171, SAYS_MS = 5000, DATE_MS = 3000;
 
@@ -682,6 +684,41 @@ namespace
         fought();
     }
 
+    /* what is heard where one is: the music, and what lies near the hero */
+    void listen()
+    {
+        static uint32_t was;
+        const uint32_t clock = static_cast<uint32_t>( time_us_64() / 1000 );
+        h1::soundFeed();
+        if ( clock - was < 150 )
+            return;
+        was = clock;
+        static int fightSong = -1;
+        h1::Around near[4];
+        const bool onMap = ready && !fighting && !street.isOpen();
+        h1::soundAround( near, onMap && rivalOf < 0 ? world.around( near, 4 ) : 0 );
+        if ( fighting ) {
+            static const uint8_t SONGS_OF_WAR[4] = { 41, 42, 40, 53 };
+            if ( fightSong < 0 )
+                fightSong = SONGS_OF_WAR[time_us_32() / 64 % 4];
+            h1::musicPlay( arena.ended() < 0 ? fightSong : arena.ended() ? h1::WON_SONG : h1::LOST_SONG );
+            return;
+        }
+        fightSong = -1;
+        if ( street.isOpen() ) {
+            static const uint8_t SIDE[4] = { 0, 2, 1, 3 }; /* the CD has the barbarian before the sorceress */
+            h1::musicPlay( street.inTavern() ? static_cast<int>( h1::TAVERN_SONG ) : h1::TOWN_SONG + SIDE[street.side() & 3] );
+        }
+        else if ( onMap && rivalOf >= 0 )
+            h1::musicPlay( h1::RIVALS_SONG );
+        else if ( onMap ) {
+            if ( const int s = world.song(); s >= 0 )
+                h1::musicPlay( s );
+        }
+        else if ( desk.isOpen() )
+            h1::musicPlay( desk.pane() == h1::Desk::TRIUMPH || desk.pane() == h1::Desk::NAME ? h1::TRIUMPH_SONG : h1::MENU_SONG );
+    }
+
     /* what a step has led to, one after another: a window lets go on when it is closed */
     void came( h1::World::Event e )
     {
@@ -1160,6 +1197,7 @@ namespace
         case Desk::TASTE:
             world.stepMs = desk.taste.stepMs();
             rival.shows = desk.taste.sees;
+            h1::soundLevel( desk.taste.effects, desk.taste.music );
             ownKeep( "options.bin", desk.taste );
             break;
         case Desk::TOLD: {
@@ -1360,8 +1398,8 @@ int main()
     if ( frank_sd_mount() != FR_OK )
         say( "no card" );
     else {
-        int icon = 1, brightness = 5, mouse = 5; /* as they are set on the start page */
-        const h2sharedLine options[] = { { "card icon", &icon, 0, 1 }, { "brightness", &brightness, 1, 9 }, { "mouse speed", &mouse, 1, 9 } };
+        int icon = 1, brightness = 5, mouse = 5, hdmi = 0; /* as they are set on the start page */
+        const h2sharedLine options[] = { { "card icon", &icon, 0, 1 }, { "brightness", &brightness, 1, 9 }, { "mouse speed", &mouse, 1, 9 }, { "hdmi sound", &hdmi, 0, 1 } };
         h2sharedRead( options, std::size( options ) );
         screenIcon( icon );
         screenBrightness( brightness );
@@ -1375,6 +1413,10 @@ int main()
             if ( h1::Scores s; ownRead( "scores.bin", s ) && s.right() )
                 desk.scores = s;
             ownRead( "options.bin", desk.taste );
+            if ( h1::soundOpen( agg, SONGS ) ) {
+                h1::soundLevel( desk.taste.effects, desk.taste.music );
+                speakerStart( hdmi, h1::soundMix );
+            }
             if ( !desk.mapCount )
                 say( "no maps in %s", MAPS );
         }
@@ -1397,6 +1439,7 @@ int main()
         frank_crumb( 100, 0 );
         h3::alive();
         screenAlive();
+        listen();
         const bool anew = receive();
         if ( anew && desk.isOpen() )
             desk.all();

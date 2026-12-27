@@ -9,7 +9,7 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, the
   towns' screens. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
 - **Heroes I**, our own engine as well, plays its scenarios: against the computer or several persons by turns at one board, with towns, battles, spells,
-  sieges, ships, saved games and high scores; no campaigns and no sound yet. It needs 16 MB of flash too.
+  sieges, ships, saved games and high scores; no campaigns yet. It needs 16 MB of flash too.
 
 Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
 [Heroes I, III and IV](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
@@ -46,6 +46,7 @@ small letters in names are the same. Leave some 200 MB free: each game makes a s
 /heroes1/
     data/                 HEROES.AGG
     maps/                 *.MAP
+    sound/                *.82M
 /heroes2/
     data/                 HEROES2.AGG, HEROES2X.AGG
     maps/                 *.MP2, *.MX2, *.H2C, *.HXC
@@ -66,6 +67,7 @@ small letters in names are the same. Leave some 200 MB free: each game makes a s
 |---|---|---|---|
 | **needed** | `DATA/HEROES.AGG` (20 MB) | `/heroes1/data/` | pictures, texts |
 | **needed** | `MAPS/*.MAP` (1.3 MB) | `/heroes1/maps/` | the maps |
+| | `SOUND/*.82M`, on some CDs only | `/heroes1/sound/` | the music; the sounds are in `HEROES.AGG` |
 
 ### Heroes II
 
@@ -271,7 +273,7 @@ several persons at one board: `build-host/h3seats DATA-DIR MAPS-DIR FILE.h3m OUT
 the campaigns' screens: `build-host/h3camp DATA-DIR OUT-DIR`, and one campaign (0..19) from its beginning to its end, films too: `build-host/h3camp DATA-DIR OUT-DIR NUMBER [WAY]`;
 sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`;
 random maps: `build-host/h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]`, each with a picture from above;
-Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` (then days, how many times larger the armies, a seed) its heroes at large, the places and the battles, with `-papers` the hero's screen and the meeting, with `-town` the towns, with `-magic` the spells of the map, with `-rivals` (then days, a seed, `1` for a first player who only sits there) the computer's players, with `-save` (then days, a seed) the saved games; `HEROES.AGG MAPS-FOLDER -menu` the menus;
+Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` (then days, how many times larger the armies, a seed) its heroes at large, the places and the battles, with `-papers` the hero's screen and the meeting, with `-town` the towns, with `-magic` the spells of the map, with `-rivals` (then days, a seed, `1` for a first player who only sits there) the computer's players, with `-save` (then days, a seed) the saved games; `HEROES.AGG MAPS-FOLDER -menu` the menus, `HEROES.AGG FOLDER -sound` the sounds (it writes four test songs there);
 `-rules` and `-arena` in the map's place after a `-` are battles by themselves, without and with the screen.
 
 ## Licence

@@ -102,6 +102,12 @@ namespace h1
         const uint8_t * const p = at( t.x, t.y ).amount ? note( at( t.x, t.y ).amount, n ) : nullptr;
         return p && n == DEED && p[0] && static_cast<int8_t>( p[1] ) != -2 ? p : nullptr;
     }
+    int Map::loopAt( const int x, const int y ) const
+    {
+        constexpr int LOOPS = 22, FIRE = 10;
+        const int l = in( x, y ) && _tail ? _tail[SOUNDS_AT + x * SIZE + y] : LOOPS;
+        return l >= LOOPS || ( l == FIRE && at( x, y ).kind != A_CAMPFIRE ) ? -1 : l; /* a fire may be out */
+    }
     int Map::seats() const
     {
         int castles = 0, owners = 0;

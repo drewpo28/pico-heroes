@@ -393,6 +393,8 @@ namespace h1
             return STOPPED;
         if ( _jumped ) {
             _jumped = false;
+            if ( heard( _hero[chosen].x, _hero[chosen].y ) )
+                sound( "killfade.82m" );
             return MOVED;
         }
         if ( _told ) {
@@ -438,6 +440,8 @@ namespace h1
     }
     void World::vanish( const int x, const int y )
     {
+        if ( heard( x, y ) )
+            _map->at( x, y ).kind == A_MONSTER ? sound( "killfade.82m" ) : soundPick();
         _map->take( x, y );
         touchCell( x, y, 1 );
     }
@@ -522,6 +526,8 @@ namespace h1
             touch( View::boxOf( _actor[chosen] ) );
             h.x = static_cast<uint8_t>( to / SIZE );
             h.y = static_cast<uint8_t>( to % SIZE );
+            if ( heard( h.x, h.y ) )
+                sound( "killfade.82m" );
             look( h.owner, h.x, h.y, h.side == WARLOCK ? 6 : 4 );
             return MOVED;
         }
@@ -721,7 +727,14 @@ namespace h1
                 }
                 else
                     say( "Insulted by your refusal of his generous offer, the leprechaun stamps his foot ferociously and vanishes." );
-                vanish( _here->x, _here->y );
+                if ( yes )
+                    vanish( _here->x, _here->y );
+                else {
+                    if ( heard( _here->x, _here->y ) )
+                        sound( "killfade.82m" );
+                    _map->take( _here->x, _here->y );
+                    touchCell( _here->x, _here->y, 1 );
+                }
             }
             break;
         case JOIN_ME:
