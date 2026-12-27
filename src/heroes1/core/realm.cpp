@@ -355,7 +355,9 @@ namespace h1
             if ( !b.has( DWELLING + k ) )
                 continue;
             const bool named = breedOf( side, k ) == more;
-            int n = b.many[k] + growthOf( town, k ) + ( named && !month ? 5 : 0 );
+            static const uint8_t MORE[Setup::LEVELS] = { 100, 100, 100, 124, 136 }; /* percent, for the computer's levels */
+            const int level = _townOwner[town] < 0 ? 0 : _kingdom[_townOwner[town]].level;
+            int n = b.many[k] + ( growthOf( town, k ) + ( named && !month ? 5 : 0 ) ) * MORE[level % Setup::LEVELS] / 100;
             if ( month && named )
                 n *= 2;
             if ( month && more == CREATURES ) /* the plague */

@@ -25,13 +25,13 @@ namespace h1
     namespace
     {
         constexpr uint8_t FACES[ANY_SIDE] = { 0, 2, 1, 3 }; /* the heroes' pictures go knight, barbarian, sorceress, warlock */
-        constexpr int32_t PURSE[STUFFS] = { 20, 5, 20, 5, 5, 5, 7500 }; /* the second of the four difficulties */
+        constexpr int32_t PURSE[4][STUFFS] = { { 30, 10, 30, 10, 10, 10, 10000 }, { 20, 5, 20, 5, 5, 5, 7500 }, { 10, 0, 10, 0, 0, 0, 5000 }, {} }; /* for each difficulty */
         constexpr int32_t RICH[STUFFS] = { 30, 10, 30, 10, 10, 10, 10000 }; /* the computer's */
         constexpr int32_t YIELD[STUFFS] = { 2, 1, 2, 1, 1, 1, 1000 };
         constexpr int CASTLE_PAYS = 1000, TOWN_PAYS = 250;
         constexpr uint8_t THE_LIGHTHOUSE = 23, THE_DRAGONS = 22; /* among the mines */
         constexpr int HERO_SEES = 4, WARLOCK_SEES = 6, TOWN_SEES = 5;
-        constexpr int TOWN_RECORD = 70, HERO_RECORD = 75, EACH = 9;
+        constexpr int HERO_RECORD = 75, EACH = 9;
         constexpr int32_t FAR = 1 << 30;
 
         /* and those one may step on from above */
@@ -97,9 +97,26 @@ namespace h1
     }
 
     /* ---- the beginning ---- */
-    bool World::open( Map & m, const uint32_t )
+    int Setup::computers() const
+    {
+        int n = 0;
+        for ( const uint8_t l : level )
+            n += l != NO_ONE;
+        return std::min( n, PLAYERS - humans );
+    }
+    int Setup::rating( const Map & m ) const
+    {
+        static const int8_t FOR[LEVELS] = { -10, 5, 10, 15, 20 };
+        int sum = ( m.difficulty + 2 + m.size + difficulty ) * 10;
+        for ( int i = 0; i < PLAYERS - 1; ++i )
+            sum += i < humans - 1 ? other[i] * 10 : FOR[level[i - humans + 1] % LEVELS];
+        return sum + ( !hill ? 0 : computers() >= 3 ? 10 : computers() == 2 ? 5 : 0 );
+    }
+
+    bool World::open( Map & m, const Setup & setup_ )
     {
         close();
+        setup = setup_;
         _map = &m;
         _seen = static_cast<uint8_t *>( bigAlloc( SIZE * SIZE ) );
         _flag = static_cast<uint8_t *>( bigAlloc( SIZE * SIZE ) );
@@ -115,40 +132,53 @@ namespace h1
         memset( _mineOwner, -1, sizeof _mineOwner );
         memset( _townOwner, -1, sizeof _townOwner );
         day = 1;
-        me = 0;
         lifted = false;
+
+        /* the first human has the colour he has chosen, the others any; the computers come after the humans */
+        const int humans = std::clamp<int>( setup.humans, 1, PLAYERS );
+        players = std::min( humans + setup.computers(), PLAYERS );
+        for ( int i = 0; i < PLAYERS; ++i )
+            order[i] = static_cast<uint8_t>( i );
+        std::swap( order[0], order[setup.colour % PLAYERS] );
+        for ( int i = 1; i < PLAYERS; ++i )
+            std::swap( order[i], order[i + static_cast<int>( m.chance( PLAYERS - i ) )] );
+        me = order[0];
 
         /* whose the towns are: as the author says, or each player gets one of the four castles to start in */
         bool said = false;
-        const auto record = [&]( const Town & t ) -> const uint8_t * {
-            uint32_t size = 0;
-            const uint8_t * const p = m.at( t.x, t.y ).amount ? m.note( m.at( t.x, t.y ).amount, size ) : nullptr;
-            return p && size == TOWN_RECORD && p[0] && static_cast<int8_t>( p[1] ) != -2 ? p : nullptr;
-        };
         for ( int i = 0; i < m.towns; ++i )
-            if ( const uint8_t * const p = record( m.town[i] ) ) {
+            if ( const uint8_t * const p = m.deed( m.town[i] ) ) {
                 said = true;
                 if ( const int o = static_cast<int8_t>( p[1] ); o >= 0 )
-                    _townOwner[i] = static_cast<int8_t>( std::min( o, PLAYERS - 1 ) );
+                    _townOwner[i] = static_cast<int8_t>( order[std::min( o, players - 1 )] );
             }
         if ( !said ) {
             int castles[PLAYERS], n = 0;
             for ( int i = 0; i < m.towns && n < PLAYERS; ++i )
                 if ( m.town[i].start )
                     castles[n++] = i;
-            for ( int p = 0; n; ++p ) {
+            for ( int p = 0; n && p < players; ++p ) {
                 const int k = static_cast<int>( m.chance( n ) );
-                _townOwner[castles[k]] = static_cast<int8_t>( p );
+                _townOwner[castles[k]] = static_cast<int8_t>( order[p] );
                 castles[k] = castles[--n];
             }
         }
         for ( int p = 0; p < PLAYERS; ++p ) {
             Kingdom & k = _kingdom[p];
             k = {};
-            memcpy( k.funds, p == me ? PURSE : RICH, sizeof k.funds );
+            const int turn = static_cast<int>( std::find( order, order + PLAYERS, p ) - order );
+            k.human = turn < humans;
+            k.level = k.human || turn >= players ? 0 : [&] {
+                int left = turn - humans;
+                for ( const uint8_t l : setup.level )
+                    if ( l && !left-- )
+                        return l;
+                return uint8_t{};
+            }();
+            k.team = static_cast<uint8_t>( setup.hill && !k.human ? PLAYERS : p );
+            memcpy( k.funds, k.human ? PURSE[( turn ? setup.other[turn - 1] : setup.difficulty ) % 4] : RICH, sizeof k.funds );
             k.home = -1;
             k.days = -1;
-            k.human = p == me;
             for ( int i = 0; i < m.towns; ++i )
                 if ( _townOwner[i] == p ) {
                     if ( k.home < 0 )
@@ -176,8 +206,9 @@ namespace h1
             m.take( x, y );
             if ( !p || size != HERO_RECORD || p[0] >= PLAYERS || p[16] >= HEROES )
                 continue;
+            const int owner = order[std::min<int>( p[0], players - 1 )];
             const int before = _heroes, side = std::find( FACES, FACES + ANY_SIDE, p[16] / EACH ) - FACES;
-            create( p[0], side, x, y && gate( m.at( x, y - 1 ).kind ) ? y - 1 : y, p[16] );
+            create( owner, side, x, y && gate( m.at( x, y - 1 ).kind ) ? y - 1 : y, p[16] );
             if ( _heroes == before )
                 continue;
             Hero & h = _hero[before];
@@ -191,7 +222,7 @@ namespace h1
                 h.army[k] = { static_cast<uint8_t>( p[1 + k] % CREATURES ), static_cast<int16_t>( std::max( many, 0 ) ) };
             }
             h.left = static_cast<int16_t>( mostOf( h ) );
-            has[p[0]] = _kingdom[p[0]].plays = true;
+            has[owner] = _kingdom[owner].plays = true;
         }
         for ( int p = 0; p < PLAYERS; ++p )
             if ( _kingdom[p].home >= 0 && !has[p] ) {
@@ -250,7 +281,7 @@ namespace h1
         for ( const Stack & s : h.army )
             if ( s.many > 0 )
                 slowest = std::min<int>( slowest, BREED[s.kind % CREATURES].speed );
-        return 30 + slowest * 10 + h.gives( WALKS ) + h.gives( TRAVELS );
+        return 30 + slowest * 10 + h.gives( WALKS ) + h.gives( TRAVELS ) + ( h.owner < PLAYERS && _kingdom[h.owner].level >= Setup::SMART ? 3 : 0 );
     }
     void World::incomeOf( const int player, int32_t to[STUFFS] ) const
     {
@@ -266,6 +297,14 @@ namespace h1
         for ( int i = 0; i < _heroes; ++i )
             if ( _hero[i].owner == player )
                 to[GOLD] += _hero[i].gives( PAYS );
+        static const uint8_t PERCENT[Setup::LEVELS] = { 100, 75, 100, 129, 145 }; /* the clever ones are given more */
+        const int level = _kingdom[player].level % Setup::LEVELS, today = ( day + 5 ) % 7; /* the day that has just ended */
+        to[GOLD] = to[GOLD] * PERCENT[level] / 100;
+        to[WOOD] += level >= Setup::SMART;
+        to[ORE] += level >= Setup::SMART;
+        static const uint8_t EACH_DAY[6] = { WOOD, MERCURY, ORE, SULFUR, CRYSTAL, GEMS };
+        if ( level == Setup::GENIUS && today < 6 )
+            ++to[EACH_DAY[today]];
     }
     void World::choose( const int hero )
     {
@@ -573,11 +612,11 @@ namespace h1
             _progress = 0;
         }
         const uint32_t gone = ms - _since;
-        if ( gone < STEP_MS ) {
-            _progress = static_cast<int>( gone * 256 / STEP_MS );
+        if ( gone < static_cast<uint32_t>( stepMs ) ) {
+            _progress = static_cast<int>( gone * 256 / stepMs );
             return NOTHING;
         }
-        _since += gone < 2 * STEP_MS ? STEP_MS : gone; /* a long picture between does not make him run */
+        _since += gone < 2u * stepMs ? static_cast<uint32_t>( stepMs ) : gone; /* a long picture between does not make him run */
         const int cost = price( h, h.x, h.y, h.dir, h.left );
         h.x = static_cast<uint8_t>( h.x + DX[h.dir] );
         h.y = static_cast<uint8_t>( h.y + DY[h.dir] );
@@ -802,7 +841,7 @@ namespace h1
         }
         for ( int i = 0; i < _map->mines; ++i )
             if ( Mine & m = _map->mine[i]; m.x == x && m.y == y && m.kind != THE_DRAGONS ) {
-                if ( _mineOwner[i] == static_cast<int8_t>( h.owner ) )
+                if ( allies( _mineOwner[i], h.owner ) )
                     return STOPPED;
                 _mineOwner[i] = static_cast<int8_t>( h.owner );
                 flags();
@@ -823,7 +862,7 @@ namespace h1
         for ( int i = 0; i < _map->towns; ++i )
             if ( _map->town[i].x == x && _map->town[i].y == y ) {
                 what = i;
-                if ( _townOwner[i] != static_cast<int8_t>( h.owner ) ) {
+                if ( !allies( _townOwner[i], h.owner ) ) {
                     if ( _burg[i].guard.stacks() ) {
                         _siege = i;
                         who = -1;
@@ -831,7 +870,8 @@ namespace h1
                     }
                     capture( i, h.owner );
                 }
-                teach( chosen, i );
+                if ( _townOwner[i] == static_cast<int8_t>( h.owner ) )
+                    teach( chosen, i );
                 return CAME;
             }
         return place( h, x, y );

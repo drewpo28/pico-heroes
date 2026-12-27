@@ -288,6 +288,8 @@ namespace h1
     {
     public:
         bool open( const char * name );
+        int seats() const; /* so many players can begin on it */
+        const uint8_t * deed( const Town & t ) const; /* what the author said of whose it is; nullptr: nothing */
         void close();
         ~Map()
         {
@@ -327,6 +329,7 @@ namespace h1
         int towns = 0, mines = 0;
 
     private:
+        friend bool gamePass( struct Ark &, Map &, class World &, class Rival & );
         void settle(); /* the pass over the cells the game makes before the first day */
         void slope( int x, int y );
         uint8_t * _raw = nullptr;
@@ -551,6 +554,19 @@ namespace h1
         bool sees; /* the armies of the others: Identify Hero */
         bool human;
         int8_t days; /* without a town he has so many left; -1: he has one, or it is not counted yet */
+        uint8_t level; /* of the computer, as Setup has it */
+        uint8_t team;
+    };
+    struct Setup /* of a new game */
+    {
+        enum Level : uint8_t { NO_ONE, DUMB, AVERAGE, SMART, GENIUS, LEVELS };
+        uint8_t difficulty = 1;                          /* of the first human: easy, normal, hard, expert */
+        uint8_t level[PLAYERS - 1] = { AVERAGE, AVERAGE, AVERAGE }; /* of the computers, after the humans */
+        uint8_t other[PLAYERS - 1] = { 1, 1, 1 };        /* the difficulty of the other humans */
+        uint8_t humans = 1, colour = 0;                  /* so many at this board; the first one's */
+        bool hill = false;                               /* King of the Hill: the computers hold together */
+        int computers() const;
+        int rating( const Map & m ) const; /* percent */
     };
     bool scenery( uint8_t kind ); /* only looked at */
     bool lies( uint8_t kind );    /* taken or looked at from the cell beside it */
@@ -579,7 +595,14 @@ namespace h1
         }
         void nameAt( int x, int y, char to[48] ) const; /* what the right button says of a cell */
         static const char * const TOWN_NAMES[TOWNS];
-        bool open( Map & m, uint32_t seed );
+        bool open( Map & m, const Setup & setup = {} ); /* map.begin() has been */
+        Setup setup;
+        uint8_t order[PLAYERS] = {}; /* the players, that is their colours, as their turns come */
+        int players = 0;
+        bool allies( const int a, const int b ) const /* and he himself */
+        {
+            return a >= 0 && b >= 0 && _kingdom[a].team == _kingdom[b].team;
+        }
         void close();
         ~World()
         {
@@ -728,9 +751,11 @@ namespace h1
         bool dirty( Box & b ); /* what in the picture is another than at the last tell(), piece by piece */
         static constexpr int DX[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, DY[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
         static constexpr int STEP_MS = 200;
+        int stepMs = STEP_MS;
 
     private:
         friend class Rival;
+        friend bool gamePass( Ark &, Map &, World &, Rival & );
         void banish( int player );
         int straight( const Hero & h, int x, int y ) const;
         int price( const Hero & h, int x, int y, int dir, int left ) const;
@@ -826,6 +851,7 @@ namespace h1
            needed is in the world as after an event; when World::fought() is done, go on; DONE: his turn is over */
         enum Doing : uint8_t { WORKS, WALKS, FIGHTS, DONE };
         Doing step( uint32_t ms );
+        bool shows = true;    /* his steps, where they are seen */
         bool dragons = false; /* a human's city of dragons has just been taken: to be told, and set back */
         struct
         {
@@ -833,6 +859,7 @@ namespace h1
         } count = {};
 
     private:
+        friend bool gamePass( Ark &, Map &, World &, Rival & );
         enum State : uint8_t { IDLE, BUYS, PICKS, SEARCHES, SCORES, GOES, SETTLES };
         static constexpr uint16_t NOWHERE = 0xFFFF;
         static constexpr int CANDIDATES = 900, WAY = 24, FROMS = 40;
@@ -878,6 +905,7 @@ namespace h1
         void label( int cell, int32_t cost );
         Fight fight( const Hero & h, const Stack * army, const Hero * hero, int player, const Keep * keep, const Stack * more = nullptr ) const;
         Fight wild( const Hero & h, int kind, int many ) const;
+        float scale( int owner ) const; /* how much more or less it wants what is his: by the level */
         float valueOf( int cell, float & sure, bool raw );
         float stackWorth( const Hero & h, int kind, int many, const int32_t cost[STUFFS], int & n ) const;
         float mineDays( int x, int y ) const;
@@ -915,6 +943,27 @@ namespace h1
         int16_t _first[16], _last[16], _unused = -1;
         int _labels = 0, _waiting = 0, _founds = 0;
     };
+
+    /* ---- saved games: all that has changed since the map's file was read, as it lies in memory; both the board and the PC have it alike ---- */
+    struct Ark
+    {
+        uint8_t * at, * end;
+        bool writes, fits;
+    };
+    struct SaveHead
+    {
+        uint32_t magic, version, size, sum; /* of all after it */
+        char map[16]; /* its file */
+        char title[16];
+        int32_t day;
+        uint8_t human, humans, mission, spare;
+        uint32_t when; /* higher than that of all games before it */
+    };
+    bool gamePass( Ark & a, Map & m, World & w, Rival & r );
+    constexpr uint32_t SAVE_ROOM = 96 * 1024;
+    uint32_t gameSave( uint8_t * to, uint32_t room, const char * mapFile, uint32_t when, Map & m, World & w, Rival & r ); /* when nobody walks and nothing is asked; how long it is, 0: lastError */
+    bool saveRight( const SaveHead & h );
+    bool gameLoad( const uint8_t * from, uint32_t n, Map & m, World & w, Rival & r ); /* over a game that was opened on the same map. false: lastError; it is spoiled then, or as before */
 
     /* ---- the window that tells about creatures, in battle and out of it ---- */
     struct Troop
@@ -1212,6 +1261,126 @@ namespace h1
         Message _message;
         Divide _divide;
         Hire _hire;
+    };
+
+    /* ---- all that is around a game: the menu, a new game, the lists of maps and of saved games, the options, the best players ---- */
+    struct MapCard /* what the list of maps shows */
+    {
+        char file[16];
+        char name[16], about[124];
+        uint8_t difficulty, size;
+        uint8_t humans; /* a bit for each number of them, from one on */
+        uint8_t order;  /* the letter its file begins with */
+    };
+    bool mapCard( const char * path, const char * file, MapCard & to ); /* reads only the head; false: it is none */
+    struct SaveCard
+    {
+        static constexpr int NAME = 13;
+        char name[NAME]; /* the file's, without its ending */
+        uint32_t when;   /* the newest one first */
+    };
+    struct Taste /* as the options have it */
+    {
+        uint8_t music = 1, effects = 1; /* 0: none, 1 the loudest, 10 the softest */
+        uint8_t speed = 2;              /* walk to jump */
+        bool saves = true, path = true, sees = true; /* by itself every day; the way before he goes; the enemies' steps */
+        int stepMs() const;
+    };
+    struct Scores
+    {
+        static constexpr int LINES = 10;
+        struct Line
+        {
+            char who[20], land[16];
+            int16_t value; /* the score, or a campaign's days */
+            uint8_t lord;  /* a campaign's */
+        } line[2][LINES]; /* the maps, the campaigns */
+        void begin(); /* as they are at first */
+        bool right() const;
+        int place( bool campaign, int value ) const; /* the line he would get; LINES: none */
+        void add( bool campaign, const Line & l );
+        static int points( int days );
+        static int creature( bool campaign, int value ); /* which one he is likened to */
+    };
+    class Desk
+    {
+    public:
+        static constexpr int W = 640, H = 480;
+        enum Pane : uint8_t { NO_PANE, MAIN, NEW_GAME, SEATS, SETUP, MAPS, LOAD, SAVE, SCORES, CREDITS, SYSTEM, INFO, TRIUMPH, NAME, PANES };
+        /* BEGIN: setup, map; LOADS and SAVES: name; NEW and OLD: from the options, he is sure: the menu, or its list of games; TOLD: name, after NAME */
+        enum Wish : uint8_t { NOTHING, BEGIN, LOADS, SAVES, NEW, OLD, QUIT, CLOSED, TASTE, TOLD };
+        ~Desk()
+        {
+            close();
+        }
+        bool open( const Agg & a, Pane p, uint8_t * screen ); /* SYSTEM, INFO and SAVE lie over what is there */
+        void close(); /* what was there comes back when they lay over it */
+        bool isOpen() const
+        {
+            return _agg;
+        }
+        Pane pane() const
+        {
+            return _pane;
+        }
+        void all();
+        void step( uint32_t ms );
+        Wish mouse( int x, int y, bool click, bool held, bool ask, bool asks );
+        Wish key( uint8_t k ); /* as Papers has them */
+        void say( const char * text ); /* over it, until it is read */
+        Box boxOf( int item ) const; /* for tests: */
+        int at( int x, int y ) const;
+
+        const char * folder = nullptr; /* of the maps */
+        const MapCard * maps = nullptr;
+        const SaveCard * saves = nullptr;
+        int mapCount = 0, saveCount = 0;
+        int map = 0;  /* the chosen one */
+        Setup setup;
+        Taste taste;
+        Scores scores;
+        int days = 1, percent = 100; /* for TRIUMPH, INFO */
+        bool campaigns = false;      /* those of SCORES */
+        char name[24] = "";
+
+    private:
+        enum Item { NONE = -1, OKAY, CANCEL, FIRST = 10, HARD = 20, FOES = 30, COLOUR = 40, HILL, SCENARIO, UP = 50, DOWN, ROWS = 60, SWITCHES = 80, ITEMS = 90 };
+        static constexpr int LINES = 10, SPOTS = 32;
+        struct Spot
+        {
+            int item;
+            Box box;
+            int8_t set;    /* of pictures; -1: there is nothing to draw */
+            int16_t frame; /* the next one: pressed */
+            uint8_t key;
+        };
+        enum Set : uint8_t { OF_MAIN, OF_NEW, OF_SEATS, OF_SETUP, OF_LIST, OF_SCROLL, OF_THUMB, OF_SYSTEM, OF_INFO, OF_SCORES, SMALL_ONES, OF_NAME, OF_FRAME, SETS };
+        enum Art : uint8_t { HEROES_, RED, STONE_, LIST, MORE_, PANEL, INFO_, SCORES_, CREDITS_, TRIUMPH_, ARTS };
+        bool to( Pane p );
+        int spots( Spot to[SPOTS] ) const;
+        Box paneBox() const;
+        void draw( const Canvas & c ) const;
+        void part( const Box & b );
+        void art( const Canvas & c, int which, int x, int y ) const;
+        void line( const Canvas & c, const Font & f, int x, int y, int w, int how, const char * s, uint8_t colour = Font::WHITE ) const; /* how: -1 left, 0 middle, 1 right */
+        void about( const Canvas & c, int x, int y, const MapCard & m ) const;
+        Wish act( int item );
+        void pick( int i ); /* of the list */
+        int count() const;
+        int mapOf( int i ) const; /* those that so many can play */
+        void fit(); /* the settings to the map */
+        void ask( const char * text, Wish then );
+        const Agg * _agg = nullptr;
+        uint8_t * _screen = nullptr, * _page = nullptr, * _back = nullptr, * _art[ARTS] = {};
+        Pane _pane = NO_PANE;
+        bool _front = false;
+        Wish _then = NOTHING;
+        int _pressed = NONE, _first = 0, _chosen = -1, _seats = PLAYERS, _tick = 0, _msgPressed = NONE;
+        bool _asked = false, _held = false, _fresh = false; /* the name offered was not touched yet */
+        uint8_t _dark[256], _gold = 0, _grey = 0;
+        Icn _set[SETS];
+        Font _font, _little;
+        Message _message;
     };
 
     /* ---- the game's screen, 640 x 480: its frame, a window on the map, the small map, the buttons and what day it is ---- */

@@ -647,6 +647,16 @@ three, black shows between them; in 5 maps a kept picture differs in h3host's 10
 (Middletown, The Mandate of Heaven, Noahs Ark, Rebellion, one more), and in some more at the hero himself after
 thousands of steps (Fort Noxis, Island of Fire, The Newcomers).
 
+## Saved games shared with the PC
+
+Wanted for all parts, both ways (2026-12-27); not begun, no date. A game begun on the board is to go on in the PC version, and the other way round.
+
+- **Heroes II**: the file is fheroes2's own (version 1190), so it ought to be so already with fheroes2 on the PC; carrying one over is NOT tried. The game of 1996 has another format, which fheroes2 does not read either.
+- **Heroes I**: our own format so far. The original's are `GAMES/*.GM1` and, for campaigns, `*.CGM`; the CD has one of each to learn from.
+- **Heroes III**: our own format (`src/heroes3/core/save.h`). The original's are `Games/*.GM1`; a folder of an installed game has some to learn from. By far the largest of these. VCMI has a third one, which changes with its versions.
+- **Heroes IV**: no saved games yet; the format is to be looked at before one of our own is made.
+- What this asks of our formats: nothing may be left out that the original's file holds; so reading theirs first, then writing.
+
 ## Heroes IV
 
 Our own engine in `src/heroes4`, over the same platform as HoMM3's (`h3.h`); on the board it is the third image of the firmware, as HoMM2 is the second.
@@ -955,4 +965,19 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   played with AUTO and lost, "You have been defeated!", and the new game. NOT hw-tested: several computers, the seven days, a victory, the other boards.
 - SRAM of HoMM1's image: 88.3 % on OL, 88.5 on M2, 91.8 on M1, 91.9 on DV, 94.1 on Z0.
 
-Next: the menu and the new game, saved games, sound, campaigns.
+### Stage 12: the menu, the new game, saved games
+
+- `Desk` (`src/heroes1/core/menu.cpp`) is all that is not the map: the main menu, the new game, the list of maps, the lists of saved games, the options, the scenario's information, the victory, the high scores, the credits.
+  The windows are the original's own pictures; where their parts belong comes from OpenHeroes1 (MIT, named in the file).
+- A new game has its difficulty, an opponent's level (none, dumb, average, smart, genius) for each other colour, the own colour, King of the Hill and the rating. The purses, the income, the growth of the creatures and what the computer dares
+  depend on them. Two to four persons play by turns at one board: the screen is black until the next one says that he is there.
+- A saved game (`save.cpp`, about 72 KB) is the game's memory as it is, with a version, the map's name and a sum; one of another version or a spoiled one is refused. It lies in `/pico-heroes/heroes1/NAME.h1s`, beside the options (`options.bin`)
+  and the high scores (`scores.bin`), is written into a new file and only then takes the old one's place. The game saves itself each day as `AUTOSAVE` unless told not to. This format is our own; the PC's: "Saved games shared with the PC".
+- Simplified so far: "Campaign Game" says that there are none yet; music and effects can be set, but there is no sound; several persons who win get no high score.
+- Checks: `-save 40` plays 40 days, saves, loads into a fresh game, compares, and plays both on for as long: 30 maps, two seeds, 0 wrong, 15 of them also with the sanitizers; spoiled files are refused. `-menu 1500` presses and clicks at random
+  through all windows: five seeds, two more with the sanitizers, 0 wrong. `-rivals` now draws levels, colours and the number of persons: 210 games, and the 254 checks of the earlier stages: 0 wrong.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the menu in 230 ms with 7.2 MB of PSRAM free, a new game, a game saved in 115 to 320 ms and loaded, two persons by turns with two computers, both kinds of victory
+  (the others' fall was written into the memory by the probe), the name, the high scores and the options kept over a restart. NOT hw-tested: three and four persons, King of the Hill, a full card, the other boards.
+- SRAM of HoMM1's image: 88.8 % on OL, 89.0 on M2, 92.3 on M1, 92.4 on DV, 94.5 on Z0.
+
+Next: sound, campaigns.

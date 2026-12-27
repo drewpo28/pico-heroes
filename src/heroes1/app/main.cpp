@@ -1,19 +1,20 @@
 /*
- * pico-heroes - Heroes I on the board, as far as it is: its maps in the game's own screen, heroes that walk there, days.
+ * pico-heroes - Heroes I on the board, as far as it is: the menu, games against the computer and by turns at one board, saved games.
  *
  * From the card: /heroes1/data/HEROES.AGG and /heroes1/maps/ *.map of the original game.
+ * It writes to /pico-heroes/heroes1: the saved games, the options, the best players.
  *   the mouse at the sides, the arrows or a pad: scroll; a click on the small map goes there
  *   a click on the map: the way there, a second one: go; while he walks: stop
  *   a click on the chosen hero, a second one in the list or Enter: his screen; a click on another one of mine: the way to him, they meet
  *   a click on a ship beside the water, or on the shore from aboard: there, and the day is over for him; new ships: the dock of a town
  *   the lists: a hero, a town, a second click on it or a hero who comes there: into the town; the head or H: the next hero that can go; the horse or Space: he goes on; the status: army, funds, date
- *   the hourglass or E: the others' turns and the next day; the disk or Esc: back to the start page; V: the fog off and on
+ *   the hourglass or E: the others' turns and the next day; the disk or Esc: the game's options, with new, load, save and quit; V: the fog off and on
  *   a battle: a click goes, strikes or shoots; the tent or H: the general, who can retreat; the right button or T: a creature;
  *   AUTO or A: the computer plays on; SKIP, S or Space: this one waits
  *   the right button held on the map or on a button: what it is; a window: Enter or Y, Esc or N
  *   the flag or O: the options, M: the whole world as it is known, C: the hero's book; a click on a spell casts it, Page Up and Page Down turn the pages
  *   in a battle C is the book too; then a click on whom it is for, the right button or Esc: not now
- *   N, P the next map and the one before, F figures, R measure
+ *   F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -45,7 +46,8 @@ void h2displayHold( bool )
 namespace
 {
     constexpr const char * AGG = "/heroes1/data/HEROES.AGG";
-    constexpr const char * MAPS = "/heroes1/maps";
+    constexpr const char * MAPS = "/heroes1/maps", * OWN = "/pico-heroes", * FILES = "/pico-heroes/heroes1", * AUTOSAVE = "AUTOSAVE";
+    constexpr int MOST_MAPS = 120, MOST_SAVES = 200;
     constexpr int ROWS = SCREEN_H / 16, WATER_MS = 171, SAYS_MS = 5000, DATE_MS = 3000;
 
     uint8_t band[h1::Show::VIEW * h1::Show::BAND];
@@ -56,7 +58,10 @@ namespace
     h1::View view;
     h1::Show show;
     bool ready, figures;
-    int mapNumber = -1, mapCount, row, waterAt;
+    int row, waterAt;
+    h1::MapCard cards[MOST_MAPS] FRANK_PSRAM_BSS;
+    h1::SaveCard games[MOST_SAVES] FRANK_PSRAM_BSS;
+    h1::Desk desk; /* the menu, the lists, the options */
     h1::Battle battle;
     h1::Arena arena;
     h1::Message message;
@@ -64,13 +69,17 @@ namespace
     h1::Papers papers; /* a hero's screen, or two heroes meet */
     h1::Street street; /* a town */
     h1::Rival rival;   /* the computer's players */
-    int rivalOf;       /* whose turn it is; 0: mine */
+    int rivalOf = -1;  /* whose turn it is; -1: that of a human */
+    int turnAt;        /* the place among world.order */
     uint32_t rivalSince;
-    int mineId = -1, mineGoal = -1; /* whom I had chosen, and where to he was going */
+    struct
+    {
+        int id = -1, goal = -1; /* whom he had chosen, and where to he was going */
+    } mine[h1::PLAYERS];
     int defender = -1; /* the hero who was attacked by the computer */
     h1::Sorcery sorcery; /* the options, the book on the map, the view of the world */
     int townChosen = -1; /* clicked in the list last */
-    enum Asked { NOTHING_ASKED, JOIN, REFUSED, GROWN, TALE, END_DAY, NEWS, FATE, MORNING, THE_END } asked = NOTHING_ASKED;
+    enum Asked { NOTHING_ASKED, JOIN, REFUSED, GROWN, TALE, END_DAY, NEWS, FATE, MORNING, HANDS, THE_END } asked = NOTHING_ASKED;
     bool fighting;
     struct /* what a window covers */
     {
@@ -84,7 +93,7 @@ namespace
     h1::Font letters; /* the small ones */
     uint32_t steps, stepUs, stepWorst; /* what a battle costs */
     uint32_t noteUntil; /* what the status says goes then; 0: it stays */
-    char mapFile[300], figure[54];
+    char figure[54];
 
     /* ---- plain text: while something is loaded, and what was measured ---- */
     void plain()
@@ -116,21 +125,141 @@ namespace
         return static_cast<uint32_t>( ( time_us_64() - t ) / 1000 );
     }
 
-    /* the n-th map of the card, or how many there are */
-    int maps( const int n )
+    /* ---- the card ---- */
+    template <class F>
+    void files( const char * const dir, const char * const end, F each )
     {
         static FFDIR d;
         static FILINFO i;
-        if ( f_opendir( &d, MAPS ) != FR_OK )
-            return 0;
-        int k = 0;
-        while ( f_readdir( &d, &i ) == FR_OK && i.fname[0] ) {
-            const size_t len = strlen( i.fname );
-            if ( len > 4 && !strcasecmp( i.fname + len - 4, ".map" ) && k++ == n )
-                snprintf( mapFile, sizeof mapFile, "%s/%s", MAPS, i.fname );
-        }
+        if ( f_opendir( &d, dir ) != FR_OK )
+            return;
+        while ( f_readdir( &d, &i ) == FR_OK && i.fname[0] )
+            if ( const size_t len = strlen( i.fname ); len > 4 && !strcasecmp( i.fname + len - 4, end ) )
+                each( i.fname, len - 4 );
         f_closedir( &d );
-        return k;
+    }
+    void listMaps()
+    {
+        desk.mapCount = 0;
+        files( MAPS, ".map", []( const char * const name, const size_t ) {
+            if ( desk.mapCount < MOST_MAPS && strlen( name ) < sizeof cards[0].file )
+                snprintf( cards[desk.mapCount++].file, sizeof cards[0].file, "%s", name );
+        } );
+        int n = 0;
+        for ( int i = 0; i < desk.mapCount; ++i ) {
+            char path[80], file[sizeof cards[0].file];
+            memcpy( file, cards[i].file, sizeof file );
+            snprintf( path, sizeof path, "%s/%s", MAPS, file );
+            n += h1::mapCard( path, file, cards[n] );
+            h3::alive();
+        }
+        desk.mapCount = n;
+        std::sort( cards, cards + n, []( const h1::MapCard & a, const h1::MapCard & b ) { return a.order != b.order ? a.order < b.order : strcasecmp( a.file, b.file ) < 0; } );
+        desk.maps = cards;
+        desk.folder = MAPS;
+    }
+    void savePath( const char * const name, char * const to, const size_t size )
+    {
+        snprintf( to, size, "%s/%s.h1s", FILES, name );
+    }
+    bool headRead( const char * const path, h1::SaveHead & h )
+    {
+        h3::File * const f = h3::fileOpen( path, false );
+        const bool ok = f && h3::fileRead( f, 0, &h, sizeof h ) && h1::saveRight( h );
+        if ( f )
+            h3::fileClose( f );
+        return ok;
+    }
+    /* the newest first */
+    void listSaves()
+    {
+        desk.saveCount = 0;
+        files( FILES, ".h1s", []( const char * const name, const size_t len ) {
+            if ( desk.saveCount < MOST_SAVES && len < h1::SaveCard::NAME )
+                snprintf( games[desk.saveCount++].name, h1::SaveCard::NAME, "%.*s", static_cast<int>( len ), name );
+        } );
+        int n = 0;
+        for ( int i = 0; i < desk.saveCount; ++i ) {
+            char path[80];
+            h1::SaveHead h;
+            savePath( games[i].name, path, sizeof path );
+            if ( headRead( path, h ) ) {
+                games[n] = games[i];
+                games[n++].when = h.when;
+            }
+            else
+                printf( "h1: %s is no saved game\n", path );
+            h3::alive();
+        }
+        desk.saveCount = n;
+        std::sort( games, games + n, []( const h1::SaveCard & a, const h1::SaveCard & b ) { return a.when > b.when; } );
+        desk.saves = games;
+    }
+    /* beside the old one first: a card pulled out leaves one of the two */
+    bool fileKeep( const char * const path, const void * const from, const uint32_t n )
+    {
+        char part[80];
+        snprintf( part, sizeof part, "%s/file.new", FILES );
+        f_mkdir( OWN );
+        f_mkdir( FILES );
+        static FIL f FRANK_PSRAM_BSS; /* h3::fileOpen() creates only the swap file, at its full size */
+        UINT done = 0;
+        screenCard( true );
+        bool ok = f_open( &f, part, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
+        if ( ok ) {
+            ok = f_write( &f, from, n, &done ) == FR_OK && done == n;
+            ok = f_close( &f ) == FR_OK && ok;
+        }
+        if ( ok )
+            f_unlink( path );
+        return ok && f_rename( part, path ) == FR_OK;
+    }
+    /* the options and the best players: a word that says whose it is, how long it is, and so it lies */
+    constexpr uint32_t OWN_MAGIC = 0x31483148, OWN_ROOM = 1024;
+    uint32_t kept[OWN_ROOM / 4] FRANK_PSRAM_BSS;
+    template <class T>
+    bool ownRead( const char * const name, T & to )
+    {
+        static_assert( sizeof( T ) + 8 <= OWN_ROOM );
+        char path[80];
+        snprintf( path, sizeof path, "%s/%s", FILES, name );
+        h3::File * const f = h3::fileOpen( path, false );
+        const bool ok = f && h3::fileSize( f ) == sizeof( T ) + 8 && h3::fileRead( f, 0, kept, sizeof( T ) + 8 ) && kept[0] == OWN_MAGIC && kept[1] == sizeof( T );
+        if ( f )
+            h3::fileClose( f );
+        if ( ok )
+            memcpy( &to, kept + 2, sizeof( T ) );
+        return ok;
+    }
+    template <class T>
+    void ownKeep( const char * const name, const T & from )
+    {
+        char path[80];
+        snprintf( path, sizeof path, "%s/%s", FILES, name );
+        kept[0] = OWN_MAGIC;
+        kept[1] = sizeof( T );
+        memcpy( kept + 2, &from, sizeof( T ) );
+        if ( !fileKeep( path, kept, sizeof( T ) + 8 ) )
+            printf( "h1: %s is not kept\n", path );
+    }
+    bool gameKeep( const char * const name )
+    {
+        const uint64_t t = time_us_64();
+        uint32_t when = 1;
+        listSaves();
+        if ( desk.saveCount )
+            when = games[0].when + 1;
+        uint8_t * const room = static_cast<uint8_t *>( h1::bigAlloc( h1::SAVE_ROOM ) );
+        h3::lastError = "no memory for the saved game";
+        const uint32_t n = room ? h1::gameSave( room, h1::SAVE_ROOM, cards[desk.map].file, when, map, world, rival ) : 0;
+        char path[80];
+        savePath( name, path, sizeof path );
+        const bool ok = n && fileKeep( path, room, n );
+        if ( n && !ok )
+            h3::lastError = "The card does not take the saved game.";
+        h1::bigFree( room );
+        printf( "h1: %s, day %d: %s, %lu bytes in %lu ms\n", path, world.day, ok ? "saved" : h3::lastError, n, static_cast<uint32_t>( ( time_us_64() - t ) / 1000 ) );
+        return ok;
     }
 
     /* the water's colours go round, and those of the foam, in its own time */
@@ -295,13 +424,16 @@ namespace
     void came( h1::World::Event e );
     void fight();
     void act( int button );
-    void mapLoad( int by );
+    void deskOpen( h1::Desk::Pane p );
+    bool gameOver;       /* THE_END: won by the only human */
     void rivalStatus( bool anew );
     bool fates();
     void morning( bool first );
     void turnNext();
+    void turnsBegin();
     bool others = true;  /* there were some when the game began */
-    bool weekNew, rivalDone;
+    bool rivalDone;
+    uint8_t weekFor;     /* who has not been told yet what week it is */
     h1::Tale weekTale;
 
     /* what is under a window is kept, and is back at once when it goes */
@@ -364,10 +496,16 @@ namespace
                 act( -h1::Show::BUTTONS );
         }
         else if ( was == THE_END )
-            mapLoad( 0 );
+            deskOpen( gameOver ? h1::Desk::TRIUMPH : h1::Desk::MAIN );
+        else if ( was == HANDS ) {
+            mapShow();
+            show.tell();
+            status( h1::Show::DATE, DATE_MS );
+            morning( true );
+        }
         else if ( was == MORNING )
             morning( false );
-        else if ( rivalOf ) /* his turn goes on */
+        else if ( rivalOf >= 0 ) /* his turn goes on */
             fates();
         else
             came( world.next() );
@@ -463,7 +601,7 @@ namespace
     {
         fighting = false;
         const bool won = battle.winner() == 0;
-        const bool mine = rivalOf && battle.army( 1 ).hero && !won && !battle.fled() && battle.winner() == 1;
+        const bool mine = rivalOf >= 0 && battle.army( 1 ).hero && !won && !battle.fled() && battle.winner() == 1;
         h1::Stack left[h1::STACKS], theirs[h1::STACKS];
         battle.survivors( 0, left );
         battle.survivors( 1, theirs );
@@ -480,7 +618,7 @@ namespace
             centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
         mapShow();
         show.tell();
-        if ( rivalOf ) {
+        if ( rivalOf >= 0 ) {
             rivalStatus( true );
             for ( int i = 0; mine && world.levels && i < world.heroes(); ++i )
                 if ( world.hero( i ).id == defender ) {
@@ -501,10 +639,11 @@ namespace
         h1::Hero & h = world.papers( world.chosen ); /* the spells he casts are gone from his book */
         h1::Battle::Army one, two;
         one.hero = &h;
-        one.computer = rivalOf;
-        two.computer = !rivalOf;
-        one.flees = rivalOf && world.townsOf( h.owner );
-        two.flees = !rivalOf && world.who >= 0 && world.townsOf( world.hero( world.who ).owner );
+        const int foe = world.who >= 0 ? world.hero( world.who ).owner : world.besieged() >= 0 ? world.ownerOf( map.town[world.besieged()] ) : -1;
+        one.computer = rivalOf >= 0;
+        two.computer = foe < 0 || !world.kingdom( foe ).human;
+        one.flees = one.computer && world.townsOf( h.owner );
+        two.flees = two.computer && world.who >= 0 && world.townsOf( world.hero( world.who ).owner );
         defender = world.who >= 0 ? world.hero( world.who ).id : -1;
         two.hero = world.who >= 0 ? &world.papers( world.who ) : nullptr;
         two.kind = static_cast<uint8_t>( world.what );
@@ -614,7 +753,8 @@ namespace
         }
         update();
         show.tell();
-        fates();
+        if ( !fates() && !world.kingdom( world.me ).plays ) /* the last of his is gone in his own turn, and others play on */
+            turnsBegin();
     }
 
     /* ---- the turns of the others ---- */
@@ -629,24 +769,50 @@ namespace
             status( h1::Show::RIVAL, 0, rivalOf, sand );
         shown = sand;
     }
+    int humansLeft()
+    {
+        int n = 0;
+        for ( int p = 0; p < h1::PLAYERS; ++p )
+            n += world.kingdom( p ).plays && world.kingdom( p ).human;
+        return n;
+    }
+    bool oneSide() /* those who are left hold together */
+    {
+        int first = -1;
+        for ( int p = 0; p < h1::PLAYERS; ++p )
+            if ( world.kingdom( p ).plays ) {
+                if ( first >= 0 && !world.allies( first, p ) )
+                    return false;
+                first = first < 0 ? p : first;
+            }
+        return true;
+    }
     /* who is out of the game now is told; true: a window is there */
     bool fates()
     {
-        int left = 0;
-        for ( int p = 0; p < h1::PLAYERS; ++p ) {
+        const bool alone = world.setup.humans < 2;
+        for ( int p = 0; p < h1::PLAYERS; ++p )
             if ( world.falls( p ) ) {
                 update();
                 show.tell();
-                if ( p != world.me && ask( FATE, world.tale ) )
+                if ( !( alone && p == world.me ) && ask( FATE, world.tale ) )
                     return true;
             }
-            left += p != world.me && world.kingdom( p ).plays;
-        }
         h1::Tale t;
-        if ( !world.kingdom( world.me ).plays )
-            t.say( false, "You have been defeated!" );
-        else if ( !left && others )
+        gameOver = false;
+        if ( !humansLeft() )
+            t.say( false, alone ? "You have been defeated!" : "All human players have been defeated!" );
+        else if ( others && oneSide() && alone ) {
             t.say( false, "Victory! Your enemies are vanquished." );
+            gameOver = true;
+            desk.days = world.day;
+        }
+        else if ( others && oneSide() ) {
+            int p = 0;
+            while ( !world.kingdom( p ).plays )
+                ++p;
+            t.say( false, "%s Player is victorious!", h1::World::COLOURS[p] );
+        }
         else
             return false;
         others = false;
@@ -654,55 +820,101 @@ namespace
     }
     void turnsBegin()
     {
-        mineId = world.chosen >= 0 ? world.hero( world.chosen ).id : -1;
-        mineGoal = world.goal();
+        mine[world.me] = { world.chosen >= 0 ? world.hero( world.chosen ).id : -1, world.goal() };
         world.ended( world.me );
-        rivalOf = 0;
+        turnAt = static_cast<int>( std::find( world.order, world.order + world.players, world.me ) - world.order );
         turnNext();
     }
-    /* the next one, or the next day */
+    /* a human's turn: whom he had chosen is chosen again. Another one before the board first says that he is there */
+    void turnMine( const int player )
+    {
+        rivalOf = -1;
+        world.me = player;
+        world.choose( -1 );
+        for ( int i = 0; i < world.heroes(); ++i )
+            if ( world.hero( i ).id == mine[player].id && world.hero( i ).owner == player )
+                world.choose( i );
+        if ( world.chosen >= 0 && mine[player].goal >= 0 )
+            world.plan( mine[player].goal / h1::SIZE, mine[player].goal % h1::SIZE );
+        if ( world.chosen < 0 )
+            world.choose( world.nextHero( -1 ) );
+        const auto middle = [player] {
+            if ( world.chosen >= 0 )
+                centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
+            else if ( world.kingdom( player ).home >= 0 )
+                centre( map.town[world.kingdom( player ).home].x, map.town[world.kingdom( player ).home].y );
+        };
+        if ( desk.taste.saves && turnAt == 0 && !gameKeep( AUTOSAVE ) )
+            status( h1::Show::NOTE, SAYS_MS, 0, 0, "Autosave failed." );
+        if ( humansLeft() < 2 ) {
+            middle();
+            update();
+            show.tell();
+            status( h1::Show::DATE, DATE_MS );
+            morning( true );
+            return;
+        }
+        world.tell( view.scene );
+        h1::Box b;
+        while ( world.dirty( b ) )
+            ;
+        middle();
+        screenClear( 0 );
+        h1::Tale t;
+        t.say( false, "%s player turn.", h1::World::COLOURS[player] );
+        t.show( h1::Tale::SHIELD, player );
+        if ( !ask( HANDS, t ) ) {
+            mapShow();
+            morning( true );
+        }
+    }
+    /* the next one, after the last one the next day */
     void turnNext()
     {
         rivalDone = false;
-        while ( ++rivalOf < h1::PLAYERS )
-            if ( world.kingdom( rivalOf ).plays ) {
-                rivalStatus( true );
-                const bool news = world.begun( rivalOf );
-                rival.begin( rivalOf ); /* done at once if he has just been banished */
-                if ( news ) {
-                    update();
-                    show.tell();
-                    ask( FATE, world.tale );
+        for ( int i = 0; i < 2 * h1::PLAYERS; ++i ) {
+            if ( ++turnAt >= world.players ) {
+                turnAt = -1;
+                world.choose( -1 );
+                if ( world.endDay() ) {
+                    weekTale = world.tale;
+                    weekFor = 15;
                 }
+                continue;
+            }
+            const int p = world.order[turnAt];
+            if ( !world.kingdom( p ).plays )
+                continue;
+            if ( world.kingdom( p ).human ) {
+                turnMine( p );
                 return;
             }
-        rivalOf = 0;
-        world.choose( -1 );
-        for ( int i = 0; i < world.heroes(); ++i )
-            if ( world.hero( i ).id == mineId && world.hero( i ).owner == world.me )
-                world.choose( i );
-        const bool news = world.endDay();
-        if ( world.chosen >= 0 && mineGoal >= 0 )
-            world.plan( mineGoal / h1::SIZE, mineGoal % h1::SIZE );
-        if ( world.chosen < 0 )
-            world.choose( world.nextHero( -1 ) );
-        if ( world.chosen >= 0 )
-            centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
-        update();
-        show.tell();
-        status( h1::Show::DATE, DATE_MS );
-        weekTale = world.tale;
-        weekNew = news;
-        morning( true );
+            rivalOf = p;
+            rivalStatus( true );
+            const bool news = world.begun( p );
+            rival.begin( p ); /* done at once if he has just been banished */
+            if ( news ) {
+                update();
+                show.tell();
+                ask( FATE, world.tale );
+            }
+            return;
+        }
     }
     /* what is told before the day: how long he has to find a town, and what week it is */
     void morning( const bool first )
     {
         if ( first && world.begun( world.me ) && ask( MORNING, world.tale ) )
             return;
-        if ( fates() || !weekNew )
+        if ( fates() )
             return;
-        weekNew = false;
+        if ( !world.kingdom( world.me ).plays ) { /* banished just now, and others play on */
+            turnNext();
+            return;
+        }
+        if ( !( weekFor >> world.me & 1 ) )
+            return;
+        weekFor &= static_cast<uint8_t>( ~( 1 << world.me ) );
         ask( NEWS, weekTale );
     }
     void rivalStep( const uint32_t clock )
@@ -756,14 +968,16 @@ namespace
         }
         else if ( world.chosen >= 0 && world.planned( x, y ) )
             go();
-        else if ( world.chosen >= 0 && !world.plan( x, y ) && mine ) /* there is no way to him */
-            choose( who );
+        else if ( world.chosen >= 0 && !world.plan( x, y ) ) {
+            if ( mine ) /* there is no way to him */
+                choose( who );
+        }
+        else if ( !desk.taste.path )
+            go();
     }
 
-    void mapLoad( const int by )
+    void gameClose()
     {
-        mapNumber = ( std::max( mapNumber, by < 0 ? 0 : -1 ) + by + mapCount ) % mapCount;
-        maps( mapNumber );
         papers.close();
         street.close();
         sorcery.close();
@@ -777,41 +991,197 @@ namespace
         show.close();
         view.close();
         rival.close();
-        rivalOf = 0;
+        rivalOf = -1;
         world.close();
         map.close();
         ready = false;
-        plain();
-        uint64_t t = time_us_64();
-        if ( !map.open( mapFile ) ) {
-            say( "%s: %s", mapFile, h3::lastError );
-            return;
+        weekFor = 0;
+        for ( auto & m : mine )
+            m = {};
+    }
+    /* the menu, or the options over the map */
+    void deskOpen( const h1::Desk::Pane p )
+    {
+        using h1::Desk;
+        const bool over = p == Desk::SYSTEM || p == Desk::SAVE || p == Desk::INFO;
+        const uint64_t t = time_us_64();
+        screenPointer( false );
+        if ( over ) {
+            desk.setup = world.setup;
+            desk.percent = world.setup.rating( map );
         }
+        else {
+            static const uint8_t black[256][3] = {};
+            if ( p == Desk::TRIUMPH )
+                desk.percent = world.setup.rating( map );
+            gameClose();
+            screenPalette( black );
+        }
+        listSaves();
+        if ( !desk.open( agg, p, h3screen ) ) {
+            if ( !over )
+                plain();
+            say( "%s", h3::lastError );
+        }
+        else if ( !over )
+            water( waterAt );
+        printf( "h1: a pane of the menu in %lu ms, PSRAM free %u KB, SRAM free %u KB\n", since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ), static_cast<unsigned>( frank_sram_free() / 1024 ) );
+    }
+
+    /* on the map desk.map with desk.setup, or a saved game. false: lastError, and nothing is there */
+    bool gameOpen( const char * const saved )
+    {
+        uint8_t * save = nullptr;
+        uint32_t size = 0;
+        char path[80];
+        static char why[80];
+        const auto fail = [&]( const char * const text ) {
+            snprintf( why, sizeof why, "%s", text );
+            h1::bigFree( save );
+            gameClose();
+            h3::lastError = why;
+            return false;
+        };
+        gameClose();
+        if ( saved ) {
+            h1::SaveHead h;
+            savePath( saved, path, sizeof path );
+            h3::File * const f = h3::fileOpen( path, false );
+            size = f ? h3::fileSize( f ) : 0;
+            save = size && size <= h1::SAVE_ROOM ? static_cast<uint8_t *>( h1::bigAlloc( size ) ) : nullptr;
+            const bool ok = save && size >= sizeof h && h3::fileRead( f, 0, save, size );
+            if ( f )
+                h3::fileClose( f );
+            if ( !ok )
+                return fail( "The saved game cannot be read." );
+            memcpy( &h, save, sizeof h );
+            if ( !h1::saveRight( h ) )
+                return fail( "This is not a saved game." );
+            int i = 0;
+            while ( i < desk.mapCount && strcasecmp( cards[i].file, h.map ) )
+                ++i;
+            if ( i == desk.mapCount ) {
+                snprintf( path, sizeof path, "The map %s is not on the card.", h.map );
+                return fail( path );
+            }
+            desk.map = i;
+        }
+        uint64_t t = time_us_64();
+        char file[80];
+        snprintf( file, sizeof file, "%s/%s", MAPS, cards[desk.map].file );
+        if ( !map.open( file ) )
+            return fail( h3::lastError );
         map.begin( time_us_32() );
         const uint32_t read = since( t );
         t = time_us_64();
-        if ( !world.open( map, time_us_32() ) || !rival.open( world, map ) || !view.open( agg, map ) || !show.open( agg, view, map, world, h3screen, band ) ) {
-            say( "%s", h3::lastError );
-            return;
-        }
+        if ( !world.open( map, desk.setup ) || !rival.open( world, map ) || ( saved && !h1::gameLoad( save, size, map, world, rival ) ) || !view.open( agg, map ) || !show.open( agg, view, map, world, h3screen, band ) )
+            return fail( h3::lastError );
+        h1::bigFree( save );
+        save = nullptr;
+        world.stepMs = desk.taste.stepMs();
+        rival.shows = desk.taste.sees;
         const uint32_t loaded = since( t );
-        others = false;
-        for ( int p = 0; p < h1::PLAYERS; ++p )
-            others = others || ( p != world.me && world.kingdom( p ).plays );
+        others = !oneSide();
         ready = true;
         noteUntil = 0;
+        turnAt = static_cast<int>( std::find( world.order, world.order + world.players, world.me ) - world.order );
         world.tell( view.scene );
         h1::Box b;
         while ( world.dirty( b ) ) /* all of it is drawn below */
             ;
         if ( world.chosen >= 0 )
             centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
-        else if ( map.towns )
-            centre( map.town[0].x, map.town[0].y );
+        else if ( world.kingdom( world.me ).home >= 0 )
+            centre( map.town[world.kingdom( world.me ).home].x, map.town[world.kingdom( world.me ).home].y );
         t = time_us_64();
         mapShow();
-        printf( "h1: %s, %s: map %lu ms, pictures %lu ms, the screen %lu ms, PSRAM free %u KB, SRAM free %u KB, missing %lu\n", mapFile, map.name, read, loaded, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ),
+        printf( "h1: %s, %s, day %d: map %lu ms, pictures %lu ms, the screen %lu ms, PSRAM free %u KB, SRAM free %u KB, missing %lu\n", file, map.name, world.day, read, loaded, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ),
                 static_cast<unsigned>( frank_sram_free() / 1024 ), view.missing );
+        if ( world.setup.humans > 1 && !saved ) { /* who begins */
+            h1::Tale tale;
+            tale.say( false, "%s player turn.", h1::World::COLOURS[world.me] );
+            tale.show( h1::Tale::SHIELD, world.me );
+            screenClear( 0 );
+            ask( HANDS, tale );
+        }
+        return true;
+    }
+
+    /* what the menu or the options want */
+    void deskWish( const h1::Desk::Wish w )
+    {
+        using h1::Desk;
+        const Desk::Pane pane = desk.pane();
+        const auto game = [&]( const char * const saved ) {
+            desk.close();
+            static const uint8_t black[256][3] = {};
+            screenPointer( false );
+            screenPalette( black );
+            if ( gameOpen( saved ) )
+                return;
+            char why[80];
+            snprintf( why, sizeof why, "%s", h3::lastError );
+            printf( "h1: %s\n", why );
+            deskOpen( pane == Desk::LOAD ? Desk::LOAD : Desk::SETUP );
+            if ( desk.isOpen() )
+                desk.say( why );
+        };
+        switch ( w ) {
+        case Desk::BEGIN:
+            game( nullptr );
+            break;
+        case Desk::LOADS: {
+            char name[sizeof desk.name];
+            memcpy( name, desk.name, sizeof name );
+            game( name );
+            break;
+        }
+        case Desk::SAVES: {
+            screenPointer( false );
+            if ( gameKeep( desk.name ) ) {
+                desk.close();
+                status( h1::Show::NOTE, SAYS_MS, 0, 0, "The game is saved." );
+            }
+            else
+                desk.say( h3::lastError );
+            break;
+        }
+        case Desk::NEW:
+        case Desk::QUIT:
+            if ( pane == Desk::MAIN )
+                startPageStart();
+            desk.close();
+            deskOpen( w == Desk::NEW ? Desk::NEW_GAME : Desk::MAIN );
+            break;
+        case Desk::OLD:
+            desk.close();
+            deskOpen( Desk::LOAD );
+            break;
+        case Desk::TASTE:
+            world.stepMs = desk.taste.stepMs();
+            rival.shows = desk.taste.sees;
+            ownKeep( "options.bin", desk.taste );
+            break;
+        case Desk::TOLD: {
+            h1::Scores::Line l = {};
+            snprintf( l.who, sizeof l.who, "%s", desk.name );
+            snprintf( l.land, sizeof l.land, "%s", desk.map < desk.mapCount ? cards[desk.map].name : "" );
+            l.value = static_cast<int16_t>( h1::Scores::points( desk.days ) * desk.percent / 100 );
+            desk.scores.add( false, l );
+            ownKeep( "scores.bin", desk.scores );
+            desk.close();
+            desk.campaigns = false;
+            deskOpen( Desk::SCORES );
+            break;
+        }
+        case Desk::CLOSED:
+            desk.close();
+            if ( !ready )
+                deskOpen( Desk::MAIN );
+            break;
+        default:
+            break;
+        }
     }
 
     /* scrolled as a hand does it, and what it costs */
@@ -872,10 +1242,10 @@ namespace
 
     void act( const int button )
     {
-        if ( button == h1::Show::SYSTEM )
-            startPageStart();
-        if ( world.walking() || rivalOf )
+        if ( world.walking() || rivalOf >= 0 )
             return;
+        if ( button == h1::Show::SYSTEM )
+            deskOpen( h1::Desk::SYSTEM );
         if ( button == h1::Show::END_TURN && world.nextHero( -1 ) >= 0 ) {
             h1::Tale t;
             t.say( true, "One or more Heroes may still move, are you sure you want to end your turn?" );
@@ -905,11 +1275,15 @@ namespace
         }
         if ( looking )
             return;
-        if ( papers.isOpen() || street.isOpen() || sorcery.isOpen() ) {
+        if ( desk.isOpen() || papers.isOpen() || street.isOpen() || sorcery.isOpen() ) {
             using h1::Papers;
             const uint8_t c = k == KEY_ENTER ? Papers::ENTER : k == KEY_ESC ? Papers::ESC : k == KEY_BACKSPACE ? Papers::BACK : k == KEY_UP ? Papers::UP : k == KEY_DOWN ? Papers::DOWN : k == KEY_PAGE_UP ? Papers::EARLIER : k == KEY_PAGE_DOWN ? Papers::LATER
                               : k == KEY_SPACE ? ' ' : k >= KEY_1 && k <= KEY_0 ? '0' + ( k - KEY_1 + 1 ) % 10 : k >= KEY_A && k <= KEY_Z ? 'A' + k - KEY_A : 0;
-            if ( c && street.isOpen() ) {
+            if ( desk.isOpen() ) {
+                if ( c )
+                    deskWish( desk.key( c ) );
+            }
+            else if ( c && street.isOpen() ) {
                 if ( !street.key( c ) )
                     streetDone();
             }
@@ -936,14 +1310,15 @@ namespace
                 answered( false );
             return;
         }
-        if ( k == KEY_ESC )
-            startPageStart();
-        if ( mapCount && k == KEY_N )
-            mapLoad( 1 );
-        else if ( mapCount && k == KEY_P )
-            mapLoad( -1 );
-        else if ( !ready || rivalOf )
+        if ( !ready ) {
+            if ( k == KEY_ESC )
+                startPageStart();
             return;
+        }
+        if ( rivalOf >= 0 )
+            return;
+        if ( k == KEY_ESC )
+            act( h1::Show::SYSTEM );
         else if ( k == KEY_E )
             act( h1::Show::END_TURN );
         else if ( k == KEY_H )
@@ -981,6 +1356,7 @@ int main()
     frank_input_init();
     plain();
     say( "Heroes I, %s %s, %lu MHz, %s", FW_VERSION, FW_BOARD, clock_get_hz( clk_sys ) / 1000000, frank_video_backend() );
+    bool opened = false;
     if ( frank_sd_mount() != FR_OK )
         say( "no card" );
     else {
@@ -992,9 +1368,17 @@ int main()
         inputMouseSpeed( mouse );
         if ( !agg.open( AGG ) || !h1::paletteRead( agg, rgb ) || !pointers.load( agg, "advmice.icn" ) || !swords.load( agg, "cmbtmous.icn" ) || !charms.load( agg, "spells.icn" ) || !letters.load( agg, "smalfont.icn" ) )
             say( "%s: %s", AGG, h3::lastError );
-        else if ( mapCount = maps( -1 ); !mapCount )
-            say( "no maps in %s", MAPS );
-        if ( !mapCount ) {
+        else {
+            opened = true;
+            listMaps();
+            desk.scores.begin();
+            if ( h1::Scores s; ownRead( "scores.bin", s ) && s.right() )
+                desk.scores = s;
+            ownRead( "options.bin", desk.taste );
+            if ( !desk.mapCount )
+                say( "no maps in %s", MAPS );
+        }
+        if ( !opened || !desk.mapCount ) {
             say( "Copy from the original game to the card:" );
             say( " DATA/HEROES.AGG to /heroes1/data" );
             say( " MAPS/*.MAP to %s", MAPS );
@@ -1003,8 +1387,8 @@ int main()
     }
     frank_watchdog_start( 8000 );
     frank_boot_ok();
-    if ( mapCount )
-        mapLoad( 1 );
+    if ( opened && desk.mapCount )
+        deskOpen( h1::Desk::MAIN );
 
     uint64_t last = time_us_64(), second = last;
     uint32_t frames = 0, busy = 0, worst = 0;
@@ -1013,7 +1397,10 @@ int main()
         frank_crumb( 100, 0 );
         h3::alive();
         screenAlive();
-        if ( receive() && ready ) {
+        const bool anew = receive();
+        if ( anew && desk.isOpen() )
+            desk.all();
+        else if ( anew && ready ) {
             fighting ? arena.all() : street.isOpen() ? street.all() : papers.isOpen() ? papers.all() : sorcery.isOpen() && !sorcery.choosing() ? water( waterAt ) : mapShow();
             if ( sorcery.isOpen() ) /* its map lies under the panel of the door */
                 sorcery.all();
@@ -1030,7 +1417,7 @@ int main()
         inputPoll( false );
         for ( int i = 0; i < input.keyCount; ++i )
             key( input.keys[i] );
-        if ( !ready ) {
+        if ( !ready && !desk.isOpen() ) {
             sleep_ms( 5 );
             continue;
         }
@@ -1079,6 +1466,12 @@ int main()
         }
         pointer( 0 );
         const uint32_t clock = static_cast<uint32_t>( now / 1000 );
+        if ( desk.isOpen() ) {
+            desk.step( clock );
+            deskWish( desk.mouse( px, py, input.click, input.held, input.ask, input.asks ) );
+            spent();
+            continue;
+        }
         if ( const int at = static_cast<int>( clock / WATER_MS % ( h1::WATERS * h1::FOAMS ) ); at != waterAt )
             water( at );
         if ( street.isOpen() ) {
@@ -1159,10 +1552,8 @@ int main()
         const int dy = ( input.arrows & 8 || py >= SCREEN_H - 3 ? ms : 0 ) - ( input.arrows & 4 || py < 3 ? ms : 0 );
         show.go( show.x() + dx, show.y() + dy );
         show.step( clock / h1::View::TICK );
-        if ( rivalOf ) {
+        if ( rivalOf >= 0 ) {
             rivalStep( clock );
-            if ( input.click && h1::Show::buttonAt( px, py ) == h1::Show::SYSTEM )
-                act( h1::Show::SYSTEM );
             spent();
             continue;
         }

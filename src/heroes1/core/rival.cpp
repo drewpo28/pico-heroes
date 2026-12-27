@@ -4,7 +4,7 @@
  *
  * What everything is worth, how a battle is reckoned, what is bought and how the ways are rated is the original's as OpenHeroes1
  * (github.com/sonchau-dev/openheroes1) found and wrote it down: Copyright (c) 2026 OpenHeroes1 contributors, MIT licence,
- * ../LICENSE.openheroes1. All of it is for the second of the four levels, as the maps are begun with it.
+ * ../LICENSE.openheroes1.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "h1.h"
@@ -538,8 +538,10 @@ namespace h1
         const float a0 = static_cast<float>( plain( h.army ) ), d0 = static_cast<float>( plain( army ) + plain( more ) );
         float am = static_cast<float>( forceOf( h.army, &h ) ), dm = static_cast<float>( forceOf( army, hero, keep ) + ( more ? forceOf( more, nullptr ) : 0 ) );
         dm *= keep ? 1.11f : 1.f;
-        /* level 2: .7 + .15 * 2 is 1 against those who are nobody's */
-        dm *= player >= 0 && _w->_kingdom[player].human ? 1.14f : 1.f;
+        const int level = _w->_kingdom[_me].level ? _w->_kingdom[_me].level : static_cast<int>( Setup::AVERAGE );
+        const bool human = player >= 0 && _w->_kingdom[player].human;
+        am *= player < 0 ? .7f + .15f * static_cast<float>( level ) : human && level == Setup::DUMB ? 1.5f : 1.f;
+        dm *= human ? 1.14f : 1.f;
         am = std::max( am, 1.f );
         dm = std::max( dm, 1.f );
         const float r = powf( dm / am, am > 1e6f || dm > 1e6f ? 2.f : 2.75f );
@@ -548,13 +550,19 @@ namespace h1
         const float own = a0 * ( 1 - p ) * ( 1 + p ), enemy = d0 * p + d0 * p * ( 1 - p );
         float v = -own * ( 1.33f - _e.b1 ) * ( 1.33f - _e.b1 );
         if ( player >= 0 )
-            v += enemy * ( _e.b1 + .66f ) * ( _e.b1 + .66f );
+            v += enemy * scale( player ) * ( _e.b1 + .66f ) * ( _e.b1 + .66f );
         v *= _e.f9;
         v -= static_cast<float>( relicsOf( h ) + 1400 ) * ( 1 - p );
         v += static_cast<float>( healthOf( army ) + ( hero ? 500 : 0 ) ) * .8f * p * _weight;
         if ( hero )
-            v += static_cast<float>( relicsOf( *hero ) + 1250 ) * p;
+            v += static_cast<float>( relicsOf( *hero ) + 1250 ) * scale( player ) * p;
         return { p, static_cast<int32_t>( std::clamp( v, -1e8f, 1e8f ) ) };
+    }
+    float Rival::scale( const int owner ) const
+    {
+        const int level = _w->_kingdom[_me].level;
+        const bool human = owner >= 0 && _w->_kingdom[owner].human;
+        return owner < 0 || level == Setup::AVERAGE || level == Setup::NO_ONE ? 1.f : level == Setup::DUMB ? ( human ? .6f : 1.3f ) : human ? 1 + .07f * static_cast<float>( level ) : 1.1f - .12f * static_cast<float>( level );
     }
     Rival::Fight Rival::wild( const Hero & h, const int kind, const int many ) const
     {
@@ -610,14 +618,14 @@ namespace h1
             int plays = 0;
             for ( const Kingdom & k : w._kingdom )
                 plays += k.plays;
-            return w._townOwner[i] < 0 ? base : base * ( .9f + .25f * static_cast<float>( 5 - plays ) );
+            return w._townOwner[i] < 0 ? base : base * scale( w._townOwner[i] ) * ( .9f + .25f * static_cast<float>( 5 - plays ) );
         };
         if ( _marks[cell] & HERO_ ) {
             const int i = w.heroAt( x, y );
             if ( i < 0 )
                 return 0;
             const Hero & o = w._hero[i];
-            if ( o.owner == _me )
+            if ( w.allies( o.owner, _me ) )
                 return raw ? -5000 : 0;
             const bool in = town >= 0 && w._townOwner[town] == static_cast<int8_t>( o.owner );
             const Keep k = in ? w.keep( town ) : Keep{};
@@ -648,6 +656,8 @@ namespace h1
                     v += ( g * g - 1 ) * _e.f9 * static_cast<float>( mine + theirs ) * ( mine < theirs ? .25f : .13f );
                 return v;
             }
+            if ( w.allies( w._townOwner[town], _me ) )
+                return 0;
             const Keep k = w.keep( town );
             if ( !b.guard.stacks() )
                 return townWorth( town );
@@ -657,10 +667,10 @@ namespace h1
         }
         for ( int i = 0; i < _m->mines; ++i )
             if ( const Mine & m = _m->mine[i]; m.x == x && m.y == y && m.kind != THE_DRAGONS ) {
-                if ( w._mineOwner[i] == _me )
+                if ( w.allies( w._mineOwner[i], _me ) )
                     return 0;
                 static const uint8_t YIELD[STUFFS] = { 2, 1, 2, 1, 1, 1, 0 };
-                return m.kind == THE_LIGHTHOUSE ? 1000 : ( m.kind == GOLD ? 1000 * gold : YIELD[m.kind] * _e.worth[m.kind] ) * mineDays( x, y );
+                return m.kind == THE_LIGHTHOUSE ? 1000 : ( m.kind == GOLD ? 1000 * gold : YIELD[m.kind] * _e.worth[m.kind] ) * mineDays( x, y ) * scale( w._mineOwner[i] );
             }
         const auto site = [&w, x, y] { return w.siteAt( x, y ); };
         const World::Site * const s = lies( c.kind ) && c.kind != AN_ARTIFACT && c.kind != A_SKELETON && c.kind != AN_OBELISK && c.kind != A_LAMP ? nullptr : site();
@@ -716,7 +726,7 @@ namespace h1
         }
         case DRAGON_CITY: {
             for ( int i = 0; i < _m->mines; ++i )
-                if ( _m->mine[i].kind == THE_DRAGONS && w._mineOwner[i] == _me )
+                if ( _m->mine[i].kind == THE_DRAGONS && w.allies( w._mineOwner[i], _me ) )
                     return 0;
             const Fight f = wild( h, DRAGON, 5 );
             sure = f.p;
@@ -918,7 +928,7 @@ namespace h1
                 const int o = w.heroAt( c / SIZE, c % SIZE );
                 if ( o == here )
                     continue;
-                if ( w._hero[o].owner == _me ) {
+                if ( w.allies( w._hero[o].owner, _me ) ) {
                     if ( cost < 32 )
                         sum -= static_cast<float>( ( 32 - cost ) * 1250 / 32 );
                     continue;
@@ -1068,7 +1078,7 @@ namespace h1
                 continue;
             const uint8_t kind = _m->at( x, y ).kind;
             const int o = w.heroAt( x, y ), g = w.guard( x, y );
-            if ( ( scenery( kind ) && o < 0 ) || jumps( kind ) || ( o >= 0 && w._hero[o].owner == _me ) || ( g >= 0 && !lies( kind ) && o < 0 ) )
+            if ( ( scenery( kind ) && o < 0 ) || jumps( kind ) || ( o >= 0 && w.allies( w._hero[o].owner, _me ) ) || ( g >= 0 && !lies( kind ) && o < 0 ) )
                 continue;
             _marks[c] = static_cast<uint8_t>( ( scenery( kind ) ? 0 : kind == A_MONSTER ? THING | WILD_ONES : THING ) | ( o >= 0 ? HERO_ : 0 ) );
             float sure = 1;
@@ -1208,7 +1218,7 @@ namespace h1
             case World::MET_HERO:
             case World::MET_TOWN: {
                 const int owner = e == World::MET_HERO ? w._hero[w.who].owner : w._townOwner[w._siege];
-                if ( owner == _me ) {
+                if ( w.allies( owner, _me ) ) {
                     w._siege = -1;
                     break;
                 }
@@ -1330,10 +1340,10 @@ namespace h1
             }
             const Hero & h = *him();
             const uint8_t eye = static_cast<uint8_t>( 1 << w.me );
-            const bool seen = w._kingdom[w.me].human && ( w.lifted || ( w._seen[h.x * SIZE + h.y] | w._seen[_wayTo[_at]] ) & eye );
+            const bool seen = shows && w._kingdom[w.me].human && ( w.lifted || ( w._seen[h.x * SIZE + h.y] | w._seen[_wayTo[_at]] ) & eye );
             _event = w.walk( ms );
             if ( _event == World::NOTHING && !seen )
-                _event = w.walk( ms + World::STEP_MS );
+                _event = w.walk( ms + w.stepMs );
             if ( _event == World::NOTHING )
                 return WALKS;
             ++_at;

@@ -95,6 +95,31 @@ namespace h1
         settle();
         return true;
     }
+    const uint8_t * Map::deed( const Town & t ) const
+    {
+        constexpr uint32_t DEED = 70;
+        uint32_t n = 0;
+        const uint8_t * const p = at( t.x, t.y ).amount ? note( at( t.x, t.y ).amount, n ) : nullptr;
+        return p && n == DEED && p[0] && static_cast<int8_t>( p[1] ) != -2 ? p : nullptr;
+    }
+    int Map::seats() const
+    {
+        int castles = 0, owners = 0;
+        bool said = false;
+        for ( int i = 0; i < towns; ++i ) {
+            castles += town[i].start;
+            if ( const uint8_t * const p = deed( town[i] ) ) {
+                said = true;
+                if ( const int o = static_cast<int8_t>( p[1] ); o >= 0 && o < PLAYERS )
+                    owners |= 1 << o;
+            }
+        }
+        for ( int i = 0; i < SIZE * SIZE; ++i )
+            if ( uint32_t n = 0; _cell[i].kind == A_HERO )
+                if ( const uint8_t * const p = note( _cell[i].amount, n ); p && n && p[0] < PLAYERS )
+                    owners |= 1 << p[0];
+        return said ? __builtin_popcount( owners ) : std::min( castles, PLAYERS );
+    }
     void Map::close()
     {
         bigFree( _raw );

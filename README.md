@@ -8,8 +8,8 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, the
   towns' screens. No battles, no computer's players, no sound and no saved games yet. It needs 16 MB of flash.
-- **Heroes I**, our own engine as well, has only begun: heroes walk its maps, visit its places, capture mines, build in their towns, hire creatures and heroes, fight, cast spells and storm
-  castles, sail, day by day, against the computer's players; no menu, sound and saved games yet. It needs 16 MB of flash too.
+- **Heroes I**, our own engine as well, plays its scenarios: against the computer or several persons by turns at one board, with towns, battles, spells,
+  sieges, ships, saved games and high scores; no campaigns and no sound yet. It needs 16 MB of flash too.
 
 Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
 [Heroes I, III and IV](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
@@ -113,6 +113,7 @@ The first start unpacks the towns' pictures, which takes about a minute.
 | `/pico-heroes/campaigns/` | how far each campaign has come |
 | `/pico-heroes/scores.bin`, `triumphs.bin` | high scores, those of campaigns |
 | `/heroes3/maps/random/` | random maps |
+| `/pico-heroes/heroes1/` | Heroes I: saved games (`*.h1s`, `AUTOSAVE` each day), the options, the high scores |
 | `/pico-heroes/heroes4.bin` | the unpacked pictures of Heroes IV, 96 MB; made again if deleted |
 | `/pico-heroes/start.page` | the start screen as it was the last time, 1 MB; made again if deleted |
 | `/heroes2/swap.bin`, `/pico-heroes/swap.bin` | the swap files, 96 MB each; made again if deleted |
@@ -163,7 +164,8 @@ town in the panel goes to it, one more into it, Esc comes back. The panel's top 
 
 ## Heroes I, as far as it is
 
-The first map of the card is opened. The mouse at the sides or the arrows scroll it, a click on the small map goes there.
+The game opens with its main menu: a new game with difficulty, opponents, colour and map, for one or for two to four persons by turns; a saved game; the high scores; `QUIT` leads back to the start screen.
+On the map the mouse at the sides or the arrows scroll it, a click on the small map goes there.
 
 - A click on the map shows the way there, green as far as today's movement goes; a second click on the same place sends the hero. A click while he walks stops him.
 - The lists on the right choose a hero or show a town; a second click on the town, or a hero who comes there, leads into it. The arrows beside a list scroll it. A click on the chosen hero, or Enter, opens his screen: skills, army, artifacts, spell book.
@@ -172,7 +174,8 @@ The first map of the card is opened. The mouse at the sides or the arrows scroll
   Who has no town for seven days loses his heroes; the last player left has won. A click on the window below: the army, the resources, the date.
 - The right button held tells what a place, a hero, a town or a button is.
 - The button with the flag, or `O`: the options, with the view of the world (`M`) and the hero's spells for the map (`C`). A click on a spell casts it, the right button tells what it does; Dimension Door then asks where to.
-- `V` lifts the fog. `N` and `P` are the next map and the one before; the disk or Esc leads back to the start screen.
+- The disk, or Esc: new game, load, save, quit, and the options for speed, path, autosave and the others' moves. The game saves itself each day as `AUTOSAVE`.
+- `V` lifts the fog.
 
 In a town a click on a building enters it. In the castle one building a day is built, and heroes are hired when nobody stands at the gate; a tent becomes a castle first. Creatures are hired in their dwellings and
 come to the garrison, the upper row; the lower one is the hero at the gate. Creatures are moved between them as in the meeting, Shift divides them. The mages' guild sells the spell book and teaches its spells,
@@ -268,7 +271,7 @@ several persons at one board: `build-host/h3seats DATA-DIR MAPS-DIR FILE.h3m OUT
 the campaigns' screens: `build-host/h3camp DATA-DIR OUT-DIR`, and one campaign (0..19) from its beginning to its end, films too: `build-host/h3camp DATA-DIR OUT-DIR NUMBER [WAY]`;
 sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`;
 random maps: `build-host/h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]`, each with a picture from above;
-Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` (then days, how many times larger the armies, a seed) its heroes at large, the places and the battles, with `-papers` the hero's screen and the meeting, with `-town` the towns, with `-magic` the spells of the map, with `-rivals` (then days, a seed, `1` for a first player who only sits there) the computer's players;
+Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` (then days, how many times larger the armies, a seed) its heroes at large, the places and the battles, with `-papers` the hero's screen and the meeting, with `-town` the towns, with `-magic` the spells of the map, with `-rivals` (then days, a seed, `1` for a first player who only sits there) the computer's players, with `-save` (then days, a seed) the saved games; `HEROES.AGG MAPS-FOLDER -menu` the menus;
 `-rules` and `-arena` in the map's place after a `-` are battles by themselves, without and with the screen.
 
 ## Licence
