@@ -525,8 +525,8 @@ namespace h3
                 draw( b, *t.large, f.f[best].who + 2, X + 392, Y + 38 );
             textDraw( b, X + 89, Y + 37, t.left, PAL_WHITE );
             textDraw( b, X + 381 - textWidth( t.right ), Y + 37, t.right, PAL_WHITE );
-            textMiddle( b, X + 60, Y + 114, f.winner == 0 ? "Victorious" : "Defeated", PAL_WHITE );
-            textMiddle( b, X + 410, Y + 114, f.winner == 1 ? "Victorious" : "Defeated", PAL_WHITE );
+            textMiddle( b, X + 60, Y + 114, f.winner == 0 ? phrase( 411 ) : phrase( 412 ), PAL_WHITE );
+            textMiddle( b, X + 410, Y + 114, f.winner == 1 ? phrase( 411 ) : phrase( 412 ), PAL_WHITE );
             /* where the original has a film: the field, and who stayed on it */
             const Band view = b.cut( X + 107, Y + 70, 256, 120 );
             if ( view.w && view.h ) {
@@ -541,9 +541,9 @@ namespace h3
                     }
             }
             textBox( b, X + 69, Y + 203, 330, 68, t.ending, PAL_WHITE );
-            textMiddle( b, X + 235, Y + 295, "Battlefield Casualties", inkYellow, BIG );
-            textMiddle( b, X + 235, Y + 324, "Attacker", PAL_WHITE );
-            textMiddle( b, X + 235, Y + 421, "Defender", PAL_WHITE );
+            textMiddle( b, X + 235, Y + 295, phrase( 408 ), inkYellow, BIG );
+            textMiddle( b, X + 235, Y + 324, phrase( 409 ), PAL_WHITE );
+            textMiddle( b, X + 235, Y + 421, phrase( 410 ), PAL_WHITE );
             for ( int s = 0; s < 2; ++s ) {
                 uint16_t who[ARMY];
                 int lost[ARMY], n = 0;
@@ -562,7 +562,7 @@ namespace h3
                 }
                 const int y = Y + 344 + 97 * s;
                 if ( !n )
-                    textMiddle( b, X + 235, y + 9, "None", PAL_WHITE );
+                    textMiddle( b, X + 235, y + 9, phrase( 524 ), PAL_WHITE );
                 for ( int k = 0; k < n; ++k ) {
                     const int x = X + 235 - ( n * 42 - 10 ) / 2 + k * 42;
                     char c[12];
@@ -828,7 +828,7 @@ namespace h3
                 if ( l.what == TOLD_RESIST ) {
                     soundPlay( "MAGICRES" );
                     if ( l.sum )
-                        say( "The %s reflect the spell!", nameOf( l.whom, l.many ) );
+                        say( "%s: %s", nameOf( l.whom, l.many ), worldSpell( MAGIC_MIRROR ).name );
                     else {
                         char verb[16];
                         said( verb, sizeof verb, l.many == 1 ? 145 : 144 );
@@ -847,7 +847,7 @@ namespace h3
                     if ( l.killed )
                         talk( l.killed == 1 ? 118 : 117, { l.killed, nameOf( l.whom, l.killed ) } );
                     else
-                        say( "The %s are healed of %d damage", nameOf( l.whom, l.many ), l.sum );
+                        say( "%s: %s +%d", nameOf( l.whom, l.many ), phrase( 389 ), l.sum );
                     continue;
                 }
                 a.is.many = l.many;
@@ -1192,7 +1192,7 @@ namespace h3
                     t.end = 60 * t.boom->frames;
                     for ( int e = t.event; e < t.fight.tells && t.fight.tell[e].what == TOLD_QUAKE; ++e )
                         boom( t.fight.tell[e], 0 );
-                    say( "The walls tremble" );
+                    say( "%s", worldSpell( EARTHQUAKE ).name );
                 }
                 flashStep();
                 if ( t.at < t.end )
@@ -1376,7 +1376,7 @@ namespace h3
                 break;
             case TOLD_TRAP: {
                 if ( begins ) {
-                    say( !l.sum ? t.fight.siege.type == 3 ? "The %s come into the lava" : "The %s come into the moat" : l.sum == QUICKSAND ? "The %s sink into the quicksand" : l.sum == LAND_MINE ? "The %s step on a land mine!" : "The %s are burnt by the wall of fire", nameOf( l.who, 2 ) );
+                    say( "%s: %s", nameOf( l.who, 2 ), l.sum ? worldSpell( l.sum ).name : phrase( "arraytxt.txt", 260 + t.fight.siege.type ) );
                     put( l.who, l.to );
                     if ( l.sum )
                         soundPlay( l.sum == QUICKSAND ? "QUIKSAND" : l.sum == LAND_MINE ? "LANDKILL" : "FIREWALL" );
@@ -1667,9 +1667,9 @@ namespace h3
             else if ( t.spell && ( t.over_ < 0 || t.over_ >= BUTTONS ) )
                 said( s, sizeof s, t.first == NO_HEX ? 24 : t.spell == TELEPORT ? 25 : 544 );
             else if ( a.act && a.order.what == DO_BREAK )
-                snprintf( s, sizeof s, f.aiming() ? "Aim the catapult here" : "Shoot at the walls" );
+                snprintf( s, sizeof s, "%s", f.aiming() ? phrase( 401 ) : "Shoot at the walls" );
             else if ( f.aiming() && battleWaits() && t.over_ < 0 )
-                snprintf( s, sizeof s, "Aim the catapult: choose a part of the walls" );
+                said( s, sizeof s, 401 );
             else if ( a.act && a.order.what == DO_HEAL )
                 said( s, sizeof s, 420, { nameOf( a.about, f.f[a.about].many ) } );
             else if ( a.act && a.order.what == DO_TRICK )

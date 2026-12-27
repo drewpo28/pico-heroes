@@ -11,6 +11,7 @@
 #include "cues.h"
 #include "film.h"
 #include "paint.h"
+#include "words.h"
 
 namespace h3
 {
@@ -312,10 +313,9 @@ namespace h3
             for ( int i = 0; i < COLUMNS; ++i )
                 line( a, i < 4 ? 439 + i : 677, t.caption[i], sizeof t.caption[i] );
             line( a, 97, t.prompt, sizeof t.prompt );
-            static const char * const levels[5] = { "Easy", "Normal", "Hard", "Expert", "Impossible" };
             snprintf( t.value[0], sizeof t.value[0], "%d", r.days );
             snprintf( t.value[1], sizeof t.value[1], "%d", r.base );
-            snprintf( t.value[2], sizeof t.value[2], "%s", levels[std::max( 0, std::min( r.difficulty, 4 ) )] );
+            snprintf( t.value[2], sizeof t.value[2], "%s", phrase( "arraytxt.txt", 142 + std::max( 0, std::min( r.difficulty, 4 ) ) ) );
             snprintf( t.value[3], sizeof t.value[3], "%d", r.points );
             snprintf( t.value[4], sizeof t.value[4], "%s", r.rank );
         }

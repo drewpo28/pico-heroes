@@ -6,6 +6,7 @@
 
 #include "cues.h"
 #include "towns.h"
+#include "words.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -40,7 +41,7 @@ namespace h3
             t.logo.draw( all, 607, 3 );
             textMiddle( all, 700, 95 - textHeight( BIG ) / 2, t.title, inkYellow, BIG );
             char s[48];
-            snprintf( s, sizeof s, "Obelisks seen: %d of %d", t.seen, t.all );
+            snprintf( s, sizeof s, "%s: %d / %d", phrase( "jktext.txt", 29 ), t.seen, t.all );
             textMiddle( all, 700, 115, s, PAL_WHITE );
             draw( all, *t.okay, t.armed && t.inside, OKAY_X, OKAY_Y );
             t.bar.draw( all, 3, 575 );

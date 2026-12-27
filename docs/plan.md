@@ -575,7 +575,11 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     - The Russian files themselves (2026-12-26, tests on the PC): bare LFs stand inside the cells of their texts (121 in `genrltxt.txt`), as was supposed above. Found with them and mended: the window that divides a
       stack said "no memory" (`splitOpen` now takes the cache of the pages when it must, as `tipOpen` does); their medium font is as high as the small one that stands for it at 640x480, so letters stand out of
       their line and lost a row where two pieces of the picture meet (`beside` in `scene.cpp`). `h3heroes` and `h3town` have 0 wrong with them; `h3fog` and `h3magic` find one each, seemingly for their English words.
-      Still English there: what is written in our code ("has gained a level", "Month"). NOT hw-tested.
+      Our own English words gave way to the lines of the game's tables (2026-12-27, `phrase()` in `words.h`): the hero's screen, the level, the creatures' values, the kingdom, the thieves' table, the fort, what
+      battles and spells tell, the date, the ransomed prisoner, the scenario's conditions, the high scores. Only what the original has no line for is still ours: the board's settings, the codes, a wall that is hit,
+      what guards of the map intend. Where the fort's "Damage" is too long in a translation, its short form stands. hw-confirmed 2026-12-27
+      (DV, the English files): the hero's screen, the level window with its pictures, the date. NOT hw-tested with the Russian files.
+    - The small map kept the other level's picture when the level changed there and back before the next picture (found by `h3host`, now and then). Mended 2026-12-27.
     - A translation may mark the schools of `sptraits.txt` with the Cyrillic letter that looks like an x: no spell had a school then, so Town Portal went to the nearest town and every spell worked
       as if not learnt, at any skill. Any such letter counts now (`marked` in `words.h`), also in `artraits.txt` for the places and the class; a scroll's text may have other words in its brackets.
       Checked on the PC with tables changed that way; the client's own file was not seen.
@@ -584,9 +588,9 @@ the game's own text files, and VCMI as the reference for the rules (its licence 
     - Some translations have a third form of the names in `crtraits.txt` ("Plural2"), and every number stood one column off: creatures cost nothing, had no health and grew by
       their value for the computer (a user's photos of 2026-12-26, numbers match). The third column is now noticed by itself; tried on a file made so: all numbers and texts of
       the 149 creatures are the same with it and without. NOT hw-tested.
-    - The view does not go beyond the map's edge, where the original has a frame of stone (`edg.def`): not done. The flag on the top of a high picture in the topmost rows, 13 of
-      the 5973 mines of the original's maps (Titans Winter, 87,1), was never seen so. Such a flag is now drawn at the edge, over its mine; `h3fog` tries it, all are
-      seen. Not as in the original. hw-confirmed 2026-12-26 (DV).
+    - The view goes beyond the map as in the original (2026-12-27): any tile can be in the middle, and around the map is the frame of stone (`edg.def`). `h3fog` goes to the four corners. hw-confirmed 2026-12-27 (DV): two corners of an XL map.
+      The flag on the top of a high picture in the topmost rows, 13 of the 5973 mines of the original's maps (Titans Winter, 87,1), is drawn at the edge, over its mine; `h3fog` tries it, all are
+      seen. hw-confirmed 2026-12-26 (DV).
     - Codes (2026-12-26, `cheats.inc`): Tab, a line instead of the one under the map, Enter; the list is in the README. The game is marked (`cheated`, saved from stage 13 on; `Crusade::spare` for a campaign) and
       its result is not among the high scores; none with several persons at the board. `h3cheats` tries them, 0 wrong on all maps of the original. NOT hw-tested.
       Found by the sanitizers and mended: the hint over a hero's face in a town could read a hero who is not there.
@@ -1028,4 +1032,4 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
 - A saved game has a new version once more. The rules and the words come from OpenHeroes1 (MIT).
 - Checks: `-arena` gives up too, `-rivals` surrenders to the computer and counts the ransom and the army, and counts who comes in a month; `-magic` opens the seer's window; `-army` compares the pointer with the way. All 608 checks, with the sanitizers' part: 0 wrong.
 - On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the pointers of ground, a chest and the own hero, 2 ms at most to find which. NOT hw-tested: surrender, the seer, the months, the other boards.
-- SRAM of HoMM1's image: 92.55 % on DV.
+- SRAM of HoMM1's image: 88.98% on OL, 89.16% on M2, 92.45% on M1, 92.55% on DV, 94.71% on Z0.

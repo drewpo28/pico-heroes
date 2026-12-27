@@ -61,7 +61,6 @@ namespace h3
             { "mubchck.def", NAMES_X + 95, NAMES_Y + 338, NAMES_DONE }, { "mubcanc.def", NAMES_X + 205, NAMES_Y + 338, NAMES_BACK },
         };
         constexpr int BUTTON_COUNT = sizeof BUTTONS / sizeof BUTTONS[0];
-        const char * const LEVELS_[5] = { "Easy", "Normal", "Hard", "Expert", "Impossible" };
         const char * const RATING[5] = { "80%", "100%", "130%", "160%", "200%" };
 
         /* what a random map is to be like, as the original's window has it */
@@ -479,7 +478,7 @@ namespace h3
             left( b, CARD + 26, 345, s.caption[LOSE], inkYellow );
             textMiddle( b, CARD + 65, 436, s.caption[MAP_LEVEL], inkYellow );
             textMiddle( b, CARD + 189, 436, s.caption[MY_LEVEL], inkYellow );
-            textMiddle( b, CARD + 311, 436, "Rating", inkYellow );
+            textMiddle( b, CARD + 311, 436, phrase( 219 ), inkYellow );
             textMiddle( b, CARD + 311, 471, RATING[level()], PAL_WHITE );
             if ( !h )
                 return;
@@ -493,7 +492,7 @@ namespace h3
             left( b, CARD + 26, big == BIG ? 45 : 48, t, inkYellow, big );
             if ( const SavedGame * const g = game() ) {
                 const uint32_t d = g->head.when;
-                snprintf( t, sizeof t, "Month %d, Week %d, Day %d", static_cast<int>( g->head.day / 28 + 1 ), static_cast<int>( g->head.day / 7 % 4 + 1 ), static_cast<int>( g->head.day % 7 + 1 ) );
+                snprintf( t, sizeof t, "%s %d, %s %d, %s %d", phrase( 63 ), static_cast<int>( g->head.day / 28 + 1 ), phrase( 64 ), static_cast<int>( g->head.day / 7 % 4 + 1 ), phrase( 65 ), static_cast<int>( g->head.day % 7 + 1 ) );
                 left( b, CARD + 26, 82, t, PAL_WHITE );
                 if ( d >> 16 ) {
                     snprintf( t, sizeof t, "Saved %02u.%02u.%u, %02u:%02u", static_cast<unsigned>( d >> 16 & 31 ), static_cast<unsigned>( d >> 21 & 15 ), static_cast<unsigned>( ( d >> 25 ) + 1980 ),
@@ -510,7 +509,7 @@ namespace h3
                     drawBar( b, s.text );
             }
             put( b, s.wins, h->win < 11 ? h->win : 11, CARD + 24, 308 );
-            snprintf( t, sizeof t, "%s%s", s.winText[h->win < 11 ? h->win + 1 : 0], h->win < 11 && h->alsoUsual ? " or defeat all enemies" : "" );
+            snprintf( t, sizeof t, "%s%s%s", s.winText[h->win < 11 ? h->win + 1 : 0], h->win < 11 && h->alsoUsual ? " / " : "", h->win < 11 && h->alsoUsual ? s.winText[0] : "" );
             left( b, CARD + 60, 313, t, PAL_WHITE );
             put( b, s.losses, h->loss < 3 ? h->loss : 3, CARD + 24, 365 );
             left( b, CARD + 60, 369, s.lossText[h->loss < 3 ? h->loss + 1 : 0], PAL_WHITE );
@@ -531,7 +530,7 @@ namespace h3
                 put( b, s.flags, i, x[foe], 406 );
                 x[foe] += 15;
             }
-            textMiddle( b, CARD + 65, 471, LEVELS_[std::min<int>( h->difficulty, 4 )], PAL_WHITE );
+            textMiddle( b, CARD + 65, 471, phrase( "arraytxt.txt", 142 + std::min<int>( h->difficulty, 4 ) ), PAL_WHITE );
         }
 
         int limitAt()
@@ -713,8 +712,8 @@ namespace h3
         void drawLists( const Band & b )
         {
             list.draw( b, 3, TOP );
-            textMiddle( b, 208, 25, s.saves ? "Save Game" : s.games ? "Load Game" : "Select a Scenario to Play", inkYellow, MEDIUM );
-            textMiddle( b, 90, 60, "Map Sizes", inkYellow );
+            textMiddle( b, 208, 25, phrase( "arraytxt.txt", s.saves ? 231 : s.games ? 230 : 229 ), inkYellow, MEDIUM );
+            textMiddle( b, 90, 60, phrase( 511 ), inkYellow );
             drawRows( b );
             drawBar( b, s.list );
             if ( s.saves ) {

@@ -8,6 +8,7 @@
 #include "panel.h"
 #include "prefs.h"
 #include "split.h"
+#include "words.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -1167,7 +1168,7 @@ namespace h3
         {
             tipBeast( to, t.facts->creature[level][better], 0, nullptr, nullptr );
             if ( has( DWELLING + level ) )
-                snprintf( to.text, sizeof to.text, "Available: %u, growth: %d a week", here().pool[level], worldGrowth( here(), level ) );
+                snprintf( to.text, sizeof to.text, "%s%u, %s: %d", phrase( 218 ), here().pool[level], phrase( 195 ), worldGrowth( here(), level ) );
         }
 
         bool onTrack()
@@ -1409,11 +1410,11 @@ namespace h3
                 nameOf( id, s, sizeof s );
                 textMiddle( b, x + 78, y + 93, s, PAL_WHITE );
                 if ( has( DWELLING + i ) )
-                    snprintf( s, sizeof s, "Available: %u", here().pool[i] );
+                    snprintf( s, sizeof s, "%s%u", phrase( 218 ), here().pool[i] );
                 else
                     s[0] = 0;
                 textMiddle( b, x + 78, y + 110, s, has( DWELLING + i ) ? PAL_WHITE : inkYellow );
-                static const char * const names[6] = { "Attack", "Defense", "Damage", "Health", "Speed", "Growth" };
+                static const uint16_t names[6] = { 191, 192, 200, 389, 194, 195 };
                 static const uint8_t rows[6] = { 4, 24, 45, 65, 86, 106 };
                 const int value[6] = { c.attack, c.defense, c.low, c.hp, c.speed, has( DWELLING + i ) ? worldGrowth( here(), i ) : c.growth };
                 for ( int k = 0; k < 6; ++k ) {
@@ -1421,7 +1422,8 @@ namespace h3
                         snprintf( s, sizeof s, "%u-%u", c.low, c.high );
                     else
                         snprintf( s, sizeof s, "%d", value[k] );
-                    textDraw( b, x + 289, y + rows[k], names[k], PAL_WHITE );
+                    const char * const what = phrase( names[k] ); /* a long one of a translation: "Dmg" */
+                    textDraw( b, x + 289, y + rows[k], k == 2 && textWidth( what ) + textWidth( s ) > 90 ? phrase( 387 ) : what, PAL_WHITE );
                     textDraw( b, x + 381 - textWidth( s ), y + rows[k], s, PAL_WHITE );
                 }
             }
@@ -1464,13 +1466,13 @@ namespace h3
             char name[64], about[480], s[400];
             worldBuilding( here(), t.building, name, sizeof name, about, sizeof about );
             const BuildState st = worldBuildState( here(), t.building );
-            snprintf( s, sizeof s, "Build %s", name );
+            said( s, sizeof s, 596, { name } );
             textMiddle( b, X + 197, Y + 20, s, inkYellow, MEDIUM );
             put( b, t.icons, t.building, X + 125, Y + 50 );
             textBox( b, X + 36, Y + 136, 323, 66, about, PAL_WHITE );
             if ( st == NEEDS ) {
                 const uint64_t need = worldMissing( here(), t.building );
-                int n = snprintf( s, sizeof s, "Requires: " );
+                int n = snprintf( s, sizeof s, "%s ", phrase( 53 ) );
                 for ( int i = 0, first = 1; i < BUILDINGS; ++i )
                     if ( need >> i & 1 && n < static_cast<int>( sizeof s ) - 70 ) {
                         nameOf( i, name, sizeof name );
@@ -1514,13 +1516,13 @@ namespace h3
                     frameDraw( b, x - 1, Y + 63, 104, 134, inkYellow );
             }
             const int cost[2] = { X + 113, X + 371 };
-            textMiddle( b, cost[0], Y + 224, "Cost Per Troop", PAL_WHITE );
-            textMiddle( b, cost[1], Y + 224, "Total Cost", PAL_WHITE );
+            textMiddle( b, cost[0], Y + 224, phrase( 347 ), PAL_WHITE );
+            textMiddle( b, cost[1], Y + 224, phrase( 467 ), PAL_WHITE );
             drawCost( b, c.cost, 1, cost[0], Y + 244, 44, 35 );
             if ( t.many )
                 drawCost( b, c.cost, t.many, cost[1], Y + 244, 44, 35 );
-            textMiddle( b, X + 205, Y + 227, "Available", PAL_WHITE );
-            textMiddle( b, X + 280, Y + 227, "Recruit", PAL_WHITE );
+            textMiddle( b, X + 205, Y + 227, phrase( 466 ), PAL_WHITE );
+            textMiddle( b, X + 280, Y + 227, phrase( 17 ), PAL_WHITE );
             snprintf( s, sizeof s, "%d", here().pool[t.level] - t.many );
             textMiddle( b, X + 205, Y + 246, s, PAL_WHITE );
             snprintf( s, sizeof s, "%d", t.many );
@@ -1618,9 +1620,9 @@ namespace h3
                     break;
                 }
             const World & w = world();
-            textMiddle( b, X + 197, Y + 20, "Tavern", inkYellow, BIG );
+            textMiddle( b, X + 197, Y + 20, phrase( "jktext.txt", 37 ), inkYellow, BIG );
             textBox( b, X + 32, Y + 192, 330, 66, t.rumor, PAL_WHITE );
-            textMiddle( b, X + 145, Y + 275, "Heroes for Hire", inkYellow, MEDIUM );
+            textMiddle( b, X + 145, Y + 275, phrase( "jktext.txt", 38 ), inkYellow, MEDIUM );
             char s[128];
             snprintf( s, sizeof s, "%d", HERO_COST );
             textMiddle( b, X + 320, Y + 321, s, PAL_WHITE );
@@ -1654,9 +1656,9 @@ namespace h3
                     draw( yard, *t.engine, g->first + static_cast<int>( t.ms / 120 ) % g->count, X + 64 - 113, Y + 50 - 125 );
             }
             char s[64];
-            snprintf( s, sizeof s, "Build a new %s", c.name );
+            said( s, sizeof s, 275, { c.name } );
             textMiddle( b, X + 165, Y + 20, s, inkYellow, textWidth( s, BIG ) < SMITH_W - 40 ? BIG : MEDIUM );
-            textMiddle( b, X + 165, Y + 210, "Resource cost:", PAL_WHITE, MEDIUM );
+            textMiddle( b, X + 165, Y + 210, phrase( "jktext.txt", 14 ), PAL_WHITE, MEDIUM );
             put( b, t.goods, GOLD, X + 148, Y + 244 );
             snprintf( s, sizeof s, "%u", c.cost[GOLD] );
             textMiddle( b, X + 165, Y + 284, s, PAL_WHITE, MEDIUM );
@@ -1678,8 +1680,8 @@ namespace h3
                 if ( g && g->count )
                     draw( sea, *t.engine, g->first + static_cast<int>( t.ms / 120 ) % g->count, X + 100 + ( t.forge.w - t.engine->fullW ) / 2, Y + 69 + ( t.forge.h - t.engine->fullH ) / 2, look );
             }
-            textMiddle( b, X + 164, Y + 27 - textHeight( BIG ) / 2, "Build A New Ship", inkYellow, BIG );
-            textMiddle( b, X + 164, Y + 212, "Resource cost:", PAL_WHITE, MEDIUM );
+            textMiddle( b, X + 164, Y + 27 - textHeight( BIG ) / 2, phrase( "jktext.txt", 13 ), inkYellow, BIG );
+            textMiddle( b, X + 164, Y + 212, phrase( "jktext.txt", 14 ), PAL_WHITE, MEDIUM );
             put( b, t.goods, GOLD, X + 100, Y + 244 );
             put( b, t.goods, WOOD, X + 196, Y + 244 );
             char s[16];
@@ -1687,7 +1689,7 @@ namespace h3
             textMiddle( b, X + 118, Y + 287, s, PAL_WHITE );
             snprintf( s, sizeof s, "%d", BOAT_WOOD );
             textMiddle( b, X + 212, Y + 287, s, PAL_WHITE );
-            textMiddle( b, X + 164, Y + t.smith.h - 25, worldDockState( t.number, -1 ) == DOCK_POOR ? "Not enough resources" : "", PAL_WHITE );
+            textMiddle( b, X + 164, Y + t.smith.h - 25, worldDockState( t.number, -1 ) == DOCK_POOR ? phrase( 330 ) : "", PAL_WHITE );
         }
 
         void drawTown( const Band & b )

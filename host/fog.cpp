@@ -378,6 +378,21 @@ static void flagsAtEdge( const Archives & a )
     if ( high )
         printf( "%d mines higher than the map, the flags of %d are seen\n", high, seen );
     bad += high != seen;
+    /* the map's corners can be in the middle of the view, and the stone is around them */
+    for ( int k = 0; k < 4; ++k ) {
+        const int side = map().size * 32, far = k & 1 ? 9999 : -9999, low = k & 2 ? 9999 : -9999;
+        viewSet( far, low, 0 );
+        touchAll();
+        present( out, band, WINDOW, 0, 0, nullptr, nullptr, 0 );
+        save( "corner" + std::to_string( k ) );
+        int tx = -1, ty = -1, wrong = 0;
+        const auto drawn = []( const int at ) { return ( at + 1000 ) / 5 * 5 - 1000; }; /* the picture stands at whole fives */
+        const int cx = 7 + ( k & 1 ? side - 1 : 0 ) - drawn( viewX() ), cy = 7 + ( k & 2 ? side - 1 : 0 ) - drawn( viewY() );
+        wrong += !tileAt( cx, cy, tx, ty ) || tx != ( k & 1 ? map().size - 1 : 0 ) || ty != ( k & 2 ? map().size - 1 : 0 );
+        wrong += tileAt( cx + ( k & 1 ? 1 : -1 ), cy, tx, ty ) || tileAt( cx, cy + ( k & 2 ? 1 : -1 ), tx, ty );
+        if ( wrong )
+            printf( "WRONG: the view at the corner %d\n", k ), ++bad;
+    }
 }
 
 int main( int argc, char ** argv )

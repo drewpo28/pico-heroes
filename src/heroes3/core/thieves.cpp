@@ -6,6 +6,7 @@
 
 #include "cues.h"
 #include "panel.h"
+#include "words.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -140,9 +141,8 @@ namespace h3
             worldCell( a.pictures, "jktext.txt", 24 + i, 0, t.line[i], sizeof t.line[i] );
         for ( int i = 1; i < 5; ++i )
             worldCell( a.pictures, "arraytxt.txt", 168 + i, 0, t.manner[i], sizeof t.manner[i] );
-        static const char * const skills[4] = { "Attack", "Defense", "Power", "Knowl." };
         for ( int i = 0; i < 4; ++i )
-            snprintf( t.skill[i], sizeof t.skill[i], "%s", skills[i] );
+            snprintf( t.skill[i], sizeof t.skill[i], "%s", phrase( "jktext.txt", 1 + i ) );
         t.before = sceneOver( drawThieves, 0, 0, 0, 0 );
         touchAll();
         return true;

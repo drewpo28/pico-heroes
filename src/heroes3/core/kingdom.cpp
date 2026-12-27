@@ -10,6 +10,7 @@
 #include "panel.h"
 #include "split.h"
 #include "towns.h"
+#include "words.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -563,33 +564,32 @@ namespace h3
             const int who = h ? t.hero[first() + s.row] : -1;
             switch ( s.what ) {
             case FACE:
-                snprintf( to, size, "%s, level %u %s", h->name, h->level, h->rank );
+                snprintf( to, size, "%s, ", h->name );
+                saidMore( to, size, 343, { h->level, h->rank } );
                 break;
-            case SKILL: {
-                static const char * const names[4] = { "Attack", "Defense", "Power", "Knowledge" };
-                snprintf( to, size, "%s: %d", names[s.i], h->value( s.i ) );
+            case SKILL:
+                snprintf( to, size, "%s: %d", phrase( "jktext.txt", 1 + s.i ), h->value( s.i ) );
                 break;
-            }
             case WISE:
                 worldAbility( h->able[s.i].what, h->able[s.i].level, to, size );
                 break;
             case MASTERY: {
                 char is[64];
                 worldCell( t.a->pictures, "herospec.txt", 2 + h->id, 0, is, sizeof is );
-                snprintf( to, size, "Specialty: %s", is );
+                snprintf( to, size, "%s: %s", phrase( "jktext.txt", 5 ), is );
                 break;
             }
             case PRACTICE:
-                snprintf( to, size, "Experience: %d", h->experience );
+                snprintf( to, size, "%s: %d", phrase( "jktext.txt", 6 ), h->experience );
                 break;
             case MAGIC:
-                snprintf( to, size, "Spell points: %d of %d", h->mana, worldManaMost( *h ) );
+                snprintf( to, size, "%s: %d/%d", phrase( "jktext.txt", 7 ), h->mana, worldManaMost( *h ) );
                 break;
             case CHEER:
-                snprintf( to, size, "Morale: %+d", heroMorale( *h ) );
+                snprintf( to, size, "%s: %+d", phrase( 385 ), heroMorale( *h ) );
                 break;
             case FORTUNE:
-                snprintf( to, size, "Luck: %+d", heroLuck( *h ) );
+                snprintf( to, size, "%s: %+d", phrase( 386 ), heroLuck( *h ) );
                 break;
             case SHEET:
                 worldCell( t.a->pictures, "overview.txt", 13 + s.i, 0, to, size );
@@ -598,7 +598,7 @@ namespace h3
                 if ( t.seen[who] == 1 && s.i >= 5 ) {
                     static const uint16_t machine[3] = { BALLISTA, CART, TENT };
                     if ( s.i == 8 ? h->book : h->machines & machineBit( machine[s.i - 5] ) )
-                        snprintf( to, size, "%s", s.i == 8 ? "Spell Book" : worldCreature( machine[s.i - 5] ).name );
+                        snprintf( to, size, "%s", s.i == 8 ? phrase( "artraits.txt", 2 ) : worldCreature( machine[s.i - 5] ).name );
                 }
                 else
                     dollName( { who, 0, 0, 0 }, placeOf( who, s.i ), to, size );
@@ -628,7 +628,7 @@ namespace h3
             case WAITS: {
                 const Creature & c = worldCreature( dweller( townOf( s.row ), s.i ) );
                 if ( s.what == GROWS )
-                    snprintf( to, size, "%s: %d more each week", c.plural, worldGrowth( townOf( s.row ), s.i ) );
+                    said( to, size, 590, { c.name, worldGrowth( townOf( s.row ), s.i ) } );
                 else
                     snprintf( to, size, "%s: %u wait to be hired", c.plural, townOf( s.row ).pool[s.i] );
                 break;

@@ -17,6 +17,7 @@
 #include "fight.h"
 #include "save.h"
 #include "zlib.h"
+#include "words.h"
 #undef FAR /* one of zlib's own */
 
 namespace h3
@@ -421,6 +422,11 @@ namespace h3
             va_start( ap, fmt );
             vsnprintf( w->message, sizeof w->message, fmt, ap );
             va_end( ap );
+            w->messageMs = 5000;
+        }
+        void castSaid( const int id ) /* the hero, a spell of the map */
+        {
+            said( w->message, sizeof w->message, 197, { me().name, worldSpell( id ).name } );
             w->messageMs = 5000;
         }
 
@@ -1030,16 +1036,11 @@ namespace h3
         /* as many as one can tell from afar */
         const char * howMany( const int n, const bool inside ) /* inside a sentence */
         {
-            static const struct
-            {
-                uint16_t from;
-                const char *word, *small;
-            } words[9] = { { 1000, "A legion of", "a legion of" }, { 500, "Zounds of", "zounds of" }, { 250, "A swarm of", "a swarm of" }, { 100, "A throng of", "a throng of" },
-                           { 50, "A horde of", "a horde of" }, { 20, "Lots of", "lots of" }, { 10, "A pack of", "a pack of" }, { 5, "Several", "several" }, { 0, "A few", "a few" } };
+            static const uint16_t FROM[8] = { 5, 10, 20, 50, 100, 250, 500, 1000 };
             int i = 0;
-            while ( n < words[i].from )
+            while ( i < 8 && n >= FROM[i] )
                 ++i;
-            return inside ? words[i].small : words[i].word;
+            return phrase( "arraytxt.txt", 175 + 3 * i + inside ); /* few, several, a pack, lots, a horde, a throng, a swarm, zounds, a legion */
         }
 
         Hero & rivalHero( int i );
@@ -2526,10 +2527,11 @@ namespace h3
                 offer( i, !i, true );
         }
 
+        void says( int thing, int line, uint8_t kind = 0 );
         void freePrisoner( const int i, const int x, const int y )
         {
             if ( wanderers() >= WANDERING || crammed() ) {
-                tell( "You already have eight heroes: the prisoner stays in the jail" );
+                says( i, 103 );
                 return;
             }
             const Thing t = m->thing[i];
@@ -2547,7 +2549,7 @@ namespace h3
             if ( wet( x, y, t.z ) )
                 h.boat = static_cast<uint8_t>( 1 + boatOf( h.type / 2 ) );
             lookHero( w->list[addHero( h )] );
-            tell( "%s is free, and joins you", h.name );
+            says( i, 102 );
             remove( i );
         }
 
@@ -2557,21 +2559,29 @@ namespace h3
             const int most = std::max( a.can( SCHOLAR ), b.can( SCHOLAR ) );
             if ( !most || !a.book || !b.book )
                 return;
-            int n = 0;
+            uint8_t fresh[2][sizeof a.spells] = {}; /* what a gets, and what b */
             for ( int id = 0; id < SPELLS; ++id )
                 if ( in( a.spells, id ) != in( b.spells, id ) ) {
                     Hero & to = in( a.spells, id ) ? b : a;
                     if ( spell[id].level > std::min( most + 1, 2 + to.can( WISDOM ) ) )
                         continue;
                     to.spells[id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
-                    ++n;
+                    fresh[&to == &b][id / 8] |= static_cast<uint8_t>( 1 << id % 8 );
                 }
+            char s[sizeof w->message];
+            size_t n = 0;
+            for ( int k = 0; k < 2; ++k )
+                for ( int id = 0, any = 0; id < SPELLS; ++id )
+                    if ( in( fresh[k], id ) && n < sizeof s ) {
+                        n += static_cast<size_t>( any++ ? snprintf( s + n, sizeof s - n, ", %s", spell[id].name )
+                                                        : snprintf( s + n, sizeof s - n, "%s%s: %s", n ? "; " : "", ( k ? b : a ).name, spell[id].name ) );
+                    }
             if ( n )
-                tell( "%s and %s teach each other %d spell%s", a.name, b.name, n, n == 1 ? "" : "s" );
+                tell( "%s", s );
         }
 
         /* a place on the map speaks: a line of the game's advevent.txt */
-        void says( const int thing, const int line, const uint8_t kind = 0 )
+        void says( const int thing, const int line, const uint8_t kind )
         {
             if ( place.tells && !place.kind && queued < QUEUE ) /* not heard yet */
                 queue[queued++] = place;
@@ -2618,7 +2628,7 @@ namespace h3
         bool find( const uint16_t art, const int thing )
         {
             if ( !artGive( me(), art ) ) {
-                tell( "The pack is full" );
+                tell( "%s", phrase( 153 ) );
                 return false;
             }
             says( thing, 0 );
@@ -2680,7 +2690,7 @@ namespace h3
                 refusal();
             else {
                 place.kind = 0;
-                place.more = lacks ? "There is not enough gold for any of them." : "The hero has all of them already.";
+                place.more = lacks ? phrase( 30 ) : "The hero has all of them already.";
             }
         }
 
@@ -3067,10 +3077,11 @@ namespace h3
                 worldAbility( which, has + 1, place.ask.option[0], sizeof place.ask.option[0] );
             }
             else {
-                static const char * const names4[4] = { "%+d attack", "%+d defense", "%+d power", "%+d knowledge" };
                 const int skill = what ? which % 4 : std::min( which, 3 );
+                char gets[70];
+                snprintf( gets, sizeof gets, "%%+d %s", phrase( "jktext.txt", 1 + skill ) );
                 h.skill[skill] = static_cast<uint8_t>( std::min( h.skill[skill] + 1, 99 ) );
-                picture( ASK_SKILL, skill, names4[skill], 1 );
+                picture( ASK_SKILL, skill, gets, 1 );
             }
             remove( i );
         }
@@ -3343,7 +3354,7 @@ namespace h3
             case SURVIVOR: {
                 const int art = treasure( ANY_ARTIFACT + ( luck < 55 ? 1 : luck < 75 ? 2 : luck < 95 ? 3 : 4 ) );
                 if ( !art ) {
-                    tell( "The pack is full" );
+                    tell( "%s", phrase( 153 ) );
                     return true;
                 }
                 says( i, 125 );
@@ -4012,10 +4023,9 @@ namespace h3
                 snprintf( list, SIZE, "%d", static_cast<int>( d.what ) );
                 break;
             case HAVE_SKILLS: {
-                static const char * const SKILLS[4] = { "Attack", "Defense", "Spell Power", "Knowledge" };
                 for ( int i = 0; i < 4; ++i )
                     if ( d.wants.primary[i] ) {
-                        enlist( list, SIZE, "%d %s", d.wants.primary[i], SKILLS[i] );
+                        enlist( list, SIZE, "%d %s", d.wants.primary[i], phrase( "priskill.txt", i ) );
                         picture( ASK_SKILL, i, "%d", d.wants.primary[i] );
                     }
                 break;
@@ -5947,7 +5957,7 @@ namespace h3
                 snprintf( place.about[1], sizeof place.about[1], "%d", days );
             }
             daySound( person.day );
-            tell( week ? "Day %d: a new week, creatures wait in the dwellings" : "Day %d", w->day + 1 );
+            tell( "%s: %d, %s: %d, %s: %d", phrase( 63 ), w->day / 28 + 1, phrase( 64 ), w->day / 7 % 4 + 1, phrase( 65 ), w->day % 7 + 1 );
             sameWay();
         }
     }
@@ -6518,7 +6528,8 @@ namespace h3
                 if ( how == BATTLE_SOLD )
                     pay( w->player, m->thing[i].owner, worldRansom( h, left ) );
                 toTavern( w->player, h, how == BATTLE_SOLD ? left : nullptr );
-                tell( how == BATTLE_SOLD ? "%s surrenders, and can be hired again in a tavern" : "%s flees, and can be hired again in a tavern", h.name );
+                said( w->message, sizeof w->message, how == BATTLE_SOLD ? 307 : 308, { h.name } );
+                w->messageMs = 5000;
             }
             else
                 tell( "%s is defeated", h.name );
@@ -6708,7 +6719,7 @@ namespace h3
             boat[best].z = h.z;
             makeGround();
             sameWay();
-            tell( "A boat comes to %s", h.name );
+            castSaid( SUMMON_BOAT );
             return true;
         }
     }
@@ -6776,7 +6787,7 @@ namespace h3
             return CAST_AIM;
         case VISIONS:
             h.visions = static_cast<uint8_t>( 1 + grade );
-            tell( "%s sees more of those who are near, till the day is over", h.name );
+            castSaid( id );
             break;
         case VIEW_EARTH:
         case VIEW_AIR:
@@ -6784,19 +6795,19 @@ namespace h3
             return CAST_VIEW;
         case DISGUISE:
             h.disguise = static_cast<uint8_t>( 1 + grade );
-            tell( "%s is disguised till the day is over", h.name );
+            castSaid( id );
             break;
         case FLY:
             if ( h.boat )
                 return no( 193 );
             h.fly = more;
-            tell( "%s flies till the day is over", h.name );
+            castSaid( id );
             break;
         case WATER_WALK:
             if ( h.boat )
                 return no( 136 );
             h.wade = more;
-            tell( "%s walks on water till the day is over", h.name );
+            castSaid( id );
             break;
         case DIMENSION_DOOR:
             return h.points <= 0 ? no( 126 ) : h.doors >= ( grade == 3 ? 4 : grade == 2 ? 3 : 2 ) ? no( 339 ) : CAST_AIM;
@@ -6848,7 +6859,7 @@ namespace h3
             boatGone( boatAt( x, y, h.z ) );
             makeGround();
             sameWay();
-            tell( "The boat sinks" );
+            castSaid( SCUTTLE_BOAT );
             return;
         }
         if ( id != DIMENSION_DOOR )
@@ -7209,10 +7220,7 @@ namespace h3
                 add( s );
             }
         if ( t.owner < 8 && ( id == MINE || id == ABANDONED || id == LIGHTHOUSE || id == DOCK || barracks( id ) || home( id ) ) ) {
-            static const char * const colours[8] = { "red", "blue", "tan", "green", "orange", "purple", "teal", "pink" };
-            char s[48];
-            snprintf( s, sizeof s, t.owner == w->player ? "It is yours." : "The %s player has it.", colours[t.owner] );
-            add( s );
+            add( phrase( "arraytxt.txt", 23 + t.owner ) );
         }
         const int was = !plays || !someone() ? -1 : hadIt( i, me() );
         if ( was >= 0 )
@@ -7653,11 +7661,8 @@ namespace h3
         list->cell( line, 0, name, size );
         if ( !about )
             return;
-        if ( id == BLACKSMITH ) { /* "...provides your armies with %s." */
-            static const char * const with[TOWN_TYPES] = { "Ballistas", "First Aid Tents", "Ammo Carts", "Ammo Carts", "First Aid Tents",
-                                                           "Ballistas", "Ammo Carts", "First Aid Tents", "Ballistas" };
-            snprintf( about, aboutSize, "The Blacksmith provides your armies with %s.", with[t.type] );
-        }
+        if ( id == BLACKSMITH ) /* each town's has a line of its own */
+            common.cell( 19 + t.type, 1, about, aboutSize );
         else
             list->cell( line, 1, about, aboutSize );
     }

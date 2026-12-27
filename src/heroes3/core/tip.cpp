@@ -7,6 +7,7 @@
 #include "cues.h"
 #include "hero.h"
 #include "panel.h"
+#include "words.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -128,18 +129,18 @@ namespace h3
                 snprintf( s, sizeof s, base == now ? "%d" : "%d (%d)", base, now );
                 return s;
             };
-            line( 0, "Attack", two( c.attack, o.attack ) );
-            line( 1, "Defense", two( c.defense, o.defense ) );
+            line( 0, phrase( 191 ), two( c.attack, o.attack ) );
+            line( 1, phrase( 192 ), two( c.defense, o.defense ) );
             if ( c.shots )
-                line( 2, o.left ? "Shots Left" : "Shots", two( o.left ? o.shots : c.shots, o.shots ) );
+                line( 2, phrase( 199 ), two( o.left ? o.shots : c.shots, o.shots ) );
             snprintf( s, sizeof s, o.low == o.high ? "%d" : "%d-%d", o.low, o.high );
-            line( 3, "Damage", s );
-            line( 4, "Health", two( c.hp, o.health ) );
+            line( 3, phrase( 200 ), s );
+            line( 4, phrase( 389 ), two( c.hp, o.health ) );
             if ( o.left ) {
                 snprintf( s, sizeof s, "%d", o.left );
-                line( 5, "Health Left", s );
+                line( 5, phrase( 201 ), s );
             }
-            line( 6, "Speed", two( c.speed, o.speed ) );
+            line( 6, phrase( 194 ), two( c.speed, o.speed ) );
             if ( o.many && o.who < CREATURES ) {
                 put( b, t.morale, 3 + o.morale, t.x + 24, t.y + 187 );
                 put( b, t.luck, 3 + o.luck, t.x + 77, t.y + 187 );

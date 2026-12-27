@@ -8,7 +8,7 @@ namespace h3
 {
     namespace
     {
-        constexpr int FILES = 10;
+        constexpr int FILES = 10, PHRASES = 40;
         struct
         {
             const Lod * from;
@@ -19,6 +19,13 @@ namespace h3
                 uint32_t n;
             } file[FILES];
             int next;
+            struct
+            {
+                char file[14];
+                int16_t line; /* + 1; 0: nothing there */
+                char s[60];
+            } phrase[PHRASES];
+            int nextPhrase;
         } t H3_COLD;
     }
 
@@ -29,7 +36,9 @@ namespace h3
             f.p = nullptr;
             f.name[0] = 0;
         }
-        t.next = 0;
+        t.next = t.nextPhrase = 0;
+        for ( auto & p : t.phrase )
+            p.line = 0;
     }
 
     void wordsFrom( const Lod * const texts )
@@ -105,6 +114,23 @@ namespace h3
             if ( c )
                 put( c );
         to[k] = 0;
+    }
+
+    const char * phrase( const char * const file, const int line )
+    {
+        for ( const auto & p : t.phrase )
+            if ( p.line == line + 1 && !strcmp( p.file, file ) )
+                return p.s;
+        auto & p = t.phrase[t.nextPhrase];
+        t.nextPhrase = ( t.nextPhrase + 1 ) % PHRASES;
+        snprintf( p.file, sizeof p.file, "%s", file );
+        said( p.s, sizeof p.s, file, line, 0 );
+        if ( const size_t n = strlen( p.s ); p.s[0] == '{' && p.s[n - 1] == '}' ) { /* a heading's braces */
+            memmove( p.s, p.s + 1, n - 2 );
+            p.s[n - 2] = 0;
+        }
+        p.line = static_cast<int16_t>( p.s[0] ? line + 1 : 0 );
+        return p.s;
     }
 
     void said( char * const to, const uint32_t size, const int line, const std::initializer_list<Word> with )

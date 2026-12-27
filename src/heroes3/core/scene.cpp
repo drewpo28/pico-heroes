@@ -112,6 +112,7 @@ namespace h3
         Sprite *boatSprite[3], *foam[3], *boatFlag[3][8]; /* by its type; a boat with a hero has all three */
         uint32_t boatTried, boatFlagTried;
         Sprite *darkness, *edges; /* where the player has not been: all of a tile, a part of it */
+        Sprite * stone;           /* the frame around the map */
         uint32_t heroTried;
         Actor actor[ACTORS] H3_COLD;
         int actors;
@@ -362,6 +363,7 @@ namespace h3
                 arrows = spriteLoad( a.sprites, "adag.def" );
                 darkness = spriteLoad( a.sprites, "tshrc.def" );
                 edges = spriteLoad( a.sprites, "tshre.def" );
+                stone = spriteLoad( a.sprites, "edg.def" );
             }
             loadingStep( 3, 10 );
             bool used[10] = {}, road[4] = {}, river[5] = {};
@@ -910,6 +912,18 @@ namespace h3
             panelStep( camZ, clockMs );
         }
 
+        /* which picture of the stone lies on a tile beside the map: four of each side and a corner each, the bare stone further off */
+        uint8_t stoneOf( const int x, const int y )
+        {
+            const int n = theMap.size, i = x & 3, k = y & 3;
+            const bool left = x == -1, right = x == n, top = y == -1, bottom = y == n;
+            if ( x < -1 || y < -1 || x > n || y > n )
+                return static_cast<uint8_t>( i + 4 * k );
+            if ( top || bottom )
+                return static_cast<uint8_t>( left ? top ? 16 : 19 : right ? top ? 17 : 18 : ( top ? 20 : 28 ) + i );
+            return static_cast<uint8_t>( ( right ? 24 : 32 ) + k );
+        }
+
         void drawMap( const Band & all )
         {
             const Band b = all.cut( MAP_X, MAP_Y, MAP_W, MAP_H );
@@ -989,7 +1003,7 @@ namespace h3
                     else if ( e != 254 )
                         drawTile( b, edges, static_cast<uint8_t>( e & 127 ), x * 32 - ox, y * 32 - oy, e >> 7 );
                 }
-            /* beside the map there is nothing, not even of the things at its edge */
+            /* beside the map is the stone, and nothing of the things at its edge */
             const int l = std::clamp( -ox - b.x, 0, b.w ), r = std::clamp( theMap.size * 32 - ox - b.x, 0, b.w );
             const int t = std::clamp( -oy - b.y, 0, b.h ), e = std::clamp( theMap.size * 32 - oy - b.y, 0, b.h );
             for ( int i = 0; i < b.h; ++i ) {
@@ -999,6 +1013,11 @@ namespace h3
                 if ( in )
                     memset( row + r, PAL_BLACK, b.w - r );
             }
+            if ( stone && !shrinking && ( x0 < 0 || y0 < 0 || x1 >= theMap.size || y1 >= theMap.size ) )
+                for ( int y = y0; y <= y1; ++y )
+                    for ( int x = x0; x <= x1; ++x )
+                        if ( x < 0 || y < 0 || x >= theMap.size || y >= theMap.size )
+                            drawTile( b, stone, stoneOf( x, y ), x * 32 - ox, y * 32 - oy, 0 );
             drawPath( b );
         }
 
@@ -1092,7 +1111,7 @@ namespace h3
         memset( flagSprite, 0, sizeof flagSprite );
         boatTried = boatFlagTried = flagTried = 0;
         figures = 0;
-        arrows = darkness = edges = nullptr;
+        arrows = darkness = edges = stone = nullptr;
         shows = showing = 0;
         showMs = 0;
         replays = false;
@@ -1376,9 +1395,9 @@ namespace h3
     {
         if ( now != ADVENTURE || x < MAP_X || y < MAP_Y || x >= MAP_X + MAP_W || y >= MAP_Y + MAP_H )
             return false;
-        tx = ( x - MAP_X + camX ) / 32;
-        ty = ( y - MAP_Y + camY ) / 32;
-        return tx < theMap.size && ty < theMap.size;
+        tx = ( x - MAP_X + camX ) >> 5;
+        ty = ( y - MAP_Y + camY ) >> 5;
+        return tx >= 0 && ty >= 0 && tx < theMap.size && ty < theMap.size;
     }
 
     void sceneFrame( const int x, const int y, const int w, const int h )
@@ -1580,15 +1599,16 @@ namespace h3
     {
         const int oldX = camX >> 5, oldY = camY >> 5, oldZ = camZ;
         camZ = z < theMap.levels ? z : 0;
-        /* up to four pixels past the map's end, so that the last ones are seen */
-        exactX = std::max( 0, std::min( x, ( theMap.size * 32 - MAP_W + 4 ) / 5 * 5 ) );
-        exactY = std::max( 0, std::min( y, ( theMap.size * 32 - MAP_H + 4 ) / 5 * 5 ) );
-        camX = exactX / 5 * 5;
-        camY = exactY / 5 * 5;
+        /* as in the original: what is on the map can be in the middle, and around it is the stone. The least is a whole five */
+        constexpr int LEFT = -( MAP_W / 2 / 5 * 5 ), TOP = -( MAP_H / 2 / 5 * 5 );
+        exactX = std::max( LEFT, std::min( x, LEFT + theMap.size * 32 ) );
+        exactY = std::max( TOP, std::min( y, TOP + theMap.size * 32 ) );
+        camX = LEFT + ( exactX - LEFT ) / 5 * 5;
+        camY = TOP + ( exactY - TOP ) / 5 * 5;
         if ( oldX != camX >> 5 || oldY != camY >> 5 || oldZ != camZ || !visibleCount )
             stale = true;
-        if ( oldZ != camZ && now == ADVENTURE )
-            makeMini();
+        if ( oldZ != camZ && now == ADVENTURE && makeMini() ) /* there and back before the next picture: nothing else would tell */
+            touch( MINI_X, MINI_Y, MINI, MINI );
     }
     void viewMove( const int dx, const int dy )
     {
@@ -2175,7 +2195,7 @@ namespace h3
             snprintf( s, sizeof s, "%d", w.have[i] );
             textDraw( b, x + step * i, 579, s, PAL_WHITE );
         }
-        snprintf( s, sizeof s, "Month: %d, Week: %d, Day: %d", w.day / 28 + 1, w.day / 7 % 4 + 1, w.day % 7 + 1 );
+        snprintf( s, sizeof s, "%s: %d, %s: %d, %s: %d", phrase( 63 ), w.day / 28 + 1, phrase( 64 ), w.day / 7 % 4 + 1, phrase( 65 ), w.day % 7 + 1 );
         textMiddle( b, dateX + dateW / 2, 579, s, PAL_WHITE );
     }
 

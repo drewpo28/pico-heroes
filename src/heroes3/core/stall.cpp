@@ -9,6 +9,7 @@
 #include "panel.h"
 #include "split.h"
 #include "towns.h"
+#include "words.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -1249,10 +1250,10 @@ namespace h3
                 if ( i == t.give )
                     frameDraw( b, t.x + c.x - 1, t.y + c.y - 1, c.w + 2, c.h + 2, inkYellow );
             }
-            say( b, 113, 231, "Cost Per Troop" );
-            say( b, 371, 231, "Total Cost" );
-            say( b, 205, 233, "Available" );
-            say( b, 280, 233, "Recruit" );
+            say( b, 113, 231, phrase( 347 ) );
+            say( b, 371, 231, phrase( 467 ) );
+            say( b, 205, 233, phrase( 466 ) );
+            say( b, 280, 233, phrase( 17 ) );
             drawCost( b, worldCreature( who ).cost, 1, 113 );
             if ( t.many )
                 drawCost( b, worldCreature( who ).cost, t.many, 371 );
@@ -1271,7 +1272,7 @@ namespace h3
             const World & w = world();
             say( b, 197, 28, t.is.name, inkYellow, BIG );
             speech( b, 32, 192, 330, 66, t.rumor );
-            say( b, 145, 283, "Heroes for Hire", inkYellow, MEDIUM );
+            say( b, 145, 283, phrase( "jktext.txt", 38 ), inkYellow, MEDIUM );
             number( b, 320, 327, HERO_COST );
             for ( int i = 0; i < OFFERS; ++i ) {
                 if ( !w.offered[i] )
@@ -1303,8 +1304,8 @@ namespace h3
                     draw( in, *t.house, g->first + t.sails % g->count, t.x + 100 + ( t.card[0].w - t.house->fullW ) / 2, t.y + 69 + ( t.card[0].h - t.house->fullH ) / 2, look );
                 }
             }
-            say( b, 164, 27, "Build A New Ship", inkYellow, BIG );
-            say( b, 164, 220, "Resource cost:", PAL_WHITE, MEDIUM );
+            say( b, 164, 27, phrase( "jktext.txt", 13 ), inkYellow, BIG );
+            say( b, 164, 220, phrase( "jktext.txt", 14 ), PAL_WHITE, MEDIUM );
             put( b, t.goods, GOLD, 100, 244 );
             put( b, t.goods, WOOD, 196, 244 );
             number( b, 118, 294, BOAT_GOLD );
@@ -1852,7 +1853,7 @@ namespace h3
         case STALL_DWELLING:
             if ( const int who = dweller( i, many ); who < CREATURES ) {
                 tipBeast( to, who, 0, nullptr, nullptr );
-                snprintf( to.text, sizeof to.text, "Available: %d", many );
+                snprintf( to.text, sizeof to.text, "%s%d", phrase( 218 ), many );
                 return true;
             }
             return false;

@@ -12,6 +12,7 @@
 
 #include "panel.h"
 #include "scene.h"
+#include "words.h"
 
 namespace h3
 {
@@ -461,9 +462,8 @@ namespace h3
             size_t n = 0;
             for ( int i = 0; i < 4; ++i ) {
                 most = g.primary[i] > g.primary[most] ? i : most;
-                static const char * const names[4] = { "Attack Skill", "Defense Skill", "Spell Power", "Knowledge" };
                 if ( g.primary[i] && n < sizeof what )
-                    n += static_cast<size_t>( snprintf( what + n, sizeof what - n, "%s%u %s", n ? ", " : "", g.primary[i], names[i] ) );
+                    n += static_cast<size_t>( snprintf( what + n, sizeof what - n, "%s%u %s", n ? ", " : "", g.primary[i], phrase( "priskill.txt", i ) ) );
             }
             frame( "pskilbon", most );
             general( 716 );

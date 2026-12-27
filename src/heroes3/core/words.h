@@ -91,6 +91,12 @@ namespace h3
     /* a line of genrltxt.txt; another file's, from 0, and its column. Quoted line ends stay */
     void said( char * to, uint32_t size, int line, std::initializer_list<Word> with = {} );
     void said( char * to, uint32_t size, const char * file, int line, int column, std::initializer_list<Word> with = {} );
+    /* a short line without gaps, 60 bytes of it at most; kept, for one who paints asks again and again. It lasts till 40 others were asked for */
+    const char * phrase( const char * file, int line );
+    inline const char * phrase( const int line )
+    {
+        return phrase( "genrltxt.txt", line );
+    }
     inline uint32_t saidMore( char * const to, const uint32_t size, const int line, std::initializer_list<Word> with = {} ) /* after what is there */
     {
         uint32_t n = 0;

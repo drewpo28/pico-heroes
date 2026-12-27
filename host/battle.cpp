@@ -1234,7 +1234,7 @@ namespace
                         tipClose();
                         show();
                         check( !memcmp( field, out, sizeof out ), "the field after the window", number );
-                        check( memoryNow - cacheSize() == memory - cache, "the window's memory", number, int( memoryNow - memory ) );
+                        check( wordless() - cacheSize() == memory - cache, "the window's memory", number, int( memoryNow - memory ) );
                     }
                 }
             }

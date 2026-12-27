@@ -40,7 +40,7 @@ int hold( const h3::Archives & a, uint8_t ( &out )[N], const std::string & name,
             wrong( "an empty window", t, x, y );
         if ( strchr( t.title, '{' ) || std::count( t.text, t.text + strlen( t.text ), '{' ) != std::count( t.text, t.text + strlen( t.text ), '}' ) || strstr( t.text, "%d" ) || strstr( t.text, "%s" ) )
             wrong( t.text, t, x, y );
-        const size_t memory = memoryNow;
+        const size_t memory = wordless();
         const uint32_t cache = h3::cacheSize();
         const int sprites = h3::spriteCount();
         if ( !h3::tipOpen( a, t, x, y ) ) {
@@ -69,7 +69,7 @@ int hold( const h3::Archives & a, uint8_t ( &out )[N], const std::string & name,
         show();
         if ( memcmp( before.data(), out, N ) )
             wrong( "it leaves something behind", t, x, y ), where( before.data() );
-        if ( h3::spriteCount() != sprites || ( h3::cacheSize() == cache && memoryNow > memory ) || h3::cacheSize() + 512 * 1024 < cache )
+        if ( h3::spriteCount() != sprites || ( h3::cacheSize() == cache && wordless() > memory ) || h3::cacheSize() + 512 * 1024 < cache )
             wrong( "it keeps memory", t, x, y ), printf( "  sprites %d %d, memory %zu %zu, cache %u %u\n", sprites, h3::spriteCount(), memory, memoryNow, cache, h3::cacheSize() );
     }
     printf( "the right button on %s: %d windows of %d\n", name.c_str(), shown, tries );

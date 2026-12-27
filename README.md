@@ -197,7 +197,8 @@ A monster, another player's hero beside the way or a foreign town's garrison mea
 In a town by the sea the dock builds ships, for 1000 gold and 10 wood each; a new one lies before the gate. A hero goes aboard and ashore as he goes anywhere else, by two clicks, and either ends his day. A lighthouse
 of yours lets your ships go further; a whirlpool leads to another one and may cost some creatures.
 
-There is no surrender yet. A hero who loses is gone; one who retreats waits in the towns to be hired again.
+A hero who loses is gone; one who retreats waits in the towns to be hired again. He can also surrender to another hero: for half of what his army cost he keeps it, till the week is over.
+In a town of your own there is no retreat.
 
 ## Build
 

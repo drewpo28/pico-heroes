@@ -9,6 +9,7 @@
 #include "fight.h"
 #include "panel.h"
 #include "split.h"
+#include "words.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -31,7 +32,10 @@ namespace h3
         };
         constexpr Box EXIT = { X + 609, Y + 516, 52, 36 }, DISMISS = { X + 454, Y + 429, 52, 36 }, OKAY = { LX + 297, LY + 413, 64, 30 };
         constexpr Box ORDER[4] = { { X + 481, Y + 483, 54, 32 }, { X + 481, Y + 519, 54, 32 }, { X + 539, Y + 483, 54, 32 }, { X + 539, Y + 519, 54, 32 } };
-        const char * const PRIMARY[4] = { "Attack", "Defense", "Power", "Knowledge" };
+        const char * primaryName( const int i )
+        {
+            return phrase( "jktext.txt", 1 + i );
+        }
 
         enum Item /* what is under the pointer on the hero's screen */
         {
@@ -244,7 +248,7 @@ namespace h3
                 said( to, size, "heroscrn.txt", 1, 0, { able } );
             }
             else if ( item >= PRIMARY_0 && item < 4 )
-                said( to, size, "heroscrn.txt", 1, 0, { PRIMARY[item] } );
+                said( to, size, "heroscrn.txt", 1, 0, { primaryName( item ) } );
             else {
                 const auto sign = []( const int n ) { return n > 0 ? 0 : n ? 2 : 1; };
                 const int line = item == SPECIALTY ? 27 : item == MORALE ? 3 + sign( heroMorale( h ) ) : item == LUCK_HERE ? 6 + sign( heroLuck( h ) ) : item == EXPERIENCE ? 9 : item == POINTS ? 22
@@ -320,7 +324,7 @@ namespace h3
             }
             else if ( item >= PRIMARY_0 && item < 4 ) {
                 said( q.text, N, "arraytxt.txt", 2 + item, 0 );
-                snprintf( name, sizeof name, "%d %s", h.value( item ), PRIMARY[item] );
+                snprintf( name, sizeof name, "%d %s", h.value( item ), primaryName( item ) );
                 askShow( q, ASK_SKILL, item, name );
             }
             else if ( item == SPECIALTY )
@@ -362,25 +366,25 @@ namespace h3
             put( b, t.crest, world().player, X + 606, Y + 8 );
             t.face.draw( b, X + 19, Y + 19 );
             textMiddle( b, X + 190, Y + 28, h.name, inkYellow, BIG );
-            snprintf( s, sizeof s, "Level %u %s", h.level, h.rank );
+            said( s, sizeof s, 343, { h.level, h.rank } );
             textMiddle( b, X + 190, Y + 57, s, PAL_WHITE, MEDIUM );
             for ( int i = 0; i < 4; ++i ) {
-                textMiddle( b, X + 53 + 70 * i, Y + 92, PRIMARY[i], inkYellow );
+                textMiddle( b, X + 53 + 70 * i, Y + 92, primaryName( i ), inkYellow );
                 put( b, t.primary, i, X + 32 + 70 * i, Y + 111 );
                 snprintf( s, sizeof s, "%d", h.value( i ) );
                 textMiddle( b, X + 53 + 70 * i, Y + 158, s, PAL_WHITE );
             }
             put( b, t.special, h.id, X + 18, Y + 180 );
-            textDraw( b, X + 69, Y + 183, "Specialty", inkYellow );
+            textDraw( b, X + 69, Y + 183, phrase( "jktext.txt", 5 ), inkYellow );
             textDraw( b, X + 69, Y + 203, t.specialty, PAL_WHITE );
             put( b, t.morale, 3 + heroMorale( h ), X + 181, Y + 182 );
             put( b, t.luck, 3 + heroLuck( h ), X + 239, Y + 182 );
             put( b, t.primary, 4, X + 19, Y + 229 );
-            textDraw( b, X + 69, Y + 232, "Experience", inkYellow );
+            textDraw( b, X + 69, Y + 232, phrase( "jktext.txt", 6 ), inkYellow );
             snprintf( s, sizeof s, "%d", h.experience );
             textDraw( b, X + 69, Y + 251, s, PAL_WHITE );
             put( b, t.primary, 5, X + 162, Y + 229 );
-            textDraw( b, X + 212, Y + 232, "Spell Points", inkYellow );
+            textDraw( b, X + 212, Y + 232, phrase( "jktext.txt", 7 ), inkYellow );
             snprintf( s, sizeof s, "%d/%d", h.mana, worldManaMost( h ) );
             textDraw( b, X + 212, Y + 251, s, PAL_WHITE );
             for ( int i = 0; i < ABLE; ++i ) {
@@ -391,8 +395,7 @@ namespace h3
                 put( b, t.abilities, a.what * 3 + a.level + 2, o.x, o.y );
                 char name[40];
                 worldAbility( a.what, 0, name, sizeof name );
-                static const char * const grades[3] = { "Basic", "Advanced", "Expert" };
-                textDraw( b, o.x + 50, o.y + 4, grades[a.level - 1], PAL_WHITE );
+                textDraw( b, o.x + 50, o.y + 4, phrase( "skilllev.txt", a.level - 1 ), PAL_WHITE );
                 textDraw( b, o.x + 50, o.y + 24, name, PAL_WHITE );
             }
             for ( int i = 0; i < ARMY; ++i ) {
@@ -424,7 +427,7 @@ namespace h3
                 const bool chosen = item == LOOSE ? !h.tight : item == TIGHT ? h.tight : item == ARRANGES ? !h.plain : t.half, off = item == ARRANGES ? !h.can( TACTICS ) : item == SPLITS && t.from < 0;
                 put( b, t.order[i], off ? 2 : t.armed == item && t.inside ? 1 : chosen ? 3 : 0, ORDER[i].x, ORDER[i].y );
             }
-            textBox( b, X + 508, Y + 429, 80, 36, "Dismiss", PAL_WHITE );
+            textBox( b, X + 508, Y + 429, 80, 36, phrase( "jktext.txt", 9 ), PAL_WHITE );
             if ( t.wrong )
                 s[0] = 0;
             else
@@ -483,7 +486,7 @@ namespace h3
             t.face.draw( b, LX + 170, LY + 66 );
             textMiddle( b, LX + 192, LY + 155, t.gained[1], PAL_WHITE, MEDIUM );
             put( b, t.primary, t.rise.primary, LX + 174, LY + 190 );
-            snprintf( s, sizeof s, "%s +1 (%u)", PRIMARY[t.rise.primary], h.skill[t.rise.primary] );
+            snprintf( s, sizeof s, "%s +1 (%u)", primaryName( t.rise.primary ), h.skill[t.rise.primary] );
             textMiddle( b, LX + 192, LY + 246, s, PAL_WHITE, MEDIUM );
             textBox( b, LX + 25, LY + 270, 335, 40, t.pick, PAL_WHITE );
             for ( int i = 0; i < t.rise.choices; ++i ) {
@@ -502,7 +505,7 @@ namespace h3
                 textMiddle( b, x + ICON / 2, y + ICON + 19, gap ? gap + 1 : "", PAL_WHITE );
             }
             if ( t.rise.choices == 2 )
-                textMiddle( b, LX + 192, LY + 336, "or", PAL_WHITE, MEDIUM );
+                textMiddle( b, LX + 192, LY + 336, phrase( 5 ), PAL_WHITE, MEDIUM );
             const bool off = t.rise.choices && t.choice < 0;
             put( b, t.okay, off ? std::min( 2, t.okay->frames - 1 ) : t.armed == LEAVES && t.inside, OKAY.x, OKAY.y );
         }
@@ -648,15 +651,25 @@ namespace h3
             t.back.remap();
             face( t.face, true, hero().portrait() );
             const Hero & h = hero();
-            snprintf( t.gained[0], sizeof t.gained[0], "%s has gained a level.", h.name );
-            snprintf( t.gained[1], sizeof t.gained[1], "%s is now a level %u %s.", h.name, r.level, h.rank );
+            said( t.gained[0], sizeof t.gained[0], 445, { h.name } );
+            said( t.gained[1], sizeof t.gained[1], 446, { h.name, r.level, h.rank } );
             char one[2][40] = {};
             for ( int i = 0; i < r.choices; ++i )
                 worldAbility( r.choice[i].what, r.choice[i].level, one[i], sizeof one[i] );
+            const char * name[2] = { "", "" };
+            for ( int i = 0; i < 2; ++i )
+                if ( char * const gap = strchr( one[i], ' ' ) ) { /* how good, then the name */
+                    *gap = 0;
+                    name[i] = gap + 1;
+                }
             if ( r.choices == 2 )
-                snprintf( t.pick, sizeof t.pick, "%s may learn either %s or %s.", h.name, one[0], one[1] );
+                said( t.pick, sizeof t.pick, 205, { one[0], name[0], one[1], name[1] } );
             else if ( r.choices )
-                snprintf( t.pick, sizeof t.pick, "%s learns %s.", h.name, one[0] );
+                said( t.pick, sizeof t.pick, 204, { one[0], name[0] } );
+            const char * from = t.pick; /* it is made to come after something else */
+            while ( *from == '\n' )
+                ++from;
+            memmove( t.pick, from, strlen( from ) + 1 );
             if ( r.choices == 1 )
                 t.choice = 0;
         }

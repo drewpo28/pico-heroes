@@ -170,11 +170,25 @@ namespace
             memcpy( fresh, out, sizeof out );
             h3::touchAll();
             draw( out );
+            size_t x0 = h3::OUT_W, y0 = h3::OUT_H, x1 = 0, y1 = 0;
             for ( size_t k = 0; k < sizeof out; ++k )
-                if ( out[k] != fresh[k] ) {
-                    printf( "  WRONG: picture %d differs at %zu,%zu\n", i, k % h3::OUT_W, k / h3::OUT_W );
-                    return false;
+                if ( out[k] != fresh[k] )
+                    x0 = std::min( x0, k % h3::OUT_W ), x1 = std::max( x1, k % h3::OUT_W ), y0 = std::min( y0, k / h3::OUT_W ), y1 = std::max( y1, k / h3::OUT_W );
+            if ( x0 <= x1 ) {
+                if ( const char * const to = getenv( "H3_DIFF" ) ) { /* both, eight bits a point */
+                    char name[300];
+                    for ( int k = 0; k < 2; ++k ) {
+                        snprintf( name, sizeof name, "%s%d.pgm", to, k );
+                        if ( FILE * const f = fopen( name, "wb" ) ) {
+                            fprintf( f, "P5 %d %d 255\n", h3::OUT_W, h3::OUT_H );
+                            fwrite( k ? out : fresh, 1, sizeof out, f );
+                            fclose( f );
+                        }
+                    }
                 }
+                printf( "  WRONG: picture %d differs from %zu,%zu to %zu,%zu%s\n", i, x0, y0, x1, y1, h3::worldTurning() ? ", in the turn of others" : "" );
+                return false;
+            }
         }
         printf( "  the kept picture is right in %d steps, %u of %u pixels drawn a step\n", steps, drawn, h3::GAME_W * h3::GAME_H );
         if ( plays ) {
