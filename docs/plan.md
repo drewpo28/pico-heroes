@@ -978,7 +978,8 @@ NOT hw-tested: a level reached by a battle or a visit, what is told of spells, t
 - Old mistakes in battles found by the checks: vampires and a phoenix that rises again counted dead of whom nothing was left twice; a movement of a figure had no memory to be unpacked in sieges on Sanral's Charge.
 
 On the PC with a limit of 7.75 MB, 105 maps: 0 wrong in `-lessons 100`, `-joins 60`, `-army`, `-walk 30`, `-visit`, `-towns 16`, `-seat 60`, `-skills 20`, `-save 8`, `-rivals 28` with an odd and an even seed (the last six before the
-corrections of the clicks and of the battles); the six towns, `-battle 100` on six maps, `-book 60` and `-files 100` on three, `-spells`; the HoMM3 list, for the platform's `fileOpen()` has changed: 0 wrong but `h3town`, where some windows of the right button "keep memory" (2 to 7 of them, and as many before this stage: to be looked into). SRAM of the fullest image as before.
+corrections of the clicks and of the battles); the six towns, `-battle 100` on six maps, `-book 60` and `-files 100` on three, `-spells`; the HoMM3 list, for the platform's `fileOpen()` has changed: 0 wrong but `h3town`, where some windows of the right button "keep memory" (2 to 7 of them, and as many before this stage: no leak, but the cache of pictures comes back smaller after such a window, 512 KB for 1280). Six runs
+under the sanitizers. SRAM of the fullest image as before.
 
 hw-confirmed 2026-12-27 on DV at 504 MHz: the School of War on Unhappy Times: the window is there after 1 s, a picture 46 ms, 4.5 MB of PSRAM free; the help by the right button, Basic Tactics learned for 2000 gold, and the map again;
 the file of the pictures has grown from 96 MB and goes on; the marks of events are gone, the panel's numbers are seen. NOT hw-tested: the other windows, those who join before a battle, a file that begins anew, the other boards.
