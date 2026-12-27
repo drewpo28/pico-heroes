@@ -236,6 +236,7 @@ namespace h1
             lastError = "no memory for the places";
             return false;
         }
+        bury();
         for ( int p = 0; p < PLAYERS; ++p ) {
             const int side = static_cast<int>( m.chance( ANY_SIDE ) );
             offerNew( p, 0, side );
@@ -262,6 +263,9 @@ namespace h1
         _siege = -1;
         std::fill( _ship, _ship + SHIPS, Ship{} );
         _sites = levels = 0;
+        _buried = -1;
+        _lies = false;
+        unearthed = puzzled = -1;
         _question = NO_QUESTION;
         _jumped = _told = _grown = _hires = _dies = _guarded = _fighting = false;
         chosen = -1;

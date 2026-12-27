@@ -382,6 +382,7 @@ namespace h1
             close();
         }
         void draw( const Canvas & c, uint32_t tick ) const;
+        void land( const Canvas & c, int cross ) const; /* only the ground, the mountains and the woods, and a red cross in this cell */
         /* what moves in this cell has another picture at this tick than at the one before */
         bool moves( int x, int y, uint32_t tick, Box & b ) const;
         static constexpr int TICK = 128; /* ms */
@@ -395,6 +396,7 @@ namespace h1
         void flag( const Canvas & c, int x, int y, bool upper ) const;
         void hero( const Canvas & c, const Actor & a ) const;
         void fog( const Canvas & c, int x, int y ) const;
+        void ground( const Canvas & c, const Box & cells, bool all ) const; /* all: and what lies flat on it */
         const Map * _map = nullptr;
         Icn _icn[GROUPS], _monster, _hero[ANY_SIDE + 1], _colours[PLAYERS], _pennant[PLAYERS], _route, _edge;
         uint8_t * _ground = nullptr, * _stars = nullptr;
@@ -703,6 +705,18 @@ namespace h1
         static const char * const COLOURS[PLAYERS];
         static constexpr int STANDINGS = 8;
         int64_t standing( int player, int row ) const; /* what the thieves know: towns, castles, heroes, gold, common and rare stuffs, obelisks, armies */
+        /* the ultimate artifact lies in the ground, and each obelisk uncovers a part of the map of that place */
+        static constexpr int PUZZLE = 48;
+        int buried() const /* the cell, x * SIZE + y; also when it is there no more. -1: it never was */
+        {
+            return _buried;
+        }
+        int obelisks() const;
+        int piecesOf( int player ) const;
+        void puzzle( int player, uint8_t to[PUZZLE] ) const; /* in which order he gets them */
+        bool dig(); /* the chosen one; what is to be said of it is in tale. false: he did not dig */
+        int unearthed = -1; /* the artifact, by the last dig() */
+        int puzzled = -1; /* so many pieces I had before the obelisk I have just been to; the window sets it back */
         int day = 1, me = 0, chosen = -1; /* chosen: one of my heroes */
         void choose( int hero );
         int nextHero( int after ) const; /* one of mine that can go; -1: none */
@@ -792,6 +806,13 @@ namespace h1
         void vanish( int x, int y );
         bool heard( int x, int y ) const;
         void rob( Hero & from, Hero & to );
+        bool clear( int x, int y ) const;
+        void bury();
+        void guess( int player );
+        int16_t _buried = -1, _guess[PLAYERS] = {};
+        int8_t _trust[PLAYERS] = {};
+        uint8_t _ultimate = 0;
+        bool _lies = false;
         int townNear( const Hero & h ) const; /* -1 */
         int freeRelic(); /* one that is nowhere yet; NO_RELIC */
         static constexpr uint8_t NO_RELIC = 255;
@@ -859,9 +880,10 @@ namespace h1
         Doing step( uint32_t ms );
         bool shows = true;    /* his steps, where they are seen */
         bool dragons = false; /* a human's city of dragons has just been taken: to be told, and set back */
+        bool ultimate = false; /* the same: it has dug up the ultimate artifact */
         struct
         {
-            uint32_t plans, looked, steps, battles, won, built, hired, heroes, ships;
+            uint32_t plans, looked, steps, battles, won, built, hired, heroes, ships, digs;
         } count = {};
 
     private:
@@ -921,6 +943,8 @@ namespace h1
         void search();
         bool score( uint32_t since );
         void set( int cell );
+        bool digsAt( const Hero & h, int cell ) const;
+        static constexpr int TRUSTS = 15, DIG_WORTH = 16200; /* percent; in gold, if it were sure */
         bool grab();
         bool settle( World::Event e ); /* false: a battle with a human */
         void reckonBattle( World::Event e );
@@ -1041,7 +1065,8 @@ namespace h1
         Icn _pages, _charms;
     };
 
-    /* ---- magic on the map: the window of the adventure options, the book, the picture of the whole world, the door ---- */
+    /* ---- the window of the adventure options, and what opens from it: the book, the picture of the whole world, the door, the puzzle of the
+       obelisks; and the summary of the kingdom ---- */
     class Sorcery
     {
     public:
@@ -1050,8 +1075,8 @@ namespace h1
         {
             close();
         }
-        enum Way { OPTIONS_FIRST, BOOK_FIRST, WORLD_FIRST };
-        bool open( const Agg & a, World & w, const Map & m, const Scene & s, Way way, uint8_t * screen, uint8_t * band, int bandSize );
+        enum Way { OPTIONS_FIRST, BOOK_FIRST, WORLD_FIRST, PUZZLE_FIRST, KINGDOM_FIRST, DIG_FIRST, WAYS };
+        bool open( const Agg & a, World & w, const Map & m, const View & v, Way way, uint8_t * screen, uint8_t * band, int bandSize );
         void close(); /* what it covered is there again */
         bool isOpen() const
         {
@@ -1074,7 +1099,7 @@ namespace h1
         }
 
     private:
-        enum Pane : uint8_t { NO_PANE, OPTIONS, BOOK, WORLD, DOOR };
+        enum Pane : uint8_t { NO_PANE, OPTIONS, BOOK, WORLD, DOOR, PUZZLES, KINGDOM };
         enum Item { NONE = -1, OKAY, SEE_WORLD = 10, PUZZLE, CAST, DIG, ENOUGH, EXIT = 20, PAGES = 30, ITEMS = PAGES + Book::ITEMS };
         void pane( Pane p );
         Box paneBox() const;
@@ -1084,18 +1109,27 @@ namespace h1
         bool act( int item, bool right );
         void draw( const Canvas & c ) const;
         void drawWorld( const Canvas & c ) const;
+        void puzzleOpen();
+        void drawPuzzle( const Canvas & c ) const;
+        void kingdomOpen();
+        void drawKingdom( const Canvas & c ) const;
+        void dig();
         void part( Box b );
         bool shows( int layer ) const;
         bool known( int x, int y, int layer = NO_SPELL ) const;
         const Agg * _agg = nullptr;
         World * _world = nullptr;
         const Map * _map = nullptr;
-        const Scene * _scene = nullptr;
+        const View * _view = nullptr;
         uint8_t * _screen = nullptr, * _band = nullptr, * _under = nullptr, * _paper = nullptr, * _tiles = nullptr;
         int _bandSize = 0, _pressed = NONE, _hot = NONE, _what = NO_SPELL;
         Pane _pane = NO_PANE;
         bool _held = false, _blink[2] = {}; /* the hero, the artifacts */
         uint8_t _dark[256];
+        int _cornerX = 0, _cornerY = 0, _relic = -1; /* of the puzzle's map; relic: what is told next */
+        uint8_t _piece[World::PUZZLE];
+        int _bare = 0, _barer = 0, _fade = 0; /* so many pieces are away, so many will be; how far that is, of 256 */
+        uint32_t _since = 0;
         Icn _buttons, _trees, _hills, _towns, _flags, _balls, _letters;
         Font _font, _little;
         Message _message;

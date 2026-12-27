@@ -385,8 +385,8 @@ namespace
         choose( world.chosen );
         const uint64_t t = time_us_64();
         screenPointer( false );
-        const bool ok = sorcery.open( agg, world, map, view.scene, way, h3screen, band, sizeof band );
-        printf( "h1: %s in %lu ms, PSRAM free %u KB\n", ok ? "magic" : h3::lastError, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+        const bool ok = sorcery.open( agg, world, map, view, way, h3screen, band, sizeof band );
+        printf( "h1: %s in %lu ms, PSRAM free %u KB\n", ok ? "a window of the map" : h3::lastError, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ) );
     }
 
     /* a town of mine; false: the map stays */
@@ -790,6 +790,12 @@ namespace
         }
         update();
         show.tell();
+        if ( world.puzzled >= 0 ) { /* an obelisk has told him something: he looks at it */
+            sorceryOpen( h1::Sorcery::PUZZLE_FIRST );
+            if ( sorcery.isOpen() )
+                return;
+            world.puzzled = -1;
+        }
         if ( !fates() && !world.kingdom( world.me ).plays ) /* the last of his is gone in his own turn, and others play on */
             turnsBegin();
     }
@@ -970,6 +976,13 @@ namespace
             centre( world.hero( world.chosen ).x, world.hero( world.chosen ).y );
         if ( d != h1::Rival::WORKS )
             update();
+        if ( rival.ultimate ) {
+            rival.ultimate = false;
+            h1::Tale t;
+            t.say( false, "The enemy has captured the ultimate artifact!!" );
+            if ( ask( FATE, t ) )
+                return;
+        }
         if ( rival.dragons ) {
             rival.dragons = false;
             h1::Tale t;
@@ -1300,6 +1313,8 @@ namespace
             go();
         if ( button == h1::Show::OPTIONS )
             sorceryOpen( h1::Sorcery::OPTIONS_FIRST );
+        if ( button == h1::Show::KINGDOM )
+            sorceryOpen( h1::Sorcery::KINGDOM_FIRST );
     }
 
     void key( const uint8_t k )
@@ -1367,6 +1382,12 @@ namespace
             act( h1::Show::OPTIONS );
         else if ( k == KEY_M )
             sorceryOpen( h1::Sorcery::WORLD_FIRST );
+        else if ( k == KEY_K )
+            act( h1::Show::KINGDOM );
+        else if ( k == KEY_P )
+            sorceryOpen( h1::Sorcery::PUZZLE_FIRST );
+        else if ( k == KEY_D && world.chosen >= 0 )
+            sorceryOpen( h1::Sorcery::DIG_FIRST );
         else if ( k == KEY_C && world.chosen >= 0 )
             sorceryOpen( h1::Sorcery::BOOK_FIRST );
         else if ( k == KEY_ENTER )

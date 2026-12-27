@@ -198,16 +198,10 @@ namespace h1
             h1::draw( c, p, x * TILE, y * TILE );
     }
 
-    void H3_FAST( View::draw )( const Canvas & c, const uint32_t tick ) const
+    void H3_FAST( View::ground )( const Canvas & c, const Box & cells, const bool all ) const /* the last cells are among them */
     {
-        const auto cell = []( const int v ) { return std::clamp( v >= 0 ? v / TILE : -1, -1, SIZE - 1 ); };
-        const int x0 = cell( c.box.x0 ), y0 = cell( c.box.y0 ), x1 = cell( c.box.x1 - 1 ), y1 = cell( c.box.y1 - 1 );
-        const int fx = std::max( x0, 0 ), fy = std::max( y0, 0 );
-        if ( c.box.x0 < 0 || c.box.y0 < 0 || c.box.x1 > WHOLE || c.box.y1 > WHOLE ) /* there is nothing beyond */
-            for ( int y = c.box.y0; y < c.box.y1; ++y )
-                memset( c.px + ( y - c.box.y0 ) * c.stride, 0, c.box.x1 - c.box.x0 );
-        for ( int y = fy; y <= y1; ++y )
-            for ( int x = fx; x <= x1; ++x ) {
+        for ( int y = cells.y0; y <= cells.y1; ++y )
+            for ( int x = cells.x0; x <= cells.x1; ++x ) {
                 const Cell & e = _map->at( x, y );
                 const Box b = Box{ x * TILE, y * TILE, x * TILE + TILE, y * TILE + TILE }.cut( c.box );
                 const uint8_t * const tile = _ground + 6 + std::min<int>( e.ground, _grounds - 1 ) * TILE * TILE;
@@ -221,9 +215,20 @@ namespace h1
                     else
                         memcpy( to, from + b.x0 - x * TILE, b.x1 - b.x0 );
                 }
-                if ( e.flags & FLAT && e.sprite1 != NO_SPRITE && e.group1 % 16 < GROUPS && !plate( e.group1 % 16, e.sprite1 ) )
+                if ( all && e.flags & FLAT && e.sprite1 != NO_SPRITE && e.group1 % 16 < GROUPS && !plate( e.group1 % 16, e.sprite1 ) )
                     sprite( c, _icn[e.group1 % 16], e.sprite1, x, y );
             }
+    }
+
+    void H3_FAST( View::draw )( const Canvas & c, const uint32_t tick ) const
+    {
+        const auto cell = []( const int v ) { return std::clamp( v >= 0 ? v / TILE : -1, -1, SIZE - 1 ); };
+        const int x0 = cell( c.box.x0 ), y0 = cell( c.box.y0 ), x1 = cell( c.box.x1 - 1 ), y1 = cell( c.box.y1 - 1 );
+        const int fx = std::max( x0, 0 ), fy = std::max( y0, 0 );
+        if ( c.box.x0 < 0 || c.box.y0 < 0 || c.box.x1 > WHOLE || c.box.y1 > WHOLE ) /* there is nothing beyond */
+            for ( int y = c.box.y0; y < c.box.y1; ++y )
+                memset( c.px + ( y - c.box.y0 ) * c.stride, 0, c.box.x1 - c.box.x0 );
+        ground( c, { fx, fy, x1, y1 }, true );
 
         /* the heroes that reach into this piece; their cells may be beyond it */
         const Actor * near[MOST_HEROES + SHIPS];
@@ -267,6 +272,25 @@ namespace h1
             for ( int y = fy; y <= y1; ++y )
                 for ( int x = fx; x <= x1; ++x )
                     fog( c, x, y );
+    }
+
+    void View::land( const Canvas & c, const int cross ) const
+    {
+        const auto cell = []( const int v ) { return std::clamp( v / TILE, 0, SIZE - 1 ); };
+        const Box on = { cell( c.box.x0 ), cell( c.box.y0 ), cell( c.box.x1 - 1 ), cell( c.box.y1 - 1 ) };
+        constexpr int LAVAS = 4;
+        const auto rises = []( const uint8_t group ) { return group % 16 == LAVAS || group % 16 == MOUNTAINS || group % 16 == TREES; };
+        ground( c, on, false );
+        for ( int y = on.y0; y <= on.y1; ++y )
+            for ( const int which : { 1, 2 } )
+                for ( int x = on.x0; x <= on.x1; ++x ) {
+                    const Cell & e = _map->at( x, y );
+                    if ( const int n = which == 1 ? e.sprite1 : e.sprite2; n != NO_SPRITE && rises( which == 1 ? e.group1 : e.group2 ) && !( which == 1 && e.flags & FLAT ) )
+                        sprite( c, _icn[( which == 1 ? e.group1 : e.group2 ) % 16], n, x, y );
+                }
+        constexpr int RED_CROSS = 13;
+        if ( cross >= 0 )
+            h1::draw( c, _route.frame( RED_CROSS ), cross / SIZE * TILE, cross % SIZE * TILE + 2 );
     }
 
     bool View::moves( const int x, const int y, const uint32_t tick, Box & b ) const

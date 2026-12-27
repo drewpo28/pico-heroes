@@ -993,4 +993,16 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
   1.0 MB of PSRAM goes to it: 4.6 MB are free in a battle. NOT hw-tested: how it sounds, HDMI, PWM, the music, the other boards.
 - SRAM of HoMM1's image: 88.9 % on OL, 89.1 on M2, 92.4 on M1, 92.5 on DV, 94.7 on Z0.
 
-Next: campaigns, the kingdom's overview, digging.
+### Stage 14: the ultimate artifact, the kingdom's summary
+
+- `src/heroes1/core/treasure.cpp`: before the first day one of the four ultimate artifacts is buried on free ground that can be walked to, away from the towns and, with one person playing, from his first hero. Digging takes a whole day and leaves
+  a hole. The rules, the numbers and the words come from OpenHeroes1 (MIT).
+- Each obelisk uncovers its share of 48 wooden pieces of a map with a red cross; the new ones go point by point when its message is closed. The map shows only the ground, the mountains and the woods, as the original's does.
+- The computer believes in a place once it knows 11 pieces, the more surely the more it knows, else it digs a few cells off; after each hole all of them guess anew. An obelisk is worth to it what it brings nearer, most at two thirds of the pieces.
+- The summary of the kingdom (its button, or `K`): heroes, castles, towns, mines, treasury, the gold of a day. Other keys: `P` the puzzle, `D` dig.
+- A saved game has a new version: those of stage 12 are refused.
+- Checks: `-magic` now also walks to obelisks, digs here and there and opens the new windows; `-rivals` counts the holes: 168 in 210 games, 61 of them the right one. All 545 checks, with the sanitizers' part: 0 wrong.
+- On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27: the summary in 155 ms, an obelisk and its pieces going, digging a day too early and then a hole with nothing in it. NOT hw-tested: finding the artifact, the other boards.
+- SRAM of HoMM1's image: 88.96% on OL, 89.14% on M2, 92.43% on M1, 92.53% on DV, 94.69% on Z0.
+
+Next: campaigns.

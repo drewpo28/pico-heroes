@@ -788,6 +788,7 @@ namespace
     /* whole games: whoever is out stays out, nobody has debts, everybody is where he can be, each turn ends */
     void rivals( const h1::Agg & a, const char * const name, const int days, const uint32_t chance, const bool human, const char * const out )
     {
+        int dugUp = 0; /* the ultimate artifact, by a computer */
         using namespace h1;
         const size_t before = memoryNow;
         {
@@ -877,6 +878,8 @@ namespace
                         const double t2 = now();
                         d = r.step( ms );
                         slow = std::max( slow, now() - t2 );
+                        dugUp += r.ultimate;
+                        r.ultimate = false;
                         ++calls;
                         ms += 8;
                         if ( ++n > 400000 ) {
@@ -951,9 +954,9 @@ namespace
                 ++towns[w.ownerOf( m.town[i] ) + 1];
             for ( int i = 0; i < m.mines; ++i )
                 mines += w.mineOwner( i ) >= 0;
-            printf( "%s: day %d, %d left, %d fell, %u banished; towns %d of nobody, %d %d %d %d; mines %d of %d; plans %u (%u cells each), steps %u, seen %u, battles %u (%u won), on the field %u, built %u, hired %u, heroes %u, ships %u; a turn %.1f ms, the worst %.0f, a call %.1f at most\n",
+            printf( "%s: day %d, %d left, %d fell, %u banished; towns %d of nobody, %d %d %d %d; mines %d of %d; plans %u (%u cells each), steps %u, seen %u, battles %u (%u won), on the field %u, built %u, hired %u, heroes %u, ships %u, holes %u (%d right); a turn %.1f ms, the worst %.0f, a call %.1f at most\n",
                     strrchr( name, '/' ) ? strrchr( name, '/' ) + 1 : name, w.day, left(), ends, out_, towns[0], towns[1], towns[2], towns[3], towns[4], mines, m.mines, r.count.plans, r.count.looked / std::max( r.count.plans, 1u ), r.count.steps, walks,
-                    r.count.battles, r.count.won, fields, r.count.built, r.count.hired, r.count.heroes, r.count.ships, all / std::max( turns, 1 ), worst, slow );
+                    r.count.battles, r.count.won, fields, r.count.built, r.count.hired, r.count.heroes, r.count.ships, r.count.digs, dugUp, all / std::max( turns, 1 ), worst, slow );
         }
         if ( memoryNow != before )
             printf( "WRONG: %s: %zu bytes are left\n", name, memoryNow - before ), ++wrong;
@@ -1601,7 +1604,7 @@ namespace
         m.begin( from );
         if ( !w.open( m ) || !v.open( a, m ) || !s.open( a, v, m, w, screen, band ) || w.chosen < 0 )
             return static_cast<void>( printf( "%s: no hero\n", name ) );
-        int opened = 0, compared = 0, cast[SPELLS] = {}, gates = 0, doors = 0, tired = 0, failed = 0, items[64] = {};
+        int opened = 0, compared = 0, cast[SPELLS] = {}, gates = 0, doors = 0, tired = 0, failed = 0, items[64] = {}, stoned = 0, holes = 0, ultimates = 0;
         double slowest = 0;
         size_t before = 0;
         const auto bad = [&]( const char * const what, const int x, const int y ) {
@@ -1616,6 +1619,54 @@ namespace
                 h.learn( roll( SPELLS ) );
             h.left = static_cast<int16_t>( roll( 4 ) ? 5 + roll( 60 ) : 0 );
             w.lifted = !roll( 3 );
+            /* to an obelisk now and then, as one walks there */
+            int stones[SIZE], n = 0;
+            for ( int i = 0; i < SIZE * SIZE && n < SIZE; ++i )
+                if ( m.at( i / SIZE, i % SIZE ).kind == AN_OBELISK )
+                    stones[n++] = i;
+            if ( const int k = n && !h.sails() && !roll( 3 ) ? stones[roll( n )] : -1; k >= 0 )
+                for ( int d = 0; d < 8; ++d ) {
+                    const int bx = k / SIZE - World::DX[d], by = k % SIZE - World::DY[d], was_ = w.piecesOf( w.me ), sx = h.x, sy = h.y;
+                    if ( !Map::in( bx, by ) || m.ground( bx, by ) == WATERY || w.heroAt( bx, by ) >= 0 || m.at( bx, by ).second & BLOCKED || m.at( bx, by ).kind >= 128 || !w.open( bx, by, d ) || w.guard( bx, by ) >= 0 || w.guard( k / SIZE, k % SIZE ) >= 0 )
+                        continue;
+                    h.x = static_cast<uint8_t>( bx );
+                    h.y = static_cast<uint8_t>( by );
+                    h.left = 100;
+                    w.lifted = true;
+                    if ( !w.plan( k / SIZE, k % SIZE ) || !w.go( 0 ) ) {
+                        bad( "no way to an obelisk", bx, by );
+                        break;
+                    }
+                    World::Event e = World::NOTHING;
+                    for ( uint32_t t = 0; e == World::NOTHING && t < 9000; t += 50 )
+                        e = w.walk( t );
+                    if ( e != World::TOLD )
+                        bad( "an obelisk says nothing", bx, by );
+                    w.answer( true );
+                    while ( ( e = w.next() ) != World::STOPPED && e != World::NOTHING )
+                        ;
+                    if ( w.puzzled >= 0 ? w.puzzled != was_ || w.piecesOf( w.me ) < was_ : w.piecesOf( w.me ) != was_ )
+                        bad( "the pieces", was_, w.piecesOf( w.me ) );
+                    stoned += w.puzzled >= 0;
+                    if ( h.x == k / SIZE && h.y == k % SIZE ) { /* back: nobody stays there */
+                        h.x = static_cast<uint8_t>( sx );
+                        h.y = static_cast<uint8_t>( sy );
+                    }
+                    break;
+                }
+            if ( w.buried() < 0 )
+                bad( "nothing lies in the ground", turn, 0 );
+            else if ( w.heroAt( w.buried() / SIZE, w.buried() % SIZE ) < 0 && !roll( 8 ) && !h.sails() ) {
+                h.x = static_cast<uint8_t>( w.buried() / SIZE );
+                h.y = static_cast<uint8_t>( w.buried() % SIZE );
+            }
+            else if ( const int x = roll( SIZE ), y = roll( SIZE ); !h.sails() && roll( 2 ) && m.ground( x, y ) != WATERY && m.at( x, y ).kind < 128 && !( m.at( x, y ).second & BLOCKED ) && w.heroAt( x, y ) < 0 ) {
+                h.x = static_cast<uint8_t>( x );
+                h.y = static_cast<uint8_t>( y );
+            }
+            if ( roll( 3 ) )
+                h.left = static_cast<int16_t>( w.mostOf( h ) );
+            const auto way = static_cast<Sorcery::Way>( w.puzzled >= 0 ? Sorcery::PUZZLE_FIRST : roll( Sorcery::WAYS ) );
             w.tell( v.scene );
             Box d;
             while ( w.dirty( d ) )
@@ -1624,19 +1675,34 @@ namespace
             s.all();
             memcpy( was, screen, sizeof was );
             before = turn ? before : memoryNow;
+            const auto hole = [&]( const Hero & h, const int sx, const int sy, const int left, const int bag, const Cell & stood ) {
+                const Cell & c = m.at( sx, sy );
+                if ( !memcmp( &stood, &c, sizeof c ) )
+                    return false;
+                ++holes;
+                const bool there = !ultimates && w.buried() == sx * SIZE + sy;
+                ultimates += there;
+                if ( left < w.mostOf( h ) || h.left || stood.sprite1 != NO_SPRITE || stood.sprite2 != NO_SPRITE || m.ground( sx, sy ) == WATERY || h.relics != bag + there || ( there && h.bag[bag] >= ULTIMATES ) )
+                    bad( "the digging", sx, sy );
+                return true;
+            };
+            const int left0 = h.left, bag0 = h.relics;
+            const Cell stood0 = m.at( h.x, h.y );
             Sorcery p;
             const double t = now();
-            if ( !p.open( a, w, m, v.scene, static_cast<Sorcery::Way>( roll( 3 ) ), screen, band, sizeof band ) ) {
+            if ( !p.open( a, w, m, v, way, screen, band, sizeof band ) ) {
                 bad( "no window", turn, 0 );
                 return;
             }
             slowest = std::max( slowest, now() - t );
             ++opened;
+            hole( h, h.x, h.y, left0, bag0, stood0 );
             bool open = true, held = false, asks = false, jumps = false;
             int x = 300, y = 200;
             uint32_t ms = 0;
             for ( int step = 0; step < 300 && open; ++step ) {
-                const int sx = h.x, sy = h.y, left = h.left, known = h.spells;
+                const int sx = h.x, sy = h.y, left = h.left, known = h.spells, bag = h.relics;
+                const Cell stood = m.at( h.x, h.y );
                 int times[SPELLS], now_[SPELLS];
                 for ( int i = 0; i < SPELLS; ++i )
                     times[i] = h.timesOf( i );
@@ -1695,7 +1761,9 @@ namespace
                     bad( "too much is spent", spent, which );
                 if ( which >= 0 )
                     ++cast[which];
-                if ( h.left != left ) {
+                if ( hole( h, sx, sy, left, bag, stood ) )
+                    ;
+                else if ( h.left != left ) {
                     if ( h.left != std::max( left - 12, 0 ) )
                         bad( "his movement", left, h.left );
                     ++tired;
@@ -1732,7 +1800,7 @@ namespace
             else if ( memoryNow != before )
                 bad( "bytes are left", static_cast<int>( memoryNow - before ), turn ), before = memoryNow;
         }
-        printf( "%s: %d windows, %.1f ms at worst; compared %d; %d gates, %d doors, %d times tired, %d failed; cast:", strrchr( name, '/' ) + 1, opened, slowest, compared, gates, doors, tired, failed );
+        printf( "%s: %d windows, %.1f ms at worst; compared %d; %d gates, %d doors, %d times tired, %d failed, %d obelisks of %d, %d holes, %d ultimate; cast:", strrchr( name, '/' ) + 1, opened, slowest, compared, gates, doors, tired, failed, stoned, w.obelisks(), holes, ultimates );
         for ( int i = 0; i < SPELLS; ++i )
             if ( cast[i] )
                 printf( " %s %d", SPELL[i].name, cast[i] );

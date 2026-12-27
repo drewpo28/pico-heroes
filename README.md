@@ -176,6 +176,7 @@ On the map the mouse at the sides or the arrows scroll it, a click on the small 
   Who has no town for seven days loses his heroes; the last player left has won. A click on the window below: the army, the resources, the date.
 - The right button held tells what a place, a hero, a town or a button is.
 - The button with the flag, or `O`: the options, with the view of the world (`M`) and the hero's spells for the map (`C`). A click on a spell casts it, the right button tells what it does; Dimension Door then asks where to.
+- An obelisk uncovers a part of the map of the ultimate artifact's place: `P`, or the options. A hero who has not walked today digs where he stands: `D`, or the options. The button with the castle, or `K`: a summary of your kingdom.
 - The disk, or Esc: new game, load, save, quit, and the options for speed, path, autosave and the others' moves. The game saves itself each day as `AUTOSAVE`.
 - `V` lifts the fog.
 

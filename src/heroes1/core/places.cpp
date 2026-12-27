@@ -609,7 +609,14 @@ namespace h1
                       s->eyes & eye ? "You have already been to this obelisk."
                                     : "You come upon an obelisk made from a type of stone you have never seen before.  Staring at it intensely, the smooth surface suddenly changes to an inscription.  The inscription is a "
                                       "piece of a lost ancient map.  Quickly you copy down the piece and the inscription vanishes as abruptly as it had appeared." );
-            s->eyes |= eye;
+            if ( !( s->eyes & eye ) ) {
+                const int before = piecesOf( h.owner );
+                s->eyes |= eye;
+                if ( _kingdom[h.owner].human )
+                    puzzled = before;
+                else
+                    guess( h.owner );
+            }
             return told();
         }
         case A_SHRINE:

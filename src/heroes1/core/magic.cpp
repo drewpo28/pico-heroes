@@ -245,13 +245,14 @@ namespace h1
         }
     }
 
-    bool Sorcery::open( const Agg & a, World & w, const Map & m, const Scene & s, const Way way, uint8_t * const screen, uint8_t * const band, const int bandSize )
+    bool Sorcery::open( const Agg & a, World & w, const Map & m, const View & v, const Way way, uint8_t * const screen, uint8_t * const band, const int bandSize )
     {
         close();
         _agg = &a;
         _world = &w;
         _map = &m;
-        _scene = &s;
+        _view = &v;
+        _relic = -1;
         _screen = screen;
         _band = band;
         _bandSize = bandSize;
@@ -267,6 +268,12 @@ namespace h1
             bookOpen();
         else if ( way == WORLD_FIRST )
             worldOpen( NO_SPELL );
+        else if ( way == PUZZLE_FIRST )
+            puzzleOpen();
+        else if ( way == KINGDOM_FIRST )
+            kingdomOpen();
+        else if ( way == DIG_FIRST )
+            dig();
         else {
             _paper = pictureLoad( a, "apanel.bmp", OPT_W, OPT_H );
             if ( _paper && _buttons.load( a, "apanel.icn" ) )
@@ -294,7 +301,7 @@ namespace h1
     }
     Box Sorcery::paneBox() const
     {
-        return _pane == OPTIONS ? room( OPT_X, OPT_Y, OPT_W, OPT_H ) : _pane == BOOK ? Book::BOX : _pane == WORLD ? Box{ 0, 0, W, H } : _pane == DOOR ? PANEL : Box{};
+        return _pane == OPTIONS ? room( OPT_X, OPT_Y, OPT_W, OPT_H ) : _pane == BOOK ? Book::BOX : _pane == WORLD || _pane == PUZZLES || _pane == KINGDOM ? Box{ 0, 0, W, H } : _pane == DOOR ? PANEL : Box{};
     }
     /* another one, or none: what the last one covered is back, and what it needed is gone */
     void Sorcery::pane( const Pane p )
@@ -343,7 +350,7 @@ namespace h1
     }
     bool Sorcery::known( const int x, const int y, const int layer ) const
     {
-        return _what == VIEW_ALL || ( _what == layer && layer != NO_SPELL ) || !_scene->dark( x, y );
+        return _what == VIEW_ALL || ( _what == layer && layer != NO_SPELL ) || !_view->scene.dark( x, y );
     }
     void Sorcery::worldOpen( const int spell )
     {
@@ -440,8 +447,179 @@ namespace h1
         if ( _blink[0] && _world->chosen >= 0 )
             frame( _flags, 5, cellX( _world->hero( _world->chosen ).x ), cellY( _world->hero( _world->chosen ).y ) );
     }
+    /* ---- what the obelisks have told: the place in the ground under wooden pieces ---- */
+    void Sorcery::puzzleOpen()
+    {
+        pane( NO_PANE );
+        _paper = pictureLoad( *_agg, "viewpuzl.bmp", SIDE, SIDE );
+        if ( !_paper || !_buttons.load( *_agg, "swapbtn.icn" ) || !_balls.load( *_agg, "puzzle.icn" ) || _balls.count() < World::PUZZLE ) {
+            pane( NO_PANE );
+            return;
+        }
+        /* the place is not quite in the middle */
+        const int cell = _world->buried() >= 0 ? _world->buried() : SIZE / 2 * SIZE + SIZE / 2, x = cell / SIZE, y = cell % SIZE;
+        const int dx = ( x + y ) % 3 - 1;
+        int dy = ( 2 * x + 5 * y ) % 3 - 1;
+        if ( ( x + y ) % 3 != 1 && ( x + y ) % 2 )
+            dy += ( dy > 0 ) - ( dy < 0 );
+        _cornerX = std::clamp( ( x - 7 + dx ) * TILE + 16, 0, WHOLE - ( LAND.x1 - LAND.x0 ) );
+        _cornerY = std::clamp( ( y - 7 + dy ) * TILE + 16, 0, WHOLE - ( LAND.y1 - LAND.y0 ) );
+        _world->puzzle( _world->me, _piece );
+        _barer = _world->piecesOf( _world->me );
+        _bare = _world->puzzled >= 0 ? _world->puzzled : _barer;
+        _world->puzzled = -1;
+        _fade = 0;
+        _since = 0;
+        pane( PUZZLES );
+    }
+    void Sorcery::drawPuzzle( const Canvas & all ) const
+    {
+        const auto grain = []( const int x, const int y ) { /* when a point goes, 0 to 255 */
+            uint32_t v = static_cast<uint32_t>( x ) * 73856093u ^ static_cast<uint32_t>( y ) * 19349663u;
+            v = ( v ^ v >> 15 ) * 2246822519u;
+            return static_cast<int>( ( ( v ^ v >> 13 ) * 3266489917u ) >> 24 );
+        };
+        const Box on = LAND.cut( all.box );
+        if ( on.empty() )
+            return;
+        uint8_t * const to = all.px + ( on.y0 - all.box.y0 ) * all.stride + on.x0 - all.box.x0;
+        const int dx = _cornerX - LAND.x0, dy = _cornerY - LAND.y0;
+        _view->land( { to, all.stride, { on.x0 + dx, on.y0 + dy, on.x1 + dx, on.y1 + dy } }, _world->buried() );
+        for ( int i = _fade < 256 ? _bare : _barer; i < World::PUZZLE; ++i ) {
+            const Frame f = _balls.frame( _piece[i] );
+            if ( i >= _barer ) {
+                h1::draw( { to, all.stride, on }, f, 0, 0 );
+                continue;
+            }
+            const Box b = room( f.x, f.y, f.w, f.h ).cut( on ); /* it goes point by point */
+            for ( int y = b.y0; y < b.y1 && b.x0 < b.x1; ++y ) {
+                uint8_t * const row = to + ( y - on.y0 ) * all.stride + b.x0 - on.x0;
+                uint8_t was[128];
+                const int w = std::min( b.x1 - b.x0, 128 );
+                memcpy( was, row, w );
+                h1::draw( { row, all.stride, { b.x0, y, b.x0 + w, y + 1 } }, f, 0, 0 );
+                for ( int k = 0; k < w; ++k )
+                    if ( grain( b.x0 + k, y ) < _fade )
+                        row[k] = was[k];
+            }
+        }
+    }
+
+    /* ---- the summary of the kingdom ---- */
+    namespace
+    {
+        constexpr int BANNER = 96;
+    }
+    void Sorcery::kingdomOpen()
+    {
+        pane( NO_PANE );
+        char name[16];
+        snprintf( name, sizeof name, "overban%d.bmp", _world->me );
+        _paper = pictureLoad( *_agg, "overmain.bmp", W - BANNER, H );
+        _tiles = pictureLoad( *_agg, name, BANNER, H );
+        if ( _paper && _tiles && _buttons.load( *_agg, "overview.icn" ) && _buttons.count() >= 24 && _balls.load( *_agg, "resource.icn" ) && _balls.count() >= STUFFS )
+            pane( KINGDOM );
+        else
+            pane( NO_PANE );
+    }
+    void Sorcery::drawKingdom( const Canvas & c ) const
+    {
+        const World & w = *_world;
+        char s[64];
+        const auto big = [&]( const int x, const int y, const char * const text ) { _font.middle( c, x, y + BIG, text ); }; /* the middle, the upper edge */
+        const auto small = [&]( const int x, const int y, const char * const text ) { _little.middle( c, x, y + 8, text ); };
+        const auto count = [&]( const int x, const int y, const int n ) {
+            snprintf( s, sizeof s, "%d", n );
+            big( x, y, s );
+        };
+        const auto picture = [&]( const int n, const int x, const int y ) { h1::draw( c, _buttons.frame( n ), x, y ); };
+        paste( c, _tiles + 6, { 0, 0, BANNER, H } );
+        paste( c, _paper + 6, { BANNER, 0, W, H } );
+        static const struct
+        {
+            const char * name;
+            int y;
+        } ROW[5] = { { "Heroes", 32 }, { "Castles", 113 }, { "Towns", 201 }, { "Mines", 289 }, { "Treasury", 379 } };
+        for ( const auto & r : ROW )
+            big( BANNER / 2, r.y, r.name );
+        snprintf( s, sizeof s, "Kingdom Overview      Month %d, Week %d, Day %d", ( w.day - 1 ) / 28 + 1, ( w.day - 1 ) / 7 % 4 + 1, ( w.day - 1 ) % 7 + 1 );
+        big( BANNER + ( W - BANNER ) / 2, 7, s );
+
+        /* of each side how many, in the original's order */
+        static const uint8_t SIDES[ANY_SIDE] = { KNIGHT, BARBARIAN, SORCERESS, WARLOCK }, CASTLES[ANY_SIDE] = { 4, 6, 5, 7 };
+        int at[3] = {};
+        for ( int i = 0; i < ANY_SIDE; ++i ) {
+            int n[3] = {};
+            for ( int k = 0; k < w.heroes(); ++k )
+                n[0] += w.hero( k ).owner == w.me && w.hero( k ).side == SIDES[i];
+            for ( int k = 0; k < _map->towns; ++k )
+                if ( w.ownerOf( _map->town[k] ) == w.me && _map->town[k].side == SIDES[i] )
+                    ++n[_map->town[k].castle ? 1 : 2];
+            if ( n[0] ) {
+                const int x = 121 + at[0]++ * 136, y = 32;
+                picture( i, x, y );
+                picture( 15, x + 49, y + 35 );
+                count( x + 48 + 16, y + 45, n[0] );
+            }
+            for ( int k = 1; k < 3; ++k )
+                if ( n[k] ) {
+                    const int x = 100 + at[k]++ * 136, y = ROW[k].y;
+                    picture( CASTLES[i] + ( k - 1 ) * 4, x, y );
+                    count( x + 66, y + 60, n[k] );
+                }
+        }
+        for ( int stuff = 0, column = 0; stuff < STUFFS; ++stuff ) {
+            int n = 0;
+            for ( int k = 0; k < _map->mines; ++k )
+                n += _map->mine[k].kind == stuff && w.mineOwner( k ) == w.me;
+            if ( !n )
+                continue;
+            static const uint8_t MINE[STUFFS] = { 12, 13, 16, 17, 18, 19, 20 }; /* those from 16 on lie before the cave */
+            const int x = 100 + column++ * 77, y = ROW[3].y;
+            if ( MINE[stuff] >= 16 )
+                picture( 14, x, y );
+            picture( MINE[stuff], x, y );
+            count( x + 36, 355, n );
+        }
+        for ( int i = 0; i < STUFFS; ++i ) {
+            const Box b = i == GOLD ? room( 532, 386, 82, 25 ) : room( 124 + 68 * i, 379, 40, 32 );
+            const Frame f = _balls.frame( i );
+            h1::draw( c, f, b.x0 + ( b.x1 - b.x0 - f.w ) / 2 - f.x, b.y0 + ( b.y1 - b.y0 - f.h ) / 2 - f.y );
+            snprintf( s, sizeof s, "%ld", static_cast<long>( w.kingdom( w.me ).funds[i] ) );
+            small( ( b.x0 + b.x1 ) / 2, 411, s );
+        }
+        int32_t gain[STUFFS];
+        w.incomeOf( w.me, gain );
+        picture( 23, 255, 430 );
+        small( 355, 434, "Total Gold Per Day:" );
+        count( 355, 450, static_cast<int>( gain[GOLD] ) );
+        const Box b = boxOf( EXIT );
+        picture( 21 + ( _hot == EXIT ), b.x0, b.y0 );
+    }
+
+    /* ---- he digs where he stands ---- */
+    void Sorcery::dig()
+    {
+        pane( NO_PANE );
+        _world->dig();
+        _relic = _world->unearthed;
+        if ( *_world->tale.text )
+            tell( _world->tale );
+    }
+
     void Sorcery::step( const uint32_t ms )
     {
+        constexpr uint32_t FADES = 3000;
+        if ( _pane == PUZZLES && _bare < _barer && _fade < 256 && !_message.isOpen() ) {
+            _since = _since ? _since : ms;
+            if ( const int now = static_cast<int>( std::min<uint32_t>( ( ms - _since ) * 256 / FADES, 256 ) ); now >= _fade + 10 || now == 256 ) {
+                _fade = now;
+                for ( int i = _bare; i < _barer; ++i ) {
+                    const Frame f = _balls.frame( _piece[i] );
+                    part( room( f.x, f.y, f.w, f.h ) );
+                }
+            }
+        }
         for ( int i = 0; i < 2 && _pane == WORLD; ++i ) {
             const bool on = ms / static_cast<uint32_t>( BLINK_MS[i] ) & 1;
             if ( on == _blink[i] )
@@ -486,7 +664,7 @@ namespace h1
             for ( int i = SEE_WORLD; i <= ENOUGH; ++i ) {
                 const Box b = boxOf( i );
                 h1::draw( c, _buttons.frame( FRAME[i - SEE_WORLD] + ( _hot == i ) ), b.x0, b.y0 );
-                if ( i == PUZZLE || i == DIG ) /* not yet */
+                if ( i == DIG && _world->chosen < 0 )
                     darken( c, b, _dark );
             }
         }
@@ -501,6 +679,14 @@ namespace h1
             if ( _pane == DOOR )
                 _font.block( &c, SIDE_X + SIDE / 2, 32 + BIG, SIDE, 16, "Dimension Door:\nSelect Destination" );
         }
+        else if ( _pane == PUZZLES ) {
+            drawPuzzle( c );
+            paste( c, _paper + 6, PANEL );
+            const Box b = boxOf( EXIT );
+            h1::draw( c, _buttons.frame( _hot == EXIT ), b.x0, b.y0 );
+        }
+        else if ( _pane == KINGDOM )
+            drawKingdom( c );
         if ( _message.isOpen() )
             _message.draw( c );
     }
@@ -521,7 +707,7 @@ namespace h1
         case ENOUGH:
             return room( OPT_X + 112, OPT_Y + 184, 96, 25 );
         case EXIT:
-            return _pane == DOOR ? room( 512, 119, 80, 25 ) : room( 513, 130, 80, 25 );
+            return _pane == DOOR ? room( 512, 119, 80, 25 ) : _pane == PUZZLES ? room( 512, 123, 80, 25 ) : _pane == KINGDOM ? room( 552, 450, 80, 25 ) : room( 513, 130, 80, 25 );
         default:
             return {};
         }
@@ -553,6 +739,16 @@ namespace h1
             tell( t );
             return true;
         }
+        if ( i == OKAY && _relic >= 0 ) { /* what he has dug up */
+            const Box b = _message.box();
+            _message.close();
+            part( b );
+            t.say( false, "%s", RELIC[_relic].about );
+            t.show( Tale::RELIC, _relic );
+            _relic = -1;
+            tell( t );
+            return true;
+        }
         if ( i == OKAY ) { /* it is the last thing always */
             close();
             return false;
@@ -565,6 +761,10 @@ namespace h1
             worldOpen( NO_SPELL );
         else if ( i == CAST )
             bookOpen();
+        else if ( i == PUZZLE )
+            puzzleOpen();
+        else if ( i == DIG )
+            dig();
         else if ( const int spell = spellAt( i ); spell >= 0 ) {
             pane( NO_PANE );
             if ( spell == DIMENSION_DOOR ) {
@@ -630,7 +830,7 @@ namespace h1
             if ( done == i )
                 return act( i, false );
         }
-        else if ( ask && !held && _pane == DOOR )
+        else if ( ask && !held && ( _pane == DOOR || _pane == KINGDOM ) && !_message.isOpen() )
             return act( EXIT, false );
         else if ( ask && !held && i != NONE && i != OKAY )
             return act( i, true );
@@ -645,7 +845,7 @@ namespace h1
         if ( _message.isOpen() )
             i = enough || k == ' ' ? OKAY : NONE;
         else if ( _pane == OPTIONS )
-            i = enough ? ENOUGH : k == 'M' ? SEE_WORLD : k == 'C' ? CAST : NONE;
+            i = enough ? ENOUGH : k == 'M' ? SEE_WORLD : k == 'C' ? CAST : k == 'P' ? PUZZLE : k == 'D' ? DIG : NONE;
         else if ( _pane == BOOK )
             i = enough ? PAGES + Book::EXIT : k == Papers::EARLIER ? PAGES + Book::BEFORE : k == Papers::LATER ? PAGES + Book::NEXT : NONE;
         else

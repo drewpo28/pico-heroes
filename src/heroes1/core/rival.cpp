@@ -160,7 +160,7 @@ namespace h1
         std::fill( _wish, _wish + PLAYERS, 0 );
         _founds = 0;
         count = {};
-        dragons = false;
+        dragons = ultimate = false;
         return true;
     }
     void Rival::close()
@@ -704,7 +704,13 @@ namespace h1
         case A_WATERMILL:
             return s && s->week < ( w.day - 1 ) / 7 ? ( w.day > 7 ? 1000 : 500 ) * gold : 0;
         case AN_OBELISK:
-            return s && !( s->eyes >> _me & 1 ) ? 300 : 0;
+            if ( !s || s->eyes >> _me & 1 || !w._lies )
+                return 0;
+            else { /* most of all when about two thirds of the map are known */
+                const int all = w.obelisks(), pieces = w.piecesOf( _me );
+                const float v = static_cast<float>( relicWorth( w._ultimate ) / 110 * World::PUZZLE / all );
+                return v * ( 1.5f - std::fabs( static_cast<float>( 32 - pieces ) ) / World::PUZZLE ) * ( _e.b5 + .66f );
+            }
         case A_SHRINE:
             return s && h.book && h.skillOf( KNOWS ) > 0 ? charms( h, s->what ) : 0;
         case A_DEMON:
@@ -968,6 +974,8 @@ namespace h1
         const bool thing = _marks[cell] & ( THING | HERO_ | SHIP_ );
         if ( thing )
             t = valueOf( cell, p, true );
+        else if ( digsAt( h, cell ) )
+            t = static_cast<float>( ( w._trust[_me] - TRUSTS ) * DIG_WORTH / 100 );
         if ( _marks[cell] & SHIP_ && !( _marks[cell] & HERO_ ) )
             _shipSeen = true;
         int conf = 100;
@@ -1018,8 +1026,8 @@ namespace h1
             const int c = _found[i], x = c / SIZE, y = c % SIZE;
             const uint8_t m = _marks[c];
             const bool ashore = h.sails() && _m->ground( x, y ) != WATERY;
-            const bool far = _cost[c] > _budget, big = m & ( HERO_ | SHIP_ ) || ( m & THING && gate( _m->at( x, y ).kind ) );
-            if ( far ? !big : !( m & ( THING | HERO_ | SHIP_ ) || ashore || ( x % _grid == 0 && y % _grid == 0 ) ) )
+            const bool far = _cost[c] > _budget, digs = digsAt( h, c ), big = digs || m & ( HERO_ | SHIP_ ) || ( m & THING && gate( _m->at( x, y ).kind ) );
+            if ( far ? !big : !( m & ( THING | HERO_ | SHIP_ ) || ashore || ( x % _grid == 0 && y % _grid == 0 ) || digs ) )
                 continue;
             _candidate[_candidates] = static_cast<uint16_t>( c );
             _candidateCost[_candidates++] = static_cast<uint16_t>( std::min<int32_t>( _cost[c], 0x7FFF ) | ( _pass[c] != NOWHERE ? 0x8000 : 0 ) );
@@ -1042,6 +1050,12 @@ namespace h1
             }
         }
         return true;
+    }
+
+    /* it believes that the ultimate artifact lies there */
+    bool Rival::digsAt( const Hero & h, const int cell ) const
+    {
+        return cell == _w->_guess[_me] && _w->_trust[_me] > TRUSTS && h.relics < h.space();
     }
 
     /* the first steps of the way to this cell */
@@ -1292,6 +1306,17 @@ namespace h1
                         break;
                     }
                 _state = PICKS;
+                return WORKS;
+            }
+            if ( digsAt( h, h.x * SIZE + h.y ) ) {
+                if ( h.left < w.mostOf( h ) ) /* he waits there for the next day */
+                    w._hero[w.chosen].left = 0;
+                else if ( w.dig() ) {
+                    ++count.digs;
+                    ultimate = ultimate || w.unearthed >= 0;
+                }
+                else
+                    w._guess[_me] = -1;
                 return WORKS;
             }
             _froms[_fromsN++] = static_cast<uint16_t>( h.x * SIZE + h.y );

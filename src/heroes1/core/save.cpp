@@ -13,7 +13,7 @@ namespace h1
 {
     namespace
     {
-        constexpr uint32_t MAGIC = 0x56533148, VERSION = 1; /* H1SV */
+        constexpr uint32_t MAGIC = 0x56533148, VERSION = 2; /* H1SV */
 
         void bytes( Ark & a, void * const p, const size_t n )
         {
@@ -75,7 +75,12 @@ namespace h1
         if ( const int has = w._sites; w._sites = sites, has != sites ) /* the same map has as many of them */
             return false;
         bytes( a, w._site, sites * sizeof( World::Site ) );
+        one( a, w._buried );
+        one( a, w._ultimate );
+        one( a, w._lies );
         /* what the computers have in mind */
+        one( a, w._guess );
+        one( a, w._trust );
         one( a, r._goal );
         one( a, r._wish );
         one( a, r._wishDay );
@@ -83,7 +88,9 @@ namespace h1
             return a.fits;
 
         const auto below = []( const int v, const int n ) { return v >= 0 && v < n; };
-        bool ok = w.day > 0 && below( w.me, PLAYERS ) && below( w.players, PLAYERS + 1 ) && below( w._heroes, MOST_HEROES + 1 ) && w.chosen >= -1 && w.chosen < w._heroes && below( m.towns, TOWNS + 1 ) && below( m.mines, MINES + 1 );
+        bool ok = w.day > 0 && below( w.me, PLAYERS ) && below( w.players, PLAYERS + 1 ) && below( w._heroes, MOST_HEROES + 1 ) && w.chosen >= -1 && w.chosen < w._heroes && below( m.towns, TOWNS + 1 ) && below( m.mines, MINES + 1 ) && below( w._buried + 1, SIZE * SIZE + 1 ) && below( w._ultimate, RELICS );
+        for ( const int g : w._guess )
+            ok = ok && below( g + 1, SIZE * SIZE + 1 );
         for ( int i = 0; ok && i < w._heroes; ++i ) {
             const Hero & h = w._hero[i];
             ok = h.id < HEROES && h.owner < PLAYERS && h.side < ANY_SIDE && Map::in( h.x, h.y ) && h.relics <= BAG && h.spells <= SPELLS && h.boat <= SHIPS && h.dir < 8;
@@ -94,7 +101,7 @@ namespace h1
         w._here = nullptr;
         w._question = World::NO_QUESTION;
         w._jumped = w._told = w._grown = w._hires = w._dies = w._guarded = w._fighting = false;
-        w.who = -1;
+        w.who = w.unearthed = w.puzzled = -1;
         if ( ok )
             w.flags();
         w.touch( { 0, 0, WHOLE, WHOLE } );
