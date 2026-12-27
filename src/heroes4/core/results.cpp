@@ -23,6 +23,16 @@ namespace h4
 
     bool Arena::results()
     {
+        if ( _r->fort.level && !_ends ) { /* the castle as it is left, for the picture there */
+            const Canvas c{ _land, 0, 0, LAND_WIDE, SHOW_H };
+            if ( lies() )
+                show( c, c.box(), doorAt( _now ), PICTURE );
+            for ( int i = 0; i < FIELD + _things; ++i )
+                if ( const int is = _r->order[i] - FIELD; is >= 0 && !( _r->thing[is].part == Fort::GATE + 1 && lies() ) ) {
+                    const Thing_ & t = _r->thing[is];
+                    show( c, c.box().cut( { t.x0, 0, t.x1, SHOW_H } ), t.part == Fort::GATE + 1 ? doorAt( _now ) : Seen{ t.head, t.x, t.y, 0 }, PICTURE );
+                }
+        }
         const int won_ = won(), mine = _foe[0].mine ? 0 : 1;
         /* its pictures are many: those of the battle go */
         _ring.close();

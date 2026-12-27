@@ -443,6 +443,9 @@ namespace
             foe[k].army.morale = h[k].morale;
             foe[k].player = h[k].player;
             foe[k].mine = !k;
+            foe[k].army.drawn = k;
+            foe[k].walls = h[k].walls;
+            foe[k].kind = h[k].kind;
         }
         say( "The armies come to the field" );
         panel.close(); /* there is no memory for both */
@@ -470,7 +473,7 @@ namespace
     void battleLeave()
     {
         const h4::World::Outcome o = arena->battle().outcome();
-        const bool town_ = world.against() == h4::World::A_TOWN;
+        const bool town_ = world.against() == h4::World::A_CASTLE;
         printf( "h4: the battle is over: won %d, fled %d, %d turns, the computer's longest thought %lu ms\n", o.won, o.fled, arena->battle().turn(), arena->slowest );
         plain();
         arena->close();

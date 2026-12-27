@@ -373,6 +373,11 @@ namespace h4
                     if ( Battle::there( r, c ) )
                         w->taken[r * Battle::SIZE + c] = 1;
         };
+        const int front = _r->fort.level ? std::max( _r->fort.front(), _r->fort.moat() + 4 ) : 0;
+        for ( int r = 0; r < front; ++r )
+            memset( w->taken + r * Battle::SIZE, 1, Battle::SIZE );
+        if ( front ) /* and room before the gate */
+            clear( static_cast<float>( front + 3 ), static_cast<float>( _battle.gate().column + _battle.gate().columns / 2 ), 7 );
         int from[2][2] = { { 999, 999 }, { 999, 999 } }, to[2][2] = {};
         for ( int i = 0; i < _battle.fighters(); ++i ) { /* before begin() these are the middles */
             const Fighter & f = _battle.fighter( i );
@@ -394,7 +399,7 @@ namespace h4
         bool ok = true;
         int bushes = 0;
         const int cells = Battle::SIZE * Battle::SIZE, start = chance( cells );
-        for ( int i = 0; i < cells && bushes < Battle::BUSHES * 2 / 3; ++i ) {
+        for ( int i = 0; i < cells && bushes < Battle::BUSHES * 2 / 3 && _things < THINGS; ++i ) {
             const int is = static_cast<int>( ( start + static_cast<int64_t>( i ) * 4801 ) % cells ), row = is / Battle::SIZE, column = is % Battle::SIZE;
             if ( !Battle::there( row, column ) || w->taken[is] )
                 continue;
@@ -455,7 +460,7 @@ namespace h4
                 ok = ok && _ring.open( RING_ );
             }
             else
-                _r->thing[_things++] = { h, seen.x, seen.y, static_cast<int16_t>( depthOf( static_cast<float>( row ), static_cast<float>( column ), m->rows, m->columns ) * 4 ) };
+                _r->thing[_things++] = { h, seen.x, seen.y, static_cast<int16_t>( depthOf( static_cast<float>( row ), static_cast<float>( column ), m->rows, m->columns ) * 4 ), -32000, 32000, false, 0, -1 };
             h3::alive();
         }
         bigFree( list );
@@ -484,11 +489,15 @@ namespace h4
             for ( int k = a / NUM; k * NUM < e; ++k )
                 mean[i].part[mean[i].n++] = static_cast<uint8_t>( std::min( e, ( k + 1 ) * NUM ) - std::max( a, k * NUM ) );
         }
+        const int moat = _r->fort.level ? _r->fort.moat() : 0;
         /* 0, 0 of land() is a cell of the map; the battle's middle cell is there */
         for ( int j = 0; j < LAND_H / TO_H; ++j )
             for ( int i = 0; i < LAND_W / TO_W; ++i ) {
-                const Canvas c{ _canvas, i * W - 590, j * H + 304 - 816, W, H };
-                view.land( c, at );
+                const Canvas c{ _canvas, i * W - 590, j * H + 304 - ( moat ? 832 : 816 ), W, H }; /* the edges of the map's cells are at even rows then */
+                if ( moat )
+                    view.land( c, at, moat / 2 - 26 );
+                else
+                    view.land( c, at );
                 for ( int y = 0; y < TO_H; ++y )
                     for ( int x = 0; x < TO_W; ++x ) {
                         const Mean &v = mean[y], &h = mean[x];
@@ -506,6 +515,124 @@ namespace h4
                 h3::alive();
             }
         return true;
+    }
+
+    /* the castle: its floor and its shadows are painted into the land, what stands there comes among the figures */
+    bool Arena::walls()
+    {
+        const Fort & f = _r->fort;
+        const Canvas land_{ _land, 0, 0, LAND_W, LAND_H };
+        const auto seen = [&]( Head * const h, const Fort::Piece & p ) {
+            int x, y;
+            place( static_cast<float>( p.row ) / 16, static_cast<float>( p.column ) / 16, 0, x, y );
+            return Seen{ h, static_cast<int16_t>( x ), static_cast<int16_t>( y ), 0 };
+        };
+        const auto drop = [&]( Head *& h ) {
+            _ring.close(); /* it knows of this head */
+            bigFree( h );
+            h = nullptr;
+            return _ring.open( RING_ );
+        };
+        Head * floor = nullptr;
+        uint32_t is = 0;
+        for ( int i = 0; i < f.n; ++i ) {
+            const Fort::Piece & p = f.piece[i];
+            if ( p.kind != Fort::FLOOR )
+                continue;
+            if ( p.name != is ) {
+                if ( floor && !drop( floor ) )
+                    return false;
+                is = p.name;
+                floor = _own->sequence( is, NUM, DEN, 14 );
+                missing += !floor;
+            }
+            show( land_, land_.box(), seen( floor, p ), SHADOW );
+            show( land_, land_.box(), seen( floor, p ), PICTURE );
+            h3::alive();
+        }
+        if ( floor && !drop( floor ) )
+            return false;
+        for ( int i = 0, towers = 0; i < f.n; ++i ) {
+            const Fort::Piece & p = f.piece[i];
+            if ( p.kind == Fort::FLOOR )
+                continue;
+            Head * h = nullptr;
+            bool same = false;
+            if ( p.kind == Fort::GATE ) {
+                Door & d = _r->door;
+                for ( int k = 0; k < 4; ++k )
+                    if ( !d.head[k] && !( d.head[k] = _own->sequence( f.gate[k], NUM, DEN, 14 ) ) )
+                        ++missing;
+                h = d.head[3];
+                same = true;
+                d.thing = static_cast<int16_t>( _things );
+                d.fps = p.fps;
+                d.left = _battle.gate().left;
+            }
+            else {
+                for ( int k = 0; k < i && !h; ++k )
+                    if ( f.piece[k].name == p.name )
+                        for ( int t = 0; t < _things && !h; ++t )
+                            if ( _r->thing[t].tower == -2 - k )
+                                h = _r->thing[t].head, same = true;
+                if ( !h && !( h = _own->sequence( p.name, NUM, DEN, 14 ) ) )
+                    ++missing;
+            }
+            if ( !h )
+                continue;
+            const Seen s = seen( h, p );
+            show( land_, land_.box(), s, SHADOW );
+            const float row = static_cast<float>( p.row ) / 16, column = static_cast<float>( p.column ) / 16;
+            const bool along = p.columns * 2 >= p.rows * 3, down = p.rows * 2 >= p.columns * 3;
+            const int strips = p.kind == Fort::WALL && ( along || down ) ? ( std::max( p.rows, p.columns ) + 1 ) / 2 : 1;
+            for ( int k = 0; k < strips && _things < THINGS; ++k ) {
+                Thing_ & t = _r->thing[_things++];
+                t = { h, s.x, s.y, 0, -32000, 32000, same || k, static_cast<uint8_t>( p.kind + 1 ), static_cast<int8_t>( -2 - i ) };
+                const float at = static_cast<float>( 2 * k );
+                t.depth = static_cast<int16_t>( ( strips == 1 ? depthOf( row, column, p.rows, p.columns ) : along ? depthOf( row, column + at, p.rows, 2 ) : depthOf( row + at, column, 2, p.columns ) ) * 4 );
+                if ( strips > 1 ) { /* cut along the wall's middle */
+                    int a, b, y;
+                    if ( along ) {
+                        place( row + static_cast<float>( p.rows ) * 0.5f, column + at, 0, a, y );
+                        place( row + static_cast<float>( p.rows ) * 0.5f, column + at + 2, 0, b, y );
+                    }
+                    else {
+                        place( row + at + 2, column + static_cast<float>( p.columns ) * 0.5f, 0, a, y );
+                        place( row + at, column + static_cast<float>( p.columns ) * 0.5f, 0, b, y );
+                    }
+                    if ( along ? k > 0 : k < strips - 1 )
+                        t.x0 = static_cast<int16_t>( a );
+                    if ( along ? k < strips - 1 : k > 0 )
+                        t.x1 = static_cast<int16_t>( b );
+                }
+                if ( p.kind == Fort::TOWER && towers < _battle.towers() )
+                    t.tower = static_cast<int8_t>( towers++ );
+            }
+            h3::alive();
+        }
+        return true;
+    }
+    int Arena::upAt( const int foot, const float row, const float column ) const
+    {
+        const int t = _battle.towers() ? _battle.towerAt( foot, static_cast<int>( row ), static_cast<int>( column ) ) : -1;
+        return t < 0 ? 0 : _battle.tower( t ).high - 16;
+    }
+
+    /* ---- the gate ---- */
+    uint32_t Arena::doorLasts() const
+    {
+        const Head * const h = _r->door.head[3];
+        return h ? std::max<uint32_t>( h->frames, 1 ) * 1000 / std::max<int>( _r->door.fps, 1 ) * 2 / 3 : 0;
+    }
+    Arena::Seen Arena::doorAt( const uint32_t ms ) const
+    {
+        const Door & d = _r->door;
+        const Thing_ & t = _r->thing[d.thing];
+        const int most = std::max<int>( _battle.gate().most, 1 );
+        Head * const h = d.head[std::clamp( ( d.left * 3 + most - 1 ) / most, 0, 3 )];
+        const int last = h ? std::max<int>( h->frames, 1 ) - 1 : 0;
+        const int at = d.moves ? std::min<int>( static_cast<int>( ( ms - d.since ) * d.fps * 3 / 2000 ), last ) : last;
+        return { h, t.x, t.y, static_cast<int16_t>( d.left <= 0 ? 0 : d.moves == 2 ? last - at : d.moves || d.open ? at : 0 ) };
     }
 
     bool Arena::open( Pack & own, Pack & p, View & view, const Map & map, World & world, const Foe & first, const Foe & second, const Spot & place_, const bool sea, const uint32_t seed, uint8_t * const screen, uint16_t * const canvas )
@@ -533,11 +660,11 @@ namespace h4
         const auto within = []( const int v, const int from, const int to ) { return from > to ? ( from + to ) / 2 : std::clamp( v, from, to ); };
         const int x = within( place_.column - place_.row, 21 - map.size / 2, map.size - map.size / 2 - 21 ), y = within( place_.column + place_.row - map.size, 35 - map.size / 2, map.size - map.size / 2 - 36 ) + map.size;
         const Spot at{ static_cast<int16_t>( ( y - x ) / 2 ), static_cast<int16_t>( ( y - x ) / 2 + x ), place_.level, false };
-        bool ok = room && land( view, at );
+        bool ok = room && ( !second.walls || sea || _r->fort.read( own.store(), second.kind, second.walls ) ) && land( view, at );
         view.rest();
-        ok = ok && _battle.open( world, first.army, second.army, static_cast<Ground>( sea ? WATER : ground <= CAVE ? ground : GRASS ), sea, seed );
+        ok = ok && _battle.open( world, first.army, second.army, static_cast<Ground>( sea ? WATER : ground <= CAVE ? ground : GRASS ), sea, seed, _r->fort.level ? &_r->fort : nullptr );
         ok = ok && _ring.open( RING_ ) && _font.open( p.store(), "font.prose_antique.14" ) && _small.open( p.store(), "font.prose_antique.10" ) && _large.open( p.store(), "font.prose_antique.18" );
-        ok = ok && figures() && scatter( map, at );
+        ok = ok && figures() && walls() && scatter( map, at );
         char name[60];
         for ( int foot = 2; foot < 8 && ok; ++foot )
             for ( int k = 0; k < 2; ++k ) {
@@ -583,7 +710,10 @@ namespace h4
                     for ( Head * h : d )
                         bigFree( h );
             for ( Thing_ & t : _r->thing )
-                bigFree( t.head );
+                if ( !t.same )
+                    bigFree( t.head );
+            for ( Head * h : _r->door.head )
+                bigFree( h );
             for ( auto & k : _r->mark )
                 for ( Head * h : k )
                     bigFree( h );
@@ -738,27 +868,66 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             const auto under_ = [&]( const int who, const int k ) {
                 const Look & l = _r->look[who];
                 int x, y;
-                place( l.row, l.column, 0, x, y );
+                place( l.row, l.column, l.up, x, y );
                 const Seen s{ _r->mark[k][_battle.fighter( who ).foot & 7], static_cast<int16_t>( x ), static_cast<int16_t>( y ), 0 };
                 show( c, field, s, SHADOW );
                 show( c, field, s, PICTURE );
             };
-            if ( _battle.acting() >= 0 && !plays() )
-                under_( _battle.acting(), 0 );
-            if ( _target >= 0 && !plays() )
-                under_( _target, 1 );
-            const int n = _battle.fighters();
+            const auto marks_ = [&]( const int who ) {
+                if ( who == _battle.acting() && !plays() )
+                    under_( who, 0 );
+                if ( who == _target && !plays() )
+                    under_( who, 1 );
+            };
+            const int n = _battle.fighters(), acts_ = ours() && !plays() ? _battle.acting() : -1;
+            if ( _r->fort.level && lies() )
+                show( c, field, doorAt( _now ), PICTURE );
             for ( int i = 0; i < n; ++i )
-                show( c, field, _r->look[i].seen, SHADOW );
+                if ( !_r->look[i].up )
+                    marks_( i );
+            for ( int i = 0; i < n; ++i )
+                if ( !_r->look[i].up )
+                    show( c, field, _r->look[i].seen, SHADOW );
             for ( int i = 0; i < n; ++i ) /* who fell lies below the others */
-                if ( _r->look[i].dead )
+                if ( _r->look[i].dead && !_r->look[i].up )
                     show( c, field, _r->look[i].seen, PICTURE );
+            bool before = false; /* what comes now stands before who acts */
+            Box about = {};
+            if ( acts_ >= 0 ) { /* always the same, whatever it does there */
+                const Look & l = _r->look[acts_];
+                const float half = static_cast<float>( _battle.fighter( acts_ ).foot ) * 0.5f;
+                int x, y;
+                place( l.row + half, l.column + half, l.up, x, y );
+                about = { x - 24, y - _r->model[l.model].high * NUM / DEN, x + 24, y + 12 };
+            }
             for ( int i = 0; i < FIELD + _things; ++i ) {
-                const int is = _order[i];
-                if ( is >= FIELD )
-                    show( c, field, { _r->thing[is - FIELD].head, _r->thing[is - FIELD].x, _r->thing[is - FIELD].y, 0 }, PICTURE );
-                else if ( !_r->look[is].dead )
-                    show( c, field, _r->look[is].seen, PICTURE );
+                const int is = _r->order[i];
+                if ( is < FIELD ) {
+                    if ( _r->look[is].up )
+                        marks_( is );
+                    if ( !_r->look[is].dead || _r->look[is].up )
+                        show( c, field, _r->look[is].seen, PICTURE );
+                    before = before || is == acts_;
+                    continue;
+                }
+                const Thing_ & t = _r->thing[is - FIELD];
+                Seen s{ t.head, t.x, t.y, 0 };
+                if ( t.part == Fort::GATE + 1 ) {
+                    if ( lies() )
+                        continue;
+                    s = doorAt( _now );
+                }
+                const Box clip = field.cut( { t.x0, 0, t.x1, SHOW_H } );
+                const Box over = before && t.part ? about.cut( boxOf( s ) ).cut( { t.x0, 0, t.x1, SHOW_H } ) : Box{};
+                if ( over.empty() || clip.cut( boxOf( s ) ).empty() ) {
+                    show( c, clip, s, PICTURE );
+                    continue;
+                }
+                memcpy( _r->behind, c.px, static_cast<size_t>( c.w * c.h ) * sizeof *c.px ); /* he is seen through it */
+                show( c, clip, s, PICTURE );
+                for ( int k = c.w * c.h; k--; )
+                    if ( c.px[k] != _r->behind[k] )
+                        c.px[k] = mix( c.px[k], _r->behind[k], 8 );
             }
             for ( const Missile & m : _r->missile )
                 if ( m.on )
@@ -767,7 +936,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                 if ( g.on )
                     show( c, field, g.seen, PICTURE );
             for ( int i = 0; i < FIELD + _things; ++i ) {
-                const int is = _order[i];
+                const int is = _r->order[i];
                 if ( is >= FIELD || _r->look[is].dead )
                     continue;
                 const Look & l = _r->look[is];
@@ -916,7 +1085,8 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         }
         if ( l.dead && h )
             frame = std::max<int>( h->frames, 1 ) - 1;
-        const Seen now = seenAt( m, h, l.row, l.column, 0, frame );
+        l.up = static_cast<int16_t>( l.doing == WALKS ? 0 : upAt( _battle.fighter( who ).foot, l.row, l.column ) );
+        const Seen now = seenAt( m, h, l.row, l.column, l.up, frame );
         if ( !( now == l.seen ) ) {
             /* only what the two frames cover */
             const auto part_ = [&]( const Seen & s ) {
@@ -933,7 +1103,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         const int foot = _battle.fighter( who ).foot;
         const float half = static_cast<float>( foot ) * 0.5f;
         int x, y;
-        place( l.row + half, l.column + half, static_cast<float>( m.high + LABEL_UP ), x, y );
+        place( l.row + half, l.column + half, static_cast<float>( m.high + LABEL_UP + l.up ), x, y );
         y = std::max( y, 23 );
         const uint8_t lit = !l.dead && who == _battle.acting() && !plays() ? static_cast<uint8_t>( 1 + ms / 110 % 8 ) : 0;
         if ( x != l.labelX || y != l.labelY || lit != l.lit ) {
@@ -947,16 +1117,20 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
 
     void Arena::rise( const int who, const char * const icon, const char * const s, const uint32_t ms )
     {
+        const Look & l = _r->look[who];
+        const float half = static_cast<float>( _battle.fighter( who ).foot ) * 0.5f;
+        int x, y;
+        place( l.row + half, l.column + half, static_cast<float>( _r->model[l.model].high + l.up ), x, y );
+        rises( x, y, icon, s, ms );
+    }
+    void Arena::rises( const int x, const int y, const char * const icon, const char * const s, const uint32_t ms )
+    {
         Float * f = _r->rise;
         for ( Float & k : _r->rise )
             if ( !k.on ) {
                 f = &k;
                 break;
             }
-        const Look & l = _r->look[who];
-        const float half = static_cast<float>( _battle.fighter( who ).foot ) * 0.5f;
-        int x, y;
-        place( l.row + half, l.column + half, static_cast<float>( _r->model[l.model].high ), x, y );
         int n = 0; /* those that rise there already */
         for ( const Float & k : _r->rise )
             n += k.on && &k != f && abs( k.x - x ) < 40 && abs( k.y - k.up - y ) < 20;
@@ -1006,6 +1180,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                 g.model = -1;
                 g.row = row;
                 g.column = column;
+                g.up = static_cast<int16_t>( upAt( 1, row, column ) );
                 g.since = from;
                 return &g;
             }
@@ -1117,10 +1292,10 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         to->arcs = shot && ( f.is( AREA ) || f.is( GREAT_AREA ) );
         to->from[0] = l.row + static_cast<float>( o[0] ) / 16;
         to->from[1] = l.column + static_cast<float>( o[1] ) / 16;
-        to->from[2] = o[2];
+        to->from[2] = static_cast<float>( o[2] + l.up );
         to->to[0] = static_cast<float>( a.row );
         to->to[1] = static_cast<float>( a.column );
-        to->to[2] = a.whom < _battle.fighters() ? static_cast<float>( _r->model[_r->look[a.whom].model].high ) * 0.5f : 0;
+        to->to[2] = a.whom < _battle.fighters() ? static_cast<float>( _r->model[_r->look[a.whom].model].high ) * 0.5f + _r->look[a.whom].up : static_cast<float>( upAt( 1, a.row, a.column ) );
         const float r = to->to[0] - to->from[0], c = to->to[1] - to->from[1];
         to->since = from;
         to->till = from + static_cast<uint32_t>( sqrtf( r * r + c * c ) * ( to->arcs ? 18 : 11 ) ) + 40;
@@ -1261,6 +1436,27 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         case Act::TURNS:
             l.facing = a.facing;
             break;
+        case Act::GATE: {
+            Door & d = _r->door;
+            const Thing_ & t = _r->thing[d.thing];
+            if ( a.dead ) {
+                d.moves = static_cast<uint8_t>( a.dead );
+                d.open = a.dead == 1;
+                d.since = ms;
+                _hold = std::max( _hold, ms + doorLasts() );
+            }
+            else {
+                snprintf( s, sizeof s, "%ld", static_cast<long>( a.n ) );
+                const Box b = boxOf( doorAt( ms ) );
+                rises( ( b.x0 + b.x1 ) / 2, b.y0 + ( b.y1 - b.y0 ) / 3, "damage", s, ms );
+                mark( b );
+                d.left = static_cast<int16_t>( a.left );
+                _hold = std::max( _hold, ms + 200 );
+            }
+            mark( boxOf( { d.head[3], t.x, t.y, 0 } ) );
+            mark( boxOf( doorAt( ms ) ) );
+            break;
+        }
         default:
             if ( a.word ) {
                 tells( a.who, a.word, ms, a.spell ? a.spell : -1 );
@@ -1275,7 +1471,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     {
         while ( _next < _battle.acts() && static_cast<int32_t>( ms - _hold ) >= 0 ) {
             const Act & a = _battle.act( _next );
-            const bool at_once = a.kind == Act::HURT || a.kind == Act::TELLS || a.kind == Act::MENDED || a.kind == Act::BLOCKED || ( a.kind >= Act::GLOWS && a.kind != Act::MOVES );
+            const bool at_once = a.kind == Act::HURT || a.kind == Act::TELLS || a.kind == Act::MENDED || a.kind == Act::BLOCKED || ( a.kind >= Act::GLOWS && a.kind != Act::MOVES && !( a.kind == Act::GATE && a.dead == 2 ) );
             if ( !at_once && ( busy( a.who ) || ( a.whom < _battle.fighters() && a.kind != Act::FALLS && busy( a.whom ) ) ) )
                 return;
             begin( a, ms );
@@ -1301,6 +1497,9 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             if ( !l.dead )
                 l.facing = f.facing;
         }
+        _r->door.left = _battle.gate().left;
+        _r->door.open = _battle.gate().open;
+        _r->door.moves = 0;
         _spell = _first = -1;
         turns();
     }
@@ -1333,6 +1532,11 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                         for ( int j = 0; j < f.foot; ++j )
                             if ( const int at = ( r + i ) * Battle::SIZE + c + j; Battle::covers( f.foot, i, j ) )
                                 _r->reach[at >> 3] = static_cast<uint8_t>( _r->reach[at >> 3] | 1 << ( at & 7 ) );
+        int row, column;
+        for ( int t = 0; t < _battle.towers(); ++t ) /* one climbs it or not */
+            for ( int size = Battle::HIGH, i = 0, is = _battle.climb( t, row, column ); i < size * size; ++i )
+                if ( const int at = ( _battle.tower( t ).row + i / size ) * Battle::SIZE + _battle.tower( t ).column + i % size; _battle.cell( at / Battle::SIZE, at % Battle::SIZE ) & Battle::TOWER )
+                    _r->reach[at >> 3] = static_cast<uint8_t>( is ? _r->reach[at >> 3] | 1 << ( at & 7 ) : _r->reach[at >> 3] & ~( 1 << ( at & 7 ) ) );
     }
 
     bool Arena::step( const uint32_t ms )
@@ -1371,6 +1575,11 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                     move( l, l.till );
                     l.row = _battle.step( l.from + l.steps - 1 ).row;
                     l.column = _battle.step( l.from + l.steps - 1 ).column;
+                    const int foot = _battle.fighter( i ).foot;
+                    if ( const int t = _battle.towers() ? _battle.towerAt( foot, static_cast<int>( l.row ), static_cast<int>( l.column ) ) : -1; t >= 0 ) { /* up it goes */
+                        l.row = static_cast<float>( _battle.tower( t ).row + ( _battle.tower( t ).size - foot ) / 2 );
+                        l.column = static_cast<float>( _battle.tower( t ).column + ( _battle.tower( t ).size - foot ) / 2 );
+                    }
                 }
                 if ( !l.dead )
                     start( i, IDLE, ms, false );
@@ -1410,10 +1619,10 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             g.on = static_cast<int32_t>( ms - g.till ) < 0;
             const int frame = std::min<int>( ( ms - g.since ) * g.fps * 3 / 2000, std::max<int>( g.head->frames, 1 ) - 1 );
             if ( g.on && g.model >= 0 )
-                now = seenAt( _r->model[g.model], g.head, g.row - static_cast<float>( _r->model[g.model].foot ) * 0.5f, g.column - static_cast<float>( _r->model[g.model].foot ) * 0.5f, 0, frame );
+                now = seenAt( _r->model[g.model], g.head, g.row - static_cast<float>( _r->model[g.model].foot ) * 0.5f, g.column - static_cast<float>( _r->model[g.model].foot ) * 0.5f, g.up, frame );
             else if ( g.on ) {
                 int x, y;
-                place( g.row, g.column, 0, x, y );
+                place( g.row, g.column, g.up, x, y );
                 now = { g.head, static_cast<int16_t>( x ), static_cast<int16_t>( std::max( y, -g.head->y0 - 40 ) ), static_cast<int16_t>( frame ) };
             }
             if ( !( now == g.seen ) ) {
@@ -1435,19 +1644,27 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             f.on = at < RISES_MS;
             mark( box() );
         }
+        if ( Door & d = _r->door; d.moves ) {
+            if ( ms - d.since > doorLasts() )
+                d.moves = 0;
+            mark( boxOf( doorAt( ms ) ) );
+        }
         /* the far ones first */
         const auto depth = [&]( const int i ) {
+            if ( i < FIELD && _r->look[i].up )
+                if ( const int t = _battle.towerAt( _battle.fighter( i ).foot, static_cast<int>( _r->look[i].row ), static_cast<int>( _r->look[i].column ) ); t >= 0 )
+                    return depthOf( _battle.tower( t ).row, _battle.tower( t ).column, _battle.tower( t ).size, _battle.tower( t ).size ) + 0.5f;
             return i >= FIELD ? static_cast<float>( _r->thing[i - FIELD].depth ) * 0.25f : depthOf( _r->look[i].row, _r->look[i].column, _battle.fighter( i ).foot, _battle.fighter( i ).foot );
         };
         if ( _acts == 0 ) {
             _acts = 1;
             for ( int i = 0; i < FIELD + _things; ++i )
-                _order[i] = static_cast<int16_t>( i );
+                _r->order[i] = static_cast<int16_t>( i );
         }
         for ( int i = 1; i < FIELD + _things; ++i )
-            for ( int k = i; k && depth( _order[k - 1] ) > depth( _order[k] ); --k ) {
-                std::swap( _order[k - 1], _order[k] );
-                for ( const int is : { _order[k - 1], _order[k] } ) /* it may stand where it stood, but before another */
+            for ( int k = i; k && depth( _r->order[k - 1] ) > depth( _r->order[k] ); --k ) {
+                std::swap( _r->order[k - 1], _r->order[k] );
+                for ( const int is : { _r->order[k - 1], _r->order[k] } ) /* it may stand where it stood, but before another */
                     if ( is < FIELD && _r->look[is].there ) {
                         mark( boxOf( _r->look[is].seen ) );
                         mark( labelAt( _r->look[is] ) );
@@ -1474,21 +1691,38 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     }
 
     /* ---- the player's orders ---- */
+    bool Arena::hit( const Seen & s, const int x, const int y )
+    {
+        for ( int k = 0; s.head && k < s.head->refs; ++k ) {
+            Ref & r = s.head->ref()[k];
+            if ( r.what != PICTURE || ( r.frame && r.frame != s.frame + 1 ) || !in( r.box().moved( s.x, s.y ), x, y ) )
+                continue;
+            if ( const uint8_t * const data = _ring.get( *_own, r ); data && skinSeen( r, data, true, x - s.x, y - s.y ) )
+                return true;
+        }
+        return false;
+    }
+    int Arena::wallAt( const int x, const int y )
+    {
+        for ( int i = FIELD + _things; i--; )
+            if ( const int is = _r->order[i] - FIELD; is >= 0 && _r->thing[is].part ) {
+                const Thing_ & t = _r->thing[is];
+                const bool gate = t.part == Fort::GATE + 1;
+                if ( ( !gate && t.tower < 0 ) || ( gate && lies() ) )
+                    continue;
+                if ( hit( gate ? doorAt( _now ) : Seen{ t.head, t.x, t.y, 0 }, x, y ) )
+                    return is;
+            }
+        return -1;
+    }
     int Arena::under( const int x, const int y )
     {
         for ( int i = FIELD + _things; i--; ) {
-            const int is = _order[i];
+            const int is = _r->order[i];
             if ( is >= FIELD || _r->look[is].dead )
                 continue;
             const Look & l = _r->look[is];
-            for ( int k = 0; l.seen.head && k < l.seen.head->refs; ++k ) {
-                Ref & r = l.seen.head->ref()[k];
-                if ( r.what != PICTURE || ( r.frame && r.frame != l.seen.frame + 1 ) || !in( r.box().moved( l.seen.x, l.seen.y ), x, y ) )
-                    continue;
-                if ( const uint8_t * const data = _ring.get( *_own, r ); data && skinSeen( r, data, true, x - l.seen.x, y - l.seen.y ) )
-                    return is;
-            }
-            if ( in( labelAt( l ), x, y ) )
+            if ( hit( l.seen, x, y ) || in( labelAt( l ), x, y ) )
                 return is;
         }
         return -1;
@@ -1542,7 +1776,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                 const float half = static_cast<float>( _battle.fighter( on ).foot ) * 0.5f;
                 int degrees = static_cast<int>( atan2f( column - l.column - half, -( row - l.row - half ) ) * 57.29578f ), is = 0;
                 degrees += degrees < 0 ? 360 : 0;
-                if ( by > 0 || ( !_hand && _battle.canShoot( who ) && ( f.is( AREA ) || f.is( GREAT_AREA ) ) ) ) {
+                if ( by > 0 || ( !_hand && ( f.is( AREA ) || f.is( GREAT_AREA ) ) && _battle.reaches( on ) ) ) {
                     _do = 1;
                     _target = on;
                     _pointer = P_SHOOT + ( by >= 8 ? 3 : by >= 4 ? 2 : by >= 2 ? 1 : 0 );
@@ -1553,6 +1787,14 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                     /* from the upper right clockwise; the blow goes the other way */
                     _pointer = P_STRIKE + static_cast<int>( static_cast<float>( is + 45 + 180 ) / 22.5f + 0.5f ) % 16;
                 }
+            }
+            else if ( const int wall = on < 0 && _r->fort.level ? wallAt( _x, _y ) : -1; wall >= 0 && _r->thing[wall].tower >= 0 && _battle.climb( _r->thing[wall].tower, _row, _column ) ) {
+                _do = 3;
+                _pointer = f.is( FLIES ) || f.is( JUMPS ) ? P_FLY : P_WALK;
+            }
+            else if ( wall >= 0 && _r->thing[wall].part == Fort::GATE + 1 && _battle.besets( _row, _column ) ) {
+                _do = 5;
+                _pointer = P_STRIKE + static_cast<int>( ( 180 + 45 + 180 ) / 22.5f + 0.5f ) % 16;
             }
             else if ( on < 0 && row >= 0 && column >= 0 && _battle.landing( static_cast<int>( row ), static_cast<int>( column ), _row, _column ) && _battle.costTo( _row, _column ) > 0 ) {
                 _do = 3;
@@ -1631,6 +1873,8 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             done = _battle.strike( _target, _row, _column );
         else if ( _do == 3 )
             done = _battle.walk( _row, _column );
+        else if ( _do == 5 )
+            done = _battle.breach( _row, _column );
         else if ( _do == 4 ) {
             const Spell & s = _world->spell( _spell );
             Battle::Aim a;
@@ -1809,6 +2053,8 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             if ( f.alive() && ( l.row != static_cast<float>( f.row ) || l.column != static_cast<float>( f.column ) || l.facing != f.facing ) )
                 return "it stands elsewhere";
         }
+        if ( const Battle::Gate & g = _battle.gate(); g.most && !plays() && ( _r->door.left != g.left || _r->door.open != g.open ) )
+            return "the gate is not as it is seen";
         return _battle.wrong();
     }
 }

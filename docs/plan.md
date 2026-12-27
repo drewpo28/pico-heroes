@@ -683,7 +683,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.4 (done, hw-confirmed 2026-12-27 on DV) | towns: building, hiring, the garrison, the tavern, ships |
 | 3.5 (done, hw-confirmed 2026-12-27 on DV) | battles: with armies, guards, garrisons and towns, but without magic and walls |
 | 3.6 (done, hw-confirmed 2026-12-27 on DV) | magic: spells in battle, the spell book, the guilds, shrines |
-| 3.7 and on | spells for the map, sieges, the computer's players |
+| 3.7 (done, hw-confirmed 2026-12-27 on DV) | sieges: walls, the gate, towers, the moat |
+| 3.8 and on | spells for the map, the computer's players |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -835,7 +836,7 @@ On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27 with A
 figures are unpacked for the first time, in 2.2 later; 0.5 to 2.1 ms for a picture on the average, up to 0.5 s once when a figure does something for the first time ever; 1 s before the window at the end; the computer thinks
 14 ms at most; 3.6 MB of PSRAM stay free. NOT hw-tested: the guards of a place and their question, a garrison, a town, a battle at sea, large armies, the other boards.
 
-Not there yet: walls and towers, prisoners (heroes who lose are gone), who joins or runs away, creature banks, the options and the surrender in the panel, the creature's window on the right button, words when a hero's level rises, the
+Not there yet: prisoners (heroes who lose are gone), who joins or runs away, creature banks, the options and the surrender in the panel, the creature's window on the right button, words when a hero's level rises, the
 difficulty, one's own two armies that meet.
 
 ### Stage 3.6: magic
@@ -857,6 +858,28 @@ On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-27 with A
 book over its town (0.6 s, 3.2 MB left). NOT hw-tested: the shrines, all other spells and how they look, the other boards.
 
 Not there yet: spells for the map, scrolls and potions, a spell's own page with its description.
+
+### Stage 3.7: sieges
+
+- `siege.cpp`: the castles are the game's own lists (`castle.*`), 19 of them: a fort, a citadel and a castle for each of the six kinds of towns, and one for garrisons. The rules and the
+  layout of the files were learned from homm4-decomp, no code or list is taken from there. A town fights behind what it has built, a garrison on the map behind a citadel; armies on the map have no walls.
+- The gate holds 50, 100 or 150 points, by level, and loses 50 at most by a blow. Only the defenders open it, and it shuts when nobody stands in it. It cannot be shot at. Who flies goes over the wall.
+- A castle has three towers. Who stands on one has twice the offence and defence, shoots over the wall, and shoots on beside an enemy; who is shot at there has half the harm. Else a shot goes over the wall only to within four cells behind it, or from there.
+- The moat of a citadel and a castle: offence x 0.75, defence x 0.8 for who stands in it. In melee the wall's level helps the defenders.
+- The computer puts shooters on the towers and at the wall, stays inside while the others are not three times weaker, and breaks the gate when it attacks, by the real way there: straight on it stood behind a bush for ever.
+- On the screen a wall goes in strips as deep as two cells, so that who stands before it hides it and who is behind is hidden; before the one whose turn it is the walls are seen through. The floor is painted into the land.
+  A click on a tower climbs it, one on the gate strikes it.
+- Checks: `-battle` reads all the castles and fights two battles of three as sieges, with towers climbed and gates broken at random; `-arena` every second one (`WALLS=5`: all; from either side); `-visit` fights by the rules behind walls, and goes to every town of the map.
+- Found on the board: no town of the map could be stormed. Towns the map leaves open are none of its places, and the visit gave up there; for the others the name `A_TOWN` was the battle's and not the thing's within `World`. `-visit` had only been to places.
+
+On the PC with a limit of 7.75 MB, 105 maps: 0 wrong in each of `-visit` (769 battles, 45 sieges; 120 battles for towns, 124 towns taken), `-army 30` (226), `-seat 60`, `-towns 16`, `-walk`, and the six towns; 600 of `-battle` on six maps (395 sieges); 36 sieges
+of `-arena` on six maps, 21 more under the sanitizers. At most 4.2 MB for a battle.
+SRAM of the fullest image: DV 97.75 %, M2 94.36, M1 97.65, Z0 99.90, OL 94.17.
+
+hw-confirmed 2026-12-27 on DV at 504 MHz (A Land Without a King; its own town was given to another player by the debugger): the battle begins at the gate and is loaded in 4.1 s, a picture takes 0.6 ms on average, 353 ms at worst, the results come
+after 1.0 s, 3.6 MB of PSRAM stay free. Seen: the walls, the towers, the moat, blows at the gate, the flight and its results. NOT hw-tested: a gate broken, a tower climbed, a town taken after a won siege, the other boards.
+
+Not there yet: a town's garrison is not helped by the army at its gate, the buildings that help the defence, spells against walls.
 
 ### The start page with four games
 

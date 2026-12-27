@@ -1,7 +1,7 @@
 /*
  * pico-heroes - see h4.h: how a battle begins on the map and what it leaves there. An army that is met is fought at once, and so are a town
  * that is held and a garrison; the guards of a dwelling or of a mine are asked about first.
- * Not yet: prisoners (heroes who lose are gone), the walls of a town, an army at its gate that helps, the difficulty, who joins or runs away.
+ * Not yet: prisoners (heroes who lose are gone), an army at its gate that helps, the difficulty, who joins or runs away.
  *
  * The rules were learned from the reconstructed source of homm4-decomp; no code is taken from there.
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -116,7 +116,7 @@ namespace h4
 
     Stack ( &World::defenders() )[STACKS]
     {
-        return _against == AN_ARMY ? _army[met].stack : _against == A_TOWN ? _town[townOf( *thingAt( entered ) )].stack : _map->band[_map->place[_at].band].stack;
+        return _against == AN_ARMY ? _army[met].stack : _against == A_CASTLE ? _town[townOf( *thingAt( entered ) )].stack : _map->band[_map->place[_at].band].stack;
     }
 
     bool World::hosts( Host ( &h )[2], Spot & at, bool & sea )
@@ -144,6 +144,14 @@ namespace h4
         }
         else if ( const Thing * const t = thingAt( entered ); t && t->owner < PLAYERS )
             h[1].player = t->owner;
+        if ( const Thing * const t = _against == A_CASTLE ? thingAt( entered ) : nullptr ) {
+            h[1].walls = t->boat & 3;
+            h[1].kind = _town[townOf( *t )].type;
+        }
+        else if ( _against == A_PLACE && KIND[_map->place[_at].kind].is == IS_GARRISON ) {
+            h[1].walls = 2;
+            h[1].kind = TOWNS;
+        }
         for ( Host & k : h ) /* the dead do not fight */
             for ( Stack & s : k.stack )
                 if ( s.what != NONE && s.what & HERO && _deeds[s.what & ~HERO].dead )

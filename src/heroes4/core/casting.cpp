@@ -284,6 +284,8 @@ namespace h4
         if ( !suits( spell, whom ) )
             return false;
         const Fighter & t = _f[whom];
+        if ( s.does == BURSTS && row >= _inside && guards( t ) )
+            return false;
         const float y = middle( t.row, t.foot ) - static_cast<float>( row ) - 0.5f, x = middle( t.column, t.foot ) - static_cast<float>( column ) - 0.5f, half = static_cast<float>( t.foot ) * 0.5f;
         if ( s.does == SPARKS ) {
             const Fighter & f = _f[_acting];
@@ -507,6 +509,7 @@ namespace h4
         case SHOVES:
         case TELEPORTS: {
             mark( whom, false );
+            t.tower = -1;
             t.row = static_cast<int16_t>( a.row );
             t.column = static_cast<int16_t>( a.column );
             mark( whom, true );

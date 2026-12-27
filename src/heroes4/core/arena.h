@@ -19,6 +19,7 @@ namespace h4
             Battle::Side army;
             uint8_t player = NOBODY; /* its colour */
             bool mine = false;       /* the player leads it, else the computer */
+            uint8_t walls = 0, kind = 0; /* of the second one: World::Host */
         };
         /* own: a file for the figures alone. view: awake; it lends all of its memory, but for what is always there, and is at rest then */
         bool open( Pack & own, Pack & p, View & view, const Map & map, World & world, const Foe & first, const Foe & second, const Spot & at, bool sea, uint32_t seed, uint8_t * screen, uint16_t * canvas );
@@ -70,7 +71,7 @@ namespace h4
 
     private:
         enum Doing : uint8_t { STAND, IDLE, FIDGET, SETS_OFF, WALKS, STOPS, MELEE, RANGED, FLINCH, DIES, GUARDS, CONJURES, DOINGS };
-        enum { MODELS = Battle::FIGHTERS, FLOATS = 24, MARKS = 24, PARTS = 90, MISSILES = 3, SHOT_KINDS = 10, GLOWS = 20, LIGHTS = 48, FIELD = Battle::FIGHTERS /* where the things begin in _order */ };
+        enum { MODELS = Battle::FIGHTERS, THINGS = 320, FLOATS = 24, MARKS = 24, PARTS = 90, MISSILES = 3, SHOT_KINDS = 10, GLOWS = 20, LIGHTS = 48, FIELD = Battle::FIGHTERS /* where the things begin in order */ };
         enum Button : uint8_t { CAST, DEFEND, WAIT, HAND, AUTO, OPTIONS, RETREAT, SURRENDER, BUTTONS };
         struct Model /* of a figure */
         {
@@ -98,6 +99,7 @@ namespace h4
             bool dead, there; /* there: it can be seen at all */
             uint32_t since, till; /* what it does; till: 0, it goes on */
             float row, column;
+            int16_t up; /* on a tower */
             int32_t many, hits; /* as they are told: the acts that are not played yet are not in them */
             /* a walk */
             int16_t from, steps;
@@ -128,6 +130,7 @@ namespace h4
             bool on;
             uint32_t since, till;
             float row, column;
+            int16_t up;
             int8_t model; /* -1: an animation of the game's, else one of the figures */
             uint8_t doing, facing, fps;
             Head * head;
@@ -137,6 +140,18 @@ namespace h4
         {
             Head * head;
             int16_t x, y, depth;
+            int16_t x0, x1; /* what of it is shown: a wall goes in strips, each as deep as it stands */
+            bool same;      /* the head is another one's */
+            uint8_t part;   /* Fort::Kind + 1; 0: not of the walls */
+            int8_t tower;
+        };
+        struct Door /* the gate as it is seen */
+        {
+            Head * head[4]; /* broken, badly, a little, whole */
+            int16_t thing, left;
+            uint8_t fps, moves; /* 1 it opens, 2 it shuts */
+            bool open;
+            uint32_t since;
         };
         struct Room
         {
@@ -147,7 +162,11 @@ namespace h4
             Glow glow[GLOWS];
             Head * light[LIGHTS];
             uint32_t lightOf[LIGHTS];
-            Thing_ thing[Battle::BUSHES];
+            Thing_ thing[THINGS];
+            Door door;
+            Fort fort;
+            uint16_t behind[CANVAS];
+            int16_t order[MODELS + THINGS];
             Head *mark[2][8], *label[2];
             Part part[PARTS];
             uint32_t id[PARTS];
@@ -161,6 +180,17 @@ namespace h4
         bool figures();
         bool scatter( const Map & map, const Spot & at );
         bool land( View & view, const Spot & at );
+        bool walls();
+        int upAt( int foot, float row, float column ) const; /* pixels, on a tower */
+        Seen doorAt( uint32_t ms ) const;
+        uint32_t doorLasts() const;
+        bool lies() const /* the gate: one walks over it */
+        {
+            return _r->door.left <= 0 || ( _r->door.open && !_r->door.moves );
+        }
+        void rises( int x, int y, const char * icon, const char * s, uint32_t ms );
+        bool hit( const Seen & s, int x, int y );
+        int wallAt( int x, int y ); /* a thing: a tower or the gate, -1 */
         const Part * part( const char * group, const char * name );
         const Part * part( const char * group, uint32_t name );
         void show( const Canvas & c, const Box & clip, const Seen & s, What what );
@@ -225,7 +255,6 @@ namespace h4
         int _models = 0, _things = 0, _next = 0, _marks = 0, _acts = -1, _state = -1, _x = 0, _y = 0;
         int _pointer = 0, _button = -1, _target = -1, _row = 0, _column = 0, _do = 0;
         int _spell = -1, _first = -1; /* what the player casts, and on whom, when there is more to choose */
-        int16_t _order[Battle::FIGHTERS + Battle::BUSHES] = {};
         Box _mark[MARKS] = {};
         bool _auto = false, _hand = false, _shade = false, _leaves = false, _ends = false, _asks = false, _opens = false;
     };

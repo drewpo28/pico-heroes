@@ -97,6 +97,7 @@ namespace h4
             return _list[i];
         }
         uint8_t * load( const Entry & e, uint32_t & size ) const;
+        bool head( uint32_t hash, uint8_t * to, uint32_t n ) const; /* the file's first bytes; it has more than those */
         static uint32_t hash( const char * s, uint32_t n, uint32_t from = 2166136261u );
 
         static constexpr int MOST = 7, ALIAS = 15;
@@ -580,7 +581,8 @@ namespace h4
         {
             _ring.close();
         }
-        void land( const Canvas & c, const struct Spot & at );
+        void land( const Canvas & c, const struct Spot & at, int moat = NO_MOAT ); /* moat: the first of its two rows, from there */
+        static constexpr int NO_MOAT = 1000;
         void count() const; /* all its colours, for the palette */
         uint16_t meanOf( int ground ) const; /* the colour it has from far */
 
@@ -1083,12 +1085,13 @@ namespace h4
         Spot entered = {}; /* where the object is */
         void endDay();
         /* wars.cpp: a battle is to be fought, against whom */
-        enum Against : uint8_t { PEACE, AN_ARMY, A_PLACE, A_TOWN };
+        enum Against : uint8_t { PEACE, AN_ARMY, A_PLACE, A_CASTLE };
         struct Host
         {
             Stack stack[STACKS];
             int8_t luck, morale;
             uint8_t player; /* NOBODY */
+            uint8_t walls, kind; /* what it stands behind: 0 nothing.. 3 a castle; the town's kind, TOWNS: a garrison */
         };
         struct Outcome /* of the chosen army, then of the other */
         {

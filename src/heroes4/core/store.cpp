@@ -216,6 +216,17 @@ namespace h4
         bigFree( out );
         return nullptr;
     }
+    bool Store::head( const uint32_t h, uint8_t * const to, const uint32_t n ) const
+    {
+        const Entry * const e = find( h );
+        uint8_t in[600];
+        if ( !e )
+            return false;
+        if ( !e->packed )
+            return fileRead( _file[e->size >> 28], e->at, to, n );
+        const uint32_t some = std::min<uint32_t>( e->packed, sizeof in );
+        return fileRead( _file[e->size >> 28], e->at, in, some ) && h3::inflateSome( in, some, to, n ) == n;
+    }
     uint8_t * Store::load( const char * const first, const Word & rest, uint32_t & size ) const
     {
         const Entry * const e = find( hash( ".h4d", 4, hash( rest.s, rest.n, hash( first, static_cast<uint32_t>( strlen( first ) ) ) ) ) );

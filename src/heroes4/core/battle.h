@@ -30,6 +30,8 @@ namespace h4
         uint8_t side, slot; /* 0 attacks; its place in the army */
         int16_t row, column; /* the far corner of its square of cells */
         uint8_t foot, facing;
+        int8_t tower; /* it stands on it, -1 */
+        uint8_t on;   /* and so many rows of cells that takes */
         uint8_t level, alignment; /* TOWNS: none */
         int32_t many, first, hurt; /* first: at the beginning; hurt: the wounds of the one who has some */
         int16_t health, least, most;
@@ -84,6 +86,10 @@ namespace h4
         {
             return many * health - hurt;
         }
+        int width() const /* on a tower it fills that */
+        {
+            return tower >= 0 ? on : foot;
+        }
         int range() const
         {
             return is( LONG_WEAPON ) ? 6 : 2;
@@ -92,15 +98,38 @@ namespace h4
 
     struct Act /* something that is seen */
     {
-        enum Kind : uint8_t { WALK, STRIKE, ANSWER, SHOT, HURT, FALLS, MENDED, TELLS, TURNS, WAITS, DEFENDS, BLOCKED, CASTS, GLOWS, COMES, RISES, GOES, MOVES } kind;
+        enum Kind : uint8_t { WALK, STRIKE, ANSWER, SHOT, HURT, FALLS, MENDED, TELLS, TURNS, WAITS, DEFENDS, BLOCKED, CASTS, GLOWS, COMES, RISES, GOES, MOVES, GATE } kind;
         uint8_t who, whom; /* 255: nobody */
         uint8_t with;      /* it begins together with the one before it */
         uint8_t facing;
         int16_t row, column; /* WALK: where it comes to; SHOT: where it falls */
         int16_t from, steps; /* WALK: of Battle::step() */
-        int32_t n, dead, left; /* HURT, MENDED: the harm, who fell by it, who is left */
+        int32_t n, dead, left; /* HURT, MENDED: the harm, who fell by it, who is left; GATE: the harm and what is left of it, dead: 1 it opens, 2 it shuts */
         const char * word;   /* of the game's words: what is told */
         int16_t spell;       /* CASTS, GLOWS */
+    };
+
+    struct Fort /* the walls of a town or of a garrison, as they stand in the field (siege.cpp) */
+    {
+        static constexpr int PIECES = 110;
+        enum Kind : uint8_t { WALL, GATE, TOWER, FLOOR };
+        struct Piece
+        {
+            uint32_t name;       /* of its pictures */
+            int16_t row, column; /* by 16ths */
+            uint8_t rows, columns, high, fps;
+            Kind kind;
+        } piece[PIECES];
+        int n;
+        uint8_t level;      /* 1 a fort, 2 a citadel, 3 a castle; 0: there is none */
+        uint32_t gate[4];   /* its pictures: broken, badly, a little, whole */
+        /* kind: of the town, TOWNS: a garrison; it is level 2 */
+        bool read( const Store & s, int kind, int walls );
+        int front() const; /* the first row before it */
+        int moat() const   /* the first of its four rows, 0: none */
+        {
+            return level > 1 ? ( front() + 1 ) / 2 * 2 : 0;
+        }
     };
 
     struct Bush /* what stands in the field */
@@ -115,11 +144,13 @@ namespace h4
     {
     public:
         static constexpr int SIZE = 102, FIGHTERS = 22 /* the last ones are called by spells */, ACTS = 200, STEPS = 700, BUSHES = 90;
-        static constexpr uint8_t NOT_THERE = 1, BLOCKED = 2, SLOW = 4, HIDES = 8;
+        static constexpr uint8_t NOT_THERE = 1, BLOCKED = 2, SLOW = 4, HIDES = 8, WALL = 16, GATE = 32, TOWER = 64, MOAT = 128;
+        static constexpr int TOWERS = 4, HIGH = 8 /* rows of cells that a tower takes at most */;
         struct Side
         {
             Stack stack[STACKS];
             int8_t luck = 0, morale = 0; /* of the whole army */
+            bool drawn = false;          /* the computer puts everybody where he is best */
         };
         enum Over : uint8_t { GOES_ON, FIRST_WON, SECOND_WON, NOBODY_LEFT };
 
@@ -129,7 +160,7 @@ namespace h4
             _footOf = foot;
             _asked = whom;
         }
-        bool open( const World & w, const Side & first, const Side & second, Ground ground, bool sea, uint32_t seed );
+        bool open( const World & w, const Side & first, const Side & second, Ground ground, bool sea, uint32_t seed, const Fort * fort = nullptr );
         void close();
         static bool there( int row, int column ); /* a cell of the field */
         void feet( int i, int cells ); /* how large it is, before begin() */
@@ -182,6 +213,38 @@ namespace h4
         bool strike( int whom, int row, int column ); /* after a walk there */
         bool shoot( int whom );
         bool shootAt( int row, int column ); /* who hits all in an area */
+        /* siege.cpp */
+        struct Tower
+        {
+            int16_t row, column;
+            uint8_t high, size;
+        };
+        struct Gate
+        {
+            int16_t row, column, columns, most, left; /* most: 0, there is none */
+            bool open;
+        };
+        const Gate & gate() const
+        {
+            return _gate;
+        }
+        bool shut() const /* the gate is whole and nobody has opened it */
+        {
+            return _gate.left > 0 && !_gate.open;
+        }
+        const Tower & tower( const int i ) const
+        {
+            return _tower[i];
+        }
+        int towers() const
+        {
+            return _towers;
+        }
+        int towerAt( int foot, int row, int column ) const; /* that it would climb there, -1 */
+        bool climb( int tower, int & row, int & column ) const; /* the acting one can get there in this turn */
+        bool besets( int & row, int & column ) const; /* the acting one can strike the gate, and from where */
+        bool breach( int row, int column );
+        bool reaches( int whom ) const; /* a shot of the acting one can hit it */
         void wait();
         void defend();
         void think(); /* the computer does it */
@@ -251,6 +314,24 @@ namespace h4
         bool fits( int foot, int row, int column, int but ) const;
         void rows(); /* what bars the way of who acts, summed up along the rows */
         int inTheWay( int foot, int row, int column, const uint8_t * sums ) const;
+        /* siege.cpp */
+        void stands( const Fort & f );
+        void musters(); /* the garrison behind its wall */
+        bool bars( uint8_t cell, bool stranger ) const /* stranger: he cannot open the gate */
+        {
+            return cell & ( NOT_THERE | BLOCKED ) || ( stranger && cell & GATE && shut() );
+        }
+        bool atGate( int foot, int row, int column ) const;
+        bool inWater( const Fighter & f ) const;
+        int over( const Fighter & a, const Fighter & b ) const; /* the wall between them: 0 none, 1 it keeps the blow off, 2 it helps */
+        bool guards( const Fighter & f ) const; /* what is behind the wall is safe from what bursts before it */
+        void opens();
+        void shuts();
+        bool keeps( int who ) const; /* he had better stay behind the wall */
+        bool manTheWall(); /* the computer: a tower, or a place at the wall */
+        bool advance();   /* to the gate */
+        bool atItsFoot( bool now, int & row, int & column ) const;
+        void home( int who, int row, int column, int tower, int whom );
         void ways();
         uint8_t kept( const Fighter & f, int row, int column ) const; /* the directions that cost more: beside an enemy */
         bool threatens( const Fighter & by, float row, float column, float half, float more ) const;
@@ -317,6 +398,10 @@ namespace h4
         const World * _world = nullptr;
         int ( *_footOf )( void *, uint16_t ) = nullptr;
         void * _asked = nullptr;
+        Tower _tower[TOWERS] = {};
+        Gate _gate = {};
+        int _towers = 0, _level = 0, _inside = 0, _high = HIGH; /* _inside: the first row that is not */
+        bool _within = false;                     /* angle() looks only behind the wall */
         bool _sacred = false; /* nobody is raised */
         int _n = 0, _acting = -1, _turn = 0, _acts = 0, _steps = 0, _last = 1, _far = 0, _blows = 0, _fled = -1;
         Over _over = GOES_ON;

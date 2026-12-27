@@ -666,7 +666,7 @@ namespace h4
 
     /* Where a battle is: the ground around a cell, as if it were even, with nothing on it. Behind the map's edge and in the rock it goes on
      * as it is nearest to the middle. 0, 0 is the cell's upper corner */
-    void View::land( const Canvas & c, const Spot & at )
+    void View::land( const Canvas & c, const Spot & at, const int moat )
     {
         const Map & m = *_map;
         _level = at.level;
@@ -680,6 +680,11 @@ namespace h4
                 if ( ( s ^ d ) & 1 )
                     continue;
                 const int by = ( s - d ) / 2, right = ( s + d ) / 2;
+                if ( by == moat || by == moat + 1 ) {
+                    const Cell wet{ 0, RIVER, 0, 0, 0 };
+                    tile( c, at.row + by, at.column + right, d * 32 - 32, s * 16, &wet );
+                    continue;
+                }
                 const Cell * k = good( at.row + by, at.column + right );
                 Cell alone;
                 if ( !k ) {

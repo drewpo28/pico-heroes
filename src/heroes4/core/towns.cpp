@@ -959,8 +959,7 @@ namespace h4
     bool World::enterTown( Thing & t )
     {
         const int i = townOf( t );
-        const Place * const p = _map->placeOf( t );
-        if ( i < 0 || !p )
+        if ( i < 0 )
             return false;
         Table texts( *_store, "table.adventure object" );
         _table = &texts;
@@ -968,11 +967,13 @@ namespace h4
         const bool held = std::any_of( _town[i].stack, _town[i].stack + STACKS, []( const Stack & s ) { return s.what != NONE; } );
         uint16_t who[STACKS];
         if ( held ) {
-            _against = A_TOWN;
+            _against = A_CASTLE;
         }
         else if ( !heroesOf( _army[chosen], who ) ) {
             say->kind = Say::TELLS;
-            words( *p, "no_heroes", say->text, sizeof say->text );
+            Place p{}; /* those the map leaves open are none of its places */
+            p.kind = kindOf( { "town", 4 } );
+            words( p, "no_heroes", say->text, sizeof say->text );
         }
         else {
             say->kind = Say::TELLS;
