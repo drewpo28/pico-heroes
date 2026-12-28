@@ -476,7 +476,7 @@ namespace h4
             shows( _r->back[i] );
         h4::words( c, _font, _r->title, _r->head, true, INK, GLINT );
         const auto many = [&]( const Box & b, const char * const s, const Font * const * const fonts, const int n, const bool middle ) {
-            if ( b.cut( all_ ).empty() || !s[0] )
+            if ( !reaches( c, b ) || !s[0] )
                 return;
             char row_[1300];
             int k = 0, rows = 0;

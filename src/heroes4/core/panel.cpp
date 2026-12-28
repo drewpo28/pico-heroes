@@ -418,14 +418,35 @@ namespace h4
         const int ground = c ? c->ground & 31 : 1;
         return ground && ground < 9 ? ground : 1;
     }
+    bool Panel::lend()
+    {
+        if ( !( _cell = static_cast<uint8_t *>( bigAlloc( _map->cells() * _map->levels + 1 ) ) ) ) {
+            lastError = "no memory for a small map";
+            return false;
+        }
+        owners();
+        return true;
+    }
+    bool Panel::whole( const int level, uint16_t * const to, const int w, const int h )
+    {
+        const bool lent = !_cell;
+        if ( lent && !lend() )
+            return false;
+        for ( int y = 0; y < h; ++y )
+            for ( int x = 0; x < w; ++x )
+                to[y * w + x] = colourAt( ( 2 * x + 1 ) * _map->size * 16 / w, ( 2 * y + 1 ) * _map->size * 8 / h, level );
+        if ( lent ) {
+            bigFree( _cell );
+            _cell = nullptr;
+        }
+        return true;
+    }
     bool Panel::near( const Thing & t, uint16_t * const to, const int w, const int h )
     {
         const Head * const head = _view->headOf( t );
         const bool lent = !_cell;
-        if ( lent && !( _cell = static_cast<uint8_t *>( bigAlloc( _map->cells() * _map->levels + 1 ) ) ) )
+        if ( lent && !lend() )
             return false;
-        if ( lent )
-            owners();
         for ( int y = 0; y < h; ++y )
             for ( int x = 0; x < w; ++x )
                 to[y * w + x] = colourAt( _map->x( t.row, t.column ) + ( 2 * x - w ) * 14, _map->y( t.row, t.column ) + ( head ? head->rows * 16 : 0 ) + ( 2 * y - h ) * 7, t.level );

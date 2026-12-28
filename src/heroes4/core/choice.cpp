@@ -250,7 +250,7 @@ namespace h4
         put( c, all_, _r->rim, LEFT, TOP );
         words( c, _font, _r->name, _r->called, true, INK, GLINT );
         words( c, _large, _r->head, _r->title, true, INK, GLINT );
-        if ( !_r->level.cut( all_ ).empty() ) {
+        if ( reaches( c, _r->level ) ) {
             char row[320];
             const int n = std::min( wrapped( _small, _r->text, _r->level.x1 - _r->level.x0, row, sizeof row ), 2 ), high = _small.height();
             const char * s = row;
@@ -266,7 +266,7 @@ namespace h4
         snprintf( s, sizeof s, "%d", 100 + 10 * over + _world->deeds( _hero ).body );
         words( c, _small, _r->healthText, s, true, INK, GLINT );
         rows( [&]( const int k, const int is, const Box & b ) {
-            if ( b.cut( all_ ).empty() )
+            if ( !reaches( c, b ) ) /* the pictures are a little higher than their places */
                 return;
             put( c, all_, _r->small[k], b.x0, b.y0 );
             if ( is > 1 )
@@ -286,7 +286,7 @@ namespace h4
             put( c, all_, _r->big[i][1] );
             put( c, all_, _r->scroll, _r->scrollBy.x0 + b.x0 - _r->scroll.ref.x0, _r->scrollBy.y0 + b.y0 - _r->scroll.ref.y0 );
             const Box on = _r->wordsBy.moved( b.x0, b.y0 );
-            if ( on.cut( all_ ).empty() )
+            if ( !reaches( c, on ) )
                 continue;
             const Font & f = _small.width( _r->skill[i] ) <= on.x1 - on.x0 ? _small : _tiny;
             char row[96];

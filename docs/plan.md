@@ -699,6 +699,7 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.18 (done on the PC, 2026-12-28) | a new game: the list of maps and who plays, difficulty, allies; the settings, quick battles |
 | 3.19 (done on the PC, 2026-12-28) | surrender, prisoners, armies of nobody's that roam |
 | 3.20 (done, 2026-12-28) | the main menu, pointers that tell what a click does |
+| 3.21 (done, 2026-12-28) | the quest log, the overview of the kingdom |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1135,6 +1136,22 @@ Drew missed both on the board: the game began with the list of maps, and the mou
 - On the PC, all 105 maps: `-points 300`, `-army`, `-walk 40`, `-visit` (three seeds), `-rivals 28`, `-towns 16`, `-events 2`, `-caravans 60`, `-save 8`: 0 wrong but for the two above; battles, files, `-front` with five seeds, settings, `-begin 700` with three seeds: 0 wrong. The sanitizers find nothing (parts of 3.12 to 3.20, before the fog's repair).
   They had not been linked with the sound till now, and found two faults of the tests. All five boards build; Z0 has 572 bytes of SRAM left.
 - hw-confirmed 2026-12-28 on DV at 504 MHz: the main menu (open in 1.7 s), scenarios, credits, settings and back, Quit; the pointers over a fountain, a guarded chest and the screen's edges; the walking hero is seen in every frame. NOT hw-tested: the fog's repair on the largest maps.
+
+### Stage 3.21: the quest log, the overview of the kingdom
+
+- `realm.cpp`: `Realm`, both windows from the game's own layouts (`layers.dialog.quest_log`, `layers.dialog.kingdom_overview.*`). Keys `Q` and `K`, and the first two rows of the game's menu. `wealth.cpp`: what they tell (`World::income`, `roll`, `errands`).
+- The log has the quests of visited places that are not done, and the tents whose keys one has. A click on the small map closes it and shows the place. 42 of the 174 quests on the 105 maps have no words for the log: then the quest's name stands there, or its place's.
+- The overview: towns (income, garrison, creatures for hire and how many), heroes (skills, the primary numbers, biography, spell book), armies (place, movement, strength), and what one has and earns of each material. A click chooses, a second one right after it enters the town or takes the army;
+  the right button tells where the income comes from.
+- The income is what the next morning brings, heroes in towns and the treasuries' interest too; the mills, which pay once a week, are left out. The test found that heroes who hold a mine or a pass got no morning of their own (`World::newDay`): mended.
+- Differs from the original: troops are not moved between the rings here.
+- The menu's letters get smaller when its longest row does not fit ("Kingdom Overview").
+- Checks: `h4map ... -realm CLICKS SEED [FOLDER]`: a kingdom made at random, clicks at random, each window drawn anew must be the same, and the income must be what the next nine mornings bring.
+- Found by the checks: in the window of a new level the last three rows of some skills' icons were missing when it was drawn anew. `CANVAS` is smaller since 3.20, so the strips a window is drawn in end elsewhere, and a picture that reaches a little out of its place was left out of the next strip.
+  `reaches()` in `window.h` is asked now wherever something is skipped. After a change of `CANVAS` run the tests of all windows, `-skills` too.
+- On the PC, all 105 maps: `-realm 60`, `-skills 20`, `-shops 20`, `-lessons 100`, `-joins 60`, `-muster 30`, `-caravans 60`, `-charms 45`, `-visit`, `-army`, `-save 8`: 0 wrong but for map 90's 17 pixels; before the last change of the windows also `-walk 40`, `-towns 16`, `-seat 60`, `-events 2`, `-shade 40`, `-yield 40`, `-rivals 28`, battles,
+  sieges, books, sounds: 0 wrong. Settings, menu, files, `-begin 700` with six seeds: 0 wrong. The sanitizers find nothing. All five boards build; no more SRAM than before.
+- hw-confirmed 2026-12-28 on DV at 504 MHz: the overview (0.8 s) with its three lists, from the key and the menu, into the town by a double click, the hero's book and back; an empty quest log (0.6 s). NOT hw-tested: a filled log, long lists.
 
 ### The start page with four games
 

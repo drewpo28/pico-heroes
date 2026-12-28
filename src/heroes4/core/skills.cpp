@@ -449,27 +449,37 @@ namespace h4
     }
 
     /* ---- the morning of who is alive ---- */
+    void World::pays( const int hero, int32_t ( &to )[MATERIALS] ) const
+    {
+        const Deeds & d = _deeds[hero];
+        const Hero & h = _map->hero[hero];
+        if ( d.dead )
+            return;
+        const int by = d.level + 9, date = day + 1;
+        to[GOLD] += 100 * h.skill[ESTATES] * by / 10;
+        for ( int k = WOOD; k < MATERIALS; ++k ) {
+            const int all = DIGS[k > ORE][h.skill[MINING]] * by, rest = all % DUG;
+            to[k] += all / DUG;
+            if ( rest ) { /* the rest comes as one piece on some of the days, each material on others */
+                const int every = DUG / rest, on = date + ( k <= ORE ? every * ( k - WOOD ) / 2 : every * ( k - CRYSTAL ) / 4 );
+                to[k] += on * rest / DUG > ( on - 1 ) * rest / DUG;
+            }
+        }
+        worn( hero, [&]( const Boon & b ) {
+            if ( b.what >= B_PAYS )
+                to[b.what - B_PAYS] += b.n;
+        } );
+    }
     void World::wakes( const int hero, const int owner, Stack ( &with )[STACKS] )
     {
         Deeds & d = _deeds[hero];
         const Hero & h = _map->hero[hero];
         if ( d.dead )
             return;
-        const int by = d.level + 9, date = day + 1;
-        gain( owner, GOLD, 100 * h.skill[ESTATES] * by / 10 );
-        for ( int k = WOOD; k < MATERIALS; ++k ) {
-            const int all = DIGS[k > ORE][h.skill[MINING]] * by, rest = all % DUG;
-            int n = all / DUG;
-            if ( rest ) { /* the rest comes as one piece on some of the days, each material on others */
-                const int every = DUG / rest, on = date + ( k <= ORE ? every * ( k - WOOD ) / 2 : every * ( k - CRYSTAL ) / 4 );
-                n += on * rest / DUG > ( on - 1 ) * rest / DUG;
-            }
-            gain( owner, k, n );
-        }
-        worn( hero, [&]( const Boon & b ) {
-            if ( b.what >= B_PAYS )
-                gain( owner, b.what - B_PAYS, b.n );
-        } );
+        int32_t brings[MATERIALS] = {};
+        pays( hero, brings );
+        for ( int k = 0; k < MATERIALS; ++k )
+            gain( owner, k, brings[k] );
         if ( const int is = std::min<int>( h.skill[skill::SUMMONING] + trained( hero, "summoning" ), MOST ) ) {
             d.calls = static_cast<uint16_t>( std::min( d.calls + 10 * is, 60000 ) );
             for ( int k = ( is - 1 ) / 2; k >= 0; --k ) {

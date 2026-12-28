@@ -26,6 +26,7 @@
 #include "../src/heroes4/core/lesson.h"
 #include "../src/heroes4/core/sheet.h"
 #include "../src/heroes4/core/muster.h"
+#include "../src/heroes4/core/realm.h"
 #include "../src/heroes4/core/smith.h"
 #include "../src/heroes4/core/yard.h"
 #include "../src/heroes4/core/script.h"
@@ -272,7 +273,7 @@ int main( int argc, char ** argv )
         return printf( "pack: %s\n", h4::lastError ), 1;
 
     static h4::Font prose;
-    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( ( !strcmp( argv[3], "-visit" ) || !strcmp( argv[3], "-events" ) ) && !h4::Deal::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-options" ) && !h4::Options::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-charms" ) && !h4::Sheet::prepare( pack ) ) || ( !strcmp( argv[3], "-shops" ) && !h4::Smith::prepare( pack ) ) || ( !strcmp( argv[3], "-caravans" ) && ( !h4::Yard::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-muster" ) && ( !h4::Muster::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
+    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( ( !strcmp( argv[3], "-visit" ) || !strcmp( argv[3], "-events" ) ) && !h4::Deal::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-options" ) && !h4::Options::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-charms" ) && !h4::Sheet::prepare( pack ) ) || ( !strcmp( argv[3], "-shops" ) && !h4::Smith::prepare( pack ) ) || ( !strcmp( argv[3], "-caravans" ) && ( !h4::Yard::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-realm" ) && !h4::Realm::prepare( pack ) ) || ( !strcmp( argv[3], "-muster" ) && ( !h4::Muster::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
     if ( !strcmp( argv[3], "-town" ) ) { /* -town OUT TYPE GROUND */
         const size_t mine = memoryNow;
@@ -2316,6 +2317,148 @@ int main( int argc, char ** argv )
             printf( "WRONG: silence is %.1f loud, dry %u\n", loud, h4::soundCount().dry ), ++wrong;
         printf( "%d sounds heard, %d of creatures or heroes lack some, %d spells without one, %u things of the map have a voice, %d songs, %d wrong\n", n, silent, cursed, voices, songs, wrong );
     }
+    else if ( !strcmp( argv[3], "-realm" ) ) { /* -realm CLICKS SEED [FOLDER]: the quest log and the kingdom's window, clicked at random; and the income is what the next morning brings */
+        srand( number( 5, 1 ) );
+        const char * const folder = argc > 6 ? argv[6] : nullptr;
+        h4::Show show;
+        show.open( view, m, screen, canvas );
+        framed( show );
+        world.lift( number( 5, 1 ) % 2 );
+        std::set<std::string> bad;
+        /* a kingdom */
+        const auto mine_ = [&]( const h4::Thing & t ) { const_cast<h4::Thing &>( t ).owner = static_cast<uint8_t>( world.me ); };
+        const int share = rand() % 5; /* 0: only what one has at first */
+        for ( int i = 0; i < world.towns(); ++i )
+            if ( rand() % 5 < share )
+                mine_( world.where( world.town( i ) ) );
+        for ( int i = 0; i < world.armies(); ++i )
+            if ( rand() % 20 < share )
+                const_cast<h4::Army &>( world.army( i ) ).owner = static_cast<uint8_t>( world.me );
+        int asked_ = 0;
+        for ( uint32_t i = 0; i < m.places; ++i ) {
+            const h4::Thing & t = m.thing[m.place[i].thing];
+            const h4::Is is = h4::KIND[m.place[i].kind].is;
+            if ( ( is == h4::IS_MINE || is == h4::IS_GARRISON ) && rand() % 5 < share )
+                mine_( t );
+            if ( ( is == h4::IS_HUT || is == h4::IS_QUEST_GATE || is == h4::IS_QUEST_GUARD ) && world.questOf( m.place[i].thing ) )
+                const_cast<h4::State *>( world.stateOf( t ) )->many = static_cast<uint16_t>( rand() % 3 ? 1 << world.me : rand() % 2 ? 0x101 << world.me : 0 );
+            if ( is != h4::IS_TENT || rand() % 3 == 0 )
+                continue;
+            const h4::Head * const h = view.headOf( t );
+            h4::Spot s{ 0, 0, t.level, false };
+            bool found = false;
+            for ( int r = -1; h && r <= h->rows && !found; ++r )
+                for ( int c = -1; c <= h->columns && !found; ++c ) {
+                    s.row = static_cast<int16_t>( t.row + r ), s.column = static_cast<int16_t>( t.column + c );
+                    found = m.index( s.row, s.column ) >= 0 && world.thingAt( s ) == &t;
+                }
+            world.choose( world.nextArmy( -1 ) );
+            if ( !found || world.chosen < 0 )
+                continue;
+            world.entered = s;
+            world.visit();
+            for ( int n = 0; n < 9 && world.say->kind != h4::Say::NOTHING; ++n )
+                world.answer( 0 );
+        }
+        for ( uint32_t i = 0; getenv( "ERRANDS" ) && i < m.quests; ++i ) {
+            const h4::Quest & q = m.quest[i];
+            const auto text = [&]( const uint32_t at ) { return at ? std::string( reinterpret_cast<const char *>( m.code + at + 2 ), m.code[at] | m.code[at + 1] << 8 ) : std::string(); };
+            printf( "ERRAND %zu name %s | log %s | offer %s\n", text( q.log ).size(), text( q.name ).c_str(), text( q.log ).c_str(), text( q.offer ).c_str() );
+        }
+        static h4::Realm realm;
+        int clicks = 0, windows = 0, left = 0;
+        size_t most = 0;
+        double slowest = 0;
+        view.rest();
+        panel.close();
+        const size_t before = memoryNow;
+        for ( int turn = 0; turn < 6 && bad.size() < 6; ++turn ) {
+            const h4::Realm::Kind kind = static_cast<h4::Realm::Kind>( turn % 4 );
+            memoryPeak = memoryNow;
+            t = now();
+            h3::paletteBegin();
+            const bool is = realm.open( pack, world, panel, kind, screen, canvas );
+            if ( !is ) {
+                bad.insert( std::string( "it does not open: " ) + ( h4::lastError ? h4::lastError : "?" ) );
+                h3::paletteEnd( true );
+                continue;
+            }
+            slowest = std::max( slowest, now() - t );
+            realm.all();
+            h3::paletteEnd( true );
+            realm.all();
+            ++windows;
+            asked_ = kind == h4::Realm::LOG ? realm.listed() : asked_;
+            if ( folder && turn < 4 )
+                picture( ( std::string( folder ) + "/realm" + std::to_string( turn ) + ".ppm" ).c_str() );
+            uint32_t ms = 1000;
+            h4::Realm::Did did = h4::Realm::STAYS;
+            for ( int i = 0; i < number( 4, 60 ) && bad.empty(); ++i, ++clicks ) {
+                if ( did != h4::Realm::STAYS ) { /* it goes on */
+                    ++left;
+                    if ( did == h4::Realm::ENTERS && ( realm.town() < 0 || world.where( world.town( realm.town() ) ).owner != world.me ) )
+                        bad.insert( "it enters a town of others" );
+                    if ( did == h4::Realm::LEADS && ( realm.army() < 0 || world.army( realm.army() ).owner != world.me ) )
+                        bad.insert( "it leads an army of others" );
+                }
+                h4::Box b = realm.spot( rand() % realm.spots() );
+                if ( b.empty() || rand() % 6 == 0 )
+                    b = { 0, 0, 640, 480 };
+                const int x = b.x0 + rand() % ( b.x1 - b.x0 ), y = b.y0 + rand() % ( b.y1 - b.y0 ), how = rand() % 12;
+                did = h4::Realm::STAYS;
+                if ( how < 7 ) {
+                    did = realm.click( x, y, ms += 200 + rand() % 600 );
+                    if ( did == h4::Realm::STAYS && rand() % 4 == 0 )
+                        did = realm.click( x, y, ms += 100 );
+                }
+                else if ( how < 9 )
+                    realm.ask( x, y );
+                else if ( how == 9 )
+                    realm.wheel( rand() % 3 - 1 );
+                else if ( how == 10 )
+                    realm.drag( x, y );
+                else
+                    did = realm.key( "<>thaa\n\33"[rand() % 8] );
+                if ( const char * const why = realm.wrong() )
+                    bad.insert( why );
+                if ( i % 5 == 0 ) {
+                    memcpy( again, screen, sizeof screen );
+                    realm.all();
+                    if ( memcmp( again, screen, sizeof screen ) )
+                        bad.insert( "it is another when drawn anew, kind " + std::to_string( realm.kind() ) );
+                    if ( folder && i % 10 == 0 )
+                        picture( ( std::string( folder ) + "/click" + std::to_string( turn ) + "_" + std::to_string( i ) + ".ppm" ).c_str() );
+                }
+            }
+            most = std::max( most, memoryPeak - before );
+            realm.close();
+            if ( memoryNow != before )
+                bad.insert( "it keeps memory: " + std::to_string( memoryNow - before ) );
+        }
+        /* the money */
+        int32_t from[h4::World::SOURCES][h4::MATERIALS], had[h4::MATERIALS];
+        int days = 0;
+        for ( ; days < 9; ++days ) {
+            world.income( from );
+            memcpy( had, world.funds[world.me], sizeof had );
+            for ( uint32_t i = 0; i < m.places; ++i ) { /* mills pay by the week */
+                const h4::Thing & t = m.thing[m.place[i].thing];
+                if ( const h4::Is is = h4::KIND[m.place[i].kind].is; is == h4::IS_WINDMILL || is == h4::IS_WEEKLY || is == h4::IS_REFUGE || is == h4::IS_HAVEN )
+                    const_cast<h4::Thing &>( t ).owner = h4::NOBODY;
+            }
+            world.endDay();
+            for ( int k = 0; k < h4::MATERIALS; ++k ) {
+                int32_t all_ = 0;
+                for ( const auto & f : from )
+                    all_ += f[k];
+                if ( world.funds[world.me][k] - had[k] != all_ )
+                    bad.insert( "of " + std::to_string( k ) + " there came " + std::to_string( world.funds[world.me][k] - had[k] ) + ", and " + std::to_string( all_ ) + " were told" );
+            }
+        }
+        for ( const std::string & s : bad )
+            printf( "WRONG: %s\n", s.c_str() ), ++wrong;
+        printf( "%d windows, %d clicks, %d errands, %d times left, open in %.0f ms, %zu KB\n%d wrong\n", windows, clicks, asked_, left, slowest, most >> 10, wrong );
+    }
     else if ( !strcmp( argv[3], "-muster" ) ) { /* -muster WINDOWS SEED [FOLDER]: the window of an army, alone or with another one, clicked at random: nobody and nothing gets lost */
         srand( number( 5, 1 ) );
         const char * const folder = argc > 6 ? argv[6] : nullptr;
@@ -3209,8 +3352,13 @@ int main( int argc, char ** argv )
                             bad.insert( w );
                         memcpy( again, screen, sizeof screen );
                         choice.all();
-                        if ( memcmp( again, screen, sizeof screen ) )
-                            bad.insert( "the window is another when drawn anew" );
+                        if ( memcmp( again, screen, sizeof screen ) ) {
+                            h4::Box d{ 640, 480, 0, 0 };
+                            for ( int at = 0; at < 640 * 480; ++at )
+                                if ( again[at] != screen[at] )
+                                    d = { std::min<int>( d.x0, at % 640 ), std::min<int>( d.y0, at / 640 ), std::max<int>( d.x1, at % 640 + 1 ), std::max<int>( d.y1, at / 640 + 1 ) };
+                            bad.insert( "the window is another when drawn anew: " + std::to_string( d.x0 ) + "," + std::to_string( d.y0 ) + "-" + std::to_string( d.x1 ) + "," + std::to_string( d.y1 ) );
+                        }
                         if ( folder && i == 6 )
                             picture( ( std::string( folder ) + "/skills" + std::to_string( windows ) + "b.ppm" ).c_str() );
                     }
@@ -3344,7 +3492,7 @@ int main( int argc, char ** argv )
                 if ( menu.at( x, y ) >= 0 )
                     found |= 1 << menu.at( x, y );
             }
-            if ( found != ( 1 << h4::Scroll::MARKET ) - 1 ) /* the market and digging are in the other menu */
+            if ( found != ( 1 << h4::Scroll::OVERVIEW ) - 1 ) /* the market and digging are in the other menu */
                 bad.insert( "a row of the menu is not found" );
             menu.point( ( b.x0 + b.x1 ) / 2, b.y0 + 115, changed );
             show.screen( changed );

@@ -47,7 +47,7 @@ namespace h4
         /* rows from the top, with the first of the fonts they have room with */
         void rows( const Canvas & c, const Font * const * const fonts, const int n, const Box & b, const char * const s )
         {
-            if ( b.cut( c.box() ).empty() )
+            if ( !reaches( c, b ) )
                 return;
             static char text[2700] H3_COLD;
             int all = 0;
@@ -453,7 +453,7 @@ namespace h4
         }
         for ( int i = 0; i < LINES && i + _first < _many; ++i ) {
             const Box & b = _r->line[i];
-            if ( b.cut( all_ ).empty() )
+            if ( !reaches( c, b ) )
                 continue;
             const MapCard & m = _r->card[i + _first];
             const bool on = i + _first == _chosen;

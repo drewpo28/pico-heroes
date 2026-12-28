@@ -36,20 +36,6 @@ namespace h4
         {
             return ( b >= DWELLING && b < DWELLING + DWELLINGS ) || b == PORTAL ? 2 : b >= GUILD && b < LIBRARY + 2 ? 1 : b == GRAIL || b == SHIPYARD || b == FORT || b == CITADEL || b == CASTLE ? -1 : 0;
         }
-        /* rows in the middle of a box, as large as they fit */
-        void block( const Canvas & c, const Font & large, const Font & small, const Box & b, const char * const s )
-        {
-            if ( b.cut( c.box() ).empty() || !*s )
-                return;
-            char rows[800];
-            const Font * f = &large;
-            int n = wrapped( *f, s, b.x1 - b.x0, rows, sizeof rows );
-            if ( n * f->height() > b.y1 - b.y0 + 4 )
-                n = wrapped( *( f = &small ), s, b.x1 - b.x0, rows, sizeof rows );
-            int y = std::max<int>( b.y0, ( b.y0 + b.y1 - n * f->height() ) / 2 );
-            for ( const char * r = rows; n--; r += strlen( r ) + 1, y += f->height() )
-                f->draw( c, ( b.x0 + b.x1 - f->width( r ) ) / 2, y, r, INK, PALE );
-        }
     }
 
     bool Yard::prepare( Pack & p )

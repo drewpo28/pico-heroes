@@ -776,6 +776,9 @@ namespace h4
                 rises( _army[i].stack, _army[i].owner );
         for ( int i = 0; i < _towns; ++i )
             rises( _town[i].stack, where( _town[i] ).owner );
+        for ( uint32_t i = 0; i < _map->places; ++i ) /* who holds a pass or a mine */
+            if ( const Place & p = _map->place[i]; p.guarded && p.band != NONE && ( KIND[p.kind].is == IS_GARRISON || KIND[p.kind].is == IS_MINE ) )
+                rises( _map->band[p.band].stack, _map->thing[p.thing].owner );
     }
 
     const State * World::stateOf( const Thing & t ) const

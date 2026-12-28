@@ -599,6 +599,10 @@ namespace h4
     }
 
     /* ---- the morning ---- */
+    int World::payOf( const Town & t ) const
+    {
+        return ( t.built >> CITY_HALL & 1 ? 1000 : t.built >> TOWN_HALL & 1 ? 750 : 500 ) + ( t.built >> GRAIL & 1 ? 3000 : 0 );
+    }
     void World::grow()
     {
         /* the interest is that of what was there before the income */
@@ -617,7 +621,7 @@ namespace h4
                     t.summons = _call[chance( static_cast<uint32_t>( _calls ) )];
             }
             if ( owner < PLAYERS ) {
-                gain( owner, GOLD, ( t.built >> CITY_HALL & 1 ? 1000 : t.built >> TOWN_HALL & 1 ? 750 : 500 ) + ( t.built >> GRAIL & 1 ? 3000 : 0 ) );
+                gain( owner, GOLD, payOf( t ) );
                 for ( int d = 0; d < DWELLINGS; ++d )
                     if ( livesIn( i, d ) >= 0 )
                         t.pool[d] = std::min<uint32_t>( t.pool[d] + growth( i, d, 1 ) * ONE / ( 100 * WEEK ), 9999 * ONE );

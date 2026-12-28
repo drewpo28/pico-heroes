@@ -211,7 +211,7 @@ namespace h4
         put( c, all_, _r->back );
         words( c, _large, _r->title, _r->head, true, BLACK, LIGHT );
         for ( int i = 0; i < LINES && i + _first < _many; ++i ) {
-            if ( rowBox( i ).cut( all_ ).empty() )
+            if ( !reaches( c, rowBox( i ) ) )
                 continue;
             const SaveCard & s = _card[i + _first];
             const Box name_ = _r->name.moved( _r->line[i].x0, _r->line[i].y0 ), time = _r->time.moved( _r->line[i].x0, _r->line[i].y0 );
@@ -485,12 +485,24 @@ namespace h4
         bigFree( h );
         _text = size.ref.box();
         _end = end.ref.y1 - end.ref.y0;
-        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "marketplace", "view_puzzle", "dig_treasure", "main_menu_scenario.misc", "main_menu_campaign.misc", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_credits.misc" };
+        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "kingdom_overview", "quests", "marketplace", "view_puzzle", "dig_treasure", "view_caravans", "main_menu_scenario.misc", "main_menu_campaign.misc", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_credits.misc" };
         _r->first = first;
         _r->rows = static_cast<int8_t>( last - first + 1 );
         for ( int i = 0; i < _r->rows; ++i )
             w.phrase( WORD[first + i], _r->word[i], sizeof _r->word[i] );
+        /* the longest row decides how large the letters are */
+        const auto fits = [&]() {
+            for ( int i = 0; i < _r->rows; ++i )
+                if ( _font.width( _r->word[i] ) > _text.x1 - _text.x0 )
+                    return false;
+            return true;
+        };
         ok = ok && _font.open( p.store(), "font.prose_antique.16" );
+        for ( const char * const smaller : { "font.prose_antique.14", "font.prose_antique.12" } )
+            if ( ok && !fits() ) {
+                _font.close();
+                ok = _font.open( p.store(), smaller );
+            }
         if ( !ok ) {
             close();
             return false;

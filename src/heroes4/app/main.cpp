@@ -39,6 +39,7 @@
 #include "../core/files.h"
 #include "../core/lesson.h"
 #include "../core/muster.h"
+#include "../core/realm.h"
 #include "../core/options.h"
 #include "../core/smith.h"
 #include "../core/yard.h"
@@ -107,6 +108,8 @@ namespace
     h4::Lesson lesson H3_COLD; /* the same: where skills are taught, and who would join */
     h4::Sway sway H3_COLD; /* what that is about */
     h4::Muster muster H3_COLD; /* an army and who is in it */
+    h4::Realm realm H3_COLD;   /* the quest log, the kingdom */
+    bool leafs = false;        /* the book was opened there: it is only looked at */
     h4::Smith smith H3_COLD; /* a shop: over a town or instead of the map */
     h4::Yard yard H3_COLD;   /* caravans, or who governs: the same */
     int yardOver = -1;       /* the town that gave way to it */
@@ -502,7 +505,7 @@ namespace
 
     void menuShow( const bool game = false )
     {
-        while ( !( game ? menu.open( pack, world, 591, 47, h4::Scroll::MARKET, h4::Scroll::DIG ) : menu.open( pack, world, 591, 17 ) ) )
+        while ( !( game ? menu.open( pack, world, 591, 47, h4::Scroll::OVERVIEW, h4::Scroll::CARAVANS ) : menu.open( pack, world, 591, 17 ) ) )
             if ( !view.yield() )
                 return tell( "%s", h4::lastError );
         show.menu( &menu );
@@ -865,6 +868,8 @@ namespace
         if ( !takes || saving || !ok )
             goesOn( ok ? nullptr : why );
     }
+    void realmShow( h4::Realm::Kind kind, int hero = -1 );
+    void yardShow( int town_, h4::Yard::Kind kind );
     void menuDid( const h4::Scroll::Item what )
     {
         press();
@@ -875,6 +880,10 @@ namespace
             puzzleShow();
         else if ( what == h4::Scroll::DIG )
             digs();
+        else if ( what == h4::Scroll::OVERVIEW || what == h4::Scroll::QUESTS )
+            realmShow( what == h4::Scroll::QUESTS ? h4::Realm::LOG : h4::Realm::LAND );
+        else if ( what == h4::Scroll::CARAVANS )
+            yardShow( -1, h4::Yard::VIEW );
         else if ( what == h4::Scroll::LOAD || what == h4::Scroll::SAVE )
             filesShow( what == h4::Scroll::SAVE );
         else if ( what == h4::Scroll::SETTINGS )
@@ -1159,6 +1168,8 @@ namespace
         choice.close();
         sheet.close();
         muster.close();
+        realm.close();
+        leafs = false;
         smith.close();
         yard.close();
         yardOver = -1;
@@ -1471,6 +1482,56 @@ namespace
             tellArmy();
         }
     }
+    /* the quest log or the kingdom */
+    void realmShow( const h4::Realm::Kind kind, const int hero )
+    {
+        const uint64_t t = time_us_64();
+        plain();
+        view.rest();
+        panel.close();
+        if ( !h3::paletteBegin() || !realm.open( pack, world, panel, kind, h3screen, canvas, hero ) ) {
+            const char * const why = h4::lastError;
+            printf( "h4: %s\n", why );
+            h3::paletteEnd( true );
+            mapShow( true );
+            return tell( "%s", why );
+        }
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        realm.all();
+        h3::paletteEnd( true );
+        realm.all();
+        coloursShow();
+        if ( hero < 0 )
+            h4::musicTune( kind == h4::Realm::LOG ? "dialogue.quest" : "dialogue.kingdom_overview" );
+        printf( "h4: %s: %d rows, %lu ms, palette %.1f dB, PSRAM free %u KB\n", kind == h4::Realm::LOG ? "the quest log" : "the kingdom", realm.listed(), since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    void realmDid( const h4::Realm::Did what )
+    {
+        if ( what == h4::Realm::STAYS )
+            return;
+        press();
+        const h4::Spot to = realm.where();
+        const int town_ = what == h4::Realm::ENTERS ? realm.town() : -1, army = what == h4::Realm::LEADS ? realm.army() : -1, hero = what == h4::Realm::READS ? realm.hero() : -1;
+        realm.close();
+        if ( hero >= 0 ) {
+            leafs = true;
+            if ( bookShow( hero ) )
+                return;
+            leafs = false;
+        }
+        plain();
+        if ( town_ >= 0 )
+            return townShow( town_ );
+        if ( !mapShow( true ) )
+            return;
+        if ( army >= 0 )
+            return choose( army );
+        if ( to.column >= 0 ) { /* what was looked at last is in the middle */
+            const h4::Box on = show.window();
+            show.go( map.x( to.row, to.column ) - ( on.x1 - on.x0 ) / 2, map.y( to.row, to.column ) - ( on.y1 - on.y0 ) / 2, to.level );
+        }
+    }
     void sheetDid( const h4::Sheet::Did what )
     {
         if ( what == h4::Sheet::STAYS )
@@ -1549,6 +1610,10 @@ namespace
         const uint64_t t = time_us_64();
         const int spell = what == h4::Book::CASTS ? book.chosen() : -1;
         book.close();
+        if ( leafs ) {
+            leafs = false;
+            return realmShow( h4::Realm::HEROES_, reader );
+        }
         if ( !arena ) {
             plain();
             if ( spell >= 0 ) {
@@ -1974,6 +2039,8 @@ namespace
             return bookDid( book.key( letter ) );
         if ( muster.is() )
             return musterDid( muster.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : letter ) );
+        if ( realm.is() )
+            return realmDid( realm.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k == KEY_T ? 't' : k == KEY_H ? 'h' : k == KEY_A ? 'a' : k == KEY_UP ? '<' : k == KEY_DOWN ? '>' : k == KEY_K || k == KEY_Q ? 27 : letter ) );
         if ( smith.is() )
             return smithDid( smith.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k == KEY_B ? 'b' : letter ) );
         if ( yard.is() )
@@ -2030,6 +2097,8 @@ namespace
             dealShow( h4::Deal::MARKET, 0, 3 );
         else if ( k == KEY_P )
             puzzleShow();
+        else if ( k == KEY_K || k == KEY_Q )
+            realmShow( k == KEY_Q ? h4::Realm::LOG : h4::Realm::LAND );
         else if ( k == KEY_O )
             optionsShow();
         else if ( k == KEY_N )
@@ -2107,7 +2176,7 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( say( "The windows are looked through; the first time that takes a minute.." ), !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Begin::prepare( pack ) || !h4::Front::prepare( pack ) || !h4::Pointers::prepare( pack ) || !pointers.open( pack ) || !h4::Options::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( say( "The windows are looked through; the first time that takes a minute.." ), !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Begin::prepare( pack ) || !h4::Front::prepare( pack ) || !h4::Pointers::prepare( pack ) || !pointers.open( pack ) || !h4::Options::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Realm::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -2150,6 +2219,8 @@ int main()
                 book.all();
             else if ( muster.is() )
                 muster.all();
+            else if ( realm.is() )
+                realm.all();
             else if ( smith.is() )
                 smith.all();
             else if ( yard.is() )
@@ -2241,6 +2312,17 @@ int main()
                 muster.ask( px, py );
             else if ( input.click )
                 musterDid( muster.click( px, py, input.shift ) );
+            last = time_us_64();
+        }
+        else if ( realm.is() ) {
+            if ( input.wheel )
+                realm.wheel( input.wheel );
+            if ( input.ask )
+                realm.ask( px, py );
+            else if ( input.click )
+                realmDid( realm.click( px, py, clock ) );
+            else if ( input.held )
+                realm.drag( px, py );
             last = time_us_64();
         }
         else if ( smith.is() ) {

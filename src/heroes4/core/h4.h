@@ -1661,6 +1661,26 @@ namespace h4
         }
         bool casts( int hero ) const; /* it is of a class of magic */
         enum Exit : uint8_t { EXITS, NO_TOWN, TOO_CLOSE, SHUT_IN };
+        /* wealth.cpp: what the player whose turn it is has */
+        enum Source : uint8_t { OF_TOWNS, OF_MINES, OF_HEROES, OF_GARRISONS, SOURCES };
+        void income( int32_t ( &to )[SOURCES][MATERIALS] ) const; /* of the next morning, but for mills */
+        int payOf( const Town & t ) const;                       /* gold in a day */
+        struct Enlisted
+        {
+            uint16_t hero, army; /* NONE: in no army on the map */
+            int16_t town;        /* -1 */
+            Spot at;             /* column -1: on its way */
+            const Stack ( *with )[STACKS];
+        };
+        int roll( Enlisted * to, int most ) const; /* the heroes */
+        struct Errand
+        {
+            uint32_t thing;
+            const Quest * quest; /* nullptr: the tent of a key */
+        };
+        int errands( Errand * to, int most ) const; /* what was asked and is not done yet */
+        void tellErrand( const Errand & e, char * to, uint32_t room );
+        bool lifeOf( int hero, char * to, uint32_t room ) const; /* the story of who has that face */
         /* captives.cpp */
         int captives( int town, uint16_t * to, int most ) const; /* their numbers */
         const Captive & captive( const int i ) const
@@ -1787,6 +1807,7 @@ namespace h4
         int _shinePlace = 0;
         uint32_t _shineSince = 0;
         Head * _aura[2] = {};
+        void pays( int hero, int32_t ( &to )[MATERIALS] ) const; /* what it brings the next morning */
         void wakes( int hero, int owner, Stack ( &with )[STACKS] );
         void afterwards( Stack ( &won )[STACKS], const Stack ( &own )[STACKS], const Stack ( &theirs )[STACKS], bool tells );
         void settles( int town, const Stack ( &s )[STACKS] );
@@ -2103,6 +2124,7 @@ namespace h4
             return *_map;
         }
         bool near( const Thing & town, uint16_t * to, int w, int h ); /* the map about it */
+        bool whole( int level, uint16_t * to, int w, int h );         /* all of it */
         void leaving( Say & s, int x, int y ) const; /* the game's own question before the main menu, for a Notice in the middle there */
 
     private:
@@ -2136,6 +2158,7 @@ namespace h4
         void slots();
         void owners();
         void small( int level );
+        bool lend();  /* _cell, while the panel is closed */
         uint16_t colourAt( int x, int y, int level ) const; /* of the map's picture */
         Pack * _pack = nullptr;
         const Map * _map = nullptr;
