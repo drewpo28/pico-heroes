@@ -361,6 +361,7 @@ namespace h4
         say = nullptr;
         _state = nullptr;
         unsited();
+        unyard();
         _deeds = nullptr;
         _march = nullptr;
         _relic = nullptr;
@@ -574,7 +575,7 @@ namespace h4
         Actor body = {}, flag = {}, ring = {};
         const int16_t depth = static_cast<int16_t>( -1 - a.at.row - a.at.column );
         /* in the fog one does not see who is there, but for a ship that stands */
-        if ( a.there && a.figure >= 0 && ( a.owner == eye || _fog.at( a.at.row, a.at.column, a.at.level ) >= ( a.empty() ? Fog::KNOWN : Fog::SEEN ) ) ) {
+        if ( a.there && a.figure >= 0 && ( a.owner == eye || ( _fog.at( a.at.row, a.at.column, a.at.level ) >= ( a.empty() ? Fog::KNOWN : Fog::SEEN ) && ( _fog.lifted || !unseen( army, eye ) ) ) ) ) {
             Figure & f = _figure[a.figure];
             Head * h = head( f, doing, a.facing );
             if ( !h )
@@ -675,11 +676,7 @@ namespace h4
 
     void World::sees( const Army & a )
     {
-        int range = a.boat != 255 ? 3 : 0;
-        for ( const Stack & s : a.stack )
-            if ( s.what != NONE && !( s.what & HERO && _deeds[s.what & ~HERO].dead ) )
-                range = std::max( range, s.what & HERO ? 10 + _map->hero[s.what & ~HERO].skill[skill::SCOUTING] + boon( s.what & ~HERO, B_SEES ) : 9 );
-        _fog.look( a.at.row, a.at.column, 1, 1, a.at.level, range );
+        _fog.look( a.at.row, a.at.column, 1, 1, a.at.level, farthest( a ) );
     }
 
     /* after _fog.begin(), which may have been told of more: what the armies and the objects of the player see */
@@ -700,6 +697,9 @@ namespace h4
             for ( int i = 0; i < _armies; ++i )
                 if ( _army[i].owner != eye )
                     stand( i );
+        for ( int i = 0; i < _armies; ++i ) /* they may be found, or lost, without a change of the fog */
+            if ( const Army & a = _army[i]; a.there && a.owner != eye && !( _walks && i == chosen ) && !a.empty() && hides( a.stack ) )
+                stand( i );
     }
     void World::lift( const bool is )
     {
@@ -808,8 +808,13 @@ namespace h4
                 _enters = true;
                 break;
             }
+            const Spot next{ s.row, s.column, a.at.level, s.up != 0 };
+            if ( ambush( next, true ) >= 0 ) {
+                _enters = true;
+                break;
+            }
             ++_today;
-            if ( marked( { s.row, s.column, a.at.level, s.up != 0 } ) )
+            if ( marked( next ) || ambush( next, false ) >= 0 )
                 break;
         }
         if ( !_today && !_enters )
@@ -958,6 +963,8 @@ namespace h4
         arrows();
         if ( ( moved || a.boat != _wasBoat ) && e != MET && e != ENTERED )
             treads( _steps > 0 );
+        if ( e != MET && e != ENTERED )
+            slipped();
         return e;
     }
 
@@ -973,6 +980,7 @@ namespace h4
         a.left = std::max<int32_t>( 0, a.left - ( static_cast<int>( s.cost ) - _spent ) );
         _spent = static_cast<int>( s.cost );
         _ways.hold( a.at, heldBy( a ) );
+        slips();
         if ( me != eye ) {
             sees( a );
             return;

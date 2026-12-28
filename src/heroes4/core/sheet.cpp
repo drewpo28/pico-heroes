@@ -28,22 +28,23 @@ namespace h4
         {
             return v * 4 / 5;
         }
-        const char * sizeOf( const int many )
-        {
-            static const struct
-            {
-                int below;
-                const char * key;
-            } ARE[] = { { 5, "few" }, { 10, "several" }, { 20, "band" }, { 50, "dozens" }, { 100, "scores" }, { 250, "company" }, { 500, "hundreds" }, { 1000, "host" }, { 2500, "legion" } };
-            for ( const auto & a : ARE )
-                if ( many < a.below )
-                    return a.key;
-            return "thousands";
-        }
         Box lies( const Part * const p, const Box & at )
         {
             return p && p->data ? Box{ 0, 0, p->ref.x1 - p->ref.x0, p->ref.y1 - p->ref.y0 }.moved( at.x0, at.y0 ) : Box{};
         }
+    }
+
+    const char * Sheet::sizeOf( const int many )
+    {
+        static const struct
+        {
+            int below;
+            const char * key;
+        } ARE[] = { { 5, "few" }, { 10, "several" }, { 20, "band" }, { 50, "dozens" }, { 100, "scores" }, { 250, "company" }, { 500, "hundreds" }, { 1000, "host" }, { 2500, "legion" } };
+        for ( const auto & a : ARE )
+            if ( many < a.below )
+                return a.key;
+        return "thousands";
     }
 
     bool Sheet::prepare( Pack & p )
@@ -193,13 +194,18 @@ namespace h4
         return finish();
     }
 
-    bool Sheet::look( Pack & p, World & w, const int army, uint8_t * const screen, uint16_t * const canvas )
+    bool Sheet::look( Pack & p, World & w, const int of, uint8_t * const screen, uint16_t * const canvas )
     {
         if ( !begin( p, w, screen, canvas ) )
             return false;
-        _army = army;
-        _knows = w.insight( army );
-        const Army & a = w.army( army );
+        World::Force a;
+        if ( !w.force( of, a ) ) {
+            lastError = "nobody is there";
+            _ok = false;
+            return finish();
+        }
+        _army = of;
+        _knows = w.insight( of );
         _r->back = part( KNOWN, "Background" );
         for ( const char * const name : { "Damage", "Melee_Attack", "Melee_Defense", "Hit_Points", "Speed", "Movement", "Ranged_Attack", "Ranged_Defense", "Shots", "Spell_Points", "Experience", "Skills_Frame" } )
             part( KNOWN, name );
@@ -229,6 +235,12 @@ namespace h4
             snprintf( name, sizeof name, "Skill_%d", i + 1 );
             _r->skill[i] = find( name );
         }
+        if ( _knows > 4 && ( !a.on || w.townOf( *a.on ) >= 0 ) ) { /* it may be looked at from here */
+            char name[24];
+            snprintf( name, sizeof name, "%s_Released", a.on ? "Town" : "Army" );
+            _r->open_ = part( KNOWN, name );
+            _r->open = lies( _r->open_, find( name ) );
+        }
         const Box from = find( "creature_circles" );
         bigFree( h );
         static const char * const NAME[] = { "Left", "Middle", "Right" };
@@ -241,7 +253,7 @@ namespace h4
             snprintf( lit, sizeof lit, "%s_Highlight", name );
             s.ring = part( RINGS, name );
             s.lit = part( RINGS, lit );
-            const Stack & k = a.stack[i];
+            const Stack & k = ( *a.stack )[i];
             _r->who[i] = k.what;
             _r->seat[i] = Box{ to( 15 ), to( 15 ), to( 67 ), to( 67 ) }.moved( s.x, s.y );
             _r->count[i] = Box{ to( 11 ), to( 80 ), to( 68 ), to( 105 ) }.moved( s.x, s.y );
@@ -259,11 +271,16 @@ namespace h4
             }
         }
         _seats = STACKS;
-        w.phrase( a.owner >= PLAYERS ? "right_click_title.neutral_army" : a.owner == w.eye ? "right_click_title.your_army" : "right_click_title.other_army", _r->head, sizeof _r->head );
+        if ( const int town = a.on ? w.townOf( *a.on ) : -1; town >= 0 )
+            snprintf( _r->head, sizeof _r->head, "%s", w.town( town ).name );
+        else if ( a.on )
+            w.nameOf( *a.on, _r->head, sizeof _r->head );
+        else
+            w.phrase( a.owner >= PLAYERS ? "right_click_title.neutral_army" : a.owner == w.eye ? "right_click_title.your_army" : "right_click_title.other_army", _r->head, sizeof _r->head );
         static const char * const COLOURS[PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
         for ( const char * const word : { "%Color", "%color" } )
             replaced( _r->head, sizeof _r->head, word, a.owner < PLAYERS ? COLOURS[a.owner] : "" );
-        if ( const int is = _knows > 2 ? w.outlook( army ) : -1; is >= 0 ) {
+        if ( const int is = _knows > 2 ? w.outlook( of ) : -1; is >= 0 ) {
             static const char * const KEY[] = { "severe_loss.outcome", "loss.outcome", "even.outcome", "win.outcom" /* so it is in the table */, "easy_win.outcome" };
             w.phrase( KEY[is], _r->outlook_, sizeof _r->outlook_ );
             char name[40];
@@ -274,17 +291,17 @@ namespace h4
         if ( Battle * const b = static_cast<Battle *>( bigAlloc( sizeof( Battle ) ) ) ) {
             new ( b ) Battle;
             Battle::Side s = {};
-            memcpy( s.stack, a.stack, sizeof s.stack );
-            s.luck = w.march( army ).luck;
-            s.morale = w.march( army ).morale;
-            _ok = b->review( w, s, a.boat != 255, _r->sum ) && _ok;
+            memcpy( s.stack, *a.stack, sizeof s.stack );
+            s.luck = a.on ? 0 : w.march( of ).luck;
+            s.morale = a.on ? 0 : w.march( of ).morale;
+            _ok = b->review( w, s, a.sea, _r->sum ) && _ok;
             b->~Battle();
             bigFree( b );
         }
         _on = -1;
         for ( int i = STACKS; i--; )
             _on = _r->who[i] != NONE ? i : _on;
-        _ok = _ok && _on >= 0;
+        _ok = _ok && ( _on >= 0 || a.on ); /* a town may be empty */
         return finish();
     }
 
@@ -311,6 +328,8 @@ namespace h4
             replaced( _r->head, sizeof _r->head, "%hero_name", _r->label[_on] );
             return;
         }
+        if ( _on < 0 )
+            return;
         const World & w = *_world;
         const uint16_t what = _r->who[_on];
         const bool hero = what & HERO;
@@ -328,7 +347,7 @@ namespace h4
             snprintf( _r->level_ + n, sizeof _r->level_ - n, " %s", word );
         }
         else
-            snprintf( _r->level_, sizeof _r->level_, "%s", _knows > 1 && w.army( _army ).stack[_on].many == 1 ? w.creature( who ).one : w.creature( who ).name );
+            snprintf( _r->level_, sizeof _r->level_, "%s", _knows > 1 && !strcmp( _r->many[_on], "1" ) ? w.creature( who ).one : w.creature( who ).name );
         for ( char * c = _r->level_; *c; ++c ) /* each word begins with a large letter */
             if ( *c >= 'a' && *c <= 'z' && ( c == _r->level_ || c[-1] == ' ' ) )
                 *c = static_cast<char>( *c - 32 );
@@ -380,7 +399,8 @@ namespace h4
             s.shots ? tell( SHOTS, "%d", s.shots ) : tell( SHOTS, "%s", "Inf" );
         }
         tell( SPEED_, "%d", s.speed );
-        tell( MOVES, "%d", static_cast<int>( w.army( _army ).left / 100 ) );
+        if ( !( _army & World::HELD ) )
+            tell( MOVES, "%d", static_cast<int>( w.army( _army ).left / 100 ) );
         tell( POINTS, "%d", s.points );
         tell( LUCK, "%d", s.luck );
         tell( MORALE, "%d", s.morale );
@@ -406,6 +426,8 @@ namespace h4
             return key( '\n' );
         if ( in( _r->cancel, x, y ) )
             return CLOSES;
+        if ( in( _r->open, x, y ) )
+            return OPENS;
         for ( int i = 0; i < _seats; ++i )
             if ( in( _r->seat[i], x, y ) )
                 pick( i );
@@ -449,6 +471,7 @@ namespace h4
         h4::words( c, _font.width( _r->head ) <= _r->title.x1 - _r->title.x0 ? _font : _small, _r->title, _r->head, true, INK, PALE );
         at( _r->okay, _r->ok );
         at( _r->no, _r->cancel );
+        at( _r->open_, _r->open );
         if ( _spell >= 0 ) {
             for ( int i = 0; i < _seats; ++i ) {
                 h4::words( c, _small, _r->name[i], _r->label[i], false, INK, PALE );

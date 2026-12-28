@@ -3,7 +3,7 @@
  * and what the skills bring on the map: each morning, after a battle, in a town. What they do in a battle is in battle.cpp.
  *
  * How likely each skill is for a class is read from the player's own archives (table.skill_weights).
- * Not yet: Diplomacy and Charm (who joins), Stealth (who is not seen), the gifts of the higher classes, places and schools that teach.
+ * Elsewhere: Diplomacy and Charm (joins.cpp), Stealth (shade.cpp), the gifts of the higher classes (relics.cpp), places and schools that teach.
  *
  * The rules were learned from the reconstructed source of homm4-decomp and the game's own texts; no code is taken from there.
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -349,6 +349,8 @@ namespace h4
     }
     bool World::tidings( Say & s )
     {
+        if ( unheard( s ) )
+            return true;
         if ( !_tides )
             return false;
         const Tiding t = _tide[0];
@@ -554,14 +556,21 @@ namespace h4
         for ( int i = 0; i < _towns; ++i )
             if ( in( _town[i].stack ) )
                 return where( _town[i] ).owner;
-        return NOBODY;
+        for ( int i = 0; i < caravans(); ++i )
+            if ( in( caravan( i ).stack ) )
+                return caravan( i ).owner;
+        return _convoys && in( _convoys->load ) ? me : NOBODY;
     }
     int World::governor( const int town ) const
     {
         const int owner = where( _town[town] ).owner;
         int best = -1;
+        const auto more = [this]( const int a, const int b ) {
+            const int x = _map->hero[a].skill[NOBILITY], y = b < 0 ? 0 : _map->hero[b].skill[NOBILITY];
+            return x != y ? x > y : b >= 0 && _deeds[a].leads > _deeds[b].leads;
+        };
         for ( uint32_t i = 0; i < _map->heroes && owner < PLAYERS; ++i )
-            if ( const Hero & h = _map->hero[i]; h.town == town + 1 && h.skill[NOBILITY] > ( best < 0 ? 0 : _map->hero[best].skill[NOBILITY] ) && !_deeds[i].dead && playerOf( static_cast<int>( i ) ) == owner )
+            if ( const Hero & h = _map->hero[i]; h.town == town + 1 && more( static_cast<int>( i ), best ) && !_deeds[i].dead && playerOf( static_cast<int>( i ) ) == owner )
                 best = static_cast<int>( i );
         return best;
     }

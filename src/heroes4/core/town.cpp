@@ -5,6 +5,7 @@
  */
 #include "table.h"
 #include "sound.h"
+#include "yard.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -33,7 +34,7 @@ namespace h4
         };
         /* what it stands on, by the ground of the map */
         const char * const BACKS[GROUNDS] = { "sand", "grass", "rough", "swamp", "volcanic", "snow", "sand", "dirt", "subterranean", "sand", "volcanic", "snow", "grass", "grass", "grass", "grass", "grass", "grass", "grass" };
-        const char * const PANEL[] = { "background", "border", "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems", "lord_border", "menu_button_released", "move_up_released", "move_down_released" };
+        const char * const PANEL[] = { "background", "border", "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems", "menu_button_released", "move_up_released", "move_down_released" };
 
         constexpr int ART_H = 412, SEEN_H = 321, UP = ART_H - SEEN_H, PANEL_Y = 304; /* the art's lower part is seen, the panel's border lies over its end */
         enum Group_ { ART, BACK, BAR, FIRST };
@@ -41,9 +42,10 @@ namespace h4
         /* in the panel's 800 x 600: the first ring of the two rows, the towns' list */
         constexpr int RING_X = 287, RING_Y = 411, RING_BY = 58, ROW_BY_ = 62, LIST_X = 62, LIST_Y = 410, LIST_BY = 72;
         constexpr uint16_t WHITE = 0xFFFF, INK = 0x0020;
-        enum Button { B_MENU = 1, B_UP, B_DOWN, B_HALF, B_OK, B_TOWN, B_TOWN2, B_BACK, B_ON };
+        constexpr int YARDS = 100; /* a row of the menu: a window of Yard */
+        enum Button { B_MENU = 1, B_UP, B_DOWN, B_HALF, B_OK, B_TOWN, B_TOWN2, B_BACK, B_ON, B_LORD };
         constexpr Box AT[] = { {}, { 208, 535, 284, 579 }, { 212, 487, 286, 533 }, { 218, 431, 290, 484 }, { 710, 452, 768, 530 }, { 714, 547, 790, 591 }, { LIST_X, LIST_Y, LIST_X + 138, LIST_Y + 71 },
-                               { LIST_X, LIST_Y + LIST_BY, LIST_X + 138, LIST_Y + LIST_BY + 71 }, { 18, 414, 58, 446 }, { 18, 550, 58, 584 } };
+                               { LIST_X, LIST_Y + LIST_BY, LIST_X + 138, LIST_Y + LIST_BY + 71 }, { 18, 414, 58, 446 }, { 18, 550, 58, 584 }, { 741, 384, 787, 426 } };
         int to( const int v )
         {
             return v * 4 / 5;
@@ -147,6 +149,16 @@ namespace h4
         return false;
     }
     bool TownScreen::open( Pack & p, World & w, Panel & panel, const int town, uint8_t * const screen, uint16_t * const canvas )
+    {
+        if ( opens( p, w, panel, town, screen, canvas ) )
+            return true;
+        soundLend( true ); /* beside the largest maps */
+        _lent = opens( p, w, panel, town, screen, canvas );
+        if ( !_lent )
+            soundLend( false );
+        return _lent;
+    }
+    bool TownScreen::opens( Pack & p, World & w, Panel & panel, const int town, uint8_t * const screen, uint16_t * const canvas )
     {
         close();
         const Town & t = w.town( town );
@@ -327,6 +339,15 @@ namespace h4
                 if ( name )
                     read( to, name );
             }
+        const int lord = _world->governor( _town );
+        if ( const uint32_t name = lord >= 0 ? _world->hero( lord ).face : 0; name != _x->lordIs ) {
+            bigFree( _x->lord.data );
+            _x->lord = {};
+            _x->lordIs = name;
+            snprintf( group, sizeof group, "layers.icons.hero.%s.52", TYPES[lord >= 0 ? _world->schoolOf( lord ) : 0] );
+            if ( name )
+                read( _x->lord, name );
+        }
         for ( int i = 0, n = -_firstTown; i < _world->towns(); ++i ) {
             const Town & t = _world->town( i );
             if ( _world->where( t ).owner != _world->me || n++ < 0 || n > 2 )
@@ -371,6 +392,7 @@ namespace h4
                 drop( town );
             drop( _x->half );
             drop( _x->ok );
+            bigFree( _x->lord.data );
             drop( _x->frame );
             drop( _x->arrow );
             bigFree( _x->inset.data );
@@ -379,7 +401,10 @@ namespace h4
         }
         _font.close();
         _small.close();
+        const bool lent = _lent;
         *this = {};
+        if ( lent )
+            soundLend( false );
     }
 
     void TownScreen::house( const Canvas & c, const House & h, const int light )
@@ -599,8 +624,8 @@ namespace h4
         int mine = 0;
         for ( int i = 0; i < _world->towns(); ++i )
             mine += _world->where( _world->town( i ) ).owner == _world->me;
-        for ( int i = B_ON; i; --i )
-            if ( in( to( AT[i] ), x, y ) && ( i != B_BACK || _firstTown > 0 ) && ( i != B_ON || _firstTown + 2 < mine ) && ( i < B_TOWN || i > B_TOWN2 || _firstTown + i - B_TOWN < mine ) )
+        for ( int i = B_LORD; i; --i )
+            if ( in( to( AT[i] ), x, y ) && ( i != B_LORD || _x->lord.data ) && ( i != B_BACK || _firstTown > 0 ) && ( i != B_ON || _firstTown + 2 < mine ) && ( i < B_TOWN || i > B_TOWN2 || _firstTown + i - B_TOWN < mine ) )
                 return i;
         return 0;
     }
@@ -615,6 +640,11 @@ namespace h4
         if ( _button >= B_MENU && _button <= B_DOWN )
             if ( const Ref * const r = find( bar, LIT[_button - B_MENU] ); r && r->bytes )
                 skinDraw( c, c.box(), *r, bar.data + r->at - bar.head->from, true, 0, 0 );
+        if ( _x->lord.data ) {
+            put( _x->lord, to( AT[B_LORD].x0 ), to( AT[B_LORD].y0 ) );
+            if ( const Ref * const r = find( bar, "lord_border" ); r && r->bytes )
+                skinDraw( c, c.box(), *r, bar.data + r->at - bar.head->from, true, 0, 0 );
+        }
         const Box half = to( AT[B_HALF] ), ok = to( AT[B_OK] );
         put( _x->half[_half || _button == B_HALF], half.x0, half.y0 );
         put( _x->ok[_button == B_OK], ok.x0, ok.y0 );
@@ -693,6 +723,21 @@ namespace h4
         faces();
     }
 
+    void TownScreen::changes()
+    {
+        if ( _x )
+            moved();
+    }
+    /* a window of the caravans or of the governor: over the town, or why not */
+    void TownScreen::yard( const int kind )
+    {
+        char text[200];
+        if ( Yard::may( *_world, static_cast<Yard::Kind>( kind ), _town, text, sizeof text ) )
+            _yard = static_cast<int8_t>( kind );
+        else
+            tells( _name, text );
+    }
+
     void TownScreen::visit( const int b )
     {
         const Town & t = _world->town( _town );
@@ -732,6 +777,8 @@ namespace h4
             _world->phrase( "no_armies_for_blacksmith.text", text, sizeof text );
             return tells( _name, text );
         }
+        if ( b == CARAVAN && mine )
+            return yard( Yard::MENU );
         _world->titleOf( t.type, b, name, sizeof name, text, sizeof text );
         if ( b == TAVERN && mine ) {
             if ( !t.tavern )
@@ -796,7 +843,9 @@ namespace h4
         _x->notice.close();
         _asked = 0;
         paint( b );
-        if ( of >= 0 )
+        if ( of >= YARDS )
+            yard( of - YARDS );
+        else if ( of >= 0 )
             visit( of );
         else if ( asked == GRAIL && choice ) {
             _world->houses( _town );
@@ -904,6 +953,9 @@ namespace h4
                 low();
             }
             return STAYS;
+        case B_LORD:
+            yard( Yard::LORD );
+            return STAYS;
         case B_HALF:
             _half = !_half;
             low();
@@ -938,6 +990,12 @@ namespace h4
                 row( "town_build_ship.misc", SHIPYARD );
             if ( built >> SMITHY & 1 )
                 row( "town_use_blacksmith.misc", SMITHY );
+            if ( built >> CARAVAN & 1 ) {
+                row( "town_create_caravan.misc", YARDS + Yard::CREATE );
+                row( "town_view_caravans.misc", YARDS + Yard::VIEW );
+                row( "town_handle_arriving_caravans.misc", YARDS + Yard::ARRIVED );
+            }
+            row( "town_choose_lord.misc", YARDS + Yard::LORD );
             ask( Say::CHOOSES );
             return STAYS;
         }

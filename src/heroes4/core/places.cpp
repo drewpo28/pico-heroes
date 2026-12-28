@@ -1074,14 +1074,14 @@ namespace h4
 
     /* ---- from one place to another ---- */
     /* where one stands who comes out of it: beside an entry, as near to the object's corner that is seen as there is room */
-    bool World::exitOf( const Thing & t, const bool sea, Spot & to ) const
+    bool World::exitOf( const Thing & t, const bool sea, Spot & to, const bool anyhow ) const
     {
         const Head * const h = _view->headOf( t );
         int best = -1;
         for ( int r = t.row - 1; h && r <= t.row + h->rows; ++r )
             for ( int c = t.column - 1; c <= t.column + h->columns; ++c ) {
                 const Spot s{ static_cast<int16_t>( r ), static_cast<int16_t>( c ), t.level, false };
-                if ( !_ways.there( s ) || _ways.sea( s ) != sea || _ways.held( s ) != Ways::FREE || _ways.enters( s ) || r + c <= best )
+                if ( !_ways.there( s ) || _ways.sea( s ) != sea || ( !anyhow && _ways.held( s ) != Ways::FREE ) || _ways.enters( s ) || r + c <= best )
                     continue;
                 for ( int d = 0; d < DIRECTIONS; ++d ) {
                     const Spot in{ static_cast<int16_t>( r + ROW_BY[d] ), static_cast<int16_t>( c + COLUMN_BY[d] ), t.level, false };

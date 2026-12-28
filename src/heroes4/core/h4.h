@@ -918,10 +918,15 @@ namespace h4
         bool hat = false;  /* it goes on board and ashore as if that were nothing */
         uint32_t less = 0; /* and so much less the others cost, down to grass */
         bool calls = false; /* the army can call a ship to any water beside it */
+        enum Ghost : uint8_t { STANDS_THERE, PASSES /* only enemies are in its way */, GOES_THROUGH } ghost = STANDS_THERE; /* what the search is for: a caravan */
 
         enum Held : uint8_t { FREE, OWN, SHIP, ENEMY };
         void hold( const Spot & s, Held who );
         Held held( const Spot & s ) const;
+        const void * with = nullptr; /* what minds() is asked with */
+        bool ( *minds )( const void * with, const Spot & enemy, bool keeps ) = nullptr; /* false: that enemy is not known of; keeps: or lets the army pass by. nullptr: all do */
+        bool reaches( const Spot & enemy, const Spot & s ) const;
+        template <class F> void around( const Spot & enemy, const F & f ) const;
         void guard( int level ); /* the cells that the enemies there keep, two around each; after a change of theirs */
         int guarded( const Spot & s ) const; /* where the enemy is, -1 */
 
@@ -1034,6 +1039,7 @@ namespace h4
         bool dead;             /* till it comes to a town */
         uint8_t known[26];     /* a bit for each spell; it can cast those of the levels its schools have */
         uint8_t dreams;        /* so many Dream Teachers it has seen */
+        uint8_t leads;         /* of those who are as noble the one with more of it governs the town */
         int16_t body;          /* so much more health than its level gives */
         uint16_t calls;        /* what its Summoning has gathered: so much experience creatures may be worth */
     };
@@ -1057,7 +1063,7 @@ namespace h4
     {
         B_NOTHING, B_STRIKE, B_SHOT, B_GUARD, B_GUARD_NEAR, B_ALL_GUARD, B_ALL_HARM, B_SPEED, B_ALL_SPEED, B_MOVE, B_ALL_MOVE, B_MORALE, B_LUCK, B_HEALTH, B_WARD, B_ALL_WARD, B_ROBE,
         B_CAN /* a Can */, B_ALL_CAN, B_HAS /* an Ill */, B_FOES_HAVE, B_BLOW_PUTS, B_SHOT_PUTS, B_SAFE /* Safe */, B_FIRE, B_FIRE_MORE /* for each level */, B_BOLT, B_BOLT_MORE, B_SLIPS, B_PIERCES, B_READS_MINDS,
-        B_BARES, B_CHAINS, B_FEARS_NO_DEATH, B_WELL, B_SPRING, B_DEARER, B_CUT, B_ALL_CUT, B_POWER, B_BOOK, B_TOME, B_WAND, B_BOTTLE, B_TRAINS, B_WALKS, B_SAILS, B_GROUND, B_HAT, B_SEES, B_THRIFT, B_SONG /* a spell, as a scroll gives it */,
+        B_BARES, B_CHAINS, B_FEARS_NO_DEATH, B_WELL, B_SPRING, B_DEARER, B_CUT, B_ALL_CUT, B_POWER, B_BOOK, B_TOME, B_WAND, B_BOTTLE, B_TRAINS, B_WALKS, B_SAILS, B_GROUND, B_HAT, B_SEES, B_THRIFT, B_SONG /* a spell, as a scroll gives it */, B_KNOWS /* a spell, as a book has it */,
         B_GROWS /* 4: a level of creatures each */, B_PAYS = B_GROWS + 4 /* 7: a material each */
     };
     enum Safe : uint8_t { SAFE_MIND = 1, SAFE_FEAR = 2, SAFE_BLIND = 4, SAFE_FORGET = 8, SAFE_ENDS = 16, SAFE_STUN = 32 };
@@ -1098,6 +1104,21 @@ namespace h4
         uint8_t course[4]; /* the skills its seminary or university teaches */
         uint8_t spent; /* how much of their day, in hundredths, those have behind them who came in today */
         char name[28];
+    };
+    struct Caravan /* they are on their way, or wait before a full town */
+    {
+        Stack stack[STACKS];
+        int32_t day;   /* they are there */
+        uint32_t from; /* of Map::thing */
+        uint8_t town, owner, none[2];
+    };
+    struct Convoys
+    {
+        Caravan * list;
+        uint32_t many;
+        Stack load[STACKS]; /* row 2 of a town: those who are to go */
+        int town;           /* who is hired in a dwelling goes there, -1 */
+        char news[1200];    /* what the person is told in the morning */
     };
     struct Offer /* a hero in the tavern */
     {
@@ -1212,8 +1233,26 @@ namespace h4
         bool mires( int hero, int army ) const;       /* whether that one can be the target */
         bool mire( int hero, int army );              /* false: they all resisted; say has a word for it */
         int healthOf( int hero ) const;
-        int insight( int army ) const; /* how much the person knows of it, 0..5, as of a skill */
-        int outlook( int army );       /* the chosen army against it: 0 it is lost for sure, 2 they are alike, 4 it wins easily; -1 */
+        void moves( int army, const Spot & to, uint8_t boat );
+        /* shade.cpp */
+        int hides( const Stack ( &s )[STACKS] ) const; /* 0..5 */
+        int spies( const Stack ( &s )[STACKS] ) const; /* whom they find */
+        int farthest( const Army & a ) const; /* cells it sees */
+        bool unseen( int army, int player ) const;
+        /* an army; or HELD | a Thing that somebody may be inside of: a town, a pass, a mine that is held */
+        static constexpr int HELD = 0x100000;
+        struct Force
+        {
+            const Stack ( *stack )[STACKS];
+            const Thing * on; /* nullptr: an army */
+            Spot at;
+            uint8_t owner, walls;
+            bool sea;
+        };
+        bool force( int of, Force & f ) const;
+        int heldAt( const Thing & t ) const; /* HELD | it, -1 */
+        int insight( int of ) const; /* how much the person knows of it, 0..5, as of a skill */
+        int outlook( int of );        /* the chosen army against it: 0 it is lost for sure, 2 they are alike, 4 it wins easily; -1 */
         int gate = -1;
         bool shines( uint32_t ms ); /* once more while a spell is seen on the map */
         /* joins.cpp: before the battle with an army */
@@ -1284,6 +1323,23 @@ namespace h4
         }
         void houses( int town );      /* the grail that is brought there */
         int brings( int town ) const; /* it, a Gift; -1 */
+        /* caravans.cpp. Row 2 of a town: the caravan that is made ready there */
+        enum Road : uint8_t { OPEN, HELD_UP /* by an enemy */, NO_ROAD };
+        int stations( int town, bool from, uint32_t * to, int most ) const; /* of Map::thing: where they may come from, or go to */
+        Road road( uint32_t from, int town, int & days );
+        bool loaded() const;
+        void hires( int town ); /* who is hired in a dwelling now goes to row 2: they are for that town. -1: no more */
+        bool moveRow( int town, int from, int to );
+        bool unload( int town ); /* they do not go */
+        bool send( uint32_t from, int town, int days );
+        int caravans() const;
+        const Caravan & caravan( int i ) const;
+        bool arrived( const Caravan & c ) const;
+        bool admits( int caravan, int row );
+        bool yard(); /* the room for all that */
+        bool gated( int town ) const; /* an army is at its gate, or could be */
+        int nobles( int town, uint16_t ( &to )[2 * STACKS] ) const; /* who may govern it, the best first */
+        bool appoints( int town, int hero ); /* false: another one is better */
         bool mayMove( int town, int row, int slot, int row2, int slot2, int n ) const;
         bool move( int town, int row, int slot, int row2, int slot2, int n = 0 ); /* 0: all of them */
         bool moveAll( int town, int to );
@@ -1347,8 +1403,10 @@ namespace h4
         }
         const State * stateOf( const Thing & t ) const;
         /* relics.cpp */
-        template <class F> void worn( const int hero, const F & f ) const
+        template <class F> void worn( const int hero, const F & f ) const /* and what its class gives */
         {
+            for ( const Boon * b = gifted( hero ); b && b->what; ++b )
+                f( *b );
             for ( uint32_t i = 0; _deeds[hero].worn && i < _gifts; ++i )
                 if ( _gift[i].of == ( OF_HERO | hero ) && _gift[i].at != SACK )
                     for ( const Boon * b = boons( _gift[i].relic ); b && b->what; ++b )
@@ -1357,6 +1415,7 @@ namespace h4
                 for ( const Boon * b = whole( hero, set ); b && b->what; ++b )
                     f( *b );
         }
+        const Boon * gifted( int hero ) const; /* nullptr */
         const Boon * whole( int hero, int set ) const; /* what those have who wear all that belongs together; nullptr */
         const Boon * boons( int relic ) const; /* till one does nothing; nullptr */
         int boon( int hero, int what ) const;
@@ -1571,6 +1630,15 @@ namespace h4
         void calls( uint8_t kind, uint32_t of, uint16_t hero, const Cue & c );
         void settled( int won, bool script );
         void orphans( int army, bool forever );
+        void unyard();
+        void unlist( int caravan );
+        bool joins( Stack ( &from )[STACKS], Stack ( &to )[STACKS] ) const;
+        int camps( Stack ( &s )[STACKS], int town, int player ); /* the army, -1 */
+        void arrives( int player );
+        void raids( int town, int player );
+        void hears( const char * text );
+        bool unheard( Say & s ); /* those news */
+        Convoys * _convoys = nullptr;
         int16_t _pair[2] = { -1, -1 };
         Stack ( &foes() )[STACKS];
         bool farewell( char * to, uint32_t room ) const;
@@ -1603,9 +1671,21 @@ namespace h4
         void tide( const Tiding & t );
         int eases( const Stack ( &s )[STACKS] ) const;
         void grounds( int army, bool calls = false ); /* what they cost it */
+        /* shade.cpp */
+        void shies( int army ); /* whom it slips by */
+        bool minds( const Spot & s, bool keeps ) const;
+        int ambush( const Spot & s, bool there ) const; /* an army, -1 */
+        void slips();
+        void slipped();
+        struct Slip
+        {
+            uint16_t hero;
+            uint32_t experience;
+        } _slip[STACKS] = {};
+        uint32_t _shies = 0;
+        uint8_t _sly = 0;
         int ferry( const Spot & to ) const;            /* the nearest empty ship of the player, -1 */
         int sailor( int army ) const;                  /* its hero who can call one, -1 */
-        void moves( int army, const Spot & to, uint8_t boat );
         void begins( int player );                     /* its turn */
         void pays( int hero, int spell );
         Cast refuses( const char * key, int spell );
@@ -1750,7 +1830,7 @@ namespace h4
         void learnOfTree( int hero );
         void whirl( Army & a );
         int alignmentOf( int hero ) const;
-        bool exitOf( const Thing & t, bool sea, Spot & to ) const;
+        bool exitOf( const Thing & t, bool sea, Spot & to, bool anyhow = false /* though somebody stands there */ ) const;
         void jump( uint32_t place );
         int leader( const Army & a ) const;
         int figure( const Army & a );
@@ -2108,6 +2188,13 @@ namespace h4
             _sells = false;
             return is;
         }
+        int yards() /* once: that window (Yard::Kind) is to open over it; -1 */
+        {
+            const int is = _yard;
+            _yard = -1;
+            return is;
+        }
+        void changes(); /* another window changed who is there, or who governs */
         void greets(); /* once it is seen: what the one who came has with him */
         bool reads() /* once: the guild was clicked, its book is to open */
         {
@@ -2147,6 +2234,8 @@ namespace h4
         Box boxOf( const House & h ) const;
         int at( int x, int y ) const;
         bool begin( Pack & p, int type, int ground, const char * name, uint8_t * screen, uint16_t * canvas );
+        bool opens( Pack & p, World & w, Panel & panel, int town, uint8_t * screen, uint16_t * canvas );
+        bool _lent = false; /* it has the room of the sounds */
         bool houses(); /* what is built, as it is seen */
         bool faces();  /* who is in the two rows */
         void panel( const Canvas & c );
@@ -2160,14 +2249,15 @@ namespace h4
         void visit( int building );
         void answer( int choice );
         void moved();
+        void yard( int kind );
         Click after( Deal::Answer a, const Box & b );
         int button( int x, int y ) const;
         static constexpr int PANEL_Y_ = 304, NEAR_W = 37, NEAR_H = 39;
         struct Extra /* what needs the World */
         {
             Part ring[6][2], inset, half[3], ok[3], frame[2], arrow[2];
-            Part face[2][STACKS], view[2][3];
-            uint32_t faceIs[2][STACKS], viewIs[2];
+            Part face[2][STACKS], view[2][3], lord;
+            uint32_t faceIs[2][STACKS], viewIs[2], lordIs;
             uint16_t near[2][NEAR_W * NEAR_H]; /* the map about the towns of the list */
             char title[32][32];
             Deal deal;
@@ -2179,6 +2269,7 @@ namespace h4
         Extra * _x = nullptr;
         int _type = 0, _town = 0, _pick = -1, _other = -1, _button = 0, _firstTown = 0, _asked = 0;
         bool _half = false, _reads = false, _learns = false, _sells = false;
+        int8_t _yard = -1;
         Group _group[36] = {};
         House _house[32] = {};
         int _groups = 0, _houses = 0, _under = -1, _turn = 0, _frame = 0;

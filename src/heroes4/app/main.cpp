@@ -37,6 +37,7 @@
 #include "../core/lesson.h"
 #include "../core/muster.h"
 #include "../core/smith.h"
+#include "../core/yard.h"
 #include "../core/sheet.h"
 #include "../core/sound.h"
 #include "../core/skills.h"
@@ -99,6 +100,8 @@ namespace
     h4::Sway sway H3_COLD; /* what that is about */
     h4::Muster muster H3_COLD; /* an army and who is in it */
     h4::Smith smith H3_COLD; /* a shop: over a town or instead of the map */
+    h4::Yard yard H3_COLD;   /* caravans, or who governs: the same */
+    int yardOver = -1;       /* the town that gave way to it */
     h4::Sheet sheet H3_COLD; /* the same: whom a spell heals, and what is known of an army */
     h4::Deal deal H3_COLD; /* over the map: hiring there, the market, the oracles' map */
     bool wasLifted H3_COLD;
@@ -819,6 +822,64 @@ namespace
             tellArmy();
     }
 
+    /* the town is there again */
+    void yardLeft()
+    {
+        const int was = yardOver;
+        yardOver = -1;
+        if ( was >= 0 )
+            return townShow( was );
+        town.changes();
+        townPaint();
+    }
+    /* a town's caravans or governor; -1: all the caravans, instead of the map */
+    void yardShow( const int town_, const h4::Yard::Kind kind )
+    {
+        const uint64_t t = time_us_64();
+        if ( char why[200]; !h4::Yard::may( world, kind, town_, why, sizeof why ) )
+            return tell( "%s", why );
+        plain();
+        if ( !inTown ) {
+            view.rest();
+            panel.close();
+        }
+        bool is = h3::paletteBegin() && yard.open( pack, world, panel, kind, town_, h3screen, canvas );
+        if ( !is && inTown ) { /* beside the largest maps the town gives way */
+            town.close();
+            yardOver = town_;
+            is = yard.open( pack, world, panel, kind, town_, h3screen, canvas );
+        }
+        if ( !is ) {
+            const char * const why = h4::lastError;
+            printf( "h4: %s\n", why );
+            h3::paletteEnd( true );
+            if ( inTown )
+                return yardLeft();
+            mapShow( true );
+            return tell( "%s", why );
+        }
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        yard.all();
+        h4::Notice::count( pack, canvas );
+        h3::paletteEnd( true );
+        yard.all();
+        screenPalette( h3::palette );
+        printf( "h4: a window of the caravans, %d: %lu ms, palette %.1f dB, PSRAM free %u KB\n", kind, since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    void yardDid( const h4::Yard::Did what )
+    {
+        if ( what == h4::Yard::STAYS )
+            return;
+        press();
+        yard.close();
+        plain();
+        if ( inTown )
+            return yardLeft();
+        if ( mapShow( true ) && world.chosen >= 0 )
+            tellArmy();
+    }
+
     /* what came with it is told on the map, one after another; false: nothing */
     bool tidingShow()
     {
@@ -890,6 +951,8 @@ namespace
         sheet.close();
         muster.close();
         smith.close();
+        yard.close();
+        yardOver = -1;
         miring = -1;
         gated = false;
         rising = -1;
@@ -1182,9 +1245,11 @@ namespace
     {
         if ( what == h4::Sheet::STAYS )
             return;
-        const int whom = what == h4::Sheet::CHOSEN ? sheet.whom() : -1;
+        const int whom = what == h4::Sheet::CHOSEN ? sheet.whom() : -1, about = what == h4::Sheet::OPENS ? sheet.about() : -1;
         sheet.close();
         plain();
+        if ( h4::World::Force f; about >= 0 && world.force( about, f ) )
+            return f.on ? townShow( world.townOf( *f.on ) ) : musterShow( about );
         if ( whom >= 0 )
             castNow( whom );
         else
@@ -1331,6 +1396,8 @@ namespace
     {
         if ( town.sells() )
             return smithShow( town.town() );
+        if ( const int kind = town.yards(); kind >= 0 )
+            return yardShow( town.town(), static_cast<h4::Yard::Kind>( kind ) );
         if ( town.learns() )
             return lessonShow( town.town(), false );
         if ( town.reads() ) {
@@ -1578,6 +1645,8 @@ namespace
             return musterDid( muster.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : letter ) );
         if ( smith.is() )
             return smithDid( smith.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k == KEY_B ? 'b' : letter ) );
+        if ( yard.is() )
+            return yardDid( yard.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k == KEY_B ? 'b' : k == KEY_C ? 'c' : k == KEY_V ? 'v' : k == KEY_M ? 'm' : k == KEY_L ? 'l' : k == KEY_S ? 's' : letter ) );
         if ( sheet.is() )
             return sheetDid( sheet.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : letter ) );
         if ( guild.is() ) {
@@ -1639,6 +1708,8 @@ namespace
             show.go( x - ( on.x1 - on.x0 ) / 2, y - ( on.y1 - on.y0 ) / 2, show.level() );
             show.all();
         }
+        else if ( k == KEY_V && !input.shift )
+            yardShow( -1, h4::Yard::VIEW );
         else if ( k == KEY_V ) {
             world.lift( !world.fog().lifted );
             show.all();
@@ -1698,7 +1769,7 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -1733,6 +1804,8 @@ int main()
                 muster.all();
             else if ( smith.is() )
                 smith.all();
+            else if ( yard.is() )
+                yard.all();
             else if ( sheet.is() )
                 sheet.all();
             else if ( guild.is() )
@@ -1799,6 +1872,17 @@ int main()
                 smith.ask( px, py );
             else if ( input.click )
                 smithDid( smith.click( px, py ) );
+            last = time_us_64();
+        }
+        else if ( yard.is() ) {
+            if ( input.wheel )
+                yardDid( yard.wheel( input.wheel ) );
+            if ( input.ask )
+                yardDid( yard.ask() );
+            else if ( input.click )
+                yardDid( yard.click( px, py, input.shift ) );
+            else if ( input.held )
+                yardDid( yard.drag( px, py ) );
             last = time_us_64();
         }
         else if ( sheet.is() ) {
@@ -1908,6 +1992,8 @@ int main()
             if ( walks )
                 follow( 1 );
             if ( e != h4::World::NOTHING ) {
+                if ( ( e == h4::World::ARRIVED || e == h4::World::TIRED ) && world.say->kind == h4::Say::TELLS ) /* it slipped by somebody */
+                    hear();
                 const h4::Thing * const t = e == h4::World::ENTERED ? world.thingAt( world.entered ) : nullptr;
                 if ( const int own = ownTown( t ); own >= 0 ) {
                     world.comes( *t );
@@ -1957,15 +2043,19 @@ int main()
             int about = -1; /* an army that is pointed at */
             if ( onMap && ( miring >= 0 || input.ask ) ) {
                 int actor = -1;
-                view.under( mapX( px ), mapY( py ), &actor );
+                const h4::Thing * const on = view.under( mapX( px ), mapY( py ), &actor );
                 about = actor >= 0 && view.actor( actor ).about < world.armies() ? view.actor( actor ).about : -1;
+                if ( about < 0 && on && miring < 0 )
+                    about = world.heldAt( *on );
             }
             else if ( input.ask )
                 if ( const h4::Panel::Point p = panel.at( px, py ); p.hit == h4::Panel::ARMY || p.hit == h4::Panel::SLOT )
                     about = p.hit == h4::Panel::ARMY ? p.which : world.chosen;
+                else if ( p.hit == h4::Panel::TOWN )
+                    about = h4::World::HELD | p.which;
             if ( miring >= 0 && ( onMap || input.ask ) && mireAt( about, input.click, input.ask ) )
                 ;
-            else if ( input.ask && about >= 0 && !world.walking() && !notice.is() && !world.army( about ).empty() ) {
+            else if ( input.ask && about >= 0 && !world.walking() && !notice.is() && ( about & h4::World::HELD || !world.army( about ).empty() ) ) {
                 sheetShow( about );
                 last = time_us_64();
                 continue;

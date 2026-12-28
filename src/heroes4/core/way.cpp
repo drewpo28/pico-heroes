@@ -425,7 +425,41 @@ namespace h4
         guard( l );
     }
 
-    /* From its cell an enemy reaches those around it, two away at most; who comes there can only go to the enemy */
+    /* From its cell an enemy reaches those around it, two away at most: f( cell, cost, direction ) */
+    template <class F> void Ways::around( const Spot & enemy, const F & f ) const
+    {
+        const int r = enemy.row, c = enemy.column;
+        uint8_t far[5][5];
+        memset( far, 99, sizeof far );
+        far[2][2] = 0;
+        const bool water = sea( enemy );
+        Spot list[64] = { enemy };
+        for ( int i = 0, n = 1; i < n; ++i ) {
+            const Spot s = list[i];
+            const int by = far[s.row - r + 2][s.column - c + 2], away = std::abs( s.row - r ) + std::abs( s.column - c );
+            for ( int d = 0; d < DIRECTIONS; ++d ) {
+                Spot to;
+                if ( !next( s, d, to ) || to.up || std::abs( to.row - r ) > 2 || std::abs( to.column - c ) > 2 || std::abs( to.row - r ) + std::abs( to.column - c ) < away || blocked( to ) || wall( s, d )
+                     || sea( to ) != water )
+                    continue;
+                const uint8_t cost = static_cast<uint8_t>( by + ( d & 1 ? 3 : 2 ) );
+                uint8_t & is = far[to.row - r + 2][to.column - c + 2];
+                if ( is <= cost )
+                    continue;
+                is = cost;
+                f( to, cost, d );
+                if ( n < 64 && held( to ) == FREE )
+                    list[n++] = to;
+            }
+        }
+    }
+    bool Ways::reaches( const Spot & enemy, const Spot & s ) const
+    {
+        bool is = false;
+        around( enemy, [&]( const Spot & to, uint8_t, int ) { is = is || to.is( s ); } );
+        return is;
+    }
+    /* who comes there can only go to the enemy */
     void Ways::guard( const int level )
     {
         const Map & m = *_map;
@@ -434,33 +468,13 @@ namespace h4
         for ( int r = 0; r < m.size; ++r )
             for ( int c = 0; c < m.size; ++c ) {
                 const Spot enemy{ static_cast<int16_t>( r ), static_cast<int16_t>( c ), static_cast<uint8_t>( level ), false };
-                if ( m.index( r, c ) < 0 || held( enemy ) != ENEMY )
+                if ( m.index( r, c ) < 0 || held( enemy ) != ENEMY || ( minds && !minds( with, enemy, true ) ) )
                     continue;
-                uint8_t far[5][5];
-                memset( far, 99, sizeof far );
-                far[2][2] = 0;
-                const bool water = sea( enemy );
-                Spot list[64] = { enemy };
-                for ( int i = 0, n = 1; i < n; ++i ) {
-                    const Spot s = list[i];
-                    const int by = far[s.row - r + 2][s.column - c + 2], away = std::abs( s.row - r ) + std::abs( s.column - c );
-                    for ( int d = 0; d < DIRECTIONS; ++d ) {
-                        Spot to;
-                        if ( !next( s, d, to ) || to.up || std::abs( to.row - r ) > 2 || std::abs( to.column - c ) > 2 || std::abs( to.row - r ) + std::abs( to.column - c ) < away || blocked( to ) || wall( s, d )
-                             || sea( to ) != water )
-                            continue;
-                        const uint8_t cost = static_cast<uint8_t>( by + ( d & 1 ? 3 : 2 ) );
-                        uint8_t & is = far[to.row - r + 2][to.column - c + 2];
-                        if ( is <= cost )
-                            continue;
-                        is = cost;
-                        uint8_t & g = guards[m.index( to.row, to.column )];
-                        if ( !g || g >> 4 >= cost )
-                            g = static_cast<uint8_t>( std::min<int>( cost, 15 ) << 4 | ( ( ( d + 4 ) & 7 ) + 1 ) );
-                        if ( n < 64 && held( to ) == FREE )
-                            list[n++] = to;
-                    }
-                }
+                around( enemy, [&]( const Spot & to, const uint8_t cost, const int d ) {
+                    uint8_t & g = guards[m.index( to.row, to.column )];
+                    if ( !g || g >> 4 >= cost )
+                        g = static_cast<uint8_t>( std::min<int>( cost, 15 ) << 4 | ( ( ( d + 4 ) & 7 ) + 1 ) );
+                } );
             }
     }
     int Ways::guarded( const Spot & s ) const
@@ -520,7 +534,7 @@ namespace h4
                 h3::alive();
             const Spot s{ a.row, a.column, from.level, ( a.flags & UP ) != 0 };
             const bool water = a.flags & SEA;
-            const int kept = n == first ? -1 : guarded( s ); /* who stands before an enemy already may go away */
+            const int kept = n == first || ghost == GOES_THROUGH ? -1 : guarded( s ); /* who stands before an enemy already may go away */
             const uint32_t level = m.cells() * s.level;
             const uint32_t ground = _fast[level + ( s.up ? m.index( s.row, s.column ) : n )];
             const bool stuck = n == first && !s.up && _bits[level + n] & SOLID; /* a map may put an army where nobody can stand */
@@ -539,7 +553,11 @@ namespace h4
                     continue;
                 const uint16_t is = _bits[level + cell];
                 const uint32_t there = _fast[level + cell];
-                const Held who = static_cast<Held>( is >> ( t.up ? 14 : 12 ) & 3 );
+                Held who = static_cast<Held>( is >> ( t.up ? 14 : 12 ) & 3 );
+                if ( who == ENEMY && minds && !minds( with, t, false ) )
+                    who = FREE;
+                if ( ghost && ( who != ENEMY || ghost == GOES_THROUGH ) )
+                    who = FREE;
                 const bool solid = t.up ? !( is & SPAN ) : is & SOLID, walled = stuck ? false : slow ? wall( s, d ) : !( ground >> d & 1 );
                 const bool in = who != FREE || ( is & ENTRY && entry( s, d ) ), barred = solid || who == OWN || who == ENEMY || walled;
                 if ( barred && ( !in || ( !solid && ( who != FREE || d & 1 ) && walled ) ) )

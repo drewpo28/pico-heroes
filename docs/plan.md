@@ -695,7 +695,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.14 (done on the PC, 2026-12-27) | creature banks and the other places, hiring on the map, the market, the oracles' map |
 | 3.15 (done on the PC, 2026-12-28) | artifacts that are worn, scrolls and potions, the army's window, two armies meet, smithies and conservatories |
 | 3.16 (done on the PC, 2026-12-28) | sound and music |
-| 3.17 and on | what is told of towns, governors, caravans, Stealth, class gifts; difficulty, allies, surrender, options |
+| 3.17 (done on the PC, 2026-12-28) | Stealth, the gifts of the higher classes, what is told of towns and garrisons, governors, caravans |
+| 3.18 | difficulty, allies, prisoners, surrender, armies that roam, options, the computer's spells on the map |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -791,7 +792,7 @@ spell; nobody can be hired; artifacts are kept and do nothing; the purse is that
   step only the changed blocks of 128 x 80 are painted.
 - `panel.cpp`: the game's panel for 800 x 600 at 4/5, which is the whole screen; its layers say where things are. The small map (a click goes there), armies and towns with their lists, the seven places of the
   chosen army, resources, the date, the hourglass, the other level. Two buttons for menus and the one for spells are grey: there is nothing behind them yet.
-- Tab: the map on the whole screen; V: without the fog.
+- Tab: the map on the whole screen; Shift+V (V until stage 3.17): without the fog.
 - The map keeps no panel while a town is open. All towns are unpacked once, at the first start: that takes up to 4.2 MB, and beside the largest map there is less.
 - `/pico-heroes/heroes4.bin` was lost when the power went after a picture had been added and before the next sync: its header was cleared at the first one. It is cleared only while the table is written now.
 - Checks: `-walk`, `-army` and `-visit` draw the panel, half of it all with the fog; `-army` also looks that nobody is seen in it. `LIFT=1` and `BARE=1` before `-view`: without the fog, without the panel.
@@ -1055,6 +1056,21 @@ artifact than the map's maker meant. NOT hw-tested.
   goes into the file of the pictures while it is made; the ring of the pictures and, if need be, the sounds lend their memory for that moment. What still finds no room, a movement of a very big creature seen for the first time, is left out: the creature stands still. The check counts these as `cramped`.
 - Of the names the game asks for only the might heroes of Order (`hero.might_mage`) have no sounds: those of the fighter stand for them. 35 spells have none of their own and sound like a curse, as in the original.
 - Checks: every mode of `h4map` asks for the sounds and counts what is not there; `-sounds 0` walks over a map and through all names, `-sounds SONG OUT.raw SECONDS` writes what is heard. One song was compared with ffmpeg's: the same.
+
+### Stage 3.17: Stealth, class gifts, governors, caravans
+
+- `shade.cpp`: an army is hidden as well as the worst of it, and found by the best Scouting among those who look, one step better right beside them. Who slips by a neutral army learns something of it, once.
+- What the 37 higher classes have of their own is a table in `relics.cpp`, beside what the artifacts do.
+- The right button on a town, on a pass or on a mine that somebody holds opens the same window as on an army (`sheet.cpp`): how much it tells goes by the Scouting there and by whose it is.
+- `caravans.cpp`: from town to town and from dwellings on the map to a town, 3000 of movement a day, on land, not past an enemy. Who finds the garrison full camps before the town as an army, or waits with the master of the caravans; who takes
+  the town finds those who wait. `yard.cpp` is the four windows of it and the one that chooses the governor. In the town: the building, the menu, the governor's portrait; on the map V shows all caravans.
+- A town beside the largest maps borrows the sounds' 256 KB while it is open (map 105 found no memory for it), and gives way itself to these windows if they find none.
+- Saved games have version 8: those before are refused.
+- Left out: the computer's players send no caravans; nobody can be left inside of a mine; with allies, their towns as an end of the way.
+- Checks: `-shade ROUNDS`, `-caravans WINDOWS` (both with a seed; the second clicks at random, counts every creature and lets days go by), `-save` has caravans on their way, `-seat` has governors, `-charms` opens the windows of towns.
+
+Checked on the PC: the whole list over all 105 maps, 210 games of 28 days, 80 battles as they are seen (40 of them sieges), sounds. Three findings, all of the checks themselves or of memory: `-seat` asked for a governor who stood elsewhere too, `-charms` took an army that was
+partly in the mire already for a free one, and the town of map 105 is mended with 3.18. NOT hw-tested.
 
 ### The start page with four games
 

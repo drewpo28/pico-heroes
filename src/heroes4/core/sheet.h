@@ -29,9 +29,9 @@ namespace h4
     class Sheet
     {
     public:
-        enum Did : uint8_t { STAYS, CLOSES, CHOSEN }; /* CHOSEN: whom() */
+        enum Did : uint8_t { STAYS, CLOSES, CHOSEN, OPENS }; /* CHOSEN: whom(); OPENS: about() is to be looked at */
         bool open( Pack & p, World & w, int spell, uint8_t * screen, uint16_t * canvas ); /* one of World::needy(); false: lastError */
-        bool look( Pack & p, World & w, int army, uint8_t * screen, uint16_t * canvas );
+        bool look( Pack & p, World & w, int of /* World::Force */, uint8_t * screen, uint16_t * canvas );
         void close();
         bool is() const
         {
@@ -44,7 +44,12 @@ namespace h4
         {
             return _r->who[_on];
         }
+        int about() const
+        {
+            return _army;
+        }
         static bool prepare( Pack & p );
+        static const char * sizeOf( int many ); /* what is told of them from far: a few, some */
         const char * wrong() const; /* for tests */
         int seats() const
         {
@@ -62,13 +67,13 @@ namespace h4
             uint32_t id[PARTS];
             Part part[PARTS];
             Frame frame;
-            Box all, ok, cancel, title, seat[STACKS] /* what is clicked */, name[STACKS], state[STACKS], count[STACKS], level, side, outlook, number[NUMBERS], skill[SKILLS_], icon[2];
+            Box all, ok, cancel, open, title, seat[STACKS] /* what is clicked */, name[STACKS], state[STACKS], count[STACKS], level, side, outlook, number[NUMBERS], skill[SKILLS_], icon[2];
             struct Place
             {
                 int16_t x, y;
                 const Part *ring, *lit, *face;
             } place[STACKS];
-            const Part *back, *okay, *no, *sign[2], *skills[SKILLS_][2];
+            const Part *back, *okay, *no, *open_, *sign[2], *skills[SKILLS_][2];
             uint16_t who[STACKS]; /* heroes, or what there is in the army */
             char head[96], label[STACKS][40], state_[STACKS][48], many[STACKS][16], outlook_[96], level_[64], side_[24], number_[NUMBERS][16];
             Battle::Sum sum[STACKS];

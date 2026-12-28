@@ -566,9 +566,11 @@ namespace h4
         prices( town, c, price );
         if ( town & SITE ) {
             State & s = _state[town & ~SITE];
-            into( _army[chosen].stack, static_cast<uint16_t>( c ), n );
+            const bool sent = _convoys && _convoys->town >= 0;
+            into( sent ? _convoys->load : _army[chosen].stack, static_cast<uint16_t>( c ), n );
             s.many = static_cast<uint16_t>( s.many - n );
-            joined();
+            if ( !sent )
+                joined();
         }
         else {
             Town & t = _town[town];
@@ -655,6 +657,8 @@ namespace h4
     {
         if ( town == PAIR )
             return _pair[row] < 0 ? Stack{ NONE, 0 } : _army[_pair[row]].stack[slot];
+        if ( row == 2 )
+            return _convoys ? _convoys->load[slot] : Stack{ NONE, 0 };
         const int at = row ? gateOf( town ) : 0;
         return at < 0 ? Stack{ NONE, 0 } : row ? _army[at].stack[slot] : _town[town].stack[slot];
     }
@@ -688,6 +692,8 @@ namespace h4
     {
         if ( town == PAIR )
             return _pair[row] < 0 ? nullptr : _army[_pair[row]].stack;
+        if ( row == 2 )
+            return _convoys ? _convoys->load : nullptr;
         if ( !row )
             return _town[town].stack;
         if ( const int at = gateOf( town ); at >= 0 )
@@ -769,7 +775,7 @@ namespace h4
             return row == row2 || ( a.left >= passage() && ( to.what == NONE || to.what == from.what || _army[_pair[row2]].left >= passage() ) && !( alone && !part && _army[_pair[row2]].boat != a.boat ) );
         }
         Spot out{};
-        return ( !row && !row2 ) || gateOf( town ) >= 0 || exitOf( where( _town[town] ), false, out );
+        return ( row != 1 && row2 != 1 ) || gateOf( town ) >= 0 || exitOf( where( _town[town] ), false, out );
     }
     bool World::move( const int town, const int row, const int slot, const int row2, const int slot2, const int n )
     {
@@ -788,7 +794,7 @@ namespace h4
                 one.left = std::min( one.left, l[1] );
             other.left = other.empty() ? l[0] : std::min( other.left, l[0] );
         }
-        if ( Town & t = _town[town == PAIR ? 0 : town]; row != row2 && gate >= 0 && ( row || to.what != NONE ) ) { /* who comes in has walked today */
+        if ( Town & t = _town[town == PAIR ? 0 : town]; row != row2 && gate >= 0 && ( row == 1 || ( row2 == 1 && to.what != NONE ) ) ) { /* who comes in has walked today */
             const int most = std::max( 1, mostOf( _army[gate], false ) );
             t.spent = std::max<uint8_t>( t.spent, static_cast<uint8_t>( std::clamp<int32_t>( 100 - _army[gate].left * 100 / most, 0, 100 ) ) );
         }
@@ -807,7 +813,7 @@ namespace h4
             from = { NONE, 0 };
         if ( town == PAIR )
             ++changes;
-        else if ( row || row2 )
+        else if ( row == 1 || row2 == 1 )
             settled( town );
         return true;
     }
@@ -895,17 +901,7 @@ namespace h4
     /* as many as there is room for */
     bool World::moveAll( const int town, const int to )
     {
-        bool some = false;
-        for ( int turn = 0; turn < 2; ++turn ) /* first to their like, then to the free places */
-            for ( int i = 0; i < STACKS; ++i ) {
-                const Stack s = stackOf( town, 1 - to, i );
-                int place = -1;
-                for ( int k = STACKS; k-- && s.what != NONE; )
-                    if ( const Stack is = stackOf( town, to, k ); turn ? is.what == NONE : is.what == s.what && !( s.what & HERO ) )
-                        place = k;
-                some = ( place >= 0 && move( town, 1 - to, i, to, place ) ) || some;
-            }
-        return some;
+        return moveRow( town, 1 - to, to );
     }
 
     /* ---- what the town gives to who is there; the map's places with the same names do the same ---- */
@@ -1142,6 +1138,7 @@ namespace h4
             phrase( "town_captured_town.misc", say->text, sizeof say->text );
             t.owner = static_cast<uint8_t>( me );
             owned( t );
+            raids( i, me );
             comes( t );
         }
         put( "%town_name", say->title );

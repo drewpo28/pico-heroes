@@ -124,10 +124,43 @@ namespace h4
         _ways.less = static_cast<uint32_t>( eases( _army[army].stack ) );
         _ways.hat = boonOf( _army[army].stack, B_HAT ) > 0;
         _ways.calls = calls && sailor( army ) >= 0 && ferry( _army[army].at ) >= 0;
+        shies( army );
     }
-    int World::insight( const int army ) const
+    bool World::force( const int of, Force & f ) const
     {
-        const Army & a = _army[army];
+        if ( of < 0 )
+            return false;
+        if ( !( of & HELD ) ) {
+            const Army & a = _army[of];
+            f = { &a.stack, nullptr, a.at, a.owner, 0, a.boat != 255 };
+            return a.there;
+        }
+        const Thing & t = _map->thing[of & ( HELD - 1 )];
+        f = { nullptr, &t, { static_cast<int16_t>( t.row ), static_cast<int16_t>( t.column ), t.level, false }, t.owner, 0, false };
+        if ( const int town = townOf( t ); town >= 0 ) {
+            f.stack = &_town[town].stack;
+            f.walls = t.boat & 3;
+            return true;
+        }
+        const Place * const p = _map->placeOf( t );
+        const uint8_t is = p ? KIND[p->kind].is : IS_NOTHING;
+        if ( !p || !p->guarded || p->band == NONE || ( is != IS_MINE && is != IS_GARRISON ) )
+            return false;
+        f.stack = &_map->band[p->band].stack;
+        f.walls = is == IS_GARRISON ? 2 : 0;
+        return true;
+    }
+    int World::heldAt( const Thing & t ) const
+    {
+        Force f;
+        const int of = HELD | static_cast<int>( &t - _map->thing );
+        return force( of, f ) ? of : -1;
+    }
+    int World::insight( const int of ) const
+    {
+        Force a;
+        if ( !force( of, a ) )
+            return 0;
         if ( a.owner == eye )
             return 5;
         int is = 0;

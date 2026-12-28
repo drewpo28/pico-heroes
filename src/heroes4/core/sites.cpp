@@ -695,7 +695,7 @@ namespace h4
     /* ---- hiring and trade ---- */
     const Stack ( &World::hirersOf( const int town ) const )[STACKS]
     {
-        return town & SITE ? _army[chosen].stack : _town[town].stack;
+        return !( town & SITE ) ? _town[town].stack : _convoys && _convoys->town >= 0 ? _convoys->load : _army[chosen].stack;
     }
     void World::joined()
     {

@@ -13,7 +13,7 @@ namespace h4
 {
     namespace
     {
-        constexpr uint32_t SIGN = 0x56533448, VERSION = 7; /* H4SV */
+        constexpr uint32_t SIGN = 0x56533448, VERSION = 8; /* H4SV */
         const char * const OTHER_VERSION = "This game was saved by another version.";
         uint32_t summed( uint32_t s, const uint8_t * p, uint32_t n )
         {
@@ -85,7 +85,7 @@ namespace h4
     /* the world, and what it has changed of the map */
     bool World::pass( Ark & a )
     {
-        static_assert( sizeof( Thing ) == 12 && sizeof( Place ) == 20 && sizeof( Band ) == 40 && sizeof( Hero ) == 96 && sizeof( Army ) == 44 && sizeof( Town ) == 160 && sizeof( Deeds ) == 48 && sizeof( State ) == 10 && sizeof( Diploma ) == 8 && sizeof( March ) == 20, "a saved game would be another: VERSION" );
+        static_assert( sizeof( Thing ) == 12 && sizeof( Place ) == 20 && sizeof( Band ) == 40 && sizeof( Hero ) == 96 && sizeof( Army ) == 44 && sizeof( Town ) == 160 && sizeof( Deeds ) == 52 && sizeof( State ) == 10 && sizeof( Diploma ) == 8 && sizeof( March ) == 20 && sizeof( Caravan ) == 40, "a saved game would be another: VERSION" );
         Map & m = *_map;
         uint32_t same[4] = { m.seed, m.things, m.places, m.cells() * m.levels };
         a.one( same );
@@ -140,6 +140,10 @@ namespace h4
             return false;
         if ( !passStage( a ) || !passSites( a ) )
             return a.ok = false;
+        if ( !yard() || !a.grown( tag( "CARA" ), _convoys->list, _convoys->many, 1u << 12 ) ) /* who is made ready to go is none of them: then the game is not saved */
+            return a.ok = false;
+        for ( uint32_t i = 0; i < _convoys->many && a.ok; ++i )
+            a.ok = _convoys->list[i].town < _towns && _convoys->list[i].from < m.things && _convoys->list[i].owner < PLAYERS;
         uint32_t been = _been ? m.places + 1 : 0; /* what the computer's players remember */
         if ( !a.list( tag( "BEEN" ), 1, been ) || ( been && been != m.places + 1 ) )
             return a.ok = false;

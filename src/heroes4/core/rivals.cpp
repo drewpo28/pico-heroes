@@ -151,21 +151,22 @@ namespace h4
     }
 
     /* the chosen army with so many times its strength wins, or does not any more */
-    int World::outlook( const int army )
+    int World::outlook( const int of )
     {
-        if ( chosen < 0 || army == chosen || _army[army].owner == _army[chosen].owner || !judge() )
+        Force f;
+        if ( chosen < 0 || of == chosen || !force( of, f ) || f.owner == _army[chosen].owner || !judge() )
             return -1;
-        const bool sea = _army[army].boat != 255;
+        const bool sea = f.sea;
         int is = 0;
         for ( const float by : { 2.0f, 1.2f, 1 / 1.2f, 0.5f } ) {
             Rank r[2][STACKS] = {};
-            const int n[2] = { ranks( _army[chosen].stack, sea, r[0] ), ranks( _army[army].stack, sea, r[1] ) };
+            const int n[2] = { ranks( _army[chosen].stack, sea, r[0] ), ranks( *f.stack, sea, r[1] ) };
             for ( Rank & x : r[0] ) {
                 for ( float & d : x.deals )
                     d *= by;
                 x.bolt = static_cast<int16_t>( static_cast<float>( x.bolt ) * by );
             }
-            if ( clash( r, n, 0, 0 ) )
+            if ( clash( r, n, f.walls, 0 ) )
                 break;
             ++is;
         }
@@ -260,6 +261,8 @@ namespace h4
             if ( _army[i].there )
                 _ways.hold( _army[i].at, heldBy( _army[i] ) );
         passes();
+        _ways.minds = nullptr;
+        _shies = 0;
         for ( int l = 0; l < _map->levels; ++l )
             _ways.guard( l );
         _fog.begin();
@@ -320,6 +323,7 @@ namespace h4
                 return back();
             seat( _turn );
             begins( _turn );
+            arrives( _turn );
             for ( int i = 0; i < _room; ++i )
                 _mind[i] = { NONE, NONE, 0, false };
             _phase = TOWNS_;
@@ -416,6 +420,7 @@ namespace h4
             return DONE;
         seat( eye );
         begins( eye );
+        arrives( eye );
         dawns();
         for ( int i = 0; i < _armies; ++i )
             stand( i );
@@ -720,7 +725,7 @@ namespace h4
         Spot fear[8];
         int fears = 0;
         for ( int i = 0; i < _armies && fears < 8; ++i )
-            if ( const Army & b = _army[i]; b.there && b.owner < PLAYERS && b.owner != me && b.at.level == a.at.level && strength( b.stack ) > mine + mine / 3 )
+            if ( const Army & b = _army[i]; b.there && b.owner < PLAYERS && b.owner != me && b.at.level == a.at.level && strength( b.stack ) > mine + mine / 3 && !unseen( i, me ) )
                 fear[fears++] = b.at;
         /* near ones first; far ones only when there is nothing near */
         for ( const uint32_t limit : { static_cast<uint32_t>( a.left + 2 * most[0] ), static_cast<uint32_t>( 0xFFFFFFFFu ) } ) {
@@ -779,7 +784,7 @@ namespace h4
             }
             for ( int i = 0; i < _armies; ++i ) {
                 const Army & b = _army[i];
-                if ( !b.there || i == chosen || b.owner == me || b.empty() || b.at.level != a.at.level )
+                if ( !b.there || i == chosen || b.owner == me || b.empty() || b.at.level != a.at.level || unseen( i, me ) )
                     continue;
                 const uint32_t cost = _ways.costTo( b.at );
                 if ( cost == Ways::NEVER )

@@ -266,6 +266,50 @@ namespace h4
                      { { "harmonic_chainmail", "necklace_of_muses", "aiffes_mandolin" }, { { B_BLOW_PUTS, PEACEFUL }, { B_SHOT_PUTS, PEACEFUL } } },
                      { { "archmages_hat", "staff_of_disruption", "wayfaring_boots", "ring_of_flares", "angelfeather_cloak" }, { { B_BARES, 1 } } } };
         static_assert( sizeof SETS / sizeof *SETS == 5, "World::worn() goes through them" );
+        /* what a hero of a higher class has of it, as the class's own text says; its word is that of skill::CLASS */
+        const struct
+        {
+            const char * word;
+            Boon does[4];
+        } GIFTS[] = {
+            { "general", { { B_MORALE, 1 } } },
+            { "field_marshal", { { B_ALL_HARM, 10 } } },
+            { "lord_commander", { { B_MORALE, 2 } } },
+            { "ranger", { { B_SHOT, 5 }, { B_CAN, SHOOTS } } },
+            { "warlord", { { B_STRIKE, 5 } } },
+            { "guildmaster", { { B_CAN, STUNS } } },
+            { "crusader", { { B_HAS, GLAD } } },
+            { "paladin", { { B_CAN, DEATH_WARD } } },
+            { "prophet", { { B_HAS, ARMOURED } } },
+            { "cardinal", { { B_TRAINS, 5, "resurrection" } } },
+            { "monk", { { B_CAN, CHAOS_WARD } } },
+            { "illusionist", { { B_POWER, 20, "copies" } } },
+            { "battle_mage", { { B_POWER, 20, "magic fist" }, { B_POWER, 20, "ice bolt" }, { B_KNOWS, 1, "magic fist" } } },
+            { "seer", { { B_SEES, 2 } } },
+            { "wizard_king", { { B_BLOW_PUTS, UNLUCKY }, { B_SHOT_PUTS, UNLUCKY } } },
+            { "wizard", { { B_DEARER, -2 } } },
+            { "enchanter", { { B_POWER, 20, "summoning" }, { B_POWER, 20, "copies" } } },
+            { "reaver", { { B_HAS, LUSTY } } },
+            { "assassin", { { B_HAS, HASTED } } },
+            { "ninja", { { B_CAN, POISONS } } },
+            { "dark_lord", { { B_BLOW_PUTS, SAD }, { B_SHOT_PUTS, SAD } } },
+            { "dark_priest", { { B_CAN, DRINKS } } },
+            { "shadow_mage", { { B_HAS, BLURRED } } },
+            { "demonologist", { { B_POWER, 50, "demonic" } } },
+            { "pyromancer", { { B_CAN, FIRE_SHIELD } } },
+            { "fireguard", { { B_CAN, NO_FIRE } } },
+            { "fire_diviner", { { B_POWER, 20, "fire" } } },
+            { "witch_king", { { B_CAN, FRIGHTENS } } },
+            { "heretic", { { B_PIERCES, 1 } } },
+            { "lich", { { B_CAN, AGES } } },
+            { "warlock", { { B_WELL, 10 }, { B_SPRING, 1 } } },
+            { "warden", { { B_ALL_GUARD, 10 } } },
+            { "green_knight", { { B_POWER, 20, "summon wolf" }, { B_KNOWS, 1, "summon wolf" } } },
+            { "bard", { { B_HAS, LUCKY } } },
+            { "beast_lord", { { B_POWER, 20, "summon wolf" }, { B_POWER, 20, "summon tiger" }, { B_KNOWS, 1, "summon wolf" } } },
+            { "summoner", { { B_TRAINS, 1, "summoning" } } },
+            { "archmage", { { B_POWER, 20 } } },
+        };
         constexpr int KNOWN = sizeof BOONS / sizeof *BOONS;
 
         /* the words of the table, and which places on the body they are */
@@ -285,6 +329,12 @@ namespace h4
             for ( int i = 0; i < 5; ++i )
                 if ( !strcmp( word, SCHOOLS[i] ) )
                     return s.school == i;
+            if ( !strcmp( word, "copies" ) )
+                return s.does == COPIES;
+            if ( !strcmp( word, "fire" ) )
+                return s.is( FIRE_ONE );
+            if ( !strcmp( word, s.word ) )
+                return true;
             const char * const called = s.summons >= 0 && s.is( SUMMONING ) ? list[s.summons].word : "";
             if ( !strcmp( word, "summoning" ) )
                 return s.is( SUMMONING );
@@ -319,6 +369,14 @@ namespace h4
     const Boon * World::boons( const int relic ) const
     {
         return relic >= 0 && relic < _relics && _relic[relic].boon != 255 ? BOONS[_relic[relic].boon].does : nullptr;
+    }
+    const Boon * World::gifted( const int hero ) const
+    {
+        const int trade = _map->hero[hero].trade;
+        for ( const auto & g : GIFTS )
+            if ( trade < skill::CLASSES && trade > 10 /* those one begins with have none */ && !strcmp( g.word, skill::CLASS[trade] ) )
+                return g.does;
+        return nullptr;
     }
     const Boon * World::whole( const int hero, const int set ) const
     {
@@ -396,7 +454,7 @@ namespace h4
         const Spell & s = _spell[spell];
         bool is = false;
         if ( s.is( TEACHABLE ) )
-            worn( hero, [&]( const Boon & b ) { is = is || ( b.what == B_BOOK && b.n == s.level ) || ( b.what == B_TOME && b.n == s.school ); } );
+            worn( hero, [&]( const Boon & b ) { is = is || ( b.what == B_BOOK && b.n == s.level ) || ( b.what == B_TOME && b.n == s.school ) || ( b.what == B_KNOWS && !strcmp( b.word, s.word ) ); } );
         return is;
     }
     int World::bottles( const int hero, const int spell ) const
