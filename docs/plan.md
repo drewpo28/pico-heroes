@@ -698,6 +698,7 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.17 (done on the PC, 2026-12-28) | Stealth, the gifts of the higher classes, what is told of towns and garrisons, governors, caravans |
 | 3.18 (done on the PC, 2026-12-28) | a new game: the list of maps and who plays, difficulty, allies; the settings, quick battles |
 | 3.19 (done on the PC, 2026-12-28) | surrender, prisoners, armies of nobody's that roam |
+| 3.20 (done, 2026-12-28) | the main menu, pointers that tell what a click does |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1113,6 +1114,27 @@ A mistake that was there since stage 3.8, found by drew on the board: an army th
 looks whether who walks has a picture in each frame (the series above ran before that; `-army` was run anew on 5 maps: 0 wrong).
 
 hw-confirmed 2026-12-28 (DV, 504 MHz): only that it starts, unpacks the new windows (40 s, once), lists the maps and begins a game. All the rest of this stage is NOT hw-tested; the sanitizers were not run on it yet.
+
+### Stage 3.20: the main menu, the pointers
+
+Drew missed both on the board: the game began with the list of maps, and the mouse was the same arrow everywhere on the map.
+
+- `front.cpp`: `Front`, the main menu: `layers.menu.main.0800` over `bitmap_raw.menu.main.0800`, the newest addition's picture (three bytes a pixel, blue first; four pixels of five, 600 KB while it is open). New Game and Options roll out the scroll that the panel's menu has
+  (`Scroll` has more items now, and grey ones). Credits run as in the game. Grey, for there is nothing behind them: campaigns, tutorial, multiplayer, high scores. Replay Cinematic is left out, the films are not on the card. Quit asks, then leads to the start page. The list of maps, a game that is left and
+  one that has ended come back here.
+- `pointer.cpp`: `Pointers`: the game's glove, and on the map a horse (go), a rearing horse (visit), swords (attack), two arrows (one's own army), a ship, a ship that lights up, an anchor (ashore), each with 2, 3 or 4+ for the days it takes; arrows at the edges of the screen. `World::points()` has the
+  original's rules. The way is looked for when the mouse has rested for 40 ms; a search that went everywhere in vain is remembered. A battle has its own as before, but with cleaner edges.
+- What core 1 shows has to lie in SRAM: 1.3 KB for the pointer, taken from the canvas (`CANVAS` 9600 pixels instead of 10240). Two places had the old size written out (the panel's colours, 320 x 32, and a battlefield's ground, 160 x 64) and wrote over what lies behind it: a crash on the board, nothing to be seen on the PC.
+  Both follow `CANVAS` now. The sanitizers would have told: run them after such a change.
+- Not there: the pointers for waiting, for splitting a troop and for the spells on the map.
+- Checks: `h4map ... -front CLICKS SEED [FOLDER]` (the menu at random, and a picture of all pointers), `-points TIMES SEED` (what the pointer tells is what a click then does).
+
+- Found by the checks with other seeds: on maps larger than 256 the fog that a mine or a tower clears stayed on the screen in the south and east until one scrolled. The table of changed blocks (`View::_block`, 64 x 52) was too small for 304 x 304 (77 x 62), and what lay outside was dropped.
+  Its places go round now, and the part of the map that is seen tells which one is meant: no more SRAM. (`-visit` with an even seed goes through the fog, with an odd one without it: run both.)
+- Left as it is: on the largest map the objects beside an open hire window may be missing, there is no memory for both; they are back when it is shut. On map 90 a few pixels at a shadow's edge differ when all is drawn anew.
+- On the PC, all 105 maps: `-points 300`, `-army`, `-walk 40`, `-visit` (three seeds), `-rivals 28`, `-towns 16`, `-events 2`, `-caravans 60`, `-save 8`: 0 wrong but for the two above; battles, files, `-front` with five seeds, settings, `-begin 700` with three seeds: 0 wrong. The sanitizers find nothing (parts of 3.12 to 3.20, before the fog's repair).
+  They had not been linked with the sound till now, and found two faults of the tests. All five boards build; Z0 has 572 bytes of SRAM left.
+- hw-confirmed 2026-12-28 on DV at 504 MHz: the main menu (open in 1.7 s), scenarios, credits, settings and back, Quit; the pointers over a fountain, a guarded chest and the screen's edges; the walking hero is seen in every frame. NOT hw-tested: the fog's repair on the largest maps.
 
 ### The start page with four games
 

@@ -495,6 +495,7 @@ namespace h4
             here += b->level == from.level;
         const int first = node( from ), last = to && to->level == from.level ? node( *to ) : -1;
         looked = 0;
+        ++times;
         if ( first < 0 || ( to && last < 0 ) || first == last )
             return false;
         memset( static_cast<void *>( _node ), 0, ( m.cells() + here ) * sizeof( Node ) );

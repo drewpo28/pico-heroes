@@ -8,6 +8,7 @@
  */
 #include "skills.h"
 #include "arena.h"
+#include "front.h"
 #include "sound.h"
 #include "table.h"
 
@@ -515,7 +516,7 @@ namespace h4
         return ok;
     }
 
-    /* The ground of the map around the place, as far as it is seen: pieces of 160 x 64 become 75 x 30 */
+    /* The ground of the map around the place, as far as it is seen: pieces of 160 x 32 become 75 x 15 */
     bool Arena::land( View & view, const Spot & at )
     {
         _land = static_cast<uint16_t *>( bigAlloc( LAND_W * LAND_H * sizeof( uint16_t ) ) );
@@ -523,7 +524,8 @@ namespace h4
             lastError = "no memory for a battlefield";
             return false;
         }
-        constexpr int W = 160, H = 64, TO_W = W * NUM / DEN, TO_H = H * NUM / DEN;
+        constexpr int W = 160, H = 32, TO_W = W * NUM / DEN, TO_H = H * NUM / DEN;
+        static_assert( W * H <= CANVAS && LAND_H % TO_H == 0 && LAND_W % TO_W == 0 );
         /* which pixels, and how much of them by fifteenths, make one */
         struct Mean
         {
@@ -2231,23 +2233,10 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         const Part * const spot = part( file, which == P_NO_CAST ? "Hot_Spot" : "hot_spot" );
         if ( !p || !p->data )
             return false;
-        w = std::min( p->ref.x1 - p->ref.x0, room );
-        h = std::min( p->ref.y1 - p->ref.y0, room );
+        pointerMade( *p, _canvas, to, room, room, w, h );
         const bool none = !which || !spot; /* the end of the wand is its corner */
         x = none ? 0 : std::clamp( spot->ref.x0 - p->ref.x0, 0, w - 1 );
         y = none ? 0 : std::clamp( spot->ref.y0 - p->ref.y0, 0, h - 1 );
-        /* over a colour that no picture has: what stays is not there */
-        constexpr uint16_t NONE_ = 0xF81F;
-        const Canvas c{ _canvas, 0, 0, w, h };
-        std::fill( _canvas, _canvas + w * h, NONE_ );
-        skinDraw( c, c.box(), p->ref, p->data, true, -p->ref.x0, -p->ref.y0 );
-        for ( int j = 0; j < h; ++j )
-            for ( int i = 0; i < w; ++i ) {
-                const uint16_t v = _canvas[j * w + i];
-                const bool soft = ( v >> 11 ) > 14 && ( v & 31 ) > 14 && ( v >> 5 & 63 ) < 24; /* half of it is still that colour */
-                const uint8_t is = h3::paletteNearest( ( v >> 11 ) << 3, ( v >> 5 & 63 ) << 2, ( v & 31 ) << 3 );
-                to[j * room + i] = soft ? 255 : is == 255 ? 254 : is;
-            }
         return true;
     }
 

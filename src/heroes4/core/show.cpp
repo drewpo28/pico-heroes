@@ -133,6 +133,7 @@ namespace h4
         if ( !s )
             return;
         const int dx = _map->x( s->row, s->column ) - ( at.x0 + at.x1 ) / 2, dy = _map->y( s->row, s->column ) + 16 - ( at.y0 + at.y1 ) / 2;
+        static_assert( 128 * 64 <= CANVAS );
         for ( int y = at.y0; y < at.y1; y += 64 )
             for ( int x = at.x0; x < at.x1; x += 128 ) {
                 const Canvas c{ _canvas, x + dx, y + dy, std::min( 128, at.x1 - x ), std::min( 64, at.y1 - y ) };

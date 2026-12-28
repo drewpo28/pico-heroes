@@ -986,16 +986,17 @@ namespace h4
         int high = 0; /* it is seen in the cells around, too */
         for ( int k = 0; k < 16; ++k )
             high = std::max( high, m.height( row - 1 + k / 4, column - 1 + k % 4, level ) );
-        for ( int j = std::max( 0, y - 32 - high ) / BLOCK_H; j <= ( y + 63 ) / BLOCK_H && j < 52; ++j )
-            for ( int i = std::max( 0, x - 96 ) / BLOCK_W; i <= ( x + 95 ) / BLOCK_W && i < 64; ++i )
-                _block[j][i / 32] |= 1u << i % 32;
+        for ( int j = std::max( 0, y - 32 - high ) / BLOCK_H; j <= ( y + 63 ) / BLOCK_H; ++j )
+            for ( int i = std::max( 0, x - 96 ) / BLOCK_W; i <= ( x + 95 ) / BLOCK_W; ++i )
+                _block[j % BLOCKS_H][i % BLOCKS_W / 32] |= 1u << i % 32;
     }
     bool View::veiled( const Box & on, Box & b )
     {
-        for ( int j = 0; j < 52; ++j )
-            for ( int i = 0; i < 64; ++i )
-                if ( _block[j][i / 32] >> i % 32 & 1 ) {
-                    _block[j][i / 32] &= ~( 1u << i % 32 );
+        const int top = std::max( 0, on.y0 ) / BLOCK_H, left = std::max( 0, on.x0 ) / BLOCK_W;
+        for ( int j = top; j < top + BLOCKS_H; ++j )
+            for ( int i = left; i < left + BLOCKS_W; ++i )
+                if ( uint32_t & bits = _block[j % BLOCKS_H][i % BLOCKS_W / 32]; bits >> i % 32 & 1 ) {
+                    bits &= ~( 1u << i % 32 );
                     b = Box{ i * BLOCK_W, j * BLOCK_H, ( i + 1 ) * BLOCK_W, ( j + 1 ) * BLOCK_H }.cut( on );
                     if ( !b.empty() )
                         return true;

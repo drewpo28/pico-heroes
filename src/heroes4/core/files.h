@@ -81,8 +81,8 @@ namespace h4
     class Scroll
     {
     public:
-        enum Item : int8_t { NOTHING = -1, LOAD, SAVE, RESTART, SETTINGS, MAIN_MENU, MARKET, PUZZLE, DIG, ITEMS };
-        bool open( Pack & p, const World & w, int right, int top, Item first = LOAD, Item last = MAIN_MENU ); /* its upper right corner on the screen */
+        enum Item : int8_t { NOTHING = -1, LOAD, SAVE, RESTART, SETTINGS, MAIN_MENU, MARKET, PUZZLE, DIG, SCENARIOS, CAMPAIGNS, TUTORIAL, GAME_SETTINGS, HIGH_SCORES, CREDITS, ITEMS }; /* three menus: of the panel, of the game, and two of Front */
+        bool open( Pack & p, const World & w, int right, int top, Item first = LOAD, Item last = MAIN_MENU, uint32_t off = 0 ); /* its upper right corner on the screen, higher if there is no room; off: bits of those that are grey */
         void close();
         bool is() const
         {
@@ -110,6 +110,6 @@ namespace h4
         Font _font;
         Box _text = {};
         int _x = 0, _y = 0, _end = 0, _open = 0, _over = NOTHING;
-        uint32_t _since = 0;
+        uint32_t _since = 0, _off = 0;
     };
 }

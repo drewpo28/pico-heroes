@@ -813,7 +813,8 @@ namespace h4
         void veil( const Canvas & c );
         const Fog * _fog = nullptr;
         uint16_t * _star = nullptr; /* where those of each column begin, then their rows and colours */
-        uint32_t _block[52][2] = {}; /* rows of blocks, a bit for each */
+        static constexpr int BLOCKS_H = 52, BLOCKS_W = 64;
+        uint32_t _block[BLOCKS_H][BLOCKS_W / 32] = {}; /* rows of blocks, a bit for each; the largest maps have more of both: there they begin again, which is meant tells what is seen */
         void mark( const Box & b );
         static bool turn( const Head & h, uint16_t & is, uint16_t frame, int x, int y, Box & changed );
         static constexpr int SEEN = 400, MARKS = 6;
@@ -844,7 +845,7 @@ namespace h4
     };
 
     /* ---- the 640 x 480 picture of the screen, in 256 colours ---- */
-    constexpr int SHOW_W = 640, SHOW_H = 480, CANVAS = 10240;
+    constexpr int SHOW_W = 640, SHOW_H = 480, CANVAS = 9600; /* 640 fewer than there were: the pointer's picture has to be in the fast memory, too */
     /* its colours after h3::paletteEnd( true ), from where it is in the picture, so that a scrolled one is the same */
     void toPalette( const Canvas & c, uint8_t * out, int stride );
 
@@ -993,6 +994,7 @@ namespace h4
         int path( const Spot & from, const Spot & to, Step * steps, int room ) const;
         static int costOf( int ground );
         uint32_t looked = 0; /* cells, the last time */
+        uint32_t times = 0;  /* it was searched */
 
     private:
         struct Node;
@@ -1627,6 +1629,8 @@ namespace h4
         bool fought( const Outcome & o ); /* then there may be something to say */
         /* what is under a point of the map's picture: where the chosen army goes by it, an object's entry or an army's cell */
         bool aim( int x, int y, int level, Spot & to ) const;
+        enum Points : uint8_t { P_ARROW, P_MOVES, P_ACTS, P_FIGHTS, P_MEETS, P_SAILS, P_SAILS_IN, P_LANDS }; /* as Pointers::Which */
+        Points points( int x, int y, int level, int & days ); /* what a click there would do; days: after today, 3: or more */
         const Thing * thingAt( const Spot & s ) const; /* the object that is entered there, nullptr */
         bool cellAt( int x, int y, int level, Spot & to ) const;
         int around( struct Around * to, int most ); /* what is heard around the chosen army (around.cpp) */
@@ -1932,6 +1936,7 @@ namespace h4
         int leader( const Army & a ) const;
         int figure( const Army & a );
         int figure( const char * name );
+        bool searches( const Spot & to, Spot & end );
         Head * head( Figure & f, Doing doing, int direction );
         void place( int army, int x, int y, Doing doing, int frame );
         void stand( int army );
@@ -1961,6 +1966,9 @@ namespace h4
         uint16_t _live[TOWNS][DWELLINGS] = {}, _call[8] = {};
         uint8_t * _hired = nullptr; /* a bit for each of table.heroes */
         uint32_t _heroRoom = 0;
+        uint32_t _pointed = 0, _pointedCost = 0, _asks = 0; /* points(): of which army, and what the way took */
+        Spot _pointedAt = {};
+        bool _pointedAll = false;
         int _towns = 0, _calls = 0, _room = 0, _spells = 0;
         Spell * _spell = nullptr;
         uint8_t * _weight = nullptr; /* how likely each skill is for each class */

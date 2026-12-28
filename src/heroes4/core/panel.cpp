@@ -181,8 +181,8 @@ namespace h4
         for ( int i = 0; i < _statics; ++i ) {
             const Part & p = _static[i];
             const Box b = p.ref.box();
-            for ( int y = b.y0; p.data && y < b.y1; y += 32 ) {
-                const Canvas c{ canvas, b.x0, y, std::min( b.x1 - b.x0, 320 ), std::min( 32, b.y1 - y ) };
+            for ( int y = b.y0; p.data && y < b.y1; y += CANVAS / 320 ) {
+                const Canvas c{ canvas, b.x0, y, std::min( b.x1 - b.x0, 320 ), std::min( CANVAS / 320, b.y1 - y ) };
                 memset( canvas, 0, c.w * c.h * sizeof *canvas );
                 skinDraw( c, c.box(), p.ref, p.data, true, 0, 0 );
                 for ( int k = 0; k < c.w * c.h; k += 5 )

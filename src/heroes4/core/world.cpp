@@ -822,27 +822,89 @@ namespace h4
     {
         if ( _walks || chosen < 0 )
             return false;
+        Spot end;
+        _steps = searches( to, end ) ? _ways.path( _army[chosen].at, end, _way, WAY ) : 0;
+        _asked = to;
+        arrows();
+        return _steps > 0;
+    }
+    /* end: where the way ends, costTo() that */
+    bool World::searches( const Spot & to, Spot & end )
+    {
         const Army & a = _army[chosen];
         const int most[2] = { mostOf( a, false, true ), mostOf( a, true, true ) }, left[2] = { a.left, a.left };
         grounds( chosen );
-        _steps = _ways.find( a.at, a.boat != 255, left, most, to, _way, WAY );
-        _asked = to;
-        if ( const Thing * const t = _steps ? nullptr : thingAt( to ) )
+        end = to;
+        if ( _ways.search( a.at, a.boat != 255, left, most, &to ) )
+            return true;
+        if ( const Thing * const t = thingAt( to ) )
             if ( const Head * const h = _view->headOf( *t ) ) { /* that side of it cannot be come to: another one? */
                 Spot best;
                 uint32_t least = Ways::NEVER;
                 for ( int i = 0; i < h->rows * h->columns; ++i ) {
                     const Spot s{ static_cast<int16_t>( t->row + i / h->columns ), static_cast<int16_t>( t->column + i % h->columns ), t->level, false };
-                    if ( s.is( to ) || !Ways::enters( *t, *h, s ) || !_ways.find( a.at, a.boat != 255, left, most, s, _way, WAY ) )
+                    if ( s.is( to ) || !Ways::enters( *t, *h, s ) || !_ways.search( a.at, a.boat != 255, left, most, &s ) )
                         continue;
                     if ( const uint32_t c = _ways.costTo( s ); c < least )
                         least = c, best = s;
                 }
-                if ( least != Ways::NEVER )
-                    _steps = _ways.find( a.at, a.boat != 255, left, most, best, _way, WAY );
+                end = best;
+                return least != Ways::NEVER && _ways.search( a.at, a.boat != 255, left, most, &best );
             }
-        arrows();
-        return _steps > 0;
+        return false;
+    }
+
+    /* What a click there would do, as the game tells it by the pointer: whoever stands or lies there decides, then who guards the cell, then the ground */
+    World::Points World::points( const int x, const int y, const int level, int & days )
+    {
+        days = 0;
+        if ( _walks || chosen < 0 || me != eye || _army[chosen].at.level != level )
+            return P_ARROW;
+        const Army & a = _army[chosen];
+        Spot to;
+        const int most = mostOf( a, a.boat != 255, true );
+        if ( most <= 0 || !aim( x, y, level, to ) || to.is( a.at ) )
+            return P_ARROW;
+        const Thing * const t = thingAt( to );
+        int who = -1;
+        for ( int i = 0; i < _armies; ++i )
+            if ( const Army & b = _army[i]; i != chosen && b.there && b.at.is( to ) && ( b.owner == eye || !unseen( i, eye ) ) )
+                who = i;
+        const bool sea = _ways.sea( to );
+        if ( !t && who < 0 && ( _ways.blocked( to ) || ( sea && a.boat == 255 && !_ways.calls ) ) )
+            return P_ARROW;
+        /* the way: while nothing has changed, the one that was looked for last is asked */
+        const uint32_t now = Store::hash( reinterpret_cast<const char *>( &a ), sizeof a, static_cast<uint32_t>( chosen * 31 + changes ) ) | 1;
+        const bool known = now == _pointed && _asks == _ways.times; /* and nobody else has looked for a way */
+        if ( !known || !to.is( _pointedAt ) ) {
+            Spot end = to;
+            /* it went everywhere and did not come there: what all the others cost is known, too */
+            if ( ( known && _pointedAll && !t ) || searches( to, end ) )
+                _pointedCost = _ways.costTo( end );
+            else {
+                _pointedCost = Ways::NEVER;
+                _pointedAll = !t; /* the others may have been looked for one after another */
+            }
+            if ( !known && _pointedCost != Ways::NEVER )
+                _pointedAll = false;
+            _pointed = now;
+            _pointedAt = to;
+            _asks = _ways.times;
+        }
+        if ( _pointedCost == Ways::NEVER || !_pointedCost )
+            return P_ARROW;
+        const int cost = static_cast<int>( _pointedCost );
+        days = cost <= a.left ? 0 : std::min<int>( 3, ( cost - a.left + most - 1 ) / most );
+        const bool sails = a.boat != 255;
+        if ( who >= 0 )
+            return _army[who].empty() ? P_ACTS : friends( _army[who].owner, me ) ? P_MEETS : P_FIGHTS;
+        if ( t ) {
+            const bool town = t->kind == A_TOWN || t->kind == ANY_TOWN;
+            return !friends( t->owner, me ) && ( town || heldAt( *t ) >= 0 ) ? P_FIGHTS : sails ? P_SAILS_IN : P_ACTS;
+        }
+        if ( _ways.guarded( to ) >= 0 )
+            return P_FIGHTS;
+        return !sails ? P_MOVES : sea ? P_SAILS : P_LANDS;
     }
     bool World::planned( const Spot & to ) const
     {

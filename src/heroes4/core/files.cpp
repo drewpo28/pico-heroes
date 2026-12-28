@@ -454,7 +454,7 @@ namespace h4
         bigFree( h );
     }
 
-    bool Scroll::open( Pack & p, const World & w, const int right, const int top, const Item first, const Item last )
+    bool Scroll::open( Pack & p, const World & w, const int right, const int top, const Item first, const Item last, const uint32_t off )
     {
         close();
         _r = static_cast<Room *>( bigAlloc( sizeof( Room ) ) );
@@ -485,7 +485,7 @@ namespace h4
         bigFree( h );
         _text = size.ref.box();
         _end = end.ref.y1 - end.ref.y0;
-        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "marketplace", "view_puzzle", "dig_treasure" };
+        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "marketplace", "view_puzzle", "dig_treasure", "main_menu_scenario.misc", "main_menu_campaign.misc", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_credits.misc" };
         _r->first = first;
         _r->rows = static_cast<int8_t>( last - first + 1 );
         for ( int i = 0; i < _r->rows; ++i )
@@ -496,8 +496,11 @@ namespace h4
             return false;
         }
         _over = NOTHING;
+        _off = off;
         _x = right - _r->top.ref.x1;
         _y = top;
+        if ( const int under = box().y1 - SHOW_H; under > 0 )
+            _y -= under;
         _open = std::max( 0, high() - ( FRAMES - 1 ) * STEP );
         _since = 0;
         return true;
@@ -547,7 +550,7 @@ namespace h4
             for ( int i = 0; i < _r->rows && row( i ).y1 <= _y + from + _open; ++i ) {
                 if ( _r->first + i == _over )
                     blue( c, row( i ) );
-                words( c, _font, row( i ), _r->word[i], false, _r->first + i == _over ? WHITE : BLACK, 0 );
+                words( c, _font, row( i ), _r->word[i], false, _off >> ( _r->first + i ) & 1 ? 0x7BCF : _r->first + i == _over ? WHITE : BLACK, 0 );
             }
         }
         const int left = ( high() - _open + STEP - 1 ) / STEP;
@@ -570,7 +573,7 @@ namespace h4
     Scroll::Item Scroll::at( const int x, const int y ) const
     {
         for ( int i = 0; i < _r->rows; ++i )
-            if ( in( row( i ), x, y ) && row( i ).y1 <= _y + _r->back.ref.y0 + _open )
+            if ( !( _off >> ( _r->first + i ) & 1 ) && in( row( i ), x, y ) && row( i ).y1 <= _y + _r->back.ref.y0 + _open )
                 return static_cast<Item>( _r->first + i );
         return NOTHING;
     }

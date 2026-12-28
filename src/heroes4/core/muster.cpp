@@ -202,7 +202,7 @@ namespace h4
             w.couple( army, other );
             for ( int i = STACKS; i--; )
                 _on = w.stackOf( World::PAIR, 0, i ).what != NONE ? i : _on;
-            if ( slot >= 0 && w.stackOf( World::PAIR, 0, slot ).what != NONE )
+            if ( slot >= 0 && slot < STACKS && w.stackOf( World::PAIR, 0, slot ).what != NONE )
                 _on = slot;
             else
                 for ( int i = STACKS; i--; ) /* a hero first */

@@ -164,11 +164,11 @@ Codes, the original's and VCMI's (all of them: `src/heroes3/core/cheats.inc`). A
 
 ## Playing Heroes IV
 
-The list of the card's maps comes first: a click chooses one and tells of it, "Next" leads to who plays: the tick is on your colour, the arrows beside a flag choose its towns, the two arrows below how hard
+The game opens with its main menu: New Game, then Scenarios, leads to the list of the card's maps; Quit leads back to the start screen. What is grey is not there yet. In the list a click chooses one and tells of it, "Next" leads to who plays: the tick is on your colour, the arrows beside a flag choose its towns, the two arrows below how hard
 the game is, the picture beside them whether guarding creatures may leave their place. "Begin" begins it; the very first start takes a while longer, as pictures are unpacked onto the card.
-A click chooses an army, another shows its way, a second one there sends it; the hourglass ends the day; a click on a
+A click chooses an army, another shows its way, a second one there sends it; the hourglass ends the day; the pointer tells what a click would do, and the number beside it how many days that takes; a click on a
 town in the panel goes to it, one more into it, Esc comes back. The panel's top button, or Esc with no army chosen, opens the menu: load, save, restart,
-or back to the start screen. `L` and `S` open the windows of saved games at once: a click chooses one, a second one right after it takes it; a name can be typed, and one is proposed.
+or back to the main menu. `L` and `S` open the windows of saved games at once: a click chooses one, a second one right after it takes it; a name can be typed, and one is proposed.
 In a town the scroll button, or a building, opens the game's windows: building, hiring, the tavern. The upper row is the garrison, the lower one the army at the gate: a click takes a
 troop, another puts it down, Shift divides it, the two buttons move all. Enter and Esc answer a window; `1` to `9` open your towns.
 A battle begins with an army one goes to, and with guards when one says yes. In it a click walks, strikes from the side of the pointer or shoots; `D` defends, `W` waits, `M` strikes hand to hand instead of shooting,
@@ -191,7 +191,7 @@ they have, a vein becomes a mine for gold and materials; an army hides in a sanc
 In a town with the caravans' building, caravans bring troops from another town of yours or from a dwelling you own on the map; `V` shows all that are on their way. The portrait in the town chooses the hero who governs it: he need not be there.
 Heroes who are beaten and do not flee sit in a town's prison until their player takes that town; the prison's building shows who is there, and lets your own out if there was no room before.
 In a battle the button with the screen, or `O`, sets how fast it goes and what is told, also that battles are only decided and not shown.
-`N` leads back to the list of maps, Tab shows the map on the whole screen, Shift and `V` lifts the fog.
+`N` leads back to the main menu, Tab shows the map on the whole screen, Shift and `V` lifts the fog.
 
 ## Heroes I, as far as it is
 
