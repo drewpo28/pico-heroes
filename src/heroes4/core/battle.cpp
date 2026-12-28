@@ -1797,7 +1797,8 @@ namespace h4
     {
         const Fighter & f = _f[whom];
         const int32_t is = std::min( damage, f.hits() );
-        return static_cast<double>( is ) / f.health * f.worth * ( is == f.hits() ? 1.2 : 1 );
+        const bool light = f.hero() && _acting >= 0 && dull >> commander( _acting ) & 1;
+        return static_cast<double>( is ) / f.health * f.worth * ( is == f.hits() ? 1.2 : 1 ) * ( light ? 0.5 : 1 );
     }
     void Battle::think()
     {
@@ -1821,6 +1822,7 @@ namespace h4
         }
         double best = 0;
         int how = 0, whom = -1, row = 0, column = 0;
+        const bool heeds = !( dull >> commander( who ) & 1 );
         const bool shoots = canShoot( who ), stays = keeps( who );
         _within = stays;
         for ( int i = 0; i < _n; ++i ) {
@@ -1847,7 +1849,7 @@ namespace h4
                     }
                     else {
                         v = value( i, mean( who, i, true ) * std::min<int>( 1 + f.is( TWO_SHOTS ), f.shots ) / by );
-                        if ( answers( i, who, true ) )
+                        if ( heeds && answers( i, who, true ) )
                             v -= value( who, mean( i, who, true ) / std::max( 1, harms( i, who ) ) ) * 0.7;
                     }
                     if ( v > best || !how ) {
@@ -1863,7 +1865,7 @@ namespace h4
                 there_.row = static_cast<int16_t>( r );
                 there_.column = static_cast<int16_t>( c );
                 double v = value( i, harm( ( f.least + f.most ) * f.many / 2, there_, t, false, 0 ) * ( 1 + f.is( TWO_BLOWS ) ) );
-                if ( answers( i, who, false ) )
+                if ( heeds && answers( i, who, false ) )
                     v -= value( who, mean( i, who, false ) ) * ( f.is( STRIKES_FIRST ) ? 0.4 : 0.7 );
                 if ( t.is( SHOOTS ) && t.shots > 0 && !near( i ) ) /* it will not shoot any more */
                     v += value( who, mean( i, who, true ) ) * 0.5;

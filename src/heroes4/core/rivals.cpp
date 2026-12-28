@@ -154,7 +154,7 @@ namespace h4
     int World::outlook( const int of )
     {
         Force f;
-        if ( chosen < 0 || of == chosen || !force( of, f ) || f.owner == _army[chosen].owner || !judge() )
+        if ( chosen < 0 || of == chosen || !force( of, f ) || friends( f.owner, _army[chosen].owner ) || !judge() )
             return -1;
         const bool sea = f.sea;
         int is = 0;
@@ -191,6 +191,19 @@ namespace h4
         _judge = nullptr;
     }
 
+    /* against nobody's creatures the computer's players are helped: they fight them without a person's wits */
+    void World::spurs( Rank ( &r )[STACKS], const int foe ) const
+    {
+        static constexpr float BY[5] = { 1, 1.3f, 1.37f, 1.44f, 1.5f };
+        if ( me == eye || foe < PLAYERS )
+            return;
+        for ( Rank & x : r ) {
+            for ( float & d : x.deals )
+                d *= BY[setup.level];
+            x.bolt = static_cast<int16_t>( static_cast<float>( x.bolt ) * BY[setup.level] );
+        }
+    }
+
     /* the battle against() asks for, decided at once */
     bool World::reckon( Outcome & o )
     {
@@ -201,6 +214,7 @@ namespace h4
             return false;
         Rank r[2][STACKS] = {};
         const int n[2] = { ranks( h[0].stack, sea, r[0] ), ranks( h[1].stack, sea, r[1] ) };
+        spurs( r[0], h[1].player );
         o = {};
         o.won = static_cast<int8_t>( clash( r, n, h[1].walls, 15 ) );
         o.fled = -1;
@@ -247,7 +261,7 @@ namespace h4
             if ( is != IS_GATE && is != IS_GARRISON )
                 continue;
             Thing & t = _map->thing[p.thing];
-            opens( t, _state[i], is == IS_GATE ? hasKey( p ) : t.owner == me );
+            opens( t, _state[i], is == IS_GATE ? hasKey( p ) : friends( t.owner, me ) );
         }
     }
 
@@ -436,7 +450,7 @@ namespace h4
 
     bool World::visible() const
     {
-        if ( eye >= PLAYERS )
+        if ( eye >= PLAYERS || habits.others == Habits::OFF )
             return false;
         const Army & a = _army[chosen];
         if ( _fog.at( a.at.row, a.at.column, a.at.level ) == Fog::SEEN )
@@ -552,7 +566,7 @@ namespace h4
     }
 
     /* what is left of it when it goes against those; 0: it loses, or it is not worth it */
-    int32_t World::gains( const Stack ( &theirs )[STACKS], const int walls, const bool sea )
+    int32_t World::gains( const Stack ( &theirs )[STACKS], const int walls, const bool sea, const int whose )
     {
         const Army & a = _army[chosen];
         const int32_t mine = strength( a.stack ), other = strength( theirs );
@@ -560,6 +574,7 @@ namespace h4
             return 0;
         Rank r[2][STACKS] = {};
         const int n[2] = { ranks( a.stack, sea, r[0] ), ranks( theirs, sea, r[1] ) };
+        spurs( r[0], whose );
         if ( !n[0] || ( n[1] && clash( r, n, walls, 0 ) != 0 ) )
             return 0;
         Stack left[STACKS];
@@ -618,13 +633,13 @@ namespace h4
         case IS_OLD_MINE:
         case IS_WINDMILL:
         case IS_WEEKLY: {
-            if ( t.owner == me || !heroes )
+            if ( friends( t.owner, me ) || !heroes )
                 return 0;
             int32_t is_ = is == IS_WINDMILL || is == IS_WEEKLY ? 2000 : s.many * WORTH[s.kind] * 8;
             is_ += t.owner < PLAYERS ? is_ / 3 : 0;
             if ( !p.guarded || p.band == NONE )
                 return is_;
-            const int32_t mine = strength( _army[chosen].stack ), left = gains( _map->band[p.band].stack, 0, false );
+            const int32_t mine = strength( _army[chosen].stack ), left = gains( _map->band[p.band].stack, 0, false, t.owner );
             return left ? std::max<int32_t>( 0, is_ + strength( _map->band[p.band].stack ) / 2 - ( mine - left ) ) : 0;
         }
         case IS_DWELLING:
@@ -633,7 +648,7 @@ namespace h4
             const bool held = p.guarded && p.band != NONE, dwelling = is != IS_LAIR;
             int32_t is_ = 0;
             if ( dwelling ) {
-                if ( s.what[0] == NONE || ( t.owner != me && !heroes ) )
+                if ( ( t.owner != me && friends( t.owner, me ) ) || s.what[0] == NONE || ( t.owner != me && !heroes ) )
                     return 0;
                 const Creature & c = _creature[s.what[0]];
                 const int n = c.cost[GOLD] ? std::min<int>( s.many, funds[me][GOLD] / c.cost[GOLD] ) : 0;
@@ -645,14 +660,14 @@ namespace h4
                 is_ = held ? hoards( i ) * 2 / 3 : 0;
             if ( !held || !is_ )
                 return is_;
-            const int32_t mine = strength( _army[chosen].stack ), left = gains( _map->band[p.band].stack, 0, false );
+            const int32_t mine = strength( _army[chosen].stack ), left = gains( _map->band[p.band].stack, 0, false, t.owner );
             return left ? std::max<int32_t>( 0, is_ + strength( _map->band[p.band].stack ) / 2 - ( mine - left ) ) : 0;
         }
         case IS_VEIN: /* it is there for the gold, too, that it costs */
             return funds[me][GOLD] < ( s.kind == GOLD ? 18000 : 8000 ) || funds[me][WOOD] < 24 || funds[me][ORE] < 24 ? 0 : s.many * WORTH[s.kind] * 8;
         case IS_YARD:
         case IS_LIGHT:
-            return t.owner == me ? ( is == IS_YARD && _sails >> me & 1 && funds[me][GOLD] >= SHIP_GOLD && funds[me][WOOD] >= SHIP_WOOD ? 1500 : 0 ) : heroes ? 1000 : 0;
+            return t.owner != me && friends( t.owner, me ) ? 0 : t.owner == me ? ( is == IS_YARD && _sails >> me & 1 && funds[me][GOLD] >= SHIP_GOLD && funds[me][WOOD] >= SHIP_WOOD ? 1500 : 0 ) : heroes ? 1000 : 0;
         case IS_ORACLE:
             return s.kind >> me & 1 ? 0 : 1200;
         case IS_INN:
@@ -661,11 +676,11 @@ namespace h4
         case IS_HAVEN:
             return std::any_of( _army[chosen].stack, _army[chosen].stack + STACKS, [this]( const Stack & k ) { return k.what != NONE && k.what & HERO && _deeds[k.what & ~HERO].dead; } ) ? 3000 : 0;
         case IS_GARRISON: {
-            if ( t.owner == me )
+            if ( friends( t.owner, me ) )
                 return 0;
             if ( !p.guarded || p.band == NONE )
                 return 1500;
-            const int32_t mine = strength( _army[chosen].stack ), left = gains( _map->band[p.band].stack, 2, false );
+            const int32_t mine = strength( _army[chosen].stack ), left = gains( _map->band[p.band].stack, 2, false, t.owner );
             return left ? std::max<int32_t>( 0, 1500 + strength( _map->band[p.band].stack ) / 2 - ( mine - left ) ) : 0;
         }
         case IS_DREAM:
@@ -725,7 +740,7 @@ namespace h4
         Spot fear[8];
         int fears = 0;
         for ( int i = 0; i < _armies && fears < 8; ++i )
-            if ( const Army & b = _army[i]; b.there && b.owner < PLAYERS && b.owner != me && b.at.level == a.at.level && strength( b.stack ) > mine + mine / 3 && !unseen( i, me ) )
+            if ( const Army & b = _army[i]; b.there && b.owner < PLAYERS && !friends( b.owner, me ) && b.at.level == a.at.level && strength( b.stack ) > mine + mine / 3 && !unseen( i, me ) )
                 fear[fears++] = b.at;
         /* near ones first; far ones only when there is nothing near */
         for ( const uint32_t limit : { static_cast<uint32_t>( a.left + 2 * most[0] ), static_cast<uint32_t>( 0xFFFFFFFFu ) } ) {
@@ -768,10 +783,10 @@ namespace h4
                 const Thing & t = where( k );
                 Spot s{};
                 const uint32_t cost = t.level == a.at.level ? entries( t, s ) : Ways::NEVER;
-                if ( cost == Ways::NEVER || afloat )
+                if ( cost == Ways::NEVER || afloat || ( t.owner != me && friends( t.owner, me ) ) )
                     continue;
                 if ( t.owner != me ) {
-                    if ( const int32_t rest = heroes ? gains( k.stack, t.boat & 3, false ) : 0 )
+                    if ( const int32_t rest = heroes ? gains( k.stack, t.boat & 3, false, t.owner ) : 0 )
                         offers_( s, cost, std::max<int64_t>( 0, ( t.owner < PLAYERS ? 16000 : 11000 ) + strength( k.stack ) / 2 - ( mine - rest ) ), true );
                 }
                 else if ( _mind[chosen].town != i ) {
@@ -784,12 +799,12 @@ namespace h4
             }
             for ( int i = 0; i < _armies; ++i ) {
                 const Army & b = _army[i];
-                if ( !b.there || i == chosen || b.owner == me || b.empty() || b.at.level != a.at.level || unseen( i, me ) )
+                if ( !b.there || i == chosen || friends( b.owner, me ) || b.empty() || b.at.level != a.at.level || unseen( i, me ) )
                     continue;
                 const uint32_t cost = _ways.costTo( b.at );
                 if ( cost == Ways::NEVER )
                     continue;
-                if ( const int32_t rest = gains( b.stack, 0, _ways.sea( b.at ) ) )
+                if ( const int32_t rest = gains( b.stack, 0, _ways.sea( b.at ), b.owner ) )
                     offers_( b.at, cost, static_cast<int64_t>( strength( b.stack ) ) * ( b.owner < PLAYERS ? 2 : 1 ) - ( mine - rest ), b.owner < PLAYERS );
             }
             h3::alive();
@@ -899,7 +914,7 @@ namespace h4
         bool danger = false;
         const int32_t inside = strength( t.stack );
         for ( int i = 0; i < _armies; ++i )
-            if ( const Army & b = _army[i]; b.there && b.owner < PLAYERS && b.owner != me && b.at.level == on.level && away( b.at.row, b.at.column, on.row, on.column ) < 16 && strength( b.stack ) > inside )
+            if ( const Army & b = _army[i]; b.there && b.owner < PLAYERS && !friends( b.owner, me ) && b.at.level == on.level && away( b.at.row, b.at.column, on.row, on.column ) < 16 && strength( b.stack ) > inside )
                 danger = true;
         if ( gateOf( town ) >= 0 )
             moveAll( town, 1 );
@@ -945,18 +960,26 @@ namespace h4
         const uint8_t left = static_cast<uint8_t>( _map->playing & ~_outs );
         if ( eye < PLAYERS && _outs >> eye & 1 )
             ending = LOST;
-        else if ( _usual && !( left & ( left - 1 ) ) )
-            ending = WON;
+        else if ( _usual ) {
+            int one = eye < PLAYERS ? eye : 0;
+            while ( one < PLAYERS - 1 && !( left >> one & 1 ) )
+                ++one;
+            bool all = true;
+            for ( int p = 0; p < PLAYERS; ++p )
+                all = all && ( !( left >> p & 1 ) || friends( p, one ) );
+            if ( all )
+                ending = WON;
+        }
     }
-    /* the only player who has towns; NOBODY: there are several, or none */
+    /* the only side that has towns, the person when they are of it; NOBODY: there are several, or none */
     int World::sole() const
     {
         int one = NOBODY;
         for ( int i = 0; i < _towns; ++i )
             if ( const uint8_t p = where( _town[i] ).owner; p < PLAYERS ) {
-                if ( one != NOBODY && one != p )
+                if ( one != NOBODY && !friends( one, p ) )
                     return NOBODY;
-                one = p;
+                one = friends( p, eye ) ? eye : p;
             }
         return one;
     }
@@ -968,7 +991,7 @@ namespace h4
         _held = _sole < 0 ? 0 : _sole == was ? static_cast<uint8_t>( _held + 1 ) : 0;
         if ( _sole >= 0 && _held >= HOLDS ) {
             for ( int p = 0; p < PLAYERS; ++p )
-                if ( p != _sole && plays( p ) )
+                if ( !friends( p, _sole ) && plays( p ) )
                     falls( p );
             flags();
         }

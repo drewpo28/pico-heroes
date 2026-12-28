@@ -81,7 +81,7 @@ namespace h4
     class Scroll
     {
     public:
-        enum Item : int8_t { NOTHING = -1, LOAD, SAVE, RESTART, MAIN_MENU, MARKET, PUZZLE, DIG, ITEMS };
+        enum Item : int8_t { NOTHING = -1, LOAD, SAVE, RESTART, SETTINGS, MAIN_MENU, MARKET, PUZZLE, DIG, ITEMS };
         bool open( Pack & p, const World & w, int right, int top, Item first = LOAD, Item last = MAIN_MENU ); /* its upper right corner on the screen */
         void close();
         bool is() const

@@ -136,8 +136,8 @@ namespace h4
         const char * const SCHOOLS[5] = { "life", "order", "death", "chaos", "nature" };
         const char * const TEMPLE_FILE[5] = { "Light", "Order", "Darkness", "Chaos", "Nature" };
         const uint16_t A_DAY[MATERIALS] = { 1000, 2, 2, 1, 1, 1, 1 }, A_WEEK[MATERIALS] = { 1000, 10, 10, 5, 5, 5, 5 };
-        /* at the start of a game of the usual difficulty */
-        const uint16_t PURSE[MATERIALS] = { 15000, 15, 15, 7, 7, 7, 7 };
+        /* at the start of a game, by its difficulty: gold, wood, ore, of the others each. The computer's players have it the other way round */
+        const uint16_t PURSE[5][4] = { { 20000, 20, 20, 10 }, { 15000, 15, 15, 7 }, { 10000, 10, 10, 5 }, { 5000, 10, 10, 5 }, { 0, 10, 10, 5 } };
 
         /* where creatures live: the word of the place when it is not theirs, and its picture */
         const struct
@@ -470,9 +470,9 @@ namespace h4
         }
         if ( !relics( s ) || !sited() )
             return false;
-        for ( auto & purse : funds )
+        for ( int p = 0; p < PLAYERS; ++p )
             for ( int i = 0; i < MATERIALS; ++i )
-                purse[i] = PURSE[i];
+                funds[p][i] = PURSE[p == eye ? setup.level : 4 - setup.level][std::min( i, 3 )];
         for ( uint32_t i = 0; i < m.heroes; ++i ) {
             Deeds & d = _deeds[i];
             d.level = 1; /* taught() makes it what it is */
@@ -1150,7 +1150,7 @@ namespace h4
         say->tune = nullptr;
         jumped = false;
         const Thing * const on = thingAt( entered );
-        if ( on && chosen >= 0 && ( on->kind == A_TOWN || on->kind == ANY_TOWN ) && on->owner != me && enterTown( _map->thing[on - _map->thing] ) )
+        if ( on && chosen >= 0 && ( on->kind == A_TOWN || on->kind == ANY_TOWN ) && on->owner != me && ( friends( on->owner, me ) || enterTown( _map->thing[on - _map->thing] ) ) )
             return;
         const Place * const at = on ? _map->placeOf( *on ) : nullptr;
         if ( !at || chosen < 0 )
@@ -1206,6 +1206,10 @@ namespace h4
         const auto claims = [&]() {
             if ( t.owner == me )
                 return true;
+            if ( friends( t.owner, me ) ) {
+                tells( is == IS_MINE || is == IS_OLD_MINE ? "help" : "refused_ally" );
+                return false;
+            }
             if ( p.guarded ) {
                 warns( is == IS_DWELLING ? "guarded" : is == IS_OLD_MINE ? "initial" : "initial_guarded" );
                 return false;
@@ -1396,14 +1400,14 @@ namespace h4
             }
             break;
         case IS_GARRISON: /* the pass is open to its owner */
-            if ( t.owner != me && p.guarded )
+            if ( friends( t.owner, me ) )
+                passes();
+            else if ( p.guarded )
                 _against = A_PLACE;
             else {
-                const bool mine = t.owner == me;
                 t.owner = static_cast<uint8_t>( me );
                 passes();
-                if ( !mine )
-                    owned( t );
+                owned( t );
             }
             break;
         case IS_DWELLING:

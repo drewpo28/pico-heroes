@@ -13,7 +13,7 @@ namespace h4
 {
     namespace
     {
-        constexpr uint32_t SIGN = 0x56533448, VERSION = 8; /* H4SV */
+        constexpr uint32_t SIGN = 0x56533448, VERSION = 9; /* H4SV */
         const char * const OTHER_VERSION = "This game was saved by another version.";
         uint32_t summed( uint32_t s, const uint8_t * p, uint32_t n )
         {
@@ -106,6 +106,7 @@ namespace h4
         a.one( day );
         a.one( chosen );
         a.one( eye );
+        a.one( setup );
         a.one( ending );
         a.one( _chance );
         a.one( _keys );

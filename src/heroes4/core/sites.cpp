@@ -144,7 +144,7 @@ namespace h4
         for ( int i = 0; i < KINDS_OF; ++i ) {
             if ( l.who[i] == NONE )
                 continue;
-            const int all = h.rest[i] + l.daily[i] * days, more_ = all / FINE;
+            const int all = h.rest[i] + l.daily[i] * days * w.setup.hard() / 100, more_ = all / FINE;
             h.rest[i] = static_cast<uint8_t>( all % FINE );
             if ( !more_ )
                 continue;
@@ -439,7 +439,11 @@ namespace h4
         }
         case IS_LIGHT:
         case IS_YARD:
-            if ( t.owner != me ) {
+            if ( is == IS_LIGHT && t.owner != me && friends( t.owner, me ) ) {
+                tells( "refused_ally" );
+                return true;
+            }
+            if ( !friends( t.owner, me ) ) {
                 if ( !heroes ) {
                     tells( "no_heroes" );
                     return true;
@@ -634,7 +638,7 @@ namespace h4
                 for ( int i = 0; i < _creatures; ++i )
                     if ( !strcasecmp( _creature[i].word, foe ) ) {
                         c = _creature + i;
-                        const int worth = ( _deeds[of].level + 1 ) * 100, n = std::max<int>( 1, ( worth * 2 + c->experience ) / ( c->experience * 2 ) );
+                        const int worth = ( _deeds[of].level + 1 ) * 100, n = std::max<int>( 1, ( worth * 2 + c->experience ) / ( c->experience * 2 ) * ( me == eye ? setup.hard() : 100 ) / 100 );
                         _sites->foes[p.sort == hashed( "magic" ) ? 3 : 4] = { static_cast<uint16_t>( i ), static_cast<uint16_t>( n ) };
                     }
                 if ( !c )

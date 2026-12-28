@@ -164,6 +164,7 @@ namespace h4
             uint8_t form = 0;            /* Form */
             bool drawn = false;          /* the computer puts everybody where he is best */
         };
+        uint8_t dull = 0; /* a bit for each side that does not think of what comes back, and takes heroes lightly: the easiest computer's player */
         enum Over : uint8_t { GOES_ON, FIRST_WON, SECOND_WON, NOBODY_LEFT };
 
         /* how large the feet of a creature are that comes in the battle, 0: it cannot come */

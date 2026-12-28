@@ -709,6 +709,7 @@ namespace h4
         bool ok = room && ( !second.walls || sea || _r->fort.read( own.store(), second.kind, second.walls ) ) && land( view, at );
         view.rest();
         ok = ok && _battle.open( world, first.army, second.army, static_cast<Ground>( sea ? WATER : ground <= CAVE ? ground : GRASS ), sea, seed, _r->fort.level ? &_r->fort : nullptr );
+        _battle.dull = static_cast<uint8_t>( world.setup.level ? 0 : ( first.mine ? 0 : 1 ) | ( second.mine ? 0 : 2 ) );
         ok = ok && ringOpen() && _font.open( p.store(), "font.prose_antique.14" ) && _small.open( p.store(), "font.prose_antique.10" ) && _large.open( p.store(), "font.prose_antique.18" );
         ok = ok && figures() && walls() && scatter( map, at );
         char name[60];
@@ -816,6 +817,7 @@ namespace h4
     {
         const int w = std::min( c.w, FIELD_W - c.x );
         const uint8_t * const reach_ = _r->reach;
+        const bool grid = habits.grid, shade = habits.shade && _shade;
         for ( int j = 0; j < c.h; ++j ) {
             uint16_t * out = c.px + j * c.w;
             const uint16_t * from = _land + ( c.y + j ) * LAND_W + c.x;
@@ -823,15 +825,17 @@ namespace h4
                 memcpy( out, from, w * sizeof *out );
             if ( w < c.w )
                 memset( out + std::max( w, 0 ), 0, ( c.w - std::max( w, 0 ) ) * sizeof *out );
-            if ( !_shade )
+            if ( !shade && !grid )
                 continue;
             /* a pixel is 32/15 of the game's, a cell 32 and 16 of those; the middle of the pixel */
 const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 * 30 / 32, 304 * 30 / 16 */
             int column = y + x, row = y - x; /* by 30ths */
             for ( int i = 0; i < w; ++i, ++out, column += 2, row -= 2 ) {
                 const int at = row / 30 * Battle::SIZE + column / 30;
-                if ( reach_[at >> 3] >> ( at & 7 ) & 1 )
+                if ( shade && reach_[at >> 3] >> ( at & 7 ) & 1 )
                     *out = mix( *out, 0x3199, 5 );
+                if ( grid && ( row % 30 < 2 || column % 30 < 2 ) && Battle::there( row / 30, column / 30 ) )
+                    *out = mix( *out, 0, 6 );
             }
         }
     }
@@ -867,6 +871,8 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             return !mine;
         case CAST:
             return !mine || !_battle.fighter( who ).casts();
+        case OPTIONS:
+            return false;
         default: /* there is nobody to surrender to */
             return true;
         }
@@ -1192,6 +1198,17 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         place( l.row + half, l.column + half, static_cast<float>( _r->model[l.model].high + l.up ), x, y );
         rises( x, y, icon, s, ms );
     }
+    void Arena::rush()
+    {
+        if ( _acts < 0 )
+            _acts = 0;
+        _auto = true;
+        _battle.forget();
+        if ( _battle.over() == Battle::GOES_ON )
+            _battle.think();
+        _battle.forget();
+        _next = 0;
+    }
     void Arena::rises( const int x, const int y, const char * const icon, const char * const s, const uint32_t ms )
     {
         Float * f = _r->rise;
@@ -1433,8 +1450,9 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             if ( !busy( a.who ) && a.left > 0 )
                 start( a.who, FLINCH, ms, true );
             snprintf( s, sizeof s, "%ld", static_cast<long>( a.n ) );
-            rise( a.who, "damage", s, ms );
-            if ( a.dead > 0 && !_battle.fighter( a.who ).hero() ) {
+            if ( habits.damage )
+                rise( a.who, "damage", s, ms );
+            if ( habits.deaths && a.dead > 0 && !_battle.fighter( a.who ).hero() ) {
                 snprintf( s, sizeof s, "%ld", static_cast<long>( a.dead ) );
                 rise( a.who, "Death", s, ms );
             }
@@ -1447,7 +1465,8 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             break;
         case Act::MENDED:
             snprintf( s, sizeof s, "%ld", static_cast<long>( a.n ) );
-            rise( a.who, "heal", s, ms );
+            if ( habits.words )
+                rise( a.who, "heal", s, ms );
             if ( a.word )
                 tells( a.who, a.word, ms );
             l.many = a.left;
@@ -1481,7 +1500,8 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             start( a.who, IDLE, ms, false );
             if ( a.kind == Act::RISES ) {
                 snprintf( s, sizeof s, "%ld", static_cast<long>( a.n ) );
-                rise( a.who, "heal", s, ms );
+                if ( habits.words )
+                    rise( a.who, "heal", s, ms );
             }
             move( l, ms );
             mark( labelAt( l ) );
@@ -1995,7 +2015,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         }
         if ( _button < 0 )
             return does();
-        static const uint8_t LETTER[BUTTONS] = { 'c', 'd', 'w', 'm', 'a', 0, 'r', 0 };
+        static const uint8_t LETTER[BUTTONS] = { 'c', 'd', 'w', 'm', 'a', 'o', 'r', 0 };
         sound( "miscellaneous.button" );
         key( LETTER[_button] );
     }
@@ -2049,6 +2069,9 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             if ( !plays() )
                 turns();
             redraw();
+            return true;
+        case 'o':
+            _sets = true;
             return true;
         case 'r':
             if ( !dead( RETREAT ) )

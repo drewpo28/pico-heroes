@@ -128,10 +128,19 @@ namespace h4
             a.stack[1] = { static_cast<uint16_t>( other ), static_cast<uint16_t>( value / _creature[other].experience ) };
     }
 
-    bool World::open( Map & m, const Store & s, const uint32_t seed )
+    bool World::open( Map & m, const Store & s, const uint32_t seed, const Setup & how )
     {
         close();
         _map = &m;
+        setup = how;
+        setup.level = std::min<uint8_t>( setup.level, 4 );
+        me = 0;
+        while ( me < PLAYERS - 1 && !( m.human >> me & 1 ) )
+            ++me;
+        if ( how.man < PLAYERS && m.playing & m.human & 1 << how.man )
+            me = how.man;
+        setup.man = static_cast<uint8_t>( me );
+        eye = me;
         _chance = seed * 2654435761u + 1;
         _chance = _chance ? _chance : 1;
         uint32_t most = 0;
@@ -157,9 +166,12 @@ namespace h4
             for ( uint32_t i = 0; i < m.things && kind[p] < 0; ++i )
                 if ( const Thing & t = m.thing[i]; ( t.kind == A_TOWN || t.kind == ANY_TOWN ) && t.owner == p && t.many < TOWNS )
                     kind[p] = t.many;
-            for ( uint32_t n = 0, k = 0; k < TOWNS && kind[p] < TOWNS; ++k )
-                if ( ( kind[p] < 0 || n ) && m.kinds[p] >> k & 1 && !chance( ++n ) )
-                    kind[p] = static_cast<int>( k );
+            if ( kind[p] < 0 && how.kind[p] < TOWNS && m.kinds[p] >> how.kind[p] & 1 )
+                kind[p] = how.kind[p];
+            else
+                for ( uint32_t n = 0, k = 0; k < TOWNS && kind[p] < TOWNS; ++k )
+                    if ( ( kind[p] < 0 || n ) && m.kinds[p] >> k & 1 && !chance( ++n ) )
+                        kind[p] = static_cast<int>( k );
         }
         towns( kind );
         if ( !settle( s ) ) {
@@ -235,11 +247,29 @@ namespace h4
         for ( int i = 0; i < _armies; ++i )
             if ( _army[i].empty() && _army[i].owner < PLAYERS )
                 _march[i].sailor = static_cast<uint8_t>( _army[i].owner + 1 );
-        me = 0;
-        while ( me < PLAYERS - 1 && !( m.human >> me & 1 ) )
-            ++me;
-        eye = me;
+        hardens();
         return true;
+    }
+    /* there are more of those who belong to nobody, or fewer */
+    void World::hardens()
+    {
+        const int by = setup.hard();
+        const auto all = [by]( Stack ( &s )[STACKS] ) {
+            for ( Stack & k : s )
+                if ( k.what != NONE && !( k.what & HERO ) )
+                    k.many = static_cast<uint16_t>( std::clamp<int32_t>( k.many * by / 100, 1, 65535 ) );
+        };
+        if ( by == 100 )
+            return;
+        for ( int i = 0; i < _armies; ++i )
+            if ( _army[i].owner >= PLAYERS )
+                all( _army[i].stack );
+        for ( int i = 0; i < _towns; ++i )
+            if ( where( _town[i] ).owner >= PLAYERS )
+                all( _town[i].stack );
+        for ( uint32_t i = 0; i < _map->places; ++i ) /* a lair has grown by it */
+            if ( const Place & p = _map->place[i]; p.guarded && p.band != NONE && KIND[p.kind].is != IS_LAIR && _map->thing[p.thing].owner >= PLAYERS )
+                all( _map->band[p.band].stack );
     }
 
     /* what the map leaves open of an army or a garrison; kind: of whose heroes' classes, -1: any */
@@ -395,6 +425,7 @@ namespace h4
         chosen = met = -1;
         day = 1;
         missing = 0;
+        _lean = false;
     }
 
     /* ---- who they are ---- */
@@ -558,7 +589,7 @@ namespace h4
     /* ---- where they stand ---- */
     Ways::Held World::heldBy( const Army & a ) const
     {
-        return !a.there ? Ways::FREE : a.owner == me ? ( a.empty() ? Ways::SHIP : Ways::OWN ) : a.empty() ? Ways::SHIP : Ways::ENEMY;
+        return !a.there ? Ways::FREE : friends( a.owner, me ) ? ( a.empty() ? Ways::SHIP : Ways::OWN ) : a.empty() ? Ways::SHIP : Ways::ENEMY;
     }
 
     void World::point( const Spot & s, int & x, int & y ) const
@@ -674,6 +705,23 @@ namespace h4
         return p.sync();
     }
 
+    void World::lean()
+    {
+        for ( int i = 0; i < _figures; ++i )
+            for ( auto & doing : _figure[i].head )
+                for ( Head *& h : doing ) {
+                    bigFree( h );
+                    h = nullptr;
+                }
+        _lean = true;
+    }
+    void World::dressed()
+    {
+        for ( int i = 0; _lean && i < _armies; ++i )
+            stand( i );
+        _lean = false;
+    }
+
     void World::sees( const Army & a )
     {
         _fog.look( a.at.row, a.at.column, 1, 1, a.at.level, farthest( a ) );
@@ -684,12 +732,12 @@ namespace h4
     {
         for ( int i = 0; i < _armies; ++i ) {
             const Army & a = _army[i];
-            if ( a.there && a.owner == me && !a.empty() )
+            if ( a.there && friends( a.owner, me ) && !a.empty() )
                 sees( a );
         }
         for ( uint32_t i = 0; i < _map->things; ++i ) {
             const Thing & t = _map->thing[i];
-            const Head * const h = t.owner == me && t.kind < GONE ? _view->headOf( t ) : nullptr;
+            const Head * const h = t.kind < GONE && friends( t.owner, me ) ? _view->headOf( t ) : nullptr;
             if ( h )
                 _fog.look( t.row, t.column, h->rows, h->columns, t.level, std::max( h->rows, h->columns ) / 2 + 3 );
         }
@@ -741,7 +789,7 @@ namespace h4
     void World::arrows()
     {
         int n = 0;
-        if ( chosen >= 0 && me == eye )
+        if ( chosen >= 0 && me == eye && habits.path )
             for ( int i = 0; i < _steps && n < ARROWS; ++i ) {
                 const Step & s = _way[i];
                 const Spot at{ s.row, s.column, _army[chosen].at.level, s.up != 0 };
@@ -993,7 +1041,15 @@ namespace h4
     {
         if ( _walks )
             return;
+        int32_t had[PLAYERS][MATERIALS];
+        memcpy( had, funds, sizeof had );
         newDay();
+        for ( int p = 0; p < PLAYERS && setup.level != 1; ++p ) /* what a computer's player gets in a day, but for the person's allies */
+            for ( int k = 0; k < MATERIALS && !friends( p, eye ); ++k ) {
+                static constexpr uint8_t BY[5] = { 75, 100, 125, 150, 200 };
+                if ( const int32_t got = funds[p][k] - had[p][k]; got > 0 )
+                    funds[p][k] = had[p][k] + static_cast<int32_t>( static_cast<int64_t>( got ) * BY[setup.level] / 100 );
+            }
         ++day;
         for ( int i = 0; i < _armies; ++i )
             _army[i].left = mostOf( _army[i], _army[i].boat != 255 );

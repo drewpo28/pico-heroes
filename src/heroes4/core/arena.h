@@ -46,6 +46,13 @@ namespace h4
             _opens = false;
             return is;
         }
+        bool sets() /* once: the player wants the settings */
+        {
+            const bool is = _sets;
+            _sets = false;
+            return is;
+        }
+        void rush(); /* the computer leads both sides, and nothing is shown: once more until it is over */
         void choose( int spell ); /* it is cast, or its target is asked for */
         int won() const /* the side, -1 */
         {
@@ -262,6 +269,6 @@ namespace h4
         int _pointer = 0, _button = -1, _target = -1, _row = 0, _column = 0, _do = 0;
         int _spell = -1, _first = -1; /* what the player casts, and on whom, when there is more to choose */
         Box _mark[MARKS] = {};
-        bool _auto = false, _hand = false, _shade = false, _leaves = false, _ends = false, _asks = false, _opens = false, _lent = false;
+        bool _auto = false, _hand = false, _shade = false, _leaves = false, _ends = false, _asks = false, _opens = false, _sets = false, _lent = false;
     };
 }

@@ -786,41 +786,10 @@ namespace h4
         h3::fileClose( f );
         lastError = in ? "not a map of the game" : "no memory for the map's file";
         Bytes b( in, ok ? all : 0 );
-        const uint8_t * const sign = b.take( 10 );
-        ok = ok && sign && !memcmp( sign, "H4CAMPAIGN", 10 );
-        b.u32();
-        maps = 1;
-        uint32_t bytes = 0;
-        if ( ok && b.u8() ) { /* several of them */
-            const uint32_t v = b.u16();
-            word( b );
-            if ( v >= 1 )
-                word( b );
-            if ( v >= 2 ) {
-                if ( b.u8() )
-                    for ( uint32_t n = b.u16(); n-- && b.ok; )
-                        word( b );
-                b.u8();
-            }
-            if ( v >= 3 ) {
-                const uint32_t pv = b.u16();
-                if ( b.u8() ) { /* who one is: six colours with portraits */
-                    word( b );
-                    b.u8();
-                    for ( int i = 0; i < 6; ++i )
-                        if ( b.u8() ) {
-                            b.u32();
-                            if ( pv >= 1 && b.u8() )
-                                word( b ), word( b );
-                        }
-                }
-            }
-            maps = static_cast<int>( b.u16() );
-            bytes = b.u32();
-            b.take( 4 * ( maps - 1 ) );
-        }
-        else
-            bytes = static_cast<uint32_t>( b.end - b.p );
+        int whole = 0;
+        const uint32_t bytes = ok ? mapPacked( b, whole ) : 0;
+        ok = bytes != 0;
+        maps = static_cast<uint8_t>( std::min( whole, 255 ) );
         const uint8_t * const packed = b.take( bytes );
         if ( ok && packed && bytes > 18 && packed[0] == 0x1F && packed[1] == 0x8B ) {
             unpacked = Bytes( packed + bytes - 4, 4 ).u32();
@@ -867,52 +836,10 @@ namespace h4
             return false;
         };
         /* what is shown before the game */
-        version = static_cast<int>( b.u16() );
-        if ( version < 20 || version > 29 ) {
-            r.no( "the version" );
+        if ( !MapHead::read( b ) ) {
+            r.no( lastError );
             return fail( "map", 0 );
         }
-        if ( version >= 28 )
-            b.u16();
-        size = static_cast<int>( b.u16() );
-        levels = static_cast<int>( b.u8() );
-        seed = b.u32();
-        const uint32_t players = b.u8();
-        for ( uint32_t i = 0; i < players; ++i ) {
-            const uint32_t who = b.u8(), man = b.u8();
-            b.take( 2 );
-            const uint32_t kind = b.u8();
-            if ( who < PLAYERS ) {
-                kinds[who] = static_cast<uint8_t>( kind & 63 );
-                playing = static_cast<uint8_t>( playing | 1 << who );
-                human = static_cast<uint8_t>( human | ( man ? 1 : 0 ) << who );
-            }
-        }
-        const Word called = word( b );
-        snprintf( name, sizeof name, "%.*s", static_cast<int>( called.n ), called.s ? called.s : "" );
-        b.u8();
-        word( b );
-        b.u16();
-        b.take( b.u8() );
-        const auto scene = [&] {
-            if ( !r.flag() )
-                return;
-            r.version( 0, "a scene" );
-            for ( int i = 0; i < 3; ++i )
-                word( b );
-        };
-        for ( int i = 0; i < 2; ++i )
-            if ( r.flag() )
-                word( b );
-        usual = version < 25 || b.u8();
-        if ( version >= 24 )
-            scene(), scene();
-        if ( version >= 27 )
-            word( b );
-        if ( version >= 29 )
-            b.u8();
-        if ( !b.ok || size < 8 || size > 512 || levels < 1 || levels > 2 || !players || players > PLAYERS )
-            return fail( "the map's head", 0 );
 
         /* its events and what there is in it */
         for ( uint32_t n = b.u16(), i = 0; i < n; ++i )
@@ -972,8 +899,12 @@ namespace h4
             r.skills( learns );
         if ( r.flag() )
             set();
-        if ( version >= 21 && version <= 23 )
-            scene(), scene();
+        for ( int i = 0; i < 2 && version >= 21 && version <= 23; ++i )
+            if ( r.flag() ) {
+                r.version( 0, "a scene" );
+                for ( int k = 0; k < 3; ++k )
+                    word( b );
+            }
         for ( int i = 0; i < 2 && version >= 22; ++i )
             b.u16(), set();
         for ( int i = 0; i < 3 && version >= 23; ++i ) {

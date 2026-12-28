@@ -16,6 +16,7 @@
  *   after the end of the day the computer's players have their turns: what one sees of their ways is shown, and a battle when they come to one of the player's;
  *   then the game is saved by itself, that of the day before is kept too
  *   M: the market, O: the oracles' map, D: dig; the panel's second button has them, too
+ *   it begins with the list of the maps: arrows, Enter, Esc, L: a saved game; then who plays and how hard it is: left and right, G: whether guards move
  *   N, P the next map and the one before, U the level under, F figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -32,10 +33,12 @@
 #include "../../heroes3/board/speaker.h"
 #include "../../heroes3/two/two.h"
 #include "../core/arena.h"
+#include "../core/begin.h"
 #include "../core/book.h"
 #include "../core/files.h"
 #include "../core/lesson.h"
 #include "../core/muster.h"
+#include "../core/options.h"
 #include "../core/smith.h"
 #include "../core/yard.h"
 #include "../core/sheet.h"
@@ -86,7 +89,7 @@ namespace
     h4::Notice notice;
     h4::Panel panel;
     h4::Say question H3_COLD; /* before the start page */
-    enum Asking : uint8_t { NO, LEAVING, RESTARTING, TIDING } asking; /* what the window is about, when it is not about the world */
+    enum Asking : uint8_t { NO, LEAVING, RESTARTING, TIDING, ENDING } asking; /* what the window is about, when it is not about the world */
     int taken = -1; /* the town that was taken or come to: into it, when all has been told */
     bool bare; /* the panel is away */
     h4::Pack own; /* the figures of battles */
@@ -94,6 +97,8 @@ namespace
     h4::Book book H3_COLD; /* over the battle, or instead of the map */
     h4::GuildBook guild H3_COLD; /* over the town */
     h4::Files files H3_COLD; /* instead of the map */
+    h4::Begin begins H3_COLD; /* before there is one */
+    h4::Options options H3_COLD; /* over a battle, or instead of the map */
     h4::Scroll menu H3_COLD; /* over it */
     h4::Choice choice H3_COLD; /* instead of the map or of a town */
     h4::Lesson lesson H3_COLD; /* the same: where skills are taught, and who would join */
@@ -168,8 +173,8 @@ namespace
     /* the n-th map of the card; false: there are fewer */
     bool nameMap( const int n )
     {
-        static FFDIR d;
-        static FILINFO i;
+        static FFDIR d H3_COLD;
+        static FILINFO i H3_COLD;
         if ( n < 0 || f_opendir( &d, MAPS ) != FR_OK )
             return false;
         int k = 0;
@@ -251,6 +256,14 @@ namespace
         h4::sound( "miscellaneous.button" );
     }
 
+    void beginShow( const char * why = nullptr );
+    void filesShow( bool saving );
+    void pointerShow( int which );
+    void battlePaint();
+    void optionsLeft();
+    void shut();
+    bool mapShow( bool wake );
+    void turns( bool first );
     void lessonShow( int where, bool joins );
     void smithShow( int where );
     void dealShow( h4::Deal::Kind k, int town, int what );
@@ -307,6 +320,8 @@ namespace
         panel.leaving( question, mapX( SCREEN_W / 2 ), mapY( SCREEN_H / 2 ) );
         if ( what == RESTARTING )
             world.phrase( "restart_game.misc", question.text, sizeof question.text );
+        else if ( what == ENDING )
+            world.phrase( "movement_left.misc", question.text, sizeof question.text );
         if ( !noticeOpen( question ) )
             return tell( "%s", h4::lastError );
         asking = what;
@@ -315,6 +330,102 @@ namespace
     }
 
     /* the panel's first button, or the second */
+    /* ---- the settings: over a battle, or instead of the map ---- */
+    void habitsKeep( const bool writes )
+    {
+        h4::Habits & h = h4::habits;
+        int loud = h.sound * 100 + h.music, fast = h.fight * 100 + h.army * 10 + h.others;
+        int ticks = h.quick | h.places << 1 | h.reminds << 2 | h.path << 3 | h.moves << 4 | h.damage << 5 | h.deaths << 6 | h.words << 7 | h.shade << 8 | h.grid << 9;
+        const h2sharedLine lines[] = { { "h4 loud", &loud, 0, 1010 }, { "h4 fast", &fast, 0, 556 }, { "h4 ticks", &ticks, 0, 1023 } };
+        if ( writes ) {
+            h2sharedWrite( lines, std::size( lines ) );
+            return;
+        }
+        h2sharedRead( lines, std::size( lines ) );
+        const auto at = []( const int v, const int most ) { return static_cast<uint8_t>( std::min( v, most ) ); };
+        h.sound = at( loud / 100, 10 ), h.music = at( loud % 100, 10 );
+        h.fight = at( fast / 100, h4::Habits::OFF - 1 ), h.army = at( fast / 10 % 10, h4::Habits::OFF - 1 ), h.others = at( fast % 10, h4::Habits::OFF );
+        int bit = 0;
+        for ( bool * const to : { &h.quick, &h.places, &h.reminds, &h.path, &h.moves, &h.damage, &h.deaths, &h.words, &h.shade, &h.grid } )
+            *to = ticks >> bit++ & 1;
+    }
+    /* a clock that goes slower or faster than the real one, and never jumps when that is changed */
+    struct Paced
+    {
+        uint32_t last, is; /* is: by 256 */
+        uint32_t whole;
+        uint32_t at( const uint32_t now, const int by )
+        {
+            is += std::min<uint32_t>( now - last, 1000 ) * by;
+            last = now;
+            whole += is >> 8;
+            is &= 255;
+            return whole;
+        }
+    };
+    Paced fightClock H3_COLD, armyClock H3_COLD, othersClock H3_COLD;
+
+    void optionsShow()
+    {
+        const uint64_t t = time_us_64();
+        if ( arena )
+            screenPointerShape( nullptr );
+        else {
+            plain();
+            view.rest();
+            panel.close();
+        }
+        if ( !h3::paletteBegin() || !options.open( pack, arena != nullptr, h3screen, canvas ) ) {
+            printf( "h4: %s\n", h4::lastError );
+            options.close();
+            h3::paletteEnd( true );
+            return optionsLeft();
+        }
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        options.all();
+        h3::paletteEnd( true );
+        options.all();
+        screenPalette( h3::palette );
+        if ( arena )
+            pointerShow( 0 );
+        printf( "h4: the settings after %lu ms, palette %.1f dB, PSRAM free %u KB\n", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    /* the battle or the map again */
+    void optionsLeft()
+    {
+        if ( !arena ) {
+            plain();
+            mapShow( true );
+            return;
+        }
+        h3::paletteBegin();
+        arena->count();
+        battlePaint();
+    }
+    void optionsDid( const h4::Options::Did what )
+    {
+        if ( what == h4::Options::STAYS )
+            return;
+        press();
+        options.close();
+        habitsKeep( true );
+        if ( what == h4::Options::LEAVES )
+            return optionsLeft();
+        if ( arena ) { /* the game is left in the middle of a battle */
+            arena->close();
+            arena->~Arena();
+            h3::bigFree( arena );
+            arena = nullptr;
+            own.sync();
+        }
+        if ( what == h4::Options::LOADS ) {
+            shut();
+            return filesShow( false );
+        }
+        beginShow();
+    }
+
     void menuShow( const bool game = false )
     {
         while ( !( game ? menu.open( pack, world, 591, 47, h4::Scroll::MARKET, h4::Scroll::DIG ) : menu.open( pack, world, 591, 17 ) ) )
@@ -428,7 +539,7 @@ namespace
             return;
         press();
         if ( ( asking == LEAVING && choice ) || world.ending != h4::World::GOES_ON )
-            startPageStart();
+            return beginShow();
         const bool asked = world.say->kind >= h4::Say::ASKS;
         const h4::Box b = notice.box();
         notice.close();
@@ -437,6 +548,8 @@ namespace
         paintOver( b );
         if ( const Asking what = asking; what != NO || !asked ) {
             asking = NO;
+            if ( what == ENDING && choice )
+                return turns( false );
             if ( what == RESTARTING && choice ) {
                 mapLoad();
                 return;
@@ -477,6 +590,7 @@ namespace
     bool mapShow( const bool wake )
     {
         inTown = false;
+        world.dressed();
         if ( !h3::paletteBegin() || ( wake && ( !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) ) ) {
             say( "%s", h4::lastError );
             return false;
@@ -594,19 +708,32 @@ namespace
             tell( "%s", h4::lastError );
     }
 
+    /* the map again, or the list of the maps; why: something went wrong */
+    void goesOn( const char * const why )
+    {
+        if ( !ready )
+            return beginShow( why );
+        mapShow( true );
+        if ( why )
+            tell( "%s", why );
+    }
+
     void filesShow( const bool saving )
     {
         const uint64_t t = time_us_64();
         listSaves();
         const uint32_t listed = since( t );
         plain();
-        view.rest();
-        panel.close(); /* there is no memory for both */
+        begins.close();
+        world.speaks( store );
+        if ( ready ) {
+            view.rest();
+            panel.close(); /* there is no memory for both */
+        }
         if ( !h3::paletteBegin() || !files.open( pack, world, card, cards, saving, lastName[0] ? lastName : map.name, h3screen, canvas ) ) {
             const char * const why = h4::lastError;
             files.close();
-            mapShow( true );
-            return tell( "%s", why );
+            return goesOn( why );
         }
         static const uint8_t black[256][3] = {};
         screenPalette( black );
@@ -661,9 +788,7 @@ namespace
             }
         }
         if ( !takes || saving || !ok )
-            mapShow( true );
-        if ( !ok )
-            tell( "%s", why );
+            goesOn( ok ? nullptr : why );
     }
     void menuDid( const h4::Scroll::Item what )
     {
@@ -677,6 +802,8 @@ namespace
             digs();
         else if ( what == h4::Scroll::LOAD || what == h4::Scroll::SAVE )
             filesShow( what == h4::Scroll::SAVE );
+        else if ( what == h4::Scroll::SETTINGS )
+            optionsShow();
         else if ( what != h4::Scroll::NOTHING )
             ask( what == h4::Scroll::RESTART ? RESTARTING : LEAVING );
     }
@@ -847,6 +974,7 @@ namespace
         if ( !is && inTown ) { /* beside the largest maps the town gives way */
             town.close();
             yardOver = town_;
+            world.lean();
             is = yard.open( pack, world, panel, kind, town_, h3screen, canvas );
         }
         if ( !is ) {
@@ -909,10 +1037,11 @@ namespace
     void turnStep( const uint32_t clock )
     {
         const uint64_t from = time_us_64();
+        const uint32_t paced = othersClock.at( clock, h4::Habits::pace( h4::habits.others, 2 ) );
         h4::World::Turn is;
         do {
             const uint64_t t = time_us_64();
-            is = world.rival( clock );
+            is = world.rival( paced );
             turnWorst = std::max( turnWorst, since( t ) );
         } while ( is == h4::World::THINKS && since( from ) < 20 );
         if ( is == h4::World::WALKS && world.chosen >= 0 ) {
@@ -921,7 +1050,7 @@ namespace
                 follow( 1 );
         }
         if ( is != h4::World::DONE ) {
-            show.step( clock, is == h4::World::WALKS ? 8000 : 2000 );
+            show.step( h4::habits.moves ? clock : 0, is == h4::World::WALKS ? 8000 : 2000 );
             return;
         }
         pack.sync(); /* what was unpacked meanwhile */
@@ -941,8 +1070,12 @@ namespace
         morning();
     }
 
-    bool mapLoad( const char * const saved )
+    /* nothing is left of the game */
+    void shut()
     {
+        begins.close();
+        options.close();
+        files.close();
         asking = NO;
         taken = -1;
         menu.close();
@@ -962,8 +1095,13 @@ namespace
         view.close();
         world.close();
         map.close();
+        show.over( nullptr );
         ready = inTown = false;
         plain();
+    }
+    bool mapLoad( const char * const saved )
+    {
+        shut();
         say( "%s", mapFile + strlen( MAPS ) + 1 );
         uint64_t t = time_us_64();
         if ( !map.open( mapFile ) ) {
@@ -975,7 +1113,7 @@ namespace
         pack.made = 0;
         if ( !pack.room( 64u << 20 ) )
             say( "the file of the pictures was full: it is made anew" );
-        if ( !h3::paletteBegin() || !world.open( map, store, map.seed ) || ( saved && !h4::gameLoad( saved, map, world ) ) || !h4::TownScreen::grounds( pack, world, map ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) {
+        if ( !h3::paletteBegin() || !world.open( map, store, map.seed, world.setup ) || ( saved && !h4::gameLoad( saved, map, world ) ) || !h4::TownScreen::grounds( pack, world, map ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) {
             say( "%s", h4::lastError );
             return false;
         }
@@ -1023,7 +1161,12 @@ namespace
         const uint64_t t = time_us_64();
         const char * const name = world.town( which ).name;
         say( "%s", name );
-        if ( !h3::paletteBegin() || !town.open( pack, world, panel, which, h3screen, canvas ) ) {
+        bool is = h3::paletteBegin() && town.open( pack, world, panel, which, h3screen, canvas );
+        if ( !is ) { /* the largest maps, after some weeks */
+            world.lean();
+            is = town.open( pack, world, panel, which, h3screen, canvas );
+        }
+        if ( !is ) {
             say( "%s", h4::lastError );
             sleep_ms( 3000 );
             town.close();
@@ -1133,6 +1276,17 @@ namespace
         fightSong = static_cast<uint32_t>( time_us_64() >> 8 );
         battleFrames = battleMs = battleWorst = 0;
         const uint32_t loaded = since( t );
+        if ( h4::habits.quick ) { /* only how it ends */
+            say( "The battle is fought.." );
+            while ( arena->battle().over() == h4::Battle::GOES_ON ) {
+                arena->rush();
+                h3::alive();
+                screenAlive();
+                h4::soundFeed();
+            }
+            h3::paletteEnd( true );
+            return;
+        }
         arena->count();
         battlePaint();
         printf( "h4: a battle: loaded in %lu ms, %lu pictures unpacked, %lu missing, palette %.1f dB, PSRAM free %u KB\n", loaded, own.made, arena->missing, h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
@@ -1343,7 +1497,7 @@ namespace
         if ( click )
             arena->click( px, py );
         const uint64_t t = time_us_64();
-        const bool goes = isOver || arena->step( clock );
+        const bool goes = isOver || arena->step( fightClock.at( clock, h4::Habits::pace( h4::habits.fight, 1 ) ) );
         const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
         battleMs += us / 1000;
         battleWorst = std::max( battleWorst, us / 1000 );
@@ -1361,6 +1515,8 @@ namespace
         }
         if ( arena->leaves() )
             return battleLeave();
+        if ( arena->sets() )
+            return optionsShow();
         if ( arena->opens() ) {
             if ( !bookShow( -1 ) ) {
                 h3::paletteBegin();
@@ -1427,6 +1583,8 @@ namespace
             heard = t;
         else
             return;
+        if ( !ready )
+            return h4::musicPlay( "main_menu" );
         h4::Around near[h4::MOST_AROUND];
         const bool onMap = !arena && !inTown && !world.turning();
         h4::soundAround( near, onMap ? world.around( near, h4::MOST_AROUND ) : 0 );
@@ -1502,24 +1660,73 @@ namespace
         printf( "h4: DONE\n" );
     }
 
-    void nextMap( const int by )
+    /* ---- before a game: the list of the maps, who plays and how hard it is ---- */
+    int listMaps( const char * const folder, h4::MapCard * const to, const int most )
     {
-        const int was = mapNumber;
-        mapNumber += by;
-        if ( !nameMap( mapNumber ) ) {
-            mapNumber = 0;
-            if ( by < 0 ) /* the last one */
-                for ( mapNumber = was; nameMap( mapNumber + 1 ); )
-                    ++mapNumber;
-            nameMap( mapNumber );
+        static FFDIR d H3_COLD;
+        static FILINFO i H3_COLD;
+        int n = 0;
+        if ( f_opendir( &d, folder ) != FR_OK )
+            return 0;
+        while ( n < most && f_readdir( &d, &i ) == FR_OK && i.fname[0] ) {
+            const size_t len = strlen( i.fname );
+            const bool folder_ = i.fattrib & AM_DIR;
+            if ( i.fname[0] == '.' || len >= sizeof to->file || ( !folder_ && ( len < 5 || strcasecmp( i.fname + len - 4, ".h4c" ) ) ) )
+                continue;
+            to[n] = {};
+            memcpy( to[n].file, i.fname, len + 1 );
+            to[n++].folder = folder_;
         }
-        lastName[0] = 0;
-        mapLoad();
+        f_closedir( &d );
+        return n;
+    }
+    void beginShow( const char * const why )
+    {
+        shut();
+        say( "Heroes IV" );
+        say( "What maps there are.." );
+        const uint64_t t = time_us_64();
+        world.speaks( store );
+        if ( !h3::paletteBegin() || !begins.open( pack, world, MAPS, listMaps, mapFile, world.setup, bar, h3screen, canvas ) ) {
+            say( "%s", h4::lastError );
+            begins.close();
+            return;
+        }
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        begins.count();
+        h4::Notice::count( pack, canvas );
+        h3::paletteEnd( true );
+        begins.all();
+        screenPalette( h3::palette );
+        if ( why )
+            begins.tells( "", why );
+        printf( "h4: %d maps in %lu ms, palette %.1f dB, PSRAM free %u KB\n", begins.maps(), since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    void beginDid( const h4::Begin::Did what )
+    {
+        if ( what == h4::Begin::STAYS )
+            return;
+        press();
+        if ( what == h4::Begin::LEAVES )
+            startPageStart();
+        else if ( what == h4::Begin::LOADS )
+            filesShow( false );
+        else {
+            snprintf( mapFile, sizeof mapFile, "%s", begins.file() );
+            world.setup = begins.setup();
+            lastName[0] = 0;
+            mapLoad();
+        }
     }
 
     void endDay()
     {
         noteTill = static_cast<uint32_t>( time_us_64() / 1000 );
+        if ( h4::habits.reminds )
+            for ( int i = 0; i < world.armies(); ++i )
+                if ( const h4::Army & a = world.army( i ); a.there && a.owner == world.me && !a.empty() && a.left >= 400 )
+                    return ask( ENDING );
         turns( false );
     }
 
@@ -1613,6 +1820,14 @@ namespace
                 paintOver( changed );
             return answer( choice );
         }
+        if ( begins.is() ) {
+            using B = h4::Begin;
+            static const uint8_t KEYS[][2] = { { KEY_UP, B::UP }, { KEY_DOWN, B::DOWN }, { KEY_PAGE_UP, B::EARLIER }, { KEY_PAGE_DOWN, B::LATER }, { KEY_LEFT, B::LEFT }, { KEY_RIGHT, B::RIGHT }, { KEY_ENTER, B::ENTER }, { KEY_ESC, B::ESC }, { KEY_L, 'l' }, { KEY_G, 'g' } };
+            for ( const auto & to : KEYS )
+                if ( to[0] == k )
+                    return beginDid( begins.key( to[1] ) );
+            return;
+        }
         if ( files.is() ) {
             using F = h4::Files;
             static const uint8_t KEYS[][2] = { { KEY_UP, F::UP }, { KEY_DOWN, F::DOWN }, { KEY_PAGE_UP, F::EARLIER }, { KEY_PAGE_DOWN, F::LATER }, { KEY_BACKSPACE, F::BACK }, { KEY_ENTER, F::ENTER }, { KEY_ESC, F::ESC }, { KEY_SPACE, ' ' } };
@@ -1631,6 +1846,8 @@ namespace
             const h4::Deal::Answer a = deal.key( k == KEY_ENTER, changed );
             return dealDid( a, changed );
         }
+        if ( options.is() )
+            return k == KEY_ENTER || k == KEY_ESC ? optionsDid( options.key( k == KEY_ENTER ? '\n' : 27 ) ) : void();
         const uint8_t letter = k == KEY_LEFT || k == KEY_PAGE_UP ? '<' : k == KEY_RIGHT || k == KEY_PAGE_DOWN ? '>' : k == KEY_ESC || k == KEY_ENTER || k == KEY_C ? 27 : 0;
         if ( choice.is() ) {
             if ( choice.key( k == KEY_ENTER || k == KEY_SPACE ? '\n' : k >= KEY_1 && k < KEY_1 + 3 ? static_cast<uint8_t>( '1' + k - KEY_1 ) : letter ) )
@@ -1655,19 +1872,21 @@ namespace
             return;
         }
         if ( arena ) {
-            static const uint8_t KEYS[][2] = { { KEY_C, 'c' }, { KEY_D, 'd' }, { KEY_W, 'w' }, { KEY_A, 'a' }, { KEY_M, 'm' }, { KEY_R, 'r' }, { KEY_ENTER, '\n' }, { KEY_ESC, 27 } };
+            static const uint8_t KEYS[][2] = { { KEY_C, 'c' }, { KEY_D, 'd' }, { KEY_W, 'w' }, { KEY_A, 'a' }, { KEY_M, 'm' }, { KEY_R, 'r' }, { KEY_O, 'o' }, { KEY_ENTER, '\n' }, { KEY_ESC, 27 } };
             for ( const auto & to : KEYS )
                 if ( to[0] == k )
                     arena->key( to[1] );
             return;
         }
-        if ( ( k == KEY_N || k == KEY_P ) && !world.walking() && !world.turning() )
-            nextMap( k == KEY_N ? 1 : -1 );
-        else if ( ready && ( world.turning() || ( !inTown && world.busy() ) ) )
+        if ( ready && ( world.turning() || ( !inTown && world.busy() ) ) )
             return;
         else if ( !ready ) {
-            if ( k == KEY_ESC )
-                startPageStart();
+            if ( k == KEY_ESC ) {
+                if ( mapNumber < 0 )
+                    startPageStart();
+                else
+                    beginShow();
+            }
             return;
         }
         else if ( inTown ) {
@@ -1695,8 +1914,12 @@ namespace
             readSpells();
         else if ( k == KEY_M )
             dealShow( h4::Deal::MARKET, 0, 3 );
-        else if ( k == KEY_O )
+        else if ( k == KEY_P )
             puzzleShow();
+        else if ( k == KEY_O )
+            optionsShow();
+        else if ( k == KEY_N )
+            ask( LEAVING );
         else if ( k == KEY_D )
             digs();
         else if ( k == KEY_TAB ) {
@@ -1760,7 +1983,8 @@ int main()
         if ( data && !h4::soundOpen( store ) )
             say( "%s", h4::lastError );
         else if ( data ) {
-            h4::soundLevel( 8, 7 );
+            habitsKeep( false );
+            h4::soundLevel( h4::habits.sound, h4::habits.music );
             speakerStart( hdmi, h4::soundMix );
         }
         char figures_[40];
@@ -1769,7 +1993,7 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Begin::prepare( pack ) || !h4::Options::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -1784,8 +2008,12 @@ int main()
     frank_watchdog_start( 8000 );
     frank_boot_ok();
     const bool playable = mapNumber == -1;
-    if ( playable )
-        nextMap( 1 );
+    if ( playable ) {
+        mapNumber = 0;
+        beginShow();
+    }
+    else
+        mapNumber = -1;
 
     uint64_t last = time_us_64(), second = last;
     uint32_t frames = 0, busy = 0, worst = 0, reads = 0;
@@ -1793,8 +2021,12 @@ int main()
         frank_crumb( 100, 0 );
         h3::alive();
         screenAlive();
-        if ( receive() && ready ) {
-            if ( choice.is() )
+        if ( receive() && ( ready || files.is() || begins.is() ) ) {
+            if ( begins.is() )
+                begins.all();
+            else if ( options.is() )
+                options.all();
+            else if ( choice.is() )
                 choice.all();
             else if ( lesson.is() )
                 lesson.all();
@@ -1827,7 +2059,7 @@ int main()
             if ( playable || input.keys[i] == KEY_ESC )
                 key( input.keys[i] );
         const int px = input.x * 4 / 5, py = input.y * 4 / 5;
-        if ( !ready ) {
+        if ( !ready && !files.is() && !begins.is() ) {
             sleep_ms( 5 );
             continue;
         }
@@ -1835,7 +2067,26 @@ int main()
         const uint64_t t = time_us_64();
         const uint32_t clock = static_cast<uint32_t>( now / 1000 );
         listen();
-        if ( choice.is() ) {
+        if ( begins.is() ) {
+            begins.point( px, py );
+            if ( input.wheel )
+                begins.wheel( input.wheel );
+            if ( input.ask )
+                begins.ask( px, py );
+            else if ( input.click )
+                beginDid( begins.click( px, py, clock ) );
+            else if ( input.held )
+                begins.drag( px, py );
+            last = time_us_64();
+        }
+        else if ( options.is() ) {
+            if ( input.click )
+                optionsDid( options.click( px, py ) );
+            else if ( input.held )
+                options.drag( px, py );
+            last = time_us_64();
+        }
+        else if ( choice.is() ) {
             choice.point( px, py );
             if ( input.ask )
                 choice.ask( px, py );
@@ -1987,8 +2238,9 @@ int main()
             }
         }
         else {
-            const bool walks = world.walking() || world.resumes( clock );
-            const h4::World::Event e = world.walk( clock );
+            const uint32_t paced = armyClock.at( clock, h4::Habits::pace( h4::habits.army, 1 ) );
+            const bool walks = world.walking() || world.resumes( paced );
+            const h4::World::Event e = world.walk( paced );
             if ( walks )
                 follow( 1 );
             if ( e != h4::World::NOTHING ) {
@@ -2036,7 +2288,7 @@ int main()
             const int dy = ( input.arrows & 8 || py >= SCREEN_H - 3 ? far : 0 ) - ( input.arrows & 4 || py < 3 ? far : 0 );
             show.go( show.x() + dx, show.y() + dy, show.level() );
             world.shines( clock );
-            show.step( clock, dx || dy ? 2000 : 8000 );
+            show.step( h4::habits.moves ? clock : 0, dx || dy ? 2000 : 8000 );
             if ( !bare )
                 panel.point( px, py );
             const bool onMap = bare || panel.at( px, py ).hit == h4::Panel::THE_MAP;
@@ -2083,7 +2335,7 @@ int main()
                 }
                 else if ( world.chosen >= 0 && army != world.chosen && world.army( world.chosen ).at.level == show.level() && world.aim( x, y, show.level(), to ) ) {
                     if ( world.planned( to ) ) {
-                        if ( !world.go( clock ) )
+                        if ( !world.go( paced ) )
                             tellArmy();
                     }
                     else {
@@ -2096,6 +2348,16 @@ int main()
                 }
             }
             panelTell();
+            if ( h4::habits.places && !world.walking() ) {
+                h4::Spot on;
+                if ( onMap && world.aim( mapX( px ), mapY( py ), show.level(), on ) ) {
+                    static int was;
+                    if ( const int here = on.row << 10 | on.column; here != was || static_cast<int32_t>( noteTill - clock ) < 200 ) {
+                        was = here;
+                        tell( "%d, %d", on.row, on.column );
+                    }
+                }
+            }
             show.say( 0, static_cast<int32_t>( noteTill - clock ) > 0 ? note : "" );
             show.say( 1, static_cast<int32_t>( purseTill - clock ) > 0 ? purse : "" );
             for ( int i = 0; i < 2; ++i )

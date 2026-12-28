@@ -286,9 +286,62 @@ namespace h4
         int16_t from, to; /* the columns there are */
     };
 
+    /* what is known before the game (head.cpp) */
+    struct MapWords
+    {
+        char about[1600], loses[400], wins[400];
+    };
+    struct MapHead
+    {
+        uint8_t version = 0, levels = 0, players = 0, maps = 0 /* how many there are in the file */, addition = 0 /* the one it needs */;
+        uint16_t size = 0;
+        uint8_t playing = 0, human = 0; /* a bit for each player */
+        uint8_t level = 1;              /* how hard its author thinks it is, 0..4 */
+        uint8_t teams = 0;              /* those that a person can be in */
+        bool usual = true; /* who is left alone, or has all the towns, wins; otherwise only what the map's own events say */
+        bool many = false; /* made for several persons */
+        uint8_t kinds[PLAYERS] = {};    /* bits of the towns each can have */
+        uint8_t team[PLAYERS] = {};     /* who has the same number is on one side */
+        uint32_t seed = 0;
+        char name[64] = {};
+        bool read( Bytes & b, MapWords * words = nullptr );
+        bool open( const char * file, MapWords * words = nullptr ); /* its beginning is read only */
+    };
+    uint32_t mapPacked( Bytes & b, int & maps );
+    struct Habits /* of the person (options.h): how loud, how fast, what is told */
+    {
+        static constexpr uint8_t OFF = 6; /* the ways of the others are not shown */
+        uint8_t sound = 8, music = 7;     /* 0..10 */
+        uint8_t fight = 1, army = 1, others = 2; /* each step half as fast again; these are as fast as it is made */
+        bool quick = false /* battles are decided at once */, places = false /* the cell under the pointer */, reminds = false /* before a day ends too early */, path = true, moves = true;
+        bool damage = true, deaths = true, words = true, shade = true /* where one can go */, grid = false;
+        static int pace( const int step, const int usual ) /* by 256 */
+        {
+            int is = 256;
+            for ( int i = usual; i < step; ++i )
+                is = is * 362 / 256;
+            for ( int i = step; i < usual; ++i )
+                is = is * 181 / 256;
+            return is;
+        }
+    };
+    extern Habits habits;
+    struct Setup /* what a person chooses before the game */
+    {
+        uint8_t level = 1; /* 0..4 */
+        bool roams = false; /* guards may leave their place */
+        uint8_t man = 255; /* the colour; 255: the first that is meant for a person */
+        uint8_t kind[PLAYERS] = { 255, 255, 255, 255, 255, 255 }; /* of the towns the map leaves open; 255: chosen by lot */
+        int hard() const /* the neutral creatures, by 100 */
+        {
+            static constexpr uint16_t BY[5] = { 67, 100, 150, 200, 300 };
+            return BY[level < 5 ? level : 1];
+        }
+    };
+
     /* A map is a square that stands on its corner, and only the cells inside a rectangle exist: rows go down to the left, columns
      * down to the right, a cell is a rhombus of 64 x 32. */
-    class Map
+    class Map : public MapHead
     {
     public:
         bool open( const char * file );                 /* a .h4c; of a campaign its first map */
@@ -314,10 +367,6 @@ namespace h4
             return ( row + column - size ) * 16 + size * 8;
         }
 
-        int version = 0, size = 0, levels = 0, maps = 0; /* maps: how many there are in the file */
-        uint8_t playing = 0, human = 0; /* a bit for each player */
-        bool usual = true; /* who is left alone, or has all the towns, wins; otherwise only what the map's own events say */
-        uint8_t kinds[PLAYERS] = {};    /* bits of the towns each can have */
         uint8_t learns[5] = { 255, 255, 255, 255, 255 }; /* a bit for each skill that heroes may begin with there */
         bool mayLearn( const int skill ) const
         {
@@ -327,8 +376,7 @@ namespace h4
         Band * band = nullptr;
         Site * site = nullptr;
         Hero * hero = nullptr;
-        uint32_t seed = 0, things = 0, reaches = 0, models = 0, unpacked = 0;
-        char name[64] = {};
+        uint32_t things = 0, reaches = 0, models = 0, unpacked = 0;
         Thing * thing = nullptr;
         Reach * reach = nullptr;
         uint32_t * model = nullptr; /* hashes of their files' names */
@@ -1463,8 +1511,14 @@ namespace h4
 
         bool pass( struct Ark & a ); /* the whole game out or in: save.h */
         /* the armies, and monsters chosen where the map leaves it open; then the pictures' heads, then dress() */
-        bool open( Map & m, const Store & s, uint32_t seed );
+        void speaks( const Store & s ) /* phrase() without a map */
+        {
+            _store = &s;
+        }
+        bool open( Map & m, const Store & s, uint32_t seed, const Setup & how = Setup() );
         bool dress( Pack & p, View & v );
+        void lean();    /* the armies' pictures are not kept: while the map is not shown and something else needs the room */
+        void dressed(); /* they are there again */
         void close();
         ~World()
         {
@@ -1472,6 +1526,11 @@ namespace h4
         }
 
         int me = 0, day = 1, chosen = -1; /* whose turn it is; the army */
+        Setup setup;
+        bool friends( const int a, const int b ) const /* one and the same, or on one side */
+        {
+            return a == b || ( a >= 0 && b >= 0 && a < PLAYERS && b < PLAYERS && _map->team[a] == _map->team[b] );
+        }
         int armies() const
         {
             return _armies;
@@ -1768,7 +1827,8 @@ namespace h4
         void dismiss();
         int ranks( const Stack ( &s )[STACKS], bool sea, Rank ( &to )[STACKS] );
         int clash( Rank ( &r )[2][STACKS], const int ( &n )[2], int walls, int luck );
-        int32_t gains( const Stack ( &theirs )[STACKS], int walls, bool sea );
+        int32_t gains( const Stack ( &theirs )[STACKS], int walls, bool sea, int whose );
+        void spurs( Rank ( &r )[STACKS], int foe ) const;
         int32_t worthOf( uint32_t place, int heroes, const uint16_t ( &who )[STACKS] );
         bool aims();
         void passes();
@@ -1789,7 +1849,7 @@ namespace h4
         uint8_t * _been = nullptr; /* a bit for each player who was at the place */
         Mind * _mind = nullptr;
         Phase _phase = MINE;
-        bool _mute = false, _seen = false, _wasGoing = false; /* _mute: nobody reads the words */
+        bool _lean = false, _mute = false, _seen = false, _wasGoing = false; /* _mute: nobody reads the words */
         int _turn = 0, _which = 0, _wasChosen = -1;
         Spot _wasTo = {};
         uint8_t _outs = 0, _fallen = 0, _sails = 0, _held = 0;
@@ -1809,6 +1869,7 @@ namespace h4
         void tunnels();
         void weekly( State & s, bool any );
         void newDay();
+        void hardens();
         void flags();
         void gain( int player, int material, int32_t n );
         void take( Thing & t );

@@ -161,7 +161,7 @@ namespace h4
         Force a;
         if ( !force( of, a ) )
             return 0;
-        if ( a.owner == eye )
+        if ( friends( a.owner, eye ) )
             return 5;
         int is = 0;
         for ( int i = 0; i < _armies && _fog.at( a.at.row, a.at.column, a.at.level ) == Fog::SEEN; ++i ) {
@@ -351,7 +351,7 @@ namespace h4
         if ( spell < 0 || army < 0 || army >= _armies || !castable( hero, spell ) )
             return false;
         const Army &a = _army[chosen], &b = _army[army];
-        if ( !b.there || b.empty() || b.owner == me || b.at.level != a.at.level || square( a.at.row - b.at.row ) + square( a.at.column - b.at.column ) > square( MIRE_FAR ) || _fog.at( b.at.row, b.at.column, b.at.level ) == Fog::DARK )
+        if ( !b.there || b.empty() || friends( b.owner, me ) || b.at.level != a.at.level || square( a.at.row - b.at.row ) + square( a.at.column - b.at.column ) > square( MIRE_FAR ) || _fog.at( b.at.row, b.at.column, b.at.level ) == Fog::DARK )
             return false;
         for ( int i = 0; i < STACKS; ++i )
             if ( b.stack[i].what != NONE && !( _march[army].mired >> i & 1 ) && through( *this, b.stack[i], _spell[spell] ) )

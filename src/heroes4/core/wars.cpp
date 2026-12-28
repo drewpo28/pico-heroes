@@ -92,7 +92,7 @@ namespace h4
     /* ---- it begins ---- */
     bool World::challenge()
     {
-        if ( chosen < 0 || met < 0 || !_army[met].there || _army[met].owner == me || _army[met].empty() )
+        if ( chosen < 0 || met < 0 || !_army[met].there || friends( _army[met].owner, me ) || _army[met].empty() )
             return false;
         _against = AN_ARMY;
         return true;
@@ -317,6 +317,8 @@ namespace h4
             };
             share( [&]( const int h ) { all += _deeds[h].level + 2u; } );
             const uint32_t sum = all;
+            if ( ours ) /* the harder it is, the more creatures there are, and the less each teaches */
+                worth[1 - o.won] = static_cast<uint32_t>( static_cast<uint64_t>( worth[1 - o.won] ) * 100 / static_cast<uint32_t>( setup.hard() ) );
             share( [&]( const int h ) { raise( h, static_cast<uint32_t>( static_cast<uint64_t>( worth[1 - o.won] ) * ( _deeds[h].level + 2u ) / sum ), ours ); } );
         }
         if ( was == A_GAME ) { /* the army only looked on */

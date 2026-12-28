@@ -696,7 +696,8 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.15 (done on the PC, 2026-12-28) | artifacts that are worn, scrolls and potions, the army's window, two armies meet, smithies and conservatories |
 | 3.16 (done on the PC, 2026-12-28) | sound and music |
 | 3.17 (done on the PC, 2026-12-28) | Stealth, the gifts of the higher classes, what is told of towns and garrisons, governors, caravans |
-| 3.18 | difficulty, allies, prisoners, surrender, armies that roam, options, the computer's spells on the map |
+| 3.18 (done on the PC, 2026-12-28) | a new game: the list of maps and who plays, difficulty, allies; the settings, quick battles |
+| 3.19 | surrender, prisoners, armies of nobody's that roam |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1071,6 +1072,24 @@ artifact than the map's maker meant. NOT hw-tested.
 
 Checked on the PC: the whole list over all 105 maps, 210 games of 28 days, 80 battles as they are seen (40 of them sieges), sounds. Three findings, all of the checks themselves or of memory: `-seat` asked for a governor who stood elsewhere too, `-charms` took an army that was
 partly in the mire already for a free one, and the town of map 105 is mended with 3.18. NOT hw-tested.
+
+### Stage 3.18: a new game, difficulty, allies, settings
+
+- `head.cpp` reads of a map only what a list needs. `begin.cpp` is the game's own window for a new game: the maps of the card with their size, players and how they are won, what the author says of the chosen one, the five levels of difficulty, whether guards
+  may move (that comes with 3.19), and who plays which colour with which towns. Heroes IV begins with it, and `N` in the game leads back to it. The last map and choice are there when it opens again.
+- Difficulty, as in the original: how many creatures neutral armies have, what the computer's players get in a day, how well they fight against neutral armies, what a hero learns; at the first level the computer does not think of what comes back for a blow, and takes heroes lightly.
+- Allies, where a map has them: they do not fight each other, share what they see, pass each other's garrisons, and win and lose together. Places and towns stay with who has them.
+- `options.cpp`: the game's two windows of settings, for the map (`O`, and in the menu) and for battles (the button there, `O`): how fast armies and battles are, sounds and music, whether the others' turns are shown, a reminder before the day ends, the grid,
+  the words over the field, battles decided at once. What the board can not do is not lit. They are kept in `/pico-heroes/settings.cfg`.
+- The keys are the original's now: `O` settings, `P` the oracles' map, `Q` nothing yet, `V` caravans; Shift and `V` lifts the fog, `N` asks and leads to the list of maps.
+- The computer casts no spells on the map: neither does the original's, whose `adventure_ai` has none. That point of the plan is dropped.
+- Saved games have version 9: those before are refused.
+- Left out: a time limit for a turn, random maps, games of several people at one board; caravans to an ally's towns and troops for his armies; a kingdom's overview and the list of quests.
+- Checks: `MAPS-DIR -begin CLICKS SEED` clicks the new game's window at random over all maps, `-options CLICKS SEED` the settings; `LEVEL` (0 to 4), `MAN`, `KINDS` and `ROAMS` in the environment set how the other checks begin their game; `-arena` has random settings and every fourth
+  battle is a quick one; `-rivals` sees to it that nobody takes from an ally.
+
+Checked on the PC, at the third level of difficulty: the whole list over all 105 maps, 210 games of 28 days, 90 more on the 18 maps with allies at all five levels, 80 battles as they are seen (40 of them sieges) and 32 with random settings, 1800 clicks on the settings, 5600 on the new game's
+window: 0 wrong but the 17 pixels of map 90, and four checks that expected a battle with an ally (the checks are mended). All five boards build. NOT hw-tested.
 
 ### The start page with four games
 

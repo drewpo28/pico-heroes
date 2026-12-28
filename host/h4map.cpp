@@ -13,6 +13,10 @@
  * The unpacked pictures go to the file PACK (build-host/h4pack.bin); OWNMB: how large that of the figures is.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include <dirent.h>
+#include <sys/stat.h>
+#include "../src/heroes4/core/begin.h"
+#include "../src/heroes4/core/options.h"
 #include "../src/heroes4/core/arena.h"
 #include "../src/heroes4/core/book.h"
 #include "../src/heroes4/core/files.h"
@@ -177,6 +181,21 @@ namespace
     }
 }
 
+/* what is chosen before the game: LEVEL=0..4, MAN=a colour, KINDS=six digits of towns, 9: by lot, ROAMS=1 */
+static h4::Setup asked()
+{
+    h4::Setup how;
+    if ( const char * const s = getenv( "LEVEL" ) )
+        how.level = static_cast<uint8_t>( atoi( s ) );
+    if ( const char * const s = getenv( "MAN" ) )
+        how.man = static_cast<uint8_t>( atoi( s ) );
+    if ( const char * const s = getenv( "KINDS" ) )
+        for ( int i = 0; i < h4::PLAYERS && s[i]; ++i )
+            how.kind[i] = s[i] == '9' ? 255 : static_cast<uint8_t>( s[i] - '0' );
+    how.roams = getenv( "ROAMS" ) != nullptr;
+    return how;
+}
+
 int main( int argc, char ** argv )
 {
     if ( argc < 3 )
@@ -203,6 +222,18 @@ int main( int argc, char ** argv )
                 printf( "%-44s WRONG: %s\n", file, h4::lastError );
                 ++wrong;
                 continue;
+            }
+            { /* the beginning of the file alone says the same */
+                static h4::MapWords words;
+                h4::MapHead h;
+                const bool is = h.open( argv[i], &words );
+                if ( !is || h.maps != m.maps || memcmp( h.team, m.team, sizeof h.team ) || strcmp( h.name, m.name ) || h.size != m.size || h.playing != m.playing || h.human != m.human || h.seed != m.seed )
+                    printf( "WRONG: its head: %s\n", is ? "another one" : h4::lastError ), ++wrong;
+                printf( "    level %d, playing %02x, human %02x, towns", h.level, h.playing, h.human );
+                for ( int p = 0; p < h4::PLAYERS; ++p )
+                    if ( h.playing >> p & 1 )
+                        printf( " %d:%02x/%d", p, h.kinds[p], h.team[p] );
+                printf( ", usual %d, many %d, needs %d, %zu + %zu + %zu letters\n", h.usual, h.many, h.addition, strlen( words.about ), strlen( words.wins ), strlen( words.loses ) );
             }
             uint32_t missing = 0;
             for ( uint32_t k = 0; k < m.models; ++k )
@@ -240,7 +271,7 @@ int main( int argc, char ** argv )
         return printf( "pack: %s\n", h4::lastError ), 1;
 
     static h4::Font prose;
-    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( ( !strcmp( argv[3], "-visit" ) || !strcmp( argv[3], "-events" ) ) && !h4::Deal::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-charms" ) && !h4::Sheet::prepare( pack ) ) || ( !strcmp( argv[3], "-shops" ) && !h4::Smith::prepare( pack ) ) || ( !strcmp( argv[3], "-caravans" ) && ( !h4::Yard::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-muster" ) && ( !h4::Muster::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
+    if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( ( !strcmp( argv[3], "-visit" ) || !strcmp( argv[3], "-events" ) ) && !h4::Deal::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-options" ) && !h4::Options::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-charms" ) && !h4::Sheet::prepare( pack ) ) || ( !strcmp( argv[3], "-shops" ) && !h4::Smith::prepare( pack ) ) || ( !strcmp( argv[3], "-caravans" ) && ( !h4::Yard::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-muster" ) && ( !h4::Muster::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
     if ( !strcmp( argv[3], "-town" ) ) { /* -town OUT TYPE GROUND */
         const size_t mine = memoryNow;
@@ -278,6 +309,118 @@ int main( int argc, char ** argv )
         return wrong;
     }
 
+    if ( !strcmp( argv[3], "-begin" ) ) { /* MAPS -begin CLICKS SEED [FOLDER]: the windows before a game; what they choose is begun */
+        if ( !h4::Begin::prepare( pack ) )
+            return printf( "windows: %s\n", h4::lastError ), 1;
+        const int clicks = number( 4, 300 );
+        srand( number( 5, 1 ) );
+        const auto list = []( const char * const folder, h4::MapCard * const to, const int most ) {
+            int n = 0;
+            DIR * const d = opendir( folder );
+            for ( const dirent * e; d && n < most && ( e = readdir( d ) ); ) {
+                struct stat is;
+                const size_t len = strlen( e->d_name );
+                const std::string path = std::string( folder ) + "/" + e->d_name;
+                const bool folder_ = !stat( path.c_str(), &is ) && S_ISDIR( is.st_mode );
+                if ( e->d_name[0] == '.' || len >= sizeof to->file || ( !folder_ && ( len < 5 || strcasecmp( e->d_name + len - 4, ".h4c" ) ) ) )
+                    continue;
+                to[n] = {};
+                snprintf( to[n].file, sizeof to->file, "%s", e->d_name );
+                to[n++].folder = folder_;
+            }
+            if ( d )
+                closedir( d );
+            return n;
+        };
+        const size_t mine = memoryNow;
+        static h4::World nobody;
+        std::string last;
+        h4::Setup how = asked();
+        int games = 0, asks = 0, folders = 0;
+        memoryPeak = memoryNow;
+        for ( int turn = 0; turn < 4; ++turn ) {
+            h4::Begin b;
+            t = now();
+            if ( !h3::paletteBegin() || !b.open( pack, nobody, argv[2], list, last.empty() ? nullptr : last.c_str(), how, nullptr, screen, canvas ) )
+                return printf( "WRONG: %s\n", h4::lastError ), 1;
+            const double opened = now() - t;
+            b.count();
+            h4::Notice::count( pack, canvas );
+            h3::paletteEnd( true );
+            t = now();
+            b.all();
+            printf( "%d maps, %.0f ms, a picture %.1f ms, palette %.1f dB, %zu KB\n", b.maps(), opened, now() - t, h3::palettePsnr(), ( memoryNow - mine ) >> 10 );
+            uint32_t ms = 1000;
+            if ( turn == 3 ) { /* into the first folder, and to a map there */
+                for ( int i = 0; i < 40; ++i )
+                    b.key( h4::Begin::EARLIER );
+                b.key( h4::Begin::ENTER );
+                for ( int i = 0; i < 3; ++i )
+                    b.key( h4::Begin::DOWN );
+                folders += b.maps() && strrchr( b.file(), '/' ) && strrchr( b.file(), '/' ) - b.file() > static_cast<long>( strlen( argv[2] ) );
+                if ( argc > 6 )
+                    picture( ( std::string( argv[6] ) + "/folder.ppm" ).c_str() );
+            }
+            for ( int i = 0; i < clicks; ++i ) {
+                const std::string was = b.file();
+                const bool page = b.second();
+                static const uint8_t KEYS[] = { h4::Begin::UP, h4::Begin::DOWN, h4::Begin::EARLIER, h4::Begin::LATER, h4::Begin::LEFT, h4::Begin::RIGHT, h4::Begin::ENTER, 'g' };
+                const int x = rand() % h4::SHOW_W, y = rand() % h4::SHOW_H, how_ = rand() % 10;
+                h4::Begin::Did did = h4::Begin::STAYS;
+                if ( how_ < 2 )
+                    did = b.key( KEYS[rand() % sizeof KEYS] );
+                else if ( how_ == 2 )
+                    b.wheel( rand() % 3 - 1 );
+                else if ( how_ == 3 )
+                    b.ask( x, y ), ++asks;
+                else {
+                    did = b.click( x, y, ms += 100 );
+                    if ( rand() % 3 == 0 && did == h4::Begin::STAYS )
+                        did = b.click( x, y, ms += 100 );
+                    b.drag( x, rand() % h4::SHOW_H );
+                }
+                folders += !page && !b.second() && b.file()[0] && !was.empty() && strrchr( b.file(), '/' ) - b.file() != static_cast<long>( was.rfind( '/' ) );
+                if ( const char * const why = b.wrong() )
+                    printf( "WRONG: %s\n", why ), ++wrong;
+                memcpy( again, screen, sizeof screen );
+                b.all();
+                if ( memcmp( again, screen, sizeof screen ) )
+                    {
+                    size_t k = 0;
+                    while ( again[k] == screen[k] )
+                        ++k;
+                    printf( "WRONG: the picture, page %d, click %d %d, way %d: %zu,%zu\n", b.second(), x, y, how_, k % 640, k / 640 ), ++wrong;
+                }
+                if ( argc > 6 && ( i == 30 || page != b.second() ) && i < 900 )
+                    picture( ( std::string( argv[6] ) + "/begin" + std::to_string( turn ) + "_" + std::to_string( i ) + ".ppm" ).c_str() );
+                if ( did == h4::Begin::BEGINS ) {
+                    last = b.file();
+                    how = b.setup();
+                    ++games;
+                    break;
+                }
+            }
+            b.close();
+            if ( memoryNow != mine + 131072 + 16 )
+                printf( "WRONG: it keeps %zu\n", memoryNow - mine - 131088 ), ++wrong;
+            h3::paletteEnd( true );
+            if ( last.empty() )
+                continue;
+            h4::Map m;
+            h4::World world;
+            if ( !m.open( last.c_str() ) || !world.open( m, store, m.seed, how ) )
+                printf( "WRONG: %s: %s\n", last.c_str(), h4::lastError ), ++wrong;
+            else if ( world.me != how.man || world.setup.level != how.level || !( m.human >> how.man & 1 ) )
+                printf( "WRONG: another one plays\n" ), ++wrong;
+            else
+                printf( "%s: level %d, colour %d, towns %d %d %d %d %d %d, guards move: %d, %d gold\n", m.name, how.level, how.man, how.kind[0], how.kind[1], how.kind[2], how.kind[3], how.kind[4], how.kind[5], how.roams, world.funds[world.me][0] );
+            world.close();
+            m.close();
+        }
+        printf( "%d games, %d questions, %d folders, at most %zu KB\n%d wrong\n", games, asks, folders, memoryPeak >> 10, wrong );
+        return wrong != 0;
+    }
+
     h4::Map m;
     if ( !m.open( argv[2] ) )
         return printf( "map: %s\n", h4::lastError ), 1;
@@ -288,7 +431,7 @@ int main( int argc, char ** argv )
     memoryPeak = memoryNow;
     const uint32_t groundKb = getenv( "GROUND" ) ? atoi( getenv( "GROUND" ) ) : 3300, ringKb = number( 10, 1536 );
     t = now();
-    if ( !h3::paletteBegin() || !world.open( m, store, m.seed ) || !h4::TownScreen::grounds( pack, world, m ) || !view.open( pack, m ) || !world.dress( pack, view ) || !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
+    if ( !h3::paletteBegin() || !world.open( m, store, m.seed, asked() ) || !h4::TownScreen::grounds( pack, world, m ) || !view.open( pack, m ) || !world.dress( pack, view ) || !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
         return printf( "view: %s\n", h4::lastError ), 1;
     printf( "opened in %.0f ms, new in the file %u (%u MB of it), heads %u KB, memory %zu KB, at most %zu\n", now() - t, pack.made, pack.used() >> 20, view.headBytes >> 10, memoryNow >> 10, memoryPeak >> 10 );
     view.count();
@@ -612,6 +755,71 @@ int main( int argc, char ** argv )
         own = false;
     };
 
+    if ( !strcmp( argv[3], "-options" ) ) { /* -options CLICKS SEED [FOLDER]: the settings, over the map and over a battle, clicked at random */
+        const int clicks = number( 4, 300 );
+        srand( static_cast<unsigned>( number( 5, 1 ) ) );
+        view.rest();
+        panel.close();
+        std::set<std::string> bad;
+        for ( int round = 0; round < 8; ++round ) {
+            const bool battle = round & 1;
+            const h4::Habits was = h4::habits;
+            const size_t before = memoryNow;
+            h4::Options o;
+            t = now();
+            h3::paletteBegin();
+            if ( !o.open( pack, battle, screen, canvas ) )
+                return printf( "WRONG: %s\n", h4::lastError ), 1;
+            const double opened = now() - t;
+            o.all();
+            h3::paletteEnd( true );
+            t = now();
+            o.all();
+            if ( round < 2 )
+                printf( "settings %d: %.0f ms, a picture %.1f ms, %.1f dB, %zu KB\n", round, opened, now() - t, h3::palettePsnr(), ( memoryNow - before ) >> 10 );
+            h4::Options::Did did = h4::Options::STAYS;
+            int i = 0;
+            for ( ; i < clicks && did == h4::Options::STAYS; ++i ) {
+                if ( const char * const w = o.wrong() )
+                    bad.insert( w );
+                did = o.click( rand() % 640, rand() % 480 );
+                if ( did == h4::Options::STAYS && rand() % 2 )
+                    o.drag( rand() % 640, rand() % 480 );
+                if ( did != h4::Options::STAYS && i < clicks * 2 / 3 && round < 6 )
+                    did = h4::Options::STAYS, o.all();
+                memcpy( again, screen, sizeof screen );
+                o.all();
+                if ( did == h4::Options::STAYS && memcmp( again, screen, sizeof screen ) )
+                    {
+                    size_t k = 0;
+                    while ( again[k] == screen[k] )
+                        ++k;
+                    bad.insert( "the picture of " + std::to_string( battle ) + " is another when drawn anew: " + std::to_string( k % 640 ) + "," + std::to_string( k / 640 ) );
+                }
+                const h4::Habits & h = h4::habits;
+                if ( h.sound > 10 || h.music > 10 || h.fight >= h4::Habits::OFF || h.army >= h4::Habits::OFF || h.others > h4::Habits::OFF )
+                    bad.insert( "a slider is off its way" );
+                if ( argc > 6 && ( i == 0 || i == 60 ) && round < 2 )
+                    picture( ( std::string( argv[6] ) + "/options" + std::to_string( round ) + "_" + std::to_string( i ) + ".ppm" ).c_str() );
+            }
+            if ( did == h4::Options::STAYS )
+                did = o.key( round & 2 ? 27 : '\n' );
+            if ( did == h4::Options::STAYS )
+                bad.insert( "it does not close" );
+            else if ( round & 2 && i == clicks && memcmp( &was, &h4::habits, sizeof was ) )
+                bad.insert( "Cancel keeps what was changed" );
+            o.close();
+            if ( memoryNow != before )
+                bad.insert( "it keeps memory" );
+        }
+        for ( int step = 1; step <= h4::Habits::OFF; ++step )
+            if ( h4::Habits::pace( step, 1 ) <= h4::Habits::pace( step - 1, 1 ) || h4::Habits::pace( 1, 1 ) != 256 )
+                bad.insert( "faster is slower" );
+        for ( const std::string & w : bad )
+            printf( "WRONG: %s\n", w.c_str() ), ++wrong;
+        printf( "%d wrong\n", wrong );
+        return wrong != 0;
+    }
     if ( !strcmp( argv[3], "-arena" ) ) { /* -arena BATTLES SEED [FOLDER]: battles as they are seen, half of them clicked at random, against pictures drawn anew */
         h4::Pack own;
         const char * const ownFile = getenv( "OWN" ) ? getenv( "OWN" ) : "build-host/h4own.bin";
@@ -695,6 +903,15 @@ int main( int argc, char ** argv )
             const double first = now() - t, psnr = h3::palettePsnr();
             uint32_t ms = 1000;
             int frames = 0, clicks = 0, shots = 0, cast = -1;
+            h4::Habits & like = h4::habits;
+            like.grid = k & 1, like.shade = k % 3 != 2, like.damage = k % 5 != 3, like.deaths = k % 5 != 4, like.words = k % 5 != 2;
+            if ( k % 4 == 3 ) { /* only how it ends */
+                int thoughts = 0;
+                while ( arena.battle().over() == h4::Battle::GOES_ON && ++thoughts < 20000 )
+                    arena.rush();
+                if ( thoughts >= 20000 )
+                    bad.insert( "a quick battle has no end" );
+            }
             double steps = 0, worst = 0;
             const auto keep = [&]() {
                 if ( folder && shots < 24 )
@@ -779,6 +996,7 @@ int main( int argc, char ** argv )
                     keep();
                 if ( const char * const w = arena.wrong() )
                     bad.insert( w );
+                arena.sets();
             }
             keep();
             arena.results();
@@ -947,7 +1165,7 @@ int main( int argc, char ** argv )
     }
     if ( !strcmp( argv[3], "-spells" ) ) { /* -spells [1]: what the heroes know and the guilds teach; 1: the spells in the order of the maps */
         h4::World world;
-        if ( !world.open( m, store, m.seed ) )
+        if ( !world.open( m, store, m.seed, asked() ) )
             return printf( "%s\n", h4::lastError ), 1;
         if ( number( 4, 0 ) )
             for ( int i = 0; i < world.spells(); ++i ) {
@@ -983,7 +1201,7 @@ int main( int argc, char ** argv )
     }
     if ( !strcmp( argv[3], "-battle" ) ) { /* -battle BATTLES SEED: armies chosen at random fight by the rules, half of the time played at random */
         h4::World world;
-        if ( !world.open( m, store, m.seed ) )
+        if ( !world.open( m, store, m.seed, asked() ) )
             return printf( "%s\n", h4::lastError ), 1;
         int creatures = 0;
         while ( creatures < world.creatures() && world.creature( creatures ).word[0] && world.creature( creatures ).health )
@@ -1310,6 +1528,15 @@ int main( int argc, char ** argv )
                 h4::Stack & s = const_cast<h4::Town &>( world.town( i ) ).stack[3];
                 if ( s.what != h4::NONE || !m.hero[h].face || m.hero[h].town || rand() % 4 )
                     continue;
+                const auto leaves = [h]( const h4::Stack ( &from )[h4::STACKS] ) { /* he is in one place only */
+                    for ( const h4::Stack & k : from )
+                        if ( k.what == ( h4::HERO | h ) )
+                            const_cast<h4::Stack &>( k ) = { h4::NONE, 0 };
+                };
+                for ( int j = 0; j < world.armies(); ++j )
+                    leaves( world.army( j ).stack );
+                for ( int j = 0; j < world.towns(); ++j )
+                    leaves( world.town( j ).stack );
                 s = { static_cast<uint16_t>( h4::HERO | h ), 1 };
                 const_cast<uint8_t &>( m.hero[h].skill[h4::skill::NOBILITY] ) = 3;
                 if ( !world.appoints( i, static_cast<int>( h ) ) || world.governor( i ) != static_cast<int>( h ) )
@@ -2604,9 +2831,10 @@ int main( int argc, char ** argv )
                     if ( world.mires( hero, i ) && !( rand() % ++targets ) )
                         hit = i;
                 if ( hit >= 0 ) {
+                    const uint8_t was_ = world.march( hit ).mired;
                     const bool some = world.mire( hero, hit );
                     ++done[some ? "in the mire" : "resisted"];
-                    if ( deeds( hero ).points != points - cost || some != ( world.march( hit ).mired != 0 ) || world.army( hit ).owner == world.me )
+                    if ( deeds( hero ).points != points - cost || some != ( world.march( hit ).mired != was_ ) || world.army( hit ).owner == world.me )
                         bad.insert( "the mire" );
                     int frames = 0;
                     while ( show.step( 0, 1000000 ) ) /* what the day before has changed */
@@ -3152,7 +3380,7 @@ int main( int argc, char ** argv )
             view.close();
             world.close();
             m.close();
-            if ( !m.open( argv[2] ) || !world.open( m, store, m.seed + 1 ) || !h4::gameLoad( kept.c_str(), m, world ) || !view.open( pack, m ) || !world.dress( pack, view ) || !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) ) {
+            if ( !m.open( argv[2] ) || !world.open( m, store, m.seed + 1, asked() ) || !h4::gameLoad( kept.c_str(), m, world ) || !view.open( pack, m ) || !world.dress( pack, view ) || !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) ) {
                 printf( "WRONG: not loaded: %s\n", h4::lastError ), ++wrong;
                 exit( 1 );
             }
@@ -3306,13 +3534,25 @@ int main( int argc, char ** argv )
         int seen = 0, mineFights = 0, flown = 0;
         double worst = 0, all = 0;
         uint32_t clock = 0, steps = 0;
+        std::vector<uint8_t> whose( m.places );
+        const auto owners = [&]( const int day_ ) { /* what is an ally's stays his */
+            for ( uint32_t i = 0; i < m.places; ++i ) {
+                const uint8_t is = m.thing[m.place[i].thing].owner, was = whose[i];
+                if ( was != is && was < h4::PLAYERS && is < h4::PLAYERS && world.friends( was, is ) && world.plays( was ) )
+                    printf( "WRONG: day %d: place %u of %d was taken by a friend, %d\n", day_, i, was, is ), ++wrong;
+                whose[i] = is;
+            }
+        };
         const size_t mine = memoryNow;
+        for ( uint32_t i = 0; i < m.places; ++i )
+            whose[i] = m.thing[m.place[i].thing].owner;
         for ( int day = eye < h4::PLAYERS ? 0 : 1; day <= days && world.ending == h4::World::GOES_ON; ++day ) { /* 0: who comes before the person on the first day */
             const double from = now();
             double fighting = 0;
             world.yield( !day );
             int n = 0;
             for ( h4::World::Turn is; ( is = world.rival( clock += 40 ) ) != h4::World::DONE; ++n ) {
+                owners( day );
                 if ( n > 200000 ) {
                     printf( "WRONG: day %d never ends\n", day ), ++wrong;
                     break;
@@ -3606,7 +3846,13 @@ int main( int argc, char ** argv )
             const size_t before = memoryPeak;
             memoryPeak = memoryNow;
             printf( "kept beside a town %zu KB; ", memoryNow >> 10 );
-            if ( !town.open( pack, number( 5, 1 ) % h4::TOWNS, 1, "Town", screen, canvas ) )
+            bool is = rand() % 4 && town.open( pack, number( 5, 1 ) % h4::TOWNS, 1, "Town", screen, canvas );
+            if ( !is ) {
+                world.lean();
+                printf( "lean %zu KB; ", memoryNow >> 10 );
+                is = town.open( pack, number( 5, 1 ) % h4::TOWNS, 1, "Town", screen, canvas );
+            }
+            if ( !is )
                 printf( "WRONG: the town: %s\n", h4::lastError ), ++wrong;
             else
                 town.all();
@@ -3614,6 +3860,7 @@ int main( int argc, char ** argv )
             memoryPeak = std::max( before, memoryPeak );
             town.close();
         }
+        world.dressed();
         if ( !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
             printf( "WRONG: back: %s\n", h4::lastError ), ++wrong;
         tell( show );

@@ -58,12 +58,12 @@ namespace h4
     bool World::unseen( const int army, const int player ) const
     {
         const Army & a = _army[army];
-        const int is = a.owner == player || a.empty() ? 0 : hides( a.stack );
+        const int is = friends( a.owner, player ) || a.empty() ? 0 : hides( a.stack );
         if ( !is )
             return false;
         for ( int i = 0; i < _armies; ++i ) {
             const Army & b = _army[i];
-            if ( !b.there || b.owner != player || b.empty() || b.at.level != a.at.level )
+            if ( !b.there || !friends( b.owner, player ) || b.empty() || b.at.level != a.at.level )
                 continue;
             const int r = std::abs( a.at.row - b.at.row ), c = std::abs( a.at.column - b.at.column );
             const bool beside = std::max( r, c ) <= BESIDE;
@@ -72,7 +72,7 @@ namespace h4
         }
         for ( int i = 0; i < _towns; ++i ) {
             const Thing & t = where( _town[i] );
-            if ( t.owner == player && t.level == a.at.level && square( a.at.row - t.row ) + square( a.at.column - t.column ) < square( 10 ) && spies( _town[i].stack ) >= is )
+            if ( friends( t.owner, player ) && t.level == a.at.level && square( a.at.row - t.row ) + square( a.at.column - t.column ) < square( 10 ) && spies( _town[i].stack ) >= is )
                 return false;
         }
         return true;
@@ -110,7 +110,7 @@ namespace h4
     {
         for ( int i = 0; _ways.minds && i < _armies; ++i ) {
             const Army & a = _army[i];
-            if ( !a.there || a.owner == me || a.empty() || a.at.level != s.level || std::abs( a.at.row - s.row ) > BESIDE || std::abs( a.at.column - s.column ) > BESIDE || !hides( a.stack ) )
+            if ( !a.there || friends( a.owner, me ) || a.empty() || a.at.level != s.level || std::abs( a.at.row - s.row ) > BESIDE || std::abs( a.at.column - s.column ) > BESIDE || !hides( a.stack ) )
                 continue;
             if ( there ? a.at.is( s ) : unseen( i, me ) && ( a.owner >= PLAYERS || hides( a.stack ) == spies( _army[chosen].stack ) + 1 ) && _ways.reaches( a.at, s ) )
                 return i;
@@ -131,6 +131,8 @@ namespace h4
             for ( const Stack & s : b.stack )
                 if ( s.what != NONE && !( s.what & HERO ) )
                     all += static_cast<uint32_t>( _creature[s.what].experience ) * static_cast<uint32_t>( std::max<int32_t>( s.many, 0 ) );
+            if ( me == eye )
+                all = all * 100 / static_cast<uint32_t>( setup.hard() );
             for ( int k = 0; k < STACKS; ++k ) {
                 const int hero = a.stack[k].what != NONE && a.stack[k].what & HERO ? a.stack[k].what & ~HERO : -1;
                 const Pair now{ static_cast<uint16_t>( SLIPPED | i ), static_cast<uint16_t>( hero ) };
