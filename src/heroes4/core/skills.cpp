@@ -198,7 +198,7 @@ namespace h4
             return;
         const int is = ++h.skill[k];
         if ( _spells ) {
-            Tiding t = { Tiding::STUDIES, static_cast<uint8_t>( k ), static_cast<uint16_t>( hero ), {} };
+            Tiding t = { Tiding::STUDIES, 0, static_cast<uint8_t>( k ), static_cast<uint16_t>( hero ), {} };
             std::fill( t.what, t.what + STACKS, Stack{ NONE, 0 } );
             int n = 0;
             const auto gets = [&]( const int spell ) {
@@ -220,7 +220,7 @@ namespace h4
                     if ( const int spell = spellOf( *this, word ); spell >= 0 && _spell[spell].level == is && h.skill[k == NATURE ? DEMONOLOGY : NATURE] >= is )
                         gets( spell );
             if ( n && tells_ )
-                tide( t );
+                tide( t, eye );
         }
         h.trade = static_cast<uint8_t>( tradeOf( h.skill, h.trade ) );
     }
@@ -342,19 +342,24 @@ namespace h4
     }
 
     /* ---- what the person is told afterwards ---- */
-    void World::tide( const Tiding & t )
+    void World::tide( const Tiding & t, const int player )
     {
-        if ( _tides < static_cast<int>( sizeof _tide / sizeof *_tide ) )
-            _tide[_tides++] = t;
+        if ( !human( player ) || _tides >= static_cast<int>( sizeof _tide / sizeof *_tide ) )
+            return;
+        _tide[_tides] = t;
+        _tide[_tides++].whose = static_cast<uint8_t>( player & 15 );
     }
     bool World::tidings( Say & s )
     {
         if ( unheard( s ) )
             return true;
-        if ( !_tides )
+        int is = 0;
+        while ( is < _tides && _tide[is].whose != eye )
+            ++is;
+        if ( is >= _tides )
             return false;
-        const Tiding t = _tide[0];
-        std::copy( _tide + 1, _tide + _tides, _tide );
+        const Tiding t = _tide[is];
+        std::copy( _tide + is + 1, _tide + _tides, _tide + is );
         --_tides;
         memset( static_cast<void *>( &s ), 0, sizeof s );
         s.kind = Say::TELLS;
@@ -506,7 +511,7 @@ namespace h4
     }
 
     /* ---- after a battle that was won ---- */
-    void World::afterwards( Stack ( &won )[STACKS], const Stack ( &own )[STACKS], const Stack ( &theirs )[STACKS], const bool tells_ )
+    void World::afterwards( Stack ( &won )[STACKS], const Stack ( &own )[STACKS], const Stack ( &theirs )[STACKS], const int player )
     {
         const auto lives = [this]( const Stack & s ) { return s.what != NONE && !( s.what & HERO ) && s.many && !( abilities( _creature[s.what].word ) & NOT_ALIVE ); };
         int who = -1;
@@ -522,14 +527,14 @@ namespace h4
             return best;
         };
         if ( const int is = helped( RESURRECTION, "resurrection", REVIVES_, who ) ) {
-            Tiding t = { Tiding::RETURNS, RESURRECTION, static_cast<uint16_t>( who ), {} };
+            Tiding t = { Tiding::RETURNS, 0, RESURRECTION, static_cast<uint16_t>( who ), {} };
             int n = 0;
             std::fill( t.what, t.what + STACKS, Stack{ NONE, 0 } );
             for ( const Stack & s : own )
                 if ( const int back = lives( s ) ? s.many * is / 100 : 0; back && into( won, s.what, back ) )
                     t.what[n++] = { s.what, static_cast<uint16_t>( back ) };
-            if ( n && tells_ )
-                tide( t );
+            if ( n )
+                tide( t, player );
         }
         if ( const int part_ = helped( NECROMANCY, "necromancy", CALLS_UP, who ) ) {
             const int is = std::max<int>( _map->hero[who].skill[NECROMANCY], 1 );
@@ -545,10 +550,10 @@ namespace h4
                 for ( int c = 0; c < _creatures; ++c )
                     if ( const int one = _creature[c].experience; !strcasecmp( _creature[c].word, RISEN[k] ) && one && one <= worth ) {
                         const int n = std::min( ( worth + one / 2 ) / one, dead );
-                        if ( n && into( won, static_cast<uint16_t>( c ), n ) && tells_ ) {
-                            Tiding t = { Tiding::RISES, NECROMANCY, static_cast<uint16_t>( who ), { { static_cast<uint16_t>( c ), static_cast<uint16_t>( n ) } } };
+                        if ( n && into( won, static_cast<uint16_t>( c ), n ) ) {
+                            Tiding t = { Tiding::RISES, 0, NECROMANCY, static_cast<uint16_t>( who ), { { static_cast<uint16_t>( c ), static_cast<uint16_t>( n ) } } };
                             std::fill( t.what + 1, t.what + STACKS, Stack{ NONE, 0 } );
-                            tide( t );
+                            tide( t, player );
                         }
                         k = -1;
                         break;

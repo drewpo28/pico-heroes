@@ -477,7 +477,7 @@ namespace h4
             return false;
         for ( int p = 0; p < PLAYERS; ++p )
             for ( int i = 0; i < MATERIALS; ++i )
-                funds[p][i] = begunWith( p == eye ? setup.level : 4 - setup.level, i );
+                funds[p][i] = begunWith( human( p ) ? setup.level : 4 - setup.level, i );
         memset( fame, 0, sizeof fame );
         cheated = false;
         for ( uint32_t i = 0; i < m.heroes; ++i ) {

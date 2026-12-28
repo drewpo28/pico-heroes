@@ -93,7 +93,8 @@ namespace
     h4::Notice notice;
     h4::Panel panel;
     h4::Say question H3_COLD; /* before the start page */
-    enum Asking : uint8_t { NO, LEAVING, RESTARTING, TIDING, ENDING } asking; /* what the window is about, when it is not about the world */
+    enum Asking : uint8_t { NO, LEAVING, RESTARTING, TIDING, ENDING, SEATING } asking; /* what the window is about, when it is not about the world */
+    uint8_t looker = 255; /* the person who sits there */
     int taken = -1; /* the town that was taken or come to: into it, when all has been told */
     bool bare; /* the panel is away */
     h4::Pack own; /* the figures of battles */
@@ -620,11 +621,60 @@ namespace
         paintOver( notice.box() );
     }
 
+    void choose( int army );
+    /* another person sits down; nothing is seen of the map meanwhile. false: there is no window for it */
+    bool seats()
+    {
+        looker = static_cast<uint8_t>( world.eye );
+        noteTill = purseTill = static_cast<uint32_t>( time_us_64() / 1000 ); /* the lines of who sat here */
+        memset( static_cast<void *>( &question ), 0, sizeof question );
+        question.kind = h4::Say::TELLS;
+        question.x = static_cast<int16_t>( mapX( SCREEN_W / 2 ) );
+        question.y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
+        world.phrase( "player_turn.adventure_frame", question.text, sizeof question.text );
+        h4::replaced( question.text, sizeof question.text, "%player_name", h4::World::colour( world.eye ) );
+        show.hide( true );
+        if ( !noticeOpen( question ) ) {
+            show.hide( false );
+            show.all();
+            tell( "%s", h4::lastError );
+            return false;
+        }
+        printf( "h4: %s sits down, day %d\n", h4::World::colour( world.eye ), world.day );
+        asking = SEATING;
+        show.over( &notice );
+        show.all();
+        return true;
+    }
+    void seated()
+    {
+        asking = NO;
+        notice.close();
+        view.regain();
+        show.over( nullptr );
+        show.hide( false );
+        panelTell();
+        if ( !world.turning() ) {
+            choose( world.chosen );
+            if ( world.chosen < 0 )
+                for ( int i = 0; i < world.towns(); ++i )
+                    if ( const h4::Thing & t = world.where( world.town( i ) ); t.owner == world.eye ) {
+                        show.go( map.x( t.row, t.column ) - SCREEN_W / 3, map.y( t.row, t.column ) - SCREEN_H / 2, t.level );
+                        break;
+                    }
+        }
+        show.all();
+        if ( !world.turning() )
+            morning();
+    }
+
     void answer( const int choice )
     {
         if ( choice < 0 )
             return;
         press();
+        if ( asking == SEATING )
+            return seated();
         if ( asking == LEAVING && choice )
             return frontShow();
         if ( world.ending != h4::World::GOES_ON )
@@ -1154,6 +1204,8 @@ namespace
             return;
         }
         pack.sync(); /* what was unpacked meanwhile */
+        const bool other = world.eye != looker && world.ending == h4::World::GOES_ON;
+        show.hide( other );
         show.go( turnX, turnY, turnLevel );
         printf( "h4: day %d: the others took %lu ms, the longest step %lu, battles with the person %lu; %u battles, %u towns, %u visits, %u buildings, %u heroes; PSRAM free %u KB\n", world.day, since( turnFrom ), turnWorst, turnFought,
                 static_cast<unsigned>( world.tale.battles ), static_cast<unsigned>( world.tale.towns ), static_cast<unsigned>( world.tale.visits ), static_cast<unsigned>( world.tale.buildings ), static_cast<unsigned>( world.tale.heroes ),
@@ -1167,7 +1219,8 @@ namespace
             tell( "Day %d", world.day );
         if ( ( world.day > 1 || journey.is() ) && world.ending == h4::World::GOES_ON ) /* not at once: that would push out what one may still want */
             autosave();
-        morning();
+        if ( !other || !seats() )
+            morning();
     }
 
     /* nothing is left of the game */
@@ -1246,8 +1299,12 @@ namespace
         printf( "h4: palette %lu ms, %.1f dB; the first picture %lu ms, again %lu ms, missing %lu\n", colours, h3::palettePsnr(), first, since( t ), view.missing );
         choose( saved && world.chosen >= 0 ? world.chosen : world.nextArmy( -1 ) );
         coloursShow();
+        looker = static_cast<uint8_t>( world.setup.persons ? 255 : world.eye );
+        show.hide( false );
         if ( !saved )
             turns( true );
+        else if ( world.eye != looker )
+            seats();
         return true;
     }
 
@@ -1355,7 +1412,7 @@ namespace
             foe[k].army.morale = h[k].morale;
             foe[k].army.form = h[k].form;
             foe[k].player = h[k].player;
-            foe[k].mine = h[k].player == world.eye;
+            foe[k].mine = world.human( h[k].player );
             foe[k].army.drawn = k;
             foe[k].walls = h[k].walls;
             foe[k].kind = h[k].kind;
@@ -2053,6 +2110,7 @@ namespace
         a.journey = &journey;
         a.how = world.setup;
         a.how.man = 255;
+        a.how.persons = 0;
         std::fill( std::begin( a.how.kind ), std::end( a.how.kind ), 255 );
         if ( !trailShow( h4::Trail::PROLOGUE, a ) )
             frontShow();
@@ -2774,8 +2832,16 @@ int main()
         }
         else if ( !notice.is() && !inTown && !world.walking() && world.against() == h4::World::PEACE && !world.turning() && tidingShow() )
             last = time_us_64();
+        else if ( !notice.is() && !inTown && !world.walking() && world.fell() ) { /* of several persons one is out: he is told, then the next one has his turn */
+            morning();
+            if ( !notice.is() )
+                turns( false );
+            last = time_us_64();
+        }
         else if ( !notice.is() && !inTown && world.against() != h4::World::PEACE ) {
-            if ( world.heralds() )
+            if ( world.eye != looker && seats() ) /* it is another person who is attacked */
+                ;
+            else if ( world.heralds() )
                 stirs();
             else {
                 turnFought += world.turning();

@@ -63,13 +63,14 @@ namespace h4
             n += static_cast<size_t>( snprintf( list + n, sizeof list - n, "%s%s", n ? ", " : "", nameless( hero ) ) );
             n = std::min( n, sizeof list - 1 );
         }
-        if ( !n || ( owner != eye && winner != eye ) )
+        if ( !n || ( !human( owner ) && !human( winner ) ) )
             return;
         char text[400];
         phrase( "combat_results_prisoner.misc", text, sizeof text );
         replaced( text, sizeof text, "%town", _town[town].name );
         replaced( text, sizeof text, "%heroes", list );
-        hears( text );
+        for ( const int p : { owner, winner } )
+            hears( text, p );
     }
 
     const char * World::nameless( const int hero ) const
@@ -119,7 +120,7 @@ namespace h4
             else
                 ++i;
         }
-        if ( player != eye )
+        if ( !human( player ) )
             return;
         for ( int k = 0; k < 2; ++k ) {
             if ( !n[k] )
@@ -128,7 +129,7 @@ namespace h4
             phrase( k ? "town_unfreed_prisoner.misc" : "town_free_prisoner.misc", text, sizeof text );
             replaced( text, sizeof text, "%hero_names", list[k] );
             replaced( text, sizeof text, "%town_name", _town[town].name );
-            hears( text );
+            hears( text, player );
         }
     }
 }

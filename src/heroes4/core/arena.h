@@ -71,7 +71,7 @@ namespace h4
         static bool prepare( Pack & p );
         void runs( const bool is ) /* the computer leads both sides, for tests */
         {
-            _auto = is;
+            _auto = is ? 3 : 0;
         }
         bool plays() const /* something is shown that was done */
         {
@@ -83,7 +83,7 @@ namespace h4
 
     private:
         enum Doing : uint8_t { STAND, IDLE, FIDGET, SETS_OFF, WALKS, STOPS, MELEE, RANGED, FLINCH, DIES, GUARDS, CONJURES, DOINGS };
-        enum { MODELS = Battle::FIGHTERS, THINGS = 320, FLOATS = 24, MARKS = 24, PARTS = 90, MISSILES = 3, SHOT_KINDS = 10, GLOWS = 20, LIGHTS = 48, FIELD = Battle::FIGHTERS /* where the things begin in order */ };
+        enum { MODELS = Battle::FIGHTERS, THINGS = 320, FLOATS = 24, MARKS = 24, PARTS = 144, MISSILES = 3, SHOT_KINDS = 10, GLOWS = 20, LIGHTS = 48, FIELD = Battle::FIGHTERS /* where the things begin in order */ };
         enum Button : uint8_t { CAST, DEFEND, WAIT, HAND, AUTO, OPTIONS, RETREAT, SURRENDER, BUTTONS };
         struct Model /* of a figure */
         {
@@ -280,6 +280,8 @@ namespace h4
         int32_t _cost = 0;
         uint8_t _gave = 0; /* a bit for each side of the computer's that has made up its mind */
         Box _mark[MARKS] = {};
-        bool _auto = false, _hand = false, _shade = false, _leaves = false, _ends = false, _opens = false, _sets = false, _lent = false;
+        uint8_t _auto = 0; /* bits of the sides the computer leads on for */
+        int leads() const; /* the side whose person has the buttons */
+        bool _hand = false, _shade = false, _leaves = false, _ends = false, _opens = false, _sets = false, _lent = false;
     };
 }

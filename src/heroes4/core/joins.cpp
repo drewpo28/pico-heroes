@@ -106,10 +106,10 @@ namespace h4
         Army &a = _army[chosen], &b = _army[met];
         if ( how )
             gain( me, GOLD, -s.cost );
-        if ( b.owner == eye && eye < PLAYERS ) {
-            Tiding t = { how ? Tiding::BRIBED : Tiding::CHARMED, static_cast<uint8_t>( how ? skill::DIPLOMACY : skill::CHARM ), static_cast<uint16_t>( s.hero[how] ), {} };
+        if ( human( b.owner ) ) {
+            Tiding t = { how ? Tiding::BRIBED : Tiding::CHARMED, 0, static_cast<uint8_t>( how ? skill::DIPLOMACY : skill::CHARM ), static_cast<uint16_t>( s.hero[how] ), {} };
             std::copy( s.who[how], s.who[how] + STACKS, t.what );
-            tide( t );
+            tide( t, b.owner );
         }
         remove( b, s.who[how] );
         for ( const Stack & k : s.who[how] )

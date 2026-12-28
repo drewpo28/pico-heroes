@@ -305,7 +305,7 @@ namespace h4
             ++changes;
             ++owns;
         }
-        if ( player != eye )
+        if ( !human( player ) )
             return;
         static const char * const KEY[4] = { "caravan.arrived_occupied", "caravan.arrived_full_dropped", "caravan.failed_occupied", "caravan.arrived_full" };
         for ( const int k : { 0, 2, 1, 3 } ) {
@@ -318,7 +318,7 @@ namespace h4
             snprintf( n, sizeof n, "%d", many[k] );
             for ( const char * const word : { "%Count", "%count" } )
                 replaced( text, sizeof text, word, n );
-            hears( text );
+            hears( text, player );
         }
     }
     /* who takes the town finds those who camp outside; those on the way are announced */
@@ -359,15 +359,17 @@ namespace h4
         }
         char key[64], text[400], n[12];
         const bool mute = _mute;
-        _mute = mute && loser != eye && player != eye; /* the person is told, though it is another one's turn */
-        if ( loser != NOBODY && ( player == eye || loser == eye ) ) {
-            snprintf( key, sizeof key, "caravan_arrived.killed_%s_%s", heroes && others ? "both" : heroes ? "heroes" : "creatures", player == eye ? "victor" : "loser" );
+        _mute = mute && !human( loser ) && !human( player ); /* a person is told, though it is another one's turn */
+        for ( const int p : { player, loser } ) {
+            if ( loser == NOBODY || !human( p ) )
+                continue;
+            snprintf( key, sizeof key, "caravan_arrived.killed_%s_%s", heroes && others ? "both" : heroes ? "heroes" : "creatures", p == player ? "victor" : "loser" );
             phrase( key, text, sizeof text );
             replaced( text, sizeof text, "%town", _town[town].name );
             replaced( text, sizeof text, "%hero_names", list );
-            hears( text );
+            hears( text, p );
         }
-        if ( coming && player == eye ) {
+        if ( coming && human( player ) ) {
             snprintf( key, sizeof key, "caravan.incoming_warning_%s_%s", coming == 1 ? "singular" : "plural", !soon ? "today" : soon == 1 ? "tomorrow" : "future" );
             phrase( key, text, sizeof text );
             replaced( text, sizeof text, "%town", _town[town].name );
@@ -375,26 +377,26 @@ namespace h4
             replaced( text, sizeof text, "%days", n );
             snprintf( n, sizeof n, "%d", coming );
             replaced( text, sizeof text, "%count", n );
-            hears( text );
+            hears( text, player );
         }
         _mute = mute;
     }
-    void World::hears( const char * const text )
+    void World::hears( const char * const text, const int player )
     {
-        if ( !yard() )
+        if ( !human( player ) || !yard() )
             return;
-        char * const to = _convoys->news;
+        char * const to = _convoys->news[player];
         const size_t n = strlen( to );
-        snprintf( to + n, sizeof _convoys->news - n, "%s%s", n ? "\n\n" : "", text );
+        snprintf( to + n, sizeof *_convoys->news - n, "%s%s", n ? "\n\n" : "", text );
     }
     bool World::unheard( Say & s )
     {
-        if ( !_convoys || !_convoys->news[0] )
+        if ( !_convoys || eye >= PLAYERS || !_convoys->news[eye][0] )
             return false;
         memset( static_cast<void *>( &s ), 0, sizeof s );
         s.kind = Say::TELLS;
-        snprintf( s.text, sizeof s.text, "%s", _convoys->news );
-        _convoys->news[0] = 0;
+        snprintf( s.text, sizeof s.text, "%s", _convoys->news[eye] );
+        _convoys->news[eye][0] = 0;
         return true;
     }
     /* one that waits before the town: into the garrison, or to the army at the gate */

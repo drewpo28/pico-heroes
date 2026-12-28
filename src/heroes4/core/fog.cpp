@@ -10,7 +10,7 @@
 
 namespace h4
 {
-    bool Fog::open( const Map & m )
+    bool Fog::open( const Map & m, const bool several )
     {
         close();
         _cell = static_cast<uint8_t *>( bigAlloc( m.cells() * m.levels ) );
@@ -28,14 +28,42 @@ namespace h4
             }
             memset( _other, 0, ( m.cells() * m.levels >> 2 ) + 1 );
         }
+        if ( several ) {
+            _mans = static_cast<uint8_t *>( bigAlloc( m.cells() * m.levels ) );
+            if ( !_mans ) {
+                close();
+                lastError = "no memory for the fog";
+                return false;
+            }
+            memset( _mans, 0, m.cells() * m.levels );
+        }
         _map = &m;
         return true;
+    }
+    void Fog::turns( const int from, const int to, View & v )
+    {
+        if ( !_mans || from == to )
+            return;
+        for ( int l = 0; l < _map->levels; ++l )
+            for ( int r = 0; r < _map->size; ++r )
+                for ( int c = 0; c < _map->size; ++c ) {
+                    const int i = _map->index( r, c );
+                    if ( i < 0 )
+                        continue;
+                    uint8_t &is = _cell[_map->cells() * l + i], &all = _mans[_map->cells() * l + i];
+                    const uint8_t was = is & 3, now = all >> to & 1 ? KNOWN : DARK;
+                    all = static_cast<uint8_t>( ( all & ~( 1 << from ) ) | ( was ? 1 << from : 0 ) );
+                    is = static_cast<uint8_t>( now | now << 2 );
+                    if ( now != was && !lifted )
+                        v.changed( r, c, l );
+                }
     }
     void Fog::close()
     {
         bigFree( _cell );
         bigFree( _other );
-        _cell = _other = nullptr;
+        bigFree( _mans );
+        _cell = _other = _mans = nullptr;
         who = NOBODY;
         _map = nullptr;
     }

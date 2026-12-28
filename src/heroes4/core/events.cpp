@@ -427,7 +427,7 @@ namespace h4
         case IS_COMPUTER:
         case IS_HUMAN: {
             const int player = playerFor( c, code[at++] );
-            return player < PLAYERS && ( player == eye ) == ( is == IS_HUMAN );
+            return player < PLAYERS && human( player ) == ( is == IS_HUMAN );
         }
         case IS_OUT: {
             const int player = playerFor( c, code[at++] );
@@ -690,8 +690,11 @@ namespace h4
             break;
         }
         case WIN:
-            if ( const int p = playerFor( c, u8() ); p < PLAYERS && eye < PLAYERS )
-                ending = p == eye ? WON : LOST;
+            if ( const int p = playerFor( c, u8() ); p < PLAYERS && eye < PLAYERS ) {
+                if ( human( p ) )
+                    looks( p );
+                ending = human( p ) ? WON : LOST;
+            }
             break;
         case LOSE:
             if ( const int p = playerFor( c, u8() ); p < PLAYERS && plays( p ) ) {
@@ -731,7 +734,7 @@ namespace h4
             if ( is == GIVE_CREATURE ) {
                 const Stack more_{ static_cast<uint16_t>( what ), static_cast<uint16_t>( n ) };
                 if ( !into( all, more_.what, n ) ) { /* no room: they stand beside it */
-                    if ( whose >= IN_TOWN || _army[whose].boat != 255 || _army[whose].owner != eye || arises( more_, _army[whose].owner, _army[whose].at ) < 0 )
+                    if ( whose >= IN_TOWN || _army[whose].boat != 255 || !human( _army[whose].owner ) || arises( more_, _army[whose].owner, _army[whose].at ) < 0 )
                         break;
                 }
             }
@@ -940,7 +943,7 @@ namespace h4
     /* ---- when it happens ---- */
     bool World::allows( const h4::Event & e, const int owner ) const
     {
-        return e.players >> std::min<int>( owner, NOBODY ) & 1 && ( owner >= PLAYERS || e.who & ( owner == eye ? 1 : 2 ) );
+        return e.players >> std::min<int>( owner, NOBODY ) & 1 && ( owner >= PLAYERS || e.who & ( human( owner ) ? 1 : 2 ) );
     }
     bool World::happens( const uint32_t i, const Beat & f, Cue & c )
     {

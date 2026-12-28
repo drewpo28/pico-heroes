@@ -7,7 +7,7 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
   several persons by turns at one board; towns, battles with spells and sieges, the sea, saved games, high scores.
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
 - **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, towns
-  where one builds and hires, battles with spells and sieges, heroes who learn skills, who wear artifacts, against the computer's players, the campaigns, saved games, sounds and music. It needs 16 MB of flash.
+  where one builds and hires, battles with spells and sieges, heroes who learn skills, who wear artifacts, against the computer's players or several persons by turns at one board, the campaigns, saved games, sounds and music. It needs 16 MB of flash.
 - **Heroes I**, our own engine as well, plays its scenarios and campaigns: against the computer or several persons by turns at one board, with towns, battles, spells,
   sieges, ships, saved games and high scores. It needs 16 MB of flash too.
 
@@ -165,7 +165,7 @@ Codes, the original's and VCMI's (all of them: `src/heroes3/core/cheats.inc`). A
 ## Playing Heroes IV
 
 The game opens with its main menu: New Game, then Scenarios, leads to the list of the card's maps; below are the campaigns of the game and of both additions, and the tutorial; Quit leads back to the start screen. What is grey is not there yet. In the list a click chooses one and tells of it, "Next" leads to who plays: the tick is on your colour, the arrows beside a flag choose its towns, the two arrows below how hard
-the game is, the picture beside them whether guarding creatures may leave their place. "Begin" begins it; the very first start takes a while longer, as pictures are unpacked onto the card.
+the game is, the picture beside them whether guarding creatures may leave their place. With more than one tick several persons play by turns: the screen is black until the next one clicks, and each sees only what is theirs. "Begin" begins it; the very first start takes a while longer, as pictures are unpacked onto the card.
 A campaign tells its story before each map; its heroes go on to the next one with all they have learnt. The arrows there choose the difficulty, for each map anew.
 A click chooses an army, another shows its way, a second one there sends it; the hourglass ends the day; the pointer tells what a click would do, and the number beside it how many days that takes; a click on a
 town in the panel goes to it, one more into it, Esc comes back. The panel's top button, or Esc with no army chosen, opens the menu: load, save, restart,
@@ -185,7 +185,7 @@ With enough experience a hero reaches a new level and is offered up to three ski
 Schools, universities, altars and huts teach skills, a town's seminary or university too (click the building): choose the hero and the skill, `B` or the button with the cap buys the lesson, the right button tells what the skill does.
 Before a battle with a much weaker army a hero with Charm or Diplomacy may win some of it over: the window tells who would come and for how much.
 What the map tells is shown when it happens; a long text has more than one page, OK turns it. Seer's huts and quest guards say what they want, and take it when an army brings it; whoever sits in a prison joins the army that opens it.
-At the end of the day the computer's players have their turns; what you can see of them is shown, and when one attacks you, you command the right side of the field. Who has neither a town nor an army left has lost;
+At the end of the day the computer's players have their turns; what you can see of them is shown, and when one attacks you, you command the right side of the field. When two persons meet, each leads their own side at the same screen. Who has neither a town nor an army left has lost;
 the last one left has won, or who alone has held towns for three days.
 `K` shows your kingdom: the land with your income a day, the towns, the heroes, the armies, by the tabs at its side; a click chooses one, a second one right after it opens the town or takes the army. The right button on
 the income tells where it comes from. `Q` opens the quest log: what seers and guards have asked for, and the tents whose keys you have; a click on the small map shows the place.

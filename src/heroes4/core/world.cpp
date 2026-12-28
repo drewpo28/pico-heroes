@@ -139,6 +139,12 @@ namespace h4
             ++me;
         if ( how.man < PLAYERS && m.playing & m.human & 1 << how.man )
             me = how.man;
+        setup.persons = static_cast<uint8_t>( setup.persons & m.playing & m.human );
+        if ( setup.persons ) /* the first of them begins */
+            for ( me = 0; !( setup.persons >> me & 1 ); )
+                ++me;
+        if ( !( setup.persons & ( setup.persons - 1 ) ) )
+            setup.persons = 0;
         setup.man = static_cast<uint8_t>( me );
         eye = me;
         _chance = seed * 2654435761u + 1;
@@ -399,7 +405,10 @@ namespace h4
         _mind = nullptr;
         _phase = MINE;
         _kept = false;
-        _outs = _fallen = _sails = _held = 0;
+        _outs = _sails = _held = 0;
+        memset( _fallen, 0, sizeof _fallen );
+        for ( Was & w : _was )
+            w = { {}, -1, false };
         _sole = -1;
         ending = GOES_ON;
         tale = {};
@@ -707,7 +716,7 @@ namespace h4
         }
         for ( int l = 0; l < _map->levels; ++l )
             _ways.guard( l );
-        if ( ( !_kept && !_fog.open( *_map ) ) || !v.fog( &_fog ) )
+        if ( ( !_kept && !_fog.open( *_map, setup.persons != 0 ) ) || !v.fog( &_fog ) )
             return false;
         _ways.fog = &_fog;
         if ( _kept ) {
@@ -720,8 +729,8 @@ namespace h4
         _fog.begin();
         watch();
         judged(); /* who has nothing from the beginning */
-        _usual = _map->usual && sole() != eye && std::any_of( _town, _town + _towns, [this]( const Town & t ) { return where( t ).owner < PLAYERS; } );
-        _fallen = 0;
+        _usual = _map->usual && !human( sole() ) && std::any_of( _town, _town + _towns, [this]( const Town & t ) { return where( t ).owner < PLAYERS; } );
+        memset( _fallen, 0, sizeof _fallen );
         ending = GOES_ON;
         return p.sync();
     }
@@ -1131,7 +1140,7 @@ namespace h4
         memcpy( had, funds, sizeof had );
         newDay();
         for ( int p = 0; p < PLAYERS && setup.level != 1; ++p ) /* what a computer's player gets in a day, but for the person's allies */
-            for ( int k = 0; k < MATERIALS && !friends( p, eye ); ++k ) {
+            for ( int k = 0; k < MATERIALS && !sided( p ); ++k ) {
                 static constexpr uint8_t BY[5] = { 75, 100, 125, 150, 200 };
                 if ( const int32_t got = funds[p][k] - had[p][k]; got > 0 )
                     funds[p][k] = had[p][k] + static_cast<int32_t>( static_cast<int64_t>( got ) * BY[setup.level] / 100 );

@@ -14,7 +14,7 @@ namespace h4
 {
     namespace
     {
-        constexpr uint32_t SIGN = 0x56533448, VERSION = 12, BEFORE = 10; /* 11 had no Journey, 10 no World::fame either */ /* H4SV */
+        constexpr uint32_t SIGN = 0x56533448, VERSION = 13, BEFORE = 10; /* 12 had one person, 11 no Journey, 10 no World::fame either */ /* H4SV */
         const char * const OTHER_VERSION = "This game was saved by another version.";
         uint32_t summed( uint32_t s, const uint8_t * p, uint32_t n )
         {
@@ -80,7 +80,7 @@ namespace h4
     {
         const uint32_t n = _map->cells() * _map->levels;
         uint32_t other = _other ? ( n >> 2 ) + 1 : 0;
-        return a.all( tag( "SEEN" ), _cell, n ) && a.all( tag( "KNOW" ), _other, other );
+        return a.all( tag( "SEEN" ), _cell, n ) && a.all( tag( "KNOW" ), _other, other ) && ( !_mans || a.all( tag( "MANS" ), _mans, n ) );
     }
 
     /* the world, and what it has changed of the map */
@@ -107,12 +107,20 @@ namespace h4
         a.one( day );
         a.one( chosen );
         a.one( eye );
-        a.one( setup );
+        if ( a.version >= 13 )
+            a.one( setup );
+        else {
+            setup.persons = 0; /* it is the last of them */
+            a.bytes( &setup, sizeof setup - 1 );
+        }
         a.one( ending );
         a.one( _chance );
         a.one( _keys );
         a.one( _outs );
-        a.one( _fallen );
+        if ( a.version >= 13 )
+            a.one( _fallen ), a.one( _was );
+        else
+            a.bytes( _fallen, 1 );
         a.one( _sails );
         a.one( _held );
         a.one( _sole );
@@ -158,7 +166,7 @@ namespace h4
             return a.ok = false;
         }
         a.bytes( _been, been );
-        if ( !a.writes && ( !a.ok || !_fog.open( m ) ) )
+        if ( !a.writes && ( !a.ok || !_fog.open( m, setup.persons != 0 ) ) )
             return a.ok = false;
         if ( !_fog.pass( a ) )
             return a.ok;

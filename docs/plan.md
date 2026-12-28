@@ -702,6 +702,7 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.21 (done, 2026-12-28) | the quest log, the overview of the kingdom |
 | 3.22 (done, 2026-12-28) | the scenario's information, the thieves' guild, the score of a won game, the high scores |
 | 3.23 (done, 2026-12-28) | the campaigns of the game and its two additions, the tutorial |
+| 3.24 (done, 2026-12-28) | several persons by turns at one board |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1189,6 +1190,21 @@ Drew missed both on the board: the game began with the list of maps, and the mou
   The 105 usual maps with the whole list of CLAUDE.md: 0 wrong but for map 90's 17 pixels. Eight games of versions 10 and 11 are read whole. The sanitizers find nothing in the engine (`-tours`, `-trail`, campaign maps and the usual list). All five boards build; no more SRAM than before: DV 97.7 %, Z0 has 564 bytes left.
 - hw-confirmed 2026-12-28 on DV at 504 MHz: "A Pirate's Daughter" (5 maps) and "Another Bard's Tale" (3) from the choice to the table, the tutorial, a saved game of a campaign map loaded. The victories were brought about through the probe. The story's window takes 2.1 s; 440 KB of PSRAM are free on the largest map.
   NOT hw-tested: how the voices sound, a map that was played for, campaigns that take up others' heroes, the other boards.
+
+### Stage 3.24: several persons by turns
+
+- As in the original, several colours can be ticked before a game (`Begin::turnMan`); one always stays ticked. `Setup::persons` has their bits, 0 is one person as before; campaigns have one.
+- `World::eye` is who looks at the screen, `me` stays who began. `Fog` keeps for each cell which person has seen it, only when there are several. The chosen army, the news, the caravans' news and who has been told of their fall are kept for each person.
+- Before a turn the map and the panel are hidden and "It is Red's turn now." is shown, in the game's own words; also when a game is loaded, and when a person is attacked in another's turn. Who falls is told so, and the others go on; the game is lost only when no person is left.
+- Two persons on one field: each commands their own side, and the button with the computer's lead counts for the side whose turn it is.
+- Found on the way, older than this stage: the arena's table of 90 pictures could be full, then a pointer was missing. The pointers alone take up to 72; battles of the test need up to 92. It has 144 now.
+- Saved games are version 13; 10 to 12 are still read.
+- Checks: `h4map -persons TURNS SEED` (with `PERSONS=63`, a bit for each colour): the order of turns and days, each person's own fog, battles between persons, players who fall. `PERSONS` counts for every other mode too, with `-arena` both sides are persons. `-begin` compares who was ticked with who plays.
+- On the PC: `-persons 45` over the 105 maps with two seeds: 545 battles between persons, 27 by others against one who did not have the turn, 97 persons out: 0 wrong. The usual list over the 105 maps: 0 wrong but for map 90's 17 pixels; six games of version 12 are read whole.
+  The 71 maps of the campaigns with `-army`, `-events 2`, `-save 8`, `-rivals 28`, `-caravans 60`, `-visit`, `-yield 40`: 0 wrong. In 3.23 `-army` had been called there with no days, which checks nothing; with days it needs to know that an empty ship sees nothing.
+  The sanitizers find nothing (`-persons`, `-arena` with two persons, `-save`). All five boards build; no more SRAM than before: DV 97.7 %, Z0 has 564 bytes left.
+- hw-confirmed 2026-12-28 on DV at 504 MHz, "Beyond the Lake" with two persons: the black screen between the turns, each one's own map and panel, a battle in which both lead their sides, the computer's lead for one of them, the results, the prisoners told to both, the second day saved and loaded.
+  The battle was brought about through the probe. The board showed what the PC could not: `main.cpp` had let the computer lead the person who was attacked. A saved campaign of version 12 was read too. NOT hw-tested: more than two persons, one who falls, a siege between persons, the other boards.
 
 ### The start page with four games
 

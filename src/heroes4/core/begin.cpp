@@ -393,9 +393,13 @@ namespace h4
         if ( !_r->path[0] )
             return STAYS;
         const MapHead & m = _r->head;
-        if ( _how.man >= PLAYERS || !( m.playing & m.human & 1 << _how.man ) )
-            for ( _how.man = 0; _how.man < PLAYERS - 1 && !( m.playing & m.human & 1 << _how.man ); )
-                ++_how.man;
+        const uint8_t may = static_cast<uint8_t>( m.playing & m.human );
+        _how.persons = static_cast<uint8_t>( _how.persons & may );
+        if ( !_how.persons && _how.man < PLAYERS )
+            _how.persons = static_cast<uint8_t>( may & 1 << _how.man );
+        if ( !_how.persons ) /* the first who can be one */
+            _how.persons = static_cast<uint8_t>( may & -may );
+        first();
         for ( int p = 0; p < PLAYERS; ++p )
             if ( !open_( p ) || !( m.kinds[p] >> std::min<int>( _how.kind[p], 7 ) & 1 ) )
                 _how.kind[p] = 255;
@@ -405,6 +409,24 @@ namespace h4
     }
 
     /* ---- who plays ---- */
+    void Begin::first()
+    {
+        for ( _how.man = 0; _how.man < PLAYERS - 1 && !( _how.persons >> _how.man & 1 ); )
+            ++_how.man;
+    }
+    /* several persons play by turns; one has to be left */
+    void Begin::turnMan( const int p )
+    {
+        const auto may = [this]( const int k ) { return ( _r->head.playing & _r->head.human ) >> k & 1; };
+        _how.persons = static_cast<uint8_t>( _how.persons ^ 1 << p );
+        for ( int k = 1; k <= PLAYERS && !_how.persons; ++k )
+            if ( may( ( p + k ) % PLAYERS ) )
+                _how.persons = static_cast<uint8_t>( 1 << ( p + k ) % PLAYERS );
+        first();
+        for ( int i = 0; i < PLAYERS; ++i )
+            if ( seat( i ) >= 0 )
+                paint( _r->row[i] );
+    }
     int Begin::seat( const int row ) const
     {
         for ( int p = 0, n = 0; p < PLAYERS; ++p )
@@ -521,9 +543,15 @@ namespace h4
                 middle( c, _r->arrows[1], { b.x0, ( b.y0 + b.y1 ) / 2, b.x1, b.y1 } );
             }
             const Box text{ _r->name_.ref.x0 + 10, _r->flagAt.y0, _r->manAt.x0 - 4, _r->flagAt.y1 };
-            words( c, _large, on( text ), _r->word[p == _how.man ? W_PLAYER : W_COMPUTER], false, INK, GLINT );
+            const bool man = _how.persons >> p & 1;
+            char who[80];
+            if ( man && bits( _how.persons ) > 1 )
+                snprintf( who, sizeof who, "%s %d", _r->word[W_PLAYER], bits( _how.persons & ( ( 2u << p ) - 1 ) ) );
+            else
+                snprintf( who, sizeof who, "%s", _r->word[man ? W_PLAYER : W_COMPUTER] );
+            words( c, _large, on( text ), who, false, INK, GLINT );
             if ( m.human >> p & 1 )
-                middle( c, _r->check[p == _how.man], on( _r->manAt ) );
+                middle( c, _r->check[man], on( _r->manAt ) );
             if ( allied && m.team[p] < PLAYERS )
                 middle( c, _r->team[m.team[p]], on( _r->teamAt ) );
         }
@@ -702,12 +730,8 @@ namespace h4
         }
         else if ( b >= B_KIND && b < B_MAN )
             turnKind( seat( ( b - B_KIND ) / 2 ), ( b - B_KIND ) % 2 ? 1 : -1 );
-        else if ( b >= B_MAN && b < B_LINE ) {
-            _how.man = static_cast<uint8_t>( seat( b - B_MAN ) );
-            for ( int i = 0; i < PLAYERS; ++i )
-                if ( seat( i ) >= 0 )
-                    paint( _r->row[i] );
-        }
+        else if ( b >= B_MAN && b < B_LINE )
+            turnMan( seat( b - B_MAN ) );
         else if ( b >= B_LINE ) {
             const int i = b - B_LINE + _first;
             const bool twice = _chosen == i && _clicked && ms - _clicked < 500;

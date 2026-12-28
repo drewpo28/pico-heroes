@@ -231,7 +231,7 @@ namespace h4
                 o.points[k][x.slot] = static_cast<int16_t>( x.bolt ? std::min<int>( had, x.bolts * 4 + had % 4 ) : had );
             }
             /* a hero who sees that it is lost may flee to a town in time */
-            if ( o.won == 1 - k && h[k].player < PLAYERS && h[k].player != eye && ( !k || _against == AN_ARMY ) && refuge( h[k].player ) >= 0 && chance( 2 ) ) {
+            if ( o.won == 1 - k && h[k].player < PLAYERS && !human( h[k].player ) && ( !k || _against == AN_ARMY ) && refuge( h[k].player ) >= 0 && chance( 2 ) ) {
                 bool some = false;
                 for ( int i = 0; i < n[k]; ++i )
                     if ( const Rank & x = r[k][i]; x.hero ) {
@@ -300,10 +300,11 @@ namespace h4
         if ( _walks || _phase != MINE || ending != GOES_ON )
             return;
         remembers();
-        _wasChosen = chosen;
-        _wasGoing = _steps > 0;
-        if ( _wasGoing )
-            _wasTo = { _way[_steps - 1].row, _way[_steps - 1].column, _army[chosen].at.level, _way[_steps - 1].up != 0 };
+        Was & w = _was[eye < PLAYERS ? eye : 0];
+        w.chosen = static_cast<int16_t>( chosen );
+        w.going = _steps > 0;
+        if ( w.going )
+            w.to = { _way[_steps - 1].row, _way[_steps - 1].column, _army[chosen].at.level, _way[_steps - 1].up != 0 };
         _turn = eye < PLAYERS && !first ? me : -1;
         _wilds = false;
         _phase = NEXT;
@@ -349,6 +350,8 @@ namespace h4
                     over = true;
                 }
             while ( ( !plays( _turn ) || ( _wilds && _turn == PLAYERS - 1 ) ) && !( over && eye >= PLAYERS ) && ending == GOES_ON );
+            if ( ending == GOES_ON && human( _turn ) )
+                looks( _turn );
             if ( ending != GOES_ON || _turn == eye || ( over && eye >= PLAYERS ) )
                 return back();
             seat( _turn );
@@ -459,10 +462,11 @@ namespace h4
         flags();
         ++changes;
         const auto mine = [this]( const int i ) { return i >= 0 && i < _armies && _army[i].there && _army[i].owner == me && !_army[i].empty(); };
-        const bool same = mine( _wasChosen );
-        choose( same ? _wasChosen : nextArmy( -1 ) );
-        if ( same && _wasGoing )
-            plan( _wasTo );
+        const Was & w = _was[eye];
+        const bool same = mine( w.chosen );
+        choose( same ? w.chosen : nextArmy( -1 ) );
+        if ( same && w.going )
+            plan( w.to );
         return DONE;
     }
 
@@ -496,7 +500,8 @@ namespace h4
                     _against = PEACE;
                     break;
                 }
-                if ( h[1].player == eye && eye < PLAYERS ) {
+                if ( human( h[1].player ) ) {
+                    looks( h[1].player );
                     _phase = FIGHT;
                     return;
                 }
@@ -966,7 +971,8 @@ namespace h4
     void World::falls( const int p )
     {
         _outs = static_cast<uint8_t>( _outs | 1 << p );
-        _fallen = static_cast<uint8_t>( _fallen | 1 << p );
+        for ( uint8_t & f : _fallen )
+            f = static_cast<uint8_t>( f | 1 << p );
         for ( uint32_t i = 0; i < _map->things; ++i )
             if ( Thing & t = _map->thing[i]; t.owner == p )
                 t.owner = NOBODY;
@@ -977,20 +983,56 @@ namespace h4
     void World::ends()
     {
         const uint8_t left = static_cast<uint8_t>( _map->playing & ~_outs );
-        if ( eye < PLAYERS && _outs >> eye & 1 )
+        bool some = eye >= PLAYERS;
+        for ( int p = 0; p < PLAYERS; ++p )
+            some = some || ( human( p ) && !( _outs >> p & 1 ) );
+        if ( !some )
             ending = LOST;
         else if ( _usual ) {
-            int one = eye < PLAYERS ? eye : 0;
+            int one = eye < PLAYERS && left >> eye & 1 ? eye : 0;
             while ( one < PLAYERS - 1 && !( left >> one & 1 ) )
                 ++one;
             bool all = true;
             for ( int p = 0; p < PLAYERS; ++p )
                 all = all && ( !( left >> p & 1 ) || friends( p, one ) );
-            if ( all )
+            if ( all ) {
+                for ( int p = 0; p < PLAYERS && eye < PLAYERS && _outs >> eye & 1; ++p ) /* one who is still there sees it */
+                    if ( human( p ) && left >> p & 1 )
+                        looks( p );
                 ending = WON;
+            }
         }
     }
-    /* the only side that has towns, the person when they are of it; NOBODY: there are several, or none */
+    int World::chief( const int player ) const
+    {
+        for ( int p = 0; p < PLAYERS; ++p )
+            if ( human( p ) && friends( p, player ) )
+                return p;
+        return player;
+    }
+    bool World::sided( const int player ) const
+    {
+        return player < PLAYERS && human( chief( player ) );
+    }
+    void World::looks( const int player )
+    {
+        if ( player == eye )
+            return;
+        if ( _view )
+            _fog.turns( eye, player, *_view );
+        eye = player;
+        ++changes;
+        ++owns;
+        if ( _view )
+            for ( int i = 0; i < _armies; ++i )
+                stand( i );
+    }
+    const char * World::colour( const int player )
+    {
+        static const char * const NAME[PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
+        return NAME[player >= 0 && player < PLAYERS ? player : 0];
+    }
+    /* the only side that has towns, the first person of it; NOBODY: there are several, or none */
     int World::sole() const
     {
         int one = NOBODY;
@@ -998,7 +1040,7 @@ namespace h4
             if ( const uint8_t p = where( _town[i] ).owner; p < PLAYERS ) {
                 if ( one != NOBODY && !friends( one, p ) )
                     return NOBODY;
-                one = friends( p, eye ) ? eye : p;
+                one = chief( p );
             }
         return one;
     }
@@ -1006,7 +1048,7 @@ namespace h4
     void World::holds()
     {
         const int was = _sole;
-        _sole = static_cast<int8_t>( _usual && eye < PLAYERS && sole() == eye ? eye : -1 );
+        _sole = static_cast<int8_t>( _usual && human( sole() ) ? sole() : -1 );
         _held = _sole < 0 ? 0 : _sole == was ? static_cast<uint8_t>( _held + 1 ) : 0;
         if ( _sole >= 0 && _held >= HOLDS ) {
             for ( int p = 0; p < PLAYERS; ++p )
@@ -1020,7 +1062,6 @@ namespace h4
     /* what the person is told in the morning; false: nothing */
     bool World::news( char * const to, const uint32_t room )
     {
-        static const char * const NAME[PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
         uint32_t at = 0;
         to[0] = 0;
         const auto tell = [&]( const char * const key, const char * const what, const char * const by ) {
@@ -1030,15 +1071,23 @@ namespace h4
             const int n = hole ? snprintf( to + at, room - at, "%s%.*s%s%s", at ? "\n" : "", static_cast<int>( hole - s ), s, by, hole + strlen( what ) ) : snprintf( to + at, room - at, "%s%s", at ? "\n" : "", s );
             at = std::min( room - 1, at + static_cast<uint32_t>( std::max( n, 0 ) ) );
         };
+        uint8_t none = 0, &fallen = eye < PLAYERS ? _fallen[eye] : none;
+        if ( eye >= PLAYERS )
+            std::swap( none, _fallen[0] );
         for ( int p = 0; p < PLAYERS; ++p )
-            if ( _fallen >> p & 1 && p != eye )
-                tell( "eliminated.adventure_map", "%name (%color)", NAME[p] );
-        _fallen = 0;
+            if ( fallen >> p & 1 && ( p != eye || ending == GOES_ON ) )
+                tell( "eliminated.adventure_map", "%name (%color)", colour( p ) );
+        fallen = 0;
         if ( ending == GOES_ON && _sole >= 0 ) {
             char days[8];
             snprintf( days, sizeof days, "%d", HOLDS - _held );
             const bool last = _held == HOLDS - 1;
-            tell( !_held ? "victory_initiated.adventure_map" : last ? "victory_pending_singular.adventure_map" : "victory_pending_plural.adventure_map", "%days", days );
+            if ( !friends( _sole, eye ) ) { /* another person's side has them */
+                if ( plays( eye ) )
+                    tell( last ? "defeat_pending_singular.adventure_map" : "defeat_pending_plural.adventure_map", "%days", days );
+            }
+            else
+                tell( !_held ? "victory_initiated.adventure_map" : last ? "victory_pending_singular.adventure_map" : "victory_pending_plural.adventure_map", "%days", days );
         }
         return at > 0;
     }

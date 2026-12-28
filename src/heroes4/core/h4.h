@@ -354,6 +354,7 @@ namespace h4
         bool roams = false; /* guards may leave their place */
         uint8_t man = 255; /* the colour; 255: the first that is meant for a person */
         uint8_t kind[PLAYERS] = { 255, 255, 255, 255, 255, 255 }; /* of the towns the map leaves open; 255: chosen by lot */
+        uint8_t persons = 0; /* a bit for each colour a person plays, by turns at one board; 0: only man */
         int hard() const /* the neutral creatures, by 100 */
         {
             static constexpr uint16_t BY[5] = { 67, 100, 150, 200, 300 };
@@ -698,7 +699,8 @@ namespace h4
     public:
         enum Seen : uint8_t { DARK, KNOWN, SEEN };
         enum Which : uint8_t { ALL, LAND, SEA };
-        bool open( const Map & m );
+        bool open( const Map & m, bool several = false /* persons who play by turns */ );
+        void turns( int from, int to, View & v ); /* another person looks: what each knows is kept, what is seen now is not */
         void close();
         ~Fog()
         {
@@ -736,6 +738,7 @@ namespace h4
         const Map * _map = nullptr;
         uint8_t * _cell = nullptr;
         uint8_t * _other = nullptr; /* a bit for each computer's player who knows one of the four cells there */
+        uint8_t * _mans = nullptr;  /* several persons: a bit for each who knows the cell, and does not look now */
     };
 
     /* ---- the picture of a map ---- */
@@ -912,6 +915,10 @@ namespace h4
             _over = n;
         }
         void deal( const Deal * d ); /* the same, but then all(): its colours may be others */
+        void hide( const bool is ) /* nothing but the message: another person sits down */
+        {
+            _hidden = is;
+        }
         void menu( const Scroll * m ) /* the same */
         {
             _menu = m;
@@ -937,7 +944,7 @@ namespace h4
         uint8_t * _screen = nullptr;
         uint16_t * _canvas = nullptr;
         int _x = 0, _y = 0, _level = 0;
-        bool _drawn = false;
+        bool _drawn = false, _hidden = false;
         const Panel * _panel = nullptr;
         Box _look = {};
         Box on() const; /* what of the map's picture may be seen */
@@ -1219,7 +1226,7 @@ namespace h4
         uint32_t many;
         Stack load[STACKS]; /* row 2 of a town: those who are to go */
         int town;           /* who is hired in a dwelling goes there, -1 */
-        char news[1200];    /* what the person is told in the morning */
+        char news[PLAYERS][1200]; /* what each person is told in the morning */
     };
     struct Offer /* a hero in the tavern */
     {
@@ -1235,7 +1242,8 @@ namespace h4
     void replaced( char * s, uint32_t room, const char * what, const char * by ); /* every such %word of a text */
     struct Tiding /* what the person is told of a hero's skill */
     {
-        enum Kind : uint8_t { STUDIES, RETURNS, RISES, CHARMED, BRIBED } kind; /* spells that came with it; the fallen, who live again; the dead of the enemy; who left the person's army */
+        enum Kind : uint8_t { STUDIES, RETURNS, RISES, CHARMED, BRIBED };
+        uint8_t kind : 4, whose : 4; /* spells that came with it; the fallen, who live again; the dead of the enemy; who left the person's army */
         uint8_t skill;
         uint16_t hero;
         Stack what[STACKS];
@@ -1649,6 +1657,21 @@ namespace h4
         bool news( char * to, uint32_t room ); /* what the person is told in the morning; false: nothing */
         bool news( Say & s );                  /* the same as a window, also how the game ended */
         bool plays( int player ) const;        /* it is still in the game */
+        bool human( const int player ) const /* a person plays it */
+        {
+            return eye < PLAYERS && player >= 0 && player < PLAYERS && ( player == eye || setup.persons >> player & 1 );
+        }
+        bool sided( int player ) const; /* a person's, or on the side of one */
+        bool fell() const               /* the person who looks is out, but not the others: yield() */
+        {
+            return ending == GOES_ON && _phase == MINE && eye < PLAYERS && _outs >> eye & 1;
+        }
+        static const char * colour( int player );
+        void beaten( const int player ) /* as a script does it; for tests */
+        {
+            falls( player );
+            ends();
+        }
         bool reckon( Outcome & o );            /* a battle without a field */
         int32_t strength( const Stack ( &s )[STACKS] ) const;
         struct
@@ -1822,7 +1845,7 @@ namespace h4
         void arrives( int player );
         void raids( int town, int player );
         int cellIn( int hero ) const;
-        void hears( const char * text );
+        void hears( const char * text, int player ); /* a person is told it, as soon as it looks */
         Convoys * _convoys = nullptr;
         int16_t _pair[2] = { -1, -1 };
         Stack ( &foes() )[STACKS];
@@ -1853,7 +1876,7 @@ namespace h4
         void remove( Army & a, const Stack ( &s )[STACKS] );
         int weightOf( int hero, int skill ) const;
         int likes( int hero, const uint8_t ( &from )[3], int n );
-        void tide( const Tiding & t );
+        void tide( const Tiding & t, int player );
         int eases( const Stack ( &s )[STACKS] ) const;
         void grounds( int army, bool calls = false ); /* what they cost it */
         /* shade.cpp */
@@ -1881,7 +1904,7 @@ namespace h4
         Head * _aura[2] = {};
         void pays( int hero, int32_t ( &to )[MATERIALS] ) const; /* what it brings the next morning */
         void wakes( int hero, int owner, Stack ( &with )[STACKS] );
-        void afterwards( Stack ( &won )[STACKS], const Stack ( &own )[STACKS], const Stack ( &theirs )[STACKS], bool tells );
+        void afterwards( Stack ( &won )[STACKS], const Stack ( &own )[STACKS], const Stack ( &theirs )[STACKS], int player );
         void settles( int town, const Stack ( &s )[STACKS] );
         void guilds( Town & t, const uint8_t * must, const uint8_t * may );
         void study( int town, const Stack ( &s )[STACKS] );
@@ -1992,14 +2015,21 @@ namespace h4
         uint8_t * _been = nullptr; /* a bit for each player who was at the place */
         Mind * _mind = nullptr;
         Phase _phase = MINE;
-        bool _lean = false, _mute = false, _seen = false, _wasGoing = false, _wilds = false /* they had their turn */;
+        bool _lean = false, _mute = false, _seen = false, _wilds = false /* they had their turn */;
         uint8_t _beat = 0; /* of the army that is nobody's */ /* _mute: nobody reads the words */
-        int _turn = 0, _which = 0, _wasChosen = -1;
-        Spot _wasTo = {};
-        uint8_t _outs = 0, _fallen = 0, _sails = 0, _held = 0;
+        int _turn = 0, _which = 0;
+        struct Was /* where a person was when the turn ended */
+        {
+            Spot to;
+            int16_t chosen;
+            bool going;
+        } _was[PLAYERS] = {};
+        uint8_t _outs = 0, _fallen[PLAYERS] = {} /* those each has not been told of */, _sails = 0, _held = 0;
         int8_t _sole = -1; /* the person when nobody else has towns, and _held for so many days */
         bool _usual = false;
         int sole() const;
+        int chief( int player ) const; /* the first person on its side, else itself */
+        void looks( int player );      /* that person has the screen now */
         /* places.cpp */
         bool settle( const Store & s );
         bool relics( const Store & s );

@@ -896,7 +896,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             if ( i == CAST && _spell >= 0 )
                 name = "cancel_spell";
             snprintf( group, sizeof group, "%s.%s", BUTTON, name );
-            put( c, part( group, dead( i ) ? ( i == CAST && _spell >= 0 ? "disabled" : "Disabled" ) : i == CAST && _spell >= 0 ? ( i == _button ? "highlighted" : "released" ) : i == AUTO && _auto ? "Pressed" : i == _button ? "Highlighted" : "Released" ), b.x0, b.y0 );
+            put( c, part( group, dead( i ) ? ( i == CAST && _spell >= 0 ? "disabled" : "Disabled" ) : i == CAST && _spell >= 0 ? ( i == _button ? "highlighted" : "released" ) : i == AUTO && _auto >> leads() & 1 ? "Pressed" : i == _button ? "Highlighted" : "Released" ), b.x0, b.y0 );
         }
         const int who = _battle.acting();
         if ( who < 0 || c.y + c.h <= fifths( 430 ) )
@@ -1201,11 +1201,18 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         place( l.row + half, l.column + half, static_cast<float>( _r->model[l.model].high + l.up ), x, y );
         rises( x, y, icon, s, ms );
     }
+    int Arena::leads() const
+    {
+        if ( !_foe[0].mine || !_foe[1].mine )
+            return _foe[1].mine;
+        const int who = _battle.acting();
+        return who >= 0 ? _battle.commander( who ) : 0;
+    }
     void Arena::rush()
     {
         if ( _acts < 0 )
             _acts = 0;
-        _auto = true;
+        _auto = 3;
         _battle.forget();
         if ( _battle.over() == Battle::GOES_ON )
             _battle.think();
@@ -1604,7 +1611,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     bool Arena::ours() const
     {
         const int who = _battle.acting();
-        return who >= 0 && !_auto && _foe[_battle.commander( who )].mine && !_battle.rages( who );
+        return who >= 0 && !( _auto >> _battle.commander( who ) & 1 ) && _foe[_battle.commander( who )].mine && !_battle.rages( who );
     }
     void Arena::turns() /* the next one acts */
     {
@@ -1774,7 +1781,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                     }
             }
         /* where it can go, the marks below them and the buttons */
-        if ( const int is = ( _battle.acting() + 1 ) << 4 | plays() << 3 | _auto << 2 | _shade << 1 | ( _battle.over() != Battle::GOES_ON ); is != _state ) {
+        if ( const int is = ( _battle.acting() + 1 ) << 4 | plays() << 3 | ( _auto >> leads() & 1 ) << 2 | _shade << 1 | ( _battle.over() != Battle::GOES_ON ); is != _state ) {
             _state = is;
             mark( { 0, 0, SHOW_W, SHOW_H } );
         }
@@ -2069,7 +2076,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             }
             return true;
         case 'a':
-            _auto = !_auto;
+            _auto = static_cast<uint8_t>( _auto ^ 1 << leads() );
             if ( !plays() )
                 turns();
             redraw();

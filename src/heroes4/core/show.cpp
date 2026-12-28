@@ -82,19 +82,19 @@ namespace h4
                 const Canvas c{ _canvas, x + dx, y + dy, on.w, on.h };
                 _to = _screen + y * SHOW_W + x;
                 if ( !_over || !_over->covers( on.box() ) ) {
-                    if ( map )
+                    if ( map && !_hidden )
                         _view->draw( c );
                     else
                         memset( _canvas, 0, on.w * on.h * sizeof *_canvas );
                 }
-                if ( map ) {
+                if ( map && !_hidden ) {
                     if ( _rise.s[0] )
                         _font->draw( c, _rise.x, _rise.y - _rise.up, _rise.s, 0xFFFF );
                     for ( int i = 0; _font && i < LINES; ++i )
                         if ( _line[i][0] )
                             _font->draw( c, _x + 8, _y + 6 + i * _font->height(), _line[i], 0xFFFF );
                 }
-                if ( _panel && ( !map || y >= window().y1 ) )
+                if ( _panel && !_hidden && ( !map || y >= window().y1 ) )
                     _panel->draw( on );
                 if ( _menu )
                     _menu->draw( on );

@@ -98,6 +98,8 @@ namespace h4
         Did takes(); /* what is chosen: the next page, or a folder */
         void harder( int by );
         void turnKind( int player, int by );
+        void turnMan( int player );
+        void first(); /* of the persons: he begins */
         bool open_( int player ) const; /* there is something to choose of its towns */
         int seat( int row ) const; /* the player in that row, -1 */
         Room * _r = nullptr;
