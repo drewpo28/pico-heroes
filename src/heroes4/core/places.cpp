@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "script.h"
+#include "skills.h"
 #include "table.h"
 #include "sound.h"
 
@@ -1006,7 +1007,12 @@ namespace h4
     }
     void World::raise( const int hero, const uint32_t experience, const bool asked )
     {
-        _deeds[hero].experience += experience;
+        Deeds & d = _deeds[hero];
+        uint32_t is = d.experience + experience;
+        /* the map may say how far its owner's heroes can come */
+        if ( const int p = playerOf( hero ); p < PLAYERS && _map->highest[p] )
+            is = std::max( d.experience, std::min<uint32_t>( is, h4::needs( std::min<int>( _map->highest[p], skill::LAST_LEVEL ) ) ) );
+        d.experience = is;
         if ( !asked )
             ripens( hero );
     }

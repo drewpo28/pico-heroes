@@ -116,7 +116,7 @@ namespace h4
 
         /* ---- the music ---- */
         h3::Pipe pipe;
-        std::atomic<bool> playing{ false };
+        std::atomic<bool> playing{ false }, stands{ false };
         std::atomic<int> goal{ 0 }, near_{ 0 };
         std::atomic<int> pace{ FADE };
         std::atomic<bool> tune{ false }; /* it is as loud as a sound */
@@ -299,7 +299,7 @@ namespace h4
             }
         }
         memcpy( right, left, sizeof right );
-        if ( playing.load( std::memory_order_acquire ) ) {
+        if ( playing.load( std::memory_order_acquire ) && !stands.load( std::memory_order_relaxed ) ) {
             const int is = nearer( near_.load( std::memory_order_relaxed ), goal.load( std::memory_order_relaxed ), pace.load( std::memory_order_relaxed ) );
             const int loud = tune.load( std::memory_order_relaxed ) ? level : music.load( std::memory_order_relaxed );
             near_.store( is, std::memory_order_release );
@@ -512,6 +512,7 @@ namespace h4
                 return;
             wanted = track;
             wantedOnce = once;
+            stands = false;
             changes = true;
             pace = once ? CUT : FADE;
             goal = 0;
@@ -599,6 +600,15 @@ namespace h4
         }
         else if ( strncmp( name, "combat.", 7 ) ) /* that is with the music, which one may do without */
             lacks( h, name );
+    }
+    void musicEnds()
+    {
+        if ( files && wantedOnce )
+            turnTo( base, false );
+    }
+    void musicHold( const bool is )
+    {
+        stands = is;
     }
     void musicGround( const int ground )
     {

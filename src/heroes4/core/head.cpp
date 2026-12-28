@@ -60,19 +60,23 @@ namespace h4
             copy( words->about, sizeof words->about, about );
             copy( words->loses, sizeof words->loses, loses );
             copy( words->wins, sizeof words->wins, wins );
+            memset( static_cast<void *>( words->scene ), 0, sizeof words->scene );
         }
         usual = version < 25 || b.u8();
-        const auto scene = [&]() {
+        for ( int i = 0; i < 2 && version >= 24; ++i )
             if ( b.u8() ) {
                 b.u16();
-                for ( int i = 0; i < 3; ++i )
-                    word( b );
+                const Word text = word( b ), picture = word( b ), voice = word( b );
+                if ( words ) {
+                    Scene & s = words->scene[i];
+                    copy( s.text, sizeof s.text, text );
+                    copy( s.picture, sizeof s.picture, picture );
+                    copy( s.voice, sizeof s.voice, voice );
+                }
             }
-        };
-        if ( version >= 24 )
-            scene(), scene();
-        if ( version >= 27 )
-            word( b );
+        const Word carries = version >= 27 ? word( b ) : Word{ "", 0 };
+        if ( words )
+            copy( words->carries, sizeof words->carries, carries );
         many = version >= 29 && b.u8();
         if ( !b.ok || size < 8 || size > 512 || levels < 1 || levels > 2 || !listed || listed > PLAYERS ) {
             lastError = "the map's head is damaged";
@@ -81,67 +85,21 @@ namespace h4
         return true;
     }
 
-    /* in front of the packed map; its bytes, 0: not a map */
-    uint32_t mapPacked( Bytes & b, int & maps )
-    {
-        const uint8_t * const sign = b.take( 10 );
-        if ( !sign || memcmp( sign, "H4CAMPAIGN", 10 ) )
-            return 0;
-        b.u32();
-        maps = 1;
-        if ( !b.u8() )
-            return b.ok ? static_cast<uint32_t>( b.end - b.p ) : 0;
-        /* several of them */
-        const uint32_t v = b.u16();
-        word( b );
-        if ( v >= 1 )
-            word( b );
-        if ( v >= 2 ) {
-            if ( b.u8() )
-                for ( uint32_t n = b.u16(); n-- && b.ok; )
-                    word( b );
-            b.u8();
-        }
-        if ( v >= 3 ) {
-            const uint32_t pv = b.u16();
-            if ( b.u8() ) { /* who one is: six colours with portraits */
-                word( b );
-                b.u8();
-                for ( int i = 0; i < 6; ++i )
-                    if ( b.u8() ) {
-                        b.u32();
-                        if ( pv >= 1 && b.u8() )
-                            word( b ), word( b );
-                    }
-            }
-        }
-        maps = static_cast<int>( b.u16() );
-        const uint32_t bytes = b.u32();
-        b.take( 4 * ( maps - 1 ) );
-        return b.ok ? bytes : 0;
-    }
-
     /* only the beginning of the file is read */
     bool MapHead::open( const char * const file, MapWords * const words )
     {
-        File * const f = h3::fileOpen( file, false );
-        if ( !f ) {
-            lastError = "no such map";
+        Packed from;
+        if ( !from.open( file ) )
             return false;
-        }
-        const uint32_t n = std::min( h3::fileSize( f ), READ );
+        const uint32_t here = std::min( from.bytes, READ );
         uint8_t * const in = static_cast<uint8_t *>( bigAlloc( READ + OUT ) );
-        bool ok = in && fileRead( f, 0, in, n );
-        h3::fileClose( f );
+        bool ok = in && here > 18 && fileRead( from.file, from.at, in, here );
         lastError = in ? "not a map of the game" : "no memory for the map's file";
-        Bytes b( in, ok ? n : 0 );
-        int count = 0;
-        const uint32_t bytes = ok ? mapPacked( b, count ) : 0, here = std::min( bytes, static_cast<uint32_t>( b.end - b.p ) );
-        ok = here > 18 && b.p[0] == 0x1F && b.p[1] == 0x8B;
+        ok = ok && in[0] == 0x1F && in[1] == 0x8B;
         if ( ok ) {
-            Bytes out( in + READ, h3::inflateSome( b.p, here, in + READ, OUT ) );
+            Bytes out( in + READ, h3::inflateSome( in, here, in + READ, OUT ) );
             ok = read( out, words );
-            maps = static_cast<uint8_t>( std::min( count, 255 ) );
+            maps = static_cast<uint8_t>( std::min( from.maps, 255 ) );
         }
         bigFree( in );
         return ok;

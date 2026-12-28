@@ -32,6 +32,8 @@
 #include "../src/heroes4/core/yard.h"
 #include "../src/heroes4/core/script.h"
 #include "../src/heroes4/core/save.h"
+#include "../src/heroes4/core/campaign.h"
+#include "../src/heroes4/core/trail.h"
 #include "../src/heroes4/core/skills.h"
 #include "../src/heroes4/core/window.h"
 #include "platform.h"
@@ -199,6 +201,44 @@ static h4::Setup asked()
     return how;
 }
 
+/* a map of a campaign: those before it are won at once, one after another */
+static bool travelled( const h4::Store & store, const int tour, const int number, h4::Journey & j )
+{
+    if ( tour >= h4::TOURS )
+        return true;
+    j.told.tour = static_cast<uint8_t>( tour );
+    h4::Tour t;
+    if ( !t.open( tour ) )
+        return false;
+    for ( int k = 0; k < t.needed; ++k ) { /* what other campaigns left: the last map of each */
+        int is = -1;
+        for ( int o = 0; o < h4::TOURS && is < 0; ++o )
+            if ( h4::Tour a; a.open( o ) && !strcmp( a.name, t.needs[k] ) )
+                is = o;
+        h4::Tour a;
+        h4::Journey other;
+        if ( is < 0 || is == tour || !a.open( is ) || !travelled( store, is, a.maps, other ) || !j.came.add( other.came ) ) {
+            printf( "%s needs %s\n", t.name, t.needs[k] );
+            return false;
+        }
+    }
+    for ( int i = 0; i < number; ++i ) {
+        char name[8];
+        h4::tourMap( tour, i, name, sizeof name );
+        h4::Map m;
+        h4::World w;
+        w.travels( &j );
+        j.told.map = static_cast<uint8_t>( i );
+        if ( !m.open( name ) || !w.open( m, store, m.seed ) || !w.departs() )
+            return false;
+        w.close();
+        m.close();
+        j.came.settles();
+    }
+    j.told.map = static_cast<uint8_t>( number );
+    return true;
+}
+
 int main( int argc, char ** argv )
 {
     if ( argc < 3 )
@@ -207,10 +247,116 @@ int main( int argc, char ** argv )
     double t = now();
     if ( !store.open( argv[1] ) )
         return printf( "archives: %s\n", h4::lastError ), 1;
+    h4::campaignsAt( &store );
     printf( "archives: %u files, list %zu KB, %.0f ms\n", store.count(), memoryNow >> 10, now() - t );
     if ( !getenv( "MUTE" ) && !h4::soundOpen( store ) ) /* it is there in each game: its memory, and what is asked for */
         return printf( "sound: %s\n", h4::lastError ), 1;
     const size_t before = memoryNow;
+
+    if ( !strcmp( argv[2], "-tours" ) ) { /* DATA -tours: all the campaigns, each map won at once: who is asked for, who comes, and what he brings */
+        int wrong = 0, asked_ = 0, came = 0, named = 0, relics = 0, capped = 0;
+        for ( int tour = argc > 3 ? atoi( argv[3] ) : 0; tour < ( argc > 3 ? atoi( argv[3] ) + 1 : h4::TOURS ); ++tour ) {
+            h4::Tour t;
+            h4::Journey j;
+            if ( !t.open( tour ) || !travelled( store, tour, 0, j ) ) {
+                printf( "WRONG: campaign %d: %s\n", tour, h4::lastError ), ++wrong;
+                continue;
+            }
+            printf( "%2d %s: %d maps, needs %d%s%s\n", tour, t.name, t.maps, t.needed, t.goesOn ? ", goes on" : "", t.chooses ? ", one chooses" : "" );
+            for ( int i = 0; i < t.maps; ++i ) {
+                char name[8];
+                h4::tourMap( tour, i, name, sizeof name );
+                h4::Map m;
+                h4::World w;
+                w.travels( &j );
+                j.told.map = static_cast<uint8_t>( i );
+                const uint32_t waited = j.came.heroes, bags = j.came.gifts;
+                if ( !m.open( name ) || !w.open( m, store, m.seed ) ) {
+                    printf( "WRONG: %s: %s\n", name, h4::lastError ), ++wrong;
+                    break;
+                }
+                uint32_t here = 0;
+                printf( "   %s %s: %u places, %u wait;", name, m.name, m.guests, waited );
+                for ( uint32_t k = 0; k < m.guests; ++k ) {
+                    const h4::Map::Guest & g = m.guest[k];
+                    const h4::Hero & h = m.hero[g.hero];
+                    ++asked_;
+                    const bool is = w.playerOf( g.hero ) != h4::NOBODY || h.name[0];
+                    here += is;
+                    named += g.name[0] != 0;
+                    if ( !is ) {
+                        printf( " (%s, %d)", g.name[0] ? g.name : "any", m.thing[g.thing].owner );
+                        continue;
+                    }
+                    printf( " %s of %d, level %d;", h.name, w.playerOf( g.hero ), w.deeds( g.hero ).level );
+                    const h4::Carried * c = nullptr;
+                    for ( uint32_t n = 0; n < j.came.heroes && !c; ++n )
+                        if ( !memcmp( j.came.hero[n].hero.name, h.name, sizeof h.name ) && !memcmp( j.came.hero[n].hero.skill, h.skill, sizeof h.skill ) && j.came.hero[n].deeds.experience == w.deeds( g.hero ).experience )
+                            c = &j.came.hero[n];
+                    if ( !c || memcmp( c->deeds.known, w.deeds( g.hero ).known, sizeof c->deeds.known ) || c->hero.face != h.face || c->deeds.more != w.deeds( g.hero ).more || w.deeds( g.hero ).points != w.mostPoints( g.hero ) || w.deeds( g.hero ).dead || w.deeds( g.hero ).hurt )
+                        printf( "WRONG: this one is not as he was; " ), ++wrong;
+                }
+                if ( here + j.rest.heroes != waited )
+                    printf( "WRONG: %u came, %u still wait; ", here, j.rest.heroes ), ++wrong;
+                came += static_cast<int>( here );
+                uint32_t brought = 0;
+                for ( uint32_t k = 0; k < w.relics(); ++k )
+                    brought += 1;
+                printf( " %u of %u artifacts still wait, %u in the game", j.rest.gifts, bags, brought );
+                relics += static_cast<int>( bags - j.rest.gifts );
+                for ( int p = 0; p < h4::PLAYERS; ++p )
+                    if ( m.highest[p] ) {
+                        capped += 1;
+                        if ( p == w.me )
+                            printf( ", up to level %d", m.highest[p] );
+                    }
+                printf( "\n" );
+                if ( getenv( "SETS" ) && m.goods )
+                    for ( const bool out_ : { false, true } ) {
+                        printf( "      %s:", out_ ? "go on" : "come" );
+                        for ( uint32_t n = 0; n < 256; ++n )
+                            if ( ( out_ ? m.goods->out : m.goods->in )[n >> 3] >> ( n & 7 ) & 1 ) {
+                                char called[64];
+                                const int is = w.relicNumbered( n, 5 );
+                                w.nameOf( is, false, called, sizeof called );
+                                printf( " %s,", is < 0 ? "?" : called );
+                            }
+                        printf( "\n" );
+                    }
+                /* they learn a little and find something of what goes on */
+                for ( uint32_t k = 0; k < m.heroes; ++k )
+                    if ( w.playerOf( static_cast<int>( k ) ) == w.me )
+                        w.raise( static_cast<int>( k ), 3000, false );
+                for ( uint32_t n = 0, given = 0; n < 256 && given < 2 && m.goods; ++n )
+                    if ( m.goods->out[n >> 3] >> ( n & 7 ) & 1 )
+                        if ( const int is = w.relicNumbered( n, 5 ); is >= 0 )
+                            for ( int a = 0; a < w.armies(); ++a )
+                                if ( w.army( a ).there && w.army( a ).owner == w.me ) {
+                                    w.hand( is, static_cast<uint16_t>( a ) );
+                                    ++given;
+                                    break;
+                                }
+                if ( !w.departs() )
+                    printf( "WRONG: %s\n", h4::lastError ), ++wrong;
+                w.close();
+                m.close();
+                j.came.settles();
+            }
+            /* what it leaves, to a file and back */
+            static FILE * out;
+            const std::string file = std::string( getenv( "PACK" ) ? getenv( "PACK" ) : "build-host/won" ) + ".won";
+            out = fopen( file.c_str(), "w+b" );
+            const uint32_t n = h4::legacySave( +[]( const uint32_t at, const void * p, const uint32_t bytes ) { return !fseek( out, at, SEEK_SET ) && fwrite( p, 1, bytes, out ) == bytes; }, j.came );
+            fclose( out );
+            h4::Pool back;
+            if ( !n || !h4::legacyLoad( file.c_str(), back ) || back.heroes != j.came.heroes || back.gifts != j.came.gifts || ( back.heroes && memcmp( static_cast<void *>( back.hero ), j.came.hero, back.heroes * sizeof( h4::Carried ) ) ) || ( back.gifts && memcmp( static_cast<void *>( back.gift ), j.came.gift, back.gifts * sizeof( h4::Gift ) ) ) )
+                printf( "WRONG: what is left does not come back: %s\n", h4::lastError ), ++wrong;
+            back.clear();
+            remove( file.c_str() );
+        }
+        printf( "%d places, %d of them by name, %d came, %d artifacts, %d limits\n%d wrong\n", asked_, named, came, relics, capped, wrong );
+        return wrong != 0;
+    }
 
     if ( argc < 5 || argv[3][0] != '-' ) {
         int wrong = 0;
@@ -310,6 +456,118 @@ int main( int argc, char ** argv )
             printf( "it keeps memory: %zu\n", memoryNow - mine - 131088 ), ++wrong;
         printf( "%d wrong\n", wrong );
         return wrong;
+    }
+
+    if ( !strcmp( argv[3], "-trail" ) ) { /* - -trail CLICKS TOUR [FOLDER]: the windows of the campaigns: those of one campaign, or of all; the story, the results; clicked at random */
+        if ( !h4::Trail::prepare( pack ) )
+            return printf( "windows: %s\n", h4::lastError ), 1;
+        const int clicks = number( 4, 40 ), only = number( 5, -1 );
+        const char * const folder = argc > 6 ? argv[6] : nullptr;
+        static h4::World nobody;
+        static h4::Trail trail;
+        nobody.speaks( store );
+        srand( only + 2 );
+        int windows = 0, voices = 0, begun = 0;
+        double worst = 0;
+        std::set<std::string> bad;
+        const size_t mine = memoryNow;
+        memoryPeak = memoryNow;
+        const auto shows = [&]( const h4::Trail::Kind kind, const h4::Trail::About & about, const std::string & name ) {
+            ++windows;
+            const double from = now();
+            if ( !h3::paletteBegin() || !trail.open( pack, nobody, kind, about, screen, canvas ) ) {
+                bad.insert( name + ": " + h4::lastError );
+                trail.close();
+                h3::paletteEnd( true );
+                return;
+            }
+            worst = std::max( worst, now() - from );
+            trail.all();
+            h4::Notice::count( pack, canvas );
+            h3::paletteEnd( true );
+            trail.all();
+            if ( trail.wrong() )
+                bad.insert( name + ": " + trail.wrong() );
+            voices += trail.voice()[0] != 0;
+            uint32_t ms = 1000;
+            if ( folder ) {
+                if ( kind == h4::Trail::PROLOGUE || kind == h4::Trail::EPILOGUE )
+                    trail.step( ms ), trail.step( ms += 9000 );
+                picture( ( std::string( folder ) + "/" + name + ".ppm" ).c_str() );
+            }
+            for ( int i = 0; i < clicks; ++i ) {
+                const h4::Box b = trail.spot( rand() % h4::Trail::SPOTS );
+                const int x = b.x0 + rand() % std::max( 1, b.x1 - b.x0 ), y = b.y0 + rand() % std::max( 1, b.y1 - b.y0 );
+                h4::Trail::Did did = h4::Trail::STAYS;
+                trail.step( ms += rand() % 900 );
+                switch ( rand() % 8 ) {
+                case 0: trail.ask( x, y ); break;
+                case 1: trail.point( x, y ); break;
+                case 2: trail.wheel( rand() % 3 - 1 ); break;
+                case 3: { static const uint8_t KEYS[] = { '\n', 27, '<', '>', 'g', 'p', 1, 2 }; did = trail.key( KEYS[rand() % sizeof KEYS] ); break; }
+                default: did = trail.click( x, y );
+                }
+                begun += did == h4::Trail::GOES;
+                if ( did != h4::Trail::STAYS )
+                    trail.all(); /* the window would be gone */
+                if ( kind == h4::Trail::PROLOGUE && about.map && ( trail.setup().level != about.how.level || trail.setup().roams != about.how.roams ) )
+                    bad.insert( name + ": it is another game now" );
+                if ( did == h4::Trail::GOES && kind == h4::Trail::PROLOGUE && about.tour == h4::TOURS - 1 && trail.setup().man > 5 )
+                    bad.insert( name + ": nobody was chosen" );
+                if ( i % 5 == 4 ) { /* as one drawn anew */
+                    memcpy( again, screen, sizeof screen );
+                    trail.all();
+                    int off = 0;
+                    for ( size_t k = 0; k < sizeof screen; ++k )
+                        off += again[k] != screen[k];
+                    if ( off )
+                        bad.insert( name + ": " + std::to_string( off ) + " pixels are not as in one drawn anew" );
+                }
+            }
+            trail.close();
+        };
+        for ( int set = 0; set < 3; ++set )
+            if ( only < 0 || only / 6 == set )
+                for ( const uint32_t won : { 0u, 0x3FFFFu } ) {
+                    h4::Trail::About a;
+                    a.tour = set * 6;
+                    a.won = won;
+                    shows( h4::Trail::CHOICE, a, "choice" + std::to_string( set ) + ( won ? "won" : "" ) );
+                }
+        for ( int tour = only < 0 ? 0 : only; tour < ( only < 0 ? h4::TOURS : only + 1 ); ++tour ) {
+            static h4::Tour t;
+            h4::Journey j;
+            if ( !t.open( tour ) || !travelled( store, tour, 0, j ) ) {
+                bad.insert( std::string( "campaign: " ) + h4::lastError );
+                continue;
+            }
+            for ( int i = 0; i < t.maps; ++i ) {
+                h4::Trail::About a;
+                a.tour = tour;
+                a.map = i;
+                a.journey = &j;
+                a.how.level = static_cast<uint8_t>( rand() % 5 );
+                a.how.roams = rand() % 2;
+                char name[8];
+                h4::tourMap( tour, i, name, sizeof name );
+                shows( h4::Trail::PROLOGUE, a, std::string( name + 1 ) + "before" );
+                static h4::MapHead head;
+                static h4::MapWords told;
+                if ( head.open( name, &told ) && told.scene[1].text[0] )
+                    shows( h4::Trail::EPILOGUE, a, std::string( name + 1 ) + "after" );
+                j.told.score[i] = rand() % 1000;
+                j.told.days[i] = static_cast<uint16_t>( rand() % 100 );
+            }
+            h4::Trail::About a;
+            a.journey = &j;
+            shows( h4::Trail::RESULTS, a, std::to_string( tour ) + "results" );
+        }
+        for ( const std::string & b : bad )
+            printf( "WRONG: %s\n", b.c_str() ), ++wrong;
+        if ( memoryNow != mine + 131072 + 16 )
+            printf( "it keeps memory: %ld\n", static_cast<long>( memoryNow - mine - 131088 ) ), ++wrong;
+        printf( "%d windows, %d voices, %d begun; open in %.0f ms, %zu KB\n%d wrong\n", windows, voices, begun, worst, ( memoryPeak - mine ) >> 10, wrong );
+        return wrong != 0;
     }
 
     if ( !strcmp( argv[3], "-begin" ) ) { /* MAPS -begin CLICKS SEED [FOLDER]: the windows before a game; what they choose is begun */
@@ -424,12 +682,18 @@ int main( int argc, char ** argv )
         return wrong != 0;
     }
 
+    h4::Journey journey;
+    if ( int tour_, number_; h4::tourOf( argv[2], tour_, number_ ) && !travelled( store, tour_, number_, journey ) )
+        return printf( "WRONG: the maps before: %s\n1 wrong\n", h4::lastError ), 1;
+    if ( journey.is() )
+        printf( "%u heroes and %u artifacts wait, %zu KB\n", journey.came.heroes, journey.came.gifts, ( journey.came.heroes * sizeof( h4::Carried ) + journey.came.gifts * sizeof( h4::Gift ) ) >> 10 );
     h4::Map m;
     if ( !m.open( argv[2] ) )
         return printf( "map: %s\n", h4::lastError ), 1;
     printf( "%s: %dx%d, levels %d\n", m.name, m.size, m.size, m.levels );
     h4::View view;
     h4::World world;
+    world.travels( &journey );
     h4::Panel panel;
     memoryPeak = memoryNow;
     const uint32_t groundKb = getenv( "GROUND" ) ? atoi( getenv( "GROUND" ) ) : 3300, ringKb = number( 10, 1536 );
@@ -677,7 +941,7 @@ int main( int argc, char ** argv )
         const h4::World::Against against = world.against();
         const int mine = world.chosen, met = world.met;
         if ( !world.hosts( h, at, sea ) ) {
-            printf( "WRONG: nobody to fight with\n" ), ++wrong;
+            printf( "WRONG: nobody to fight with: %d, %d of %d, day %d, place %d %d\n", world.against(), world.chosen, world.me, world.day, world.entered.row, world.entered.column ), ++wrong;
             return;
         }
         h4::World::Outcome o = {};
@@ -1678,7 +1942,7 @@ int main( int argc, char ** argv )
                 if ( world.funds[world.me][k] < 0 )
                     printf( "WRONG: %d of %d\n", world.funds[world.me][k], k ), ++wrong;
             for ( int i = 0; i < world.armies(); ++i )
-                if ( const h4::Army & a = world.army( i ); a.there && a.owner == world.me && a.empty() )
+                if ( const h4::Army & a = world.army( i ); a.there && a.owner == world.me && a.empty() && a.boat == 255 )
                     printf( "WRONG: army %d is empty\n", i ), ++wrong;
             if ( rand() % 5 == 0 && world.nextArmy( -1 ) >= 0 )
                 world.choose( world.nextArmy( rand() % world.armies() ) );
@@ -2503,7 +2767,10 @@ int main( int argc, char ** argv )
             memoryPeak = memoryNow;
             t = now();
             h3::paletteBegin();
-            if ( !renown.open( pack, world, kind, { &head, &told, &best, line }, screen, canvas ) ) {
+            const bool tour = turn == 7; /* the second table: a campaign was won, and the name is typed there */
+            if ( tour )
+                line = best.put( "A campaign", "", 1000 + rand() % 500, 77, true );
+            if ( !renown.open( pack, world, kind, { &head, &told, &best, line, tour }, screen, canvas ) ) {
                 bad.insert( std::string( "it does not open: " ) + ( h4::lastError ? h4::lastError : "?" ) );
                 h3::paletteEnd( true );
                 continue;
@@ -2567,6 +2834,12 @@ int main( int argc, char ** argv )
                 line = best.put( m.name, renown.name()[0] ? renown.name() : "?", score, static_cast<int>( renown.score().days ) );
                 if ( ( line >= 0 ) != ( score > had ) || !best.good() || ( line >= 0 && best.line[0][line].score != score ) )
                     bad.insert( "it stands at the wrong place of the table" );
+            }
+            if ( const int named = renown.named(); named >= 0 && bad.empty() ) {
+                const int was = best.line[1][named].score;
+                best.names( named, true, renown.name()[0] ? renown.name() : "?" );
+                if ( !best.good() || ( renown.name()[0] && strcmp( best.line[1][named].name, renown.name() ) ) || best.line[1][named].score != was )
+                    bad.insert( "the name is not the one that was typed" );
             }
             most = std::max( most, memoryPeak - before );
             renown.close();
@@ -3885,7 +4158,8 @@ int main( int argc, char ** argv )
             ++fought_, towns_ += siege;
             while ( world.heralds() )
                 world.stir();
-            fight( false );
+            if ( world.against() != h4::World::PEACE ) /* a script may have taken one of them away */
+                fight( false );
             const int now_ = held();
             brought += std::max( 0, now_ - had ), let += std::max( 0, had - now_ );
             for ( int i = 0; i < world.towns(); ++i )
@@ -3937,7 +4211,7 @@ int main( int argc, char ** argv )
             fclose( out );
             wrote = std::max( wrote, now() - t0 );
             if ( !n )
-                printf( "WRONG: not saved: %s\n", h4::lastError ), ++wrong;
+                printf( "WRONG: not saved: %s (%d %d %d %d)\n", h4::lastError, world.walking(), world.turning(), world.acting(), world.against() ), ++wrong;
             longest = std::max( longest, n );
             if ( FILE * const f = fopen( kept.c_str(), "rb" ) ) {
                 all.resize( n );
@@ -4063,11 +4337,15 @@ int main( int argc, char ** argv )
         }
         for ( ; day <= days && world.ending == h4::World::GOES_ON; ++day ) {
             plays( seed * 100 + day );
+            if ( world.ending != h4::World::GOES_ON ) /* such a one is not saved */
+                break;
             if ( day % 2 )
                 continue;
             const std::vector<uint8_t> one = keep();
             looks( first );
             plays( seed * 1000 + day );
+            if ( world.ending != h4::World::GOES_ON )
+                break;
             const std::vector<uint8_t> on = keep();
             /* a damaged one is not taken */
             std::vector<uint8_t> bad = one;

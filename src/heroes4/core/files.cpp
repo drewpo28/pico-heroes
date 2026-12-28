@@ -485,24 +485,17 @@ namespace h4
         bigFree( h );
         _text = size.ref.box();
         _end = end.ref.y1 - end.ref.y0;
-        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "scenario_information", "kingdom_overview", "quests", "marketplace", "thieves_guild", "view_puzzle", "dig_treasure", "view_caravans", "main_menu_scenario.misc", "main_menu_campaign.misc", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_credits.misc" };
+        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "scenario_information", "kingdom_overview", "quests", "marketplace", "thieves_guild", "view_puzzle", "dig_treasure", "view_caravans", "main_menu_scenario.misc", "storm_new_campaign_original", "storm_new_campaign_storm", "new_campaign_x2", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_credits.misc" };
         _r->first = first;
         _r->rows = static_cast<int8_t>( last - first + 1 );
         for ( int i = 0; i < _r->rows; ++i )
-            w.phrase( WORD[first + i], _r->word[i], sizeof _r->word[i] );
-        /* the longest row decides how large the letters are */
-        const auto fits = [&]() {
-            for ( int i = 0; i < _r->rows; ++i )
-                if ( _font.width( _r->word[i] ) > _text.x1 - _text.x0 )
-                    return false;
-            return true;
-        };
+            if ( !w.phrase( WORD[first + i], _r->word[i], sizeof _r->word[i] ) && first + i == CAMPAIGNS ) /* without the additions */
+                w.phrase( "main_menu_campaign.misc", _r->word[i], sizeof _r->word[i] );
         ok = ok && _font.open( p.store(), "font.prose_antique.16" );
-        for ( const char * const smaller : { "font.prose_antique.14", "font.prose_antique.12" } )
-            if ( ok && !fits() ) {
-                _font.close();
-                ok = _font.open( p.store(), smaller );
-            }
+        for ( int i = 0; ok && i < _r->rows; ++i ) { /* a long one takes two rows */
+            char lines[64];
+            _r->lines[i] = static_cast<int8_t>( std::max( 1, wrapped( _font, _r->word[i], _text.x1 - _text.x0, lines, sizeof lines ) ) );
+        }
         if ( !ok ) {
             close();
             return false;
@@ -531,12 +524,14 @@ namespace h4
     }
     int Scroll::high() const
     {
-        return _r->rows * ( _font.height() + 10 ) + _end;
+        return row( _r->rows ).y0 - _y - _r->back.ref.y0 + _end;
     }
     Box Scroll::row( const int i ) const
     {
-        const int each = _font.height() + 10, y = _y + _r->back.ref.y0 + i * each;
-        return { _x + _text.x0, y, _x + _text.x1, y + each };
+        int y = _y + _r->back.ref.y0;
+        for ( int k = 0; k < i; ++k )
+            y += _r->lines[k] * _font.height() + 10;
+        return { _x + _text.x0, y, _x + _text.x1, y + ( i < _r->rows ? _r->lines[i] : 1 ) * _font.height() + 10 };
     }
     Box Scroll::box() const
     {
@@ -562,7 +557,12 @@ namespace h4
             for ( int i = 0; i < _r->rows && row( i ).y1 <= _y + from + _open; ++i ) {
                 if ( _r->first + i == _over )
                     blue( c, row( i ) );
-                words( c, _font, row( i ), _r->word[i], false, _off >> ( _r->first + i ) & 1 ? 0x7BCF : _r->first + i == _over ? WHITE : BLACK, 0 );
+                char lines[64];
+                const Box b = row( i );
+                const char * r = lines;
+                wrapped( _font, _r->word[i], b.x1 - b.x0, lines, sizeof lines );
+                for ( int k = 0; k < _r->lines[i]; ++k, r += strlen( r ) + 1 )
+                    words( c, _font, { b.x0, b.y0 + 5 + k * _font.height(), b.x1, b.y0 + 5 + ( k + 1 ) * _font.height() }, r, false, _off >> ( _r->first + i ) & 1 ? 0x7BCF : _r->first + i == _over ? WHITE : BLACK, 0 );
             }
         }
         const int left = ( high() - _open + STEP - 1 ) / STEP;

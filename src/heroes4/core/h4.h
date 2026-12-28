@@ -180,6 +180,7 @@ namespace h4
         uint16_t who; /* the portrait, NONE: any */
         uint8_t trade, man, level; /* class, 255: any; 0 a woman, 1 a man, 255: as the portrait is */
         char name[21];
+        bool named;    /* by the map: a later one of a campaign may ask for it so */
         uint32_t face; /* the hash of the portrait's name */
         bool skilled;      /* the map says what it can do */
         uint8_t skill[36]; /* 0..5: four, the five schools of magic, then those of each; and the spells it knows */
@@ -289,9 +290,14 @@ namespace h4
     };
 
     /* what is known before the game (head.cpp) */
+    struct Scene /* before a map of a campaign, or after it */
+    {
+        char text[640], picture[40], voice[40]; /* as the game calls them; empty: none */
+    };
     struct MapWords
     {
-        char about[1600], loses[400], wins[400];
+        char about[1600], loses[400], wins[400], carries[480];
+        Scene scene[2];
     };
     struct MapHead
     {
@@ -309,7 +315,21 @@ namespace h4
         bool read( Bytes & b, MapWords * words = nullptr );
         bool open( const char * file, MapWords * words = nullptr ); /* its beginning is read only */
     };
-    uint32_t mapPacked( Bytes & b, int & maps );
+    /* The campaigns are in the archives. Their maps are called like files: "*03.2" is the third one of the fourth campaign (campaign.cpp) */
+    void campaignsAt( const Store * s );
+    struct Packed /* a packed map somewhere in a file */
+    {
+        File * file = nullptr;
+        uint32_t at = 0, bytes = 0;
+        int maps = 1;
+        bool own = false; /* to be closed */
+        bool open( const char * name );
+        void close();
+        ~Packed()
+        {
+            close();
+        }
+    };
     struct Habits /* of the person (options.h): how loud, how fast, what is told */
     {
         static constexpr uint8_t OFF = 6; /* the ways of the others are not shown */
@@ -374,6 +394,20 @@ namespace h4
         {
             return learns[skill >> 3] >> ( skill & 7 ) & 1;
         }
+        uint8_t highest[PLAYERS] = {}; /* the level heroes can come to; 0: any */
+        struct Relics /* by their numbers in the files: what comes from the map before, and what goes on to the next one */
+        {
+            uint8_t in[32], out[32];
+        };
+        Relics * goods = nullptr;
+        uint32_t guests = 0;
+        struct Guest /* somebody from the map before is there: anybody, or who has that name */
+        {
+            uint32_t thing;
+            uint16_t hero, band; /* the place that is kept free for it */
+            char name[24];
+        };
+        Guest * guest = nullptr;
         uint32_t bands = 0, heroes = 0, sites = 0;
         Band * band = nullptr;
         Site * site = nullptr;
@@ -1074,7 +1108,7 @@ namespace h4
         int16_t x, y, level; /* in the map's picture: over the place */
         int16_t of[16];   /* what each row stands for */
         const char * tune; /* of the window; nullptr */
-        char title[56], text[2000], left[96], right[96]; /* the chest's two sides */
+        char title[56], text[5200], left[96], right[96]; /* the chest's two sides; the longest text of the campaigns has 5083 bytes */
         char row[16][48];
         Icon icon[8];
     };
@@ -1278,6 +1312,7 @@ namespace h4
         int choices( int hero, uint8_t ( &to )[3] );      /* the skills it is offered at its next level; how many */
         void levelUp( int hero, int skill, bool tells );  /* it has it now, and learned that; -1: nothing */
         int ripe() const; /* a hero of the person's who may choose one: Choice; -1 */
+        void raise( int hero, uint32_t experience, bool asked ); /* asked: the person chooses what it learns, when ripe() says so */
         int earned( int hero ) const;                     /* the level its experience is enough for */
         void ripens( int hero );                          /* it chooses by itself, till it has that */
         void learnSkill( int hero, int skill, bool tells );
@@ -1535,6 +1570,16 @@ namespace h4
             _store = &s;
         }
         bool open( Map & m, const Store & s, uint32_t seed, const Setup & how = Setup() );
+        /* campaign.cpp: before open(); it stays the caller's. nullptr: no campaign */
+        void travels( struct Journey * j )
+        {
+            _journey = j;
+        }
+        const struct Journey * journey() const
+        {
+            return _journey;
+        }
+        bool departs(); /* the map is won: who and what goes on is in the journey now */
         bool dress( Pack & p, View & v );
         void lean();    /* the armies' pictures are not kept: while the map is not shown and something else needs the room */
         void dressed(); /* they are there again */
@@ -1849,7 +1894,6 @@ namespace h4
         void grow();
         int newArmy();
         int passage() const;
-        void raise( int hero, uint32_t experience, bool asked ); /* asked: the person chooses what it learns, when ripe() says so */
         void moor();
         void quarters( int army, int town ); /* the artifacts of an army that is no more, and back */
         bool into( Stack ( &s )[STACKS], uint16_t what, int n ) const;
@@ -1933,7 +1977,17 @@ namespace h4
         void holds();
         bool hasKey( const Place & p ) const; /* places.cpp */
         static int32_t begunWith( int level, int material );
-        template <class F> void troops( int player, const F & does ) const; /* score.cpp: all its lists of creatures */
+        template <class F> void troops( int player, const F & does ) const; /* all its lists of creatures */
+        /* campaign.cpp */
+        struct Journey * _journey = nullptr;
+        struct Aboard
+        {
+            int is; /* of Journey::rest, -1 */
+        };
+        Aboard * _aboard = nullptr; /* for each of Map::guest, only while it opens */
+        void boards();
+        void lands();
+        bool guest( int hero, bool there ) const;
         Battle * _judge = nullptr;
         uint8_t * _been = nullptr; /* a bit for each player who was at the place */
         Mind * _mind = nullptr;
@@ -2106,7 +2160,7 @@ namespace h4
         {
             Frame box, paper;
             Part banner, title, ok[3], cancel[3], icon[ICONS], chest[8];
-            char text[2100], words[ICONS + 2][72];
+            char text[5400], words[ICONS + 2][72];
         };
         Pictures * _p = nullptr;
         int _rows = 0, _page = 0, _from = 0, /* so many rows at once, and the first of them */ _lines[ICONS + 2] = {}, _over = 0, _picked = 0;
@@ -2437,4 +2491,23 @@ namespace h4
         Pack * _pack = nullptr;
         bool _open = false;
     };
+
+    template <class F> void World::troops( const int player, const F & does ) const
+    {
+        for ( int i = 0; i < _armies; ++i )
+            if ( _army[i].there && _army[i].owner == player )
+                does( _army[i].stack );
+        for ( int i = 0; i < _towns; ++i )
+            if ( where( _town[i] ).owner == player )
+                does( _town[i].stack );
+        for ( uint32_t i = 0; i < _map->places; ++i ) {
+            const Place & p = _map->place[i];
+            const Thing & t = _map->thing[p.thing];
+            if ( Force f; t.owner == player && t.kind != GONE && townOf( t ) < 0 && force( HELD | static_cast<int>( p.thing ), f ) )
+                does( *f.stack );
+        }
+        for ( int i = 0; i < caravans(); ++i )
+            if ( caravan( i ).owner == player )
+                does( caravan( i ).stack );
+    }
 }

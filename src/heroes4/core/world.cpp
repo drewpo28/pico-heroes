@@ -146,7 +146,7 @@ namespace h4
         uint32_t most = 0;
         for ( uint32_t i = 0; i < m.things; ++i )
             most += m.thing[i].kind == ARMY || m.thing[i].kind == A_MONSTER;
-        most += SPARE;
+        most += m.guests + SPARE;
         _room = static_cast<int>( most );
         _army = static_cast<Army *>( bigAlloc( most * sizeof( Army ) + 1 ) );
         _way = static_cast<Step *>( bigAlloc( WAY * sizeof( Step ) ) );
@@ -182,6 +182,7 @@ namespace h4
             lastError = "no memory for what there is on the map, or a table is missing";
             return false;
         }
+        boards();
         uint16_t * const who = static_cast<uint16_t *>( bigAlloc( m.things * sizeof( uint16_t ) + 1 ) ); /* the army each of them is now */
         if ( !who ) {
             close();
@@ -242,7 +243,8 @@ namespace h4
         const bool built = found( s, kind );
         christen( s ); /* whose class and sex are known by now */
         for ( uint32_t i = 0; i < m.heroes; ++i )
-            taught( static_cast<int>( i ) );
+            if ( !guest( static_cast<int>( i ), false ) )
+                taught( static_cast<int>( i ) );
         if ( !built || !staged ) {
             close();
             lastError = "no memory for the armies";
@@ -250,6 +252,9 @@ namespace h4
         }
         if ( !laden() )
             return false;
+        lands();
+        bigFree( _aboard );
+        _aboard = nullptr;
         for ( int i = 0; i < _armies; ++i )
             if ( _army[i].empty() && _army[i].owner < PLAYERS )
                 _march[i].sailor = static_cast<uint8_t>( _army[i].owner + 1 );
@@ -305,8 +310,12 @@ namespace h4
         static const char * const CLASS[] = { "knight", "priest", "lord", "mage", "death_knight", "necromancer", "thief", "sorcerer", "archer", "druid", "barbarian" };
         Table t( s, "table.heroes" );
         uint8_t * const used = _hired;
+        /* who comes from the map before looks as it did, but no other one gets its name */
+        for ( const bool came : { true, false } )
         for ( uint32_t i = 0; i < _map->heroes; ++i ) {
             Hero & h = _map->hero[i];
+            if ( guest( static_cast<int>( i ), came ) != came )
+                continue;
             if ( h.trade >= sizeof TRADES - 1 )
                 continue;
             const char * const word = CLASS[strchr( TRADES, TRADES[h.trade] ) - TRADES]; /* the higher classes are called as the first of theirs */
@@ -318,6 +327,8 @@ namespace h4
                 const Word name = t.cell( 1 );
                 /* one the map calls as a hero of the game looks like that one */
                 found = named && name.n && name.is( h.name );
+                if ( !found && came )
+                    continue;
                 if ( !found ) {
                     if ( !t.cell( 3 ).is( word ) || !t.cell( 5 ).is( "x" ) || !t.cell( 2 ).is( h.man == 1 ? "male" : "female" ) || ( has && !taken ) )
                         continue;
@@ -328,7 +339,8 @@ namespace h4
                 }
                 n += !n;
                 is = row;
-                h.face = Store::hash( t.cell( 0 ).s, t.cell( 0 ).n );
+                if ( !came )
+                    h.face = Store::hash( t.cell( 0 ).s, t.cell( 0 ).n );
                 if ( !named )
                     snprintf( h.name, sizeof h.name, "%.*s", static_cast<int>( name.n ), name.s );
             }
@@ -359,6 +371,8 @@ namespace h4
     {
         if ( _view )
             _view->rest(); /* its cache knows our pictures */
+        bigFree( _aboard );
+        _aboard = nullptr;
         _view = nullptr;
         _ways.close();
         _fog.close();

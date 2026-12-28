@@ -418,6 +418,7 @@ namespace h4
                 word( b );
                 const Word called = word( b );
                 snprintf( one.name, sizeof one.name, "%.*s", static_cast<int>( called.n ), called.s ? called.s : "" );
+                one.named = called.n != 0;
                 if ( flag() )
                     if ( const uint8_t * const s = b.take( sizeof one.skill ) ) {
                         one.skilled = true;
@@ -644,14 +645,35 @@ namespace h4
                     b.u32();
                     return;
                 case CARRIED_HERO:
+                {
+                    Map::Guest g = { number, 0, 0, {} };
                     t.owner = static_cast<uint8_t>( b.u8() );
-                    word( b );
+                    const Word called = word( b );
+                    snprintf( g.name, sizeof g.name, "%.*s", static_cast<int>( called.n ), called.s ? called.s : "" );
+                    band = {};
+                    for ( Stack & s : band.stack )
+                        s = { NONE, 0 };
+                    band.patrol = GUARDS;
+                    const uint16_t of = whose;
+                    whose = MINE;
+                    began = map.events;
+                    laid = ended = map.loads;
                     if ( v >= 2 ) {
                         if ( flag() )
-                            b.take( 2 );
+                            patrol( true );
                         events( 3, false );
                     }
+                    whose = of;
+                    last = {};
+                    last.trade = last.man = 255;
+                    last.who = NONE;
+                    g.hero = static_cast<uint16_t>( map.heroes );
+                    heroKeep();
+                    g.band = static_cast<uint16_t>( map.bands );
+                    if ( b.ok && ( !more( map.band, map.bands, band ) || !more( map.guest, map.guests, g ) ) )
+                        no( "no memory for heroes of a campaign" );
                     return;
+                }
                 case RANDOM_CONSERVATORY:
                 case CONSERVATORY:
                     if ( v >= ( kind == CONSERVATORY ? 1u : 2u ) ) {
@@ -783,22 +805,16 @@ namespace h4
     bool Map::open( const char * const file )
     {
         close();
-        File * const f = h3::fileOpen( file, false );
-        if ( !f ) {
-            lastError = "no such map";
+        Packed from;
+        if ( !from.open( file ) )
             return false;
-        }
-        const uint32_t all = h3::fileSize( f );
-        uint8_t * const in = static_cast<uint8_t *>( bigAlloc( all + 1 ) );
-        bool ok = in && all > 40 && fileRead( f, 0, in, all );
-        h3::fileClose( f );
+        const uint32_t bytes = from.bytes;
+        uint8_t * const in = static_cast<uint8_t *>( bigAlloc( bytes + 1 ) );
+        bool ok = in && fileRead( from.file, from.at, in, bytes );
+        maps = static_cast<uint8_t>( std::min( from.maps, 255 ) );
+        from.close();
         lastError = in ? "not a map of the game" : "no memory for the map's file";
-        Bytes b( in, ok ? all : 0 );
-        int whole = 0;
-        const uint32_t bytes = ok ? mapPacked( b, whole ) : 0;
-        ok = bytes != 0;
-        maps = static_cast<uint8_t>( std::min( whole, 255 ) );
-        const uint8_t * const packed = b.take( bytes );
+        const uint8_t * const packed = ok ? in : nullptr;
         if ( ok && packed && bytes > 18 && packed[0] == 0x1F && packed[1] == 0x8B ) {
             unpacked = Bytes( packed + bytes - 4, 4 ).u32();
             uint8_t * const out = unpacked < 64u << 20 ? static_cast<uint8_t *>( bigAlloc( unpacked ) ) : nullptr;
@@ -892,9 +908,9 @@ namespace h4
                 return fail( "obelisk", i );
         }
         for ( uint32_t i = 0; i < players; ++i ) {
-            b.u8();
-            if ( r.flag() )
-                b.u16();
+            const uint32_t who = b.u8(), most = r.flag() ? b.u16() : 0;
+            if ( who < PLAYERS )
+                highest[who] = static_cast<uint8_t>( std::min<uint32_t>( most, 255 ) );
             if ( version >= 23 )
                 b.u8();
         }
@@ -913,8 +929,16 @@ namespace h4
                 for ( int k = 0; k < 3; ++k )
                     word( b );
             }
-        for ( int i = 0; i < 2 && version >= 22; ++i )
-            b.u16(), set();
+        goods = static_cast<Relics *>( bigAlloc( sizeof( Relics ) ) );
+        if ( !goods )
+            return fail( "no memory for artifacts", 0 );
+        memset( static_cast<void *>( goods ), 0, sizeof *goods );
+        for ( int i = 0; i < 2 && version >= 22; ++i ) {
+            b.u16();
+            const uint32_t n = ( b.u16() + 7 ) / 8;
+            if ( const uint8_t * const p = b.take( n ) )
+                memcpy( i ? goods->out : goods->in, p, std::min<uint32_t>( n, sizeof goods->in ) );
+        }
         for ( int i = 0; i < 3 && version >= 23; ++i ) {
             b.u16();
             b.take( 3 * b.u16() );
@@ -1124,7 +1148,7 @@ namespace h4
 
     void Map::close()
     {
-        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( voice ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( course ), static_cast<void *>( shelf ), static_cast<void *>( code ), static_cast<void *>( event ), static_cast<void *>( quest ), static_cast<void *>( riches ), static_cast<void *>( load ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
+        for ( void * p : { static_cast<void *>( thing ), static_cast<void *>( band ), static_cast<void *>( site ), static_cast<void *>( hero ), static_cast<void *>( reach ), static_cast<void *>( model ), static_cast<void *>( voice ), static_cast<void *>( place ), static_cast<void *>( text ), static_cast<void *>( course ), static_cast<void *>( shelf ), static_cast<void *>( code ), static_cast<void *>( event ), static_cast<void *>( quest ), static_cast<void *>( riches ), static_cast<void *>( goods ), static_cast<void *>( guest ), static_cast<void *>( load ), static_cast<void *>( _row ), static_cast<void *>( _start ), static_cast<void *>( _cell ),
                            static_cast<void *>( _height ) } )
             bigFree( p );
         *this = {};

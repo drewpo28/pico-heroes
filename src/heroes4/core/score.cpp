@@ -50,25 +50,6 @@ namespace h4
     }
 
     /* ---- who has what ---- */
-    template <class F> void World::troops( const int player, const F & does ) const
-    {
-        for ( int i = 0; i < _armies; ++i )
-            if ( _army[i].there && _army[i].owner == player )
-                does( _army[i].stack );
-        for ( int i = 0; i < _towns; ++i )
-            if ( where( _town[i] ).owner == player )
-                does( _town[i].stack );
-        for ( uint32_t i = 0; i < _map->places; ++i ) {
-            const Place & p = _map->place[i];
-            const Thing & t = _map->thing[p.thing];
-            if ( Force f; t.owner == player && t.kind != GONE && townOf( t ) < 0 && force( HELD | static_cast<int>( p.thing ), f ) )
-                does( *f.stack );
-        }
-        for ( int i = 0; i < caravans(); ++i )
-            if ( caravan( i ).owner == player )
-                does( caravan( i ).stack );
-    }
-
     void World::standing( Standing & s ) const
     {
         s = {};
@@ -207,16 +188,16 @@ namespace h4
             }
         sum = summed();
     }
-    int Annals::put( const char * const map, const char * const name, const int score, const int days )
+    int Annals::put( const char * const map, const char * const name, const int score, const int days, const bool campaign )
     {
         int at = 0;
-        while ( at < LINES && score <= line[0][at].score )
+        while ( at < LINES && score <= line[campaign][at].score )
             ++at;
         snprintf( last, sizeof last, "%s", name );
         if ( at < LINES ) {
             for ( int i = LINES - 1; i > at; --i )
-                line[0][i] = line[0][i - 1];
-            Line & l = line[0][at];
+                line[campaign][i] = line[campaign][i - 1];
+            Line & l = line[campaign][at];
             l = {};
             snprintf( l.name, sizeof l.name, "%s", name );
             snprintf( l.map, sizeof l.map, "%s", map );
@@ -225,6 +206,14 @@ namespace h4
         }
         sum = summed();
         return at < LINES ? at : -1;
+    }
+    void Annals::names( const int which, const bool campaign, const char * const name )
+    {
+        Line & l = line[campaign][which];
+        memset( l.name, 0, sizeof l.name );
+        snprintf( l.name, sizeof l.name, "%s", name );
+        snprintf( last, sizeof last, "%s", name );
+        sum = summed();
     }
     uint32_t Annals::summed() const
     {

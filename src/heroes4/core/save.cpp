@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "save.h"
+#include "campaign.h"
 #include "magic.h"
 
 #include <algorithm>
@@ -13,7 +14,7 @@ namespace h4
 {
     namespace
     {
-        constexpr uint32_t SIGN = 0x56533448, VERSION = 11, BEFORE = 10 /* the same, but without what World::fame is */; /* H4SV */
+        constexpr uint32_t SIGN = 0x56533448, VERSION = 12, BEFORE = 10; /* 11 had no Journey, 10 no World::fame either */ /* H4SV */
         const char * const OTHER_VERSION = "This game was saved by another version.";
         uint32_t summed( uint32_t s, const uint8_t * p, uint32_t n )
         {
@@ -161,10 +162,19 @@ namespace h4
             return a.ok = false;
         if ( !_fog.pass( a ) )
             return a.ok;
-        if ( a.version >= VERSION ) {
+        if ( a.version >= 11 ) {
             a.one( fame );
             a.one( cheated );
         }
+        bool travels_ = _journey && _journey->is();
+        if ( a.version >= 12 )
+            a.one( travels_ );
+        else
+            travels_ = false;
+        if ( !a.writes && _journey )
+            _journey->clear();
+        if ( travels_ && ( !_journey || !_journey->pass( a ) ) )
+            return a.ok = false;
         if ( a.writes )
             return a.ok;
         const auto below = []( const int v, const int n ) { return v >= 0 && v < n; };
@@ -209,7 +219,7 @@ namespace h4
     {
         File * const f = h3::fileOpen( file, false );
         const uint32_t n = f ? h3::fileSize( f ) : 0;
-        const bool ok = n > sizeof h && h3::fileRead( f, 0, &h, sizeof h ) && h.magic == SIGN && ( h.version == VERSION || h.version == BEFORE ) && h.size == n && !h.map[sizeof h.map - 1] && !h.title[sizeof h.title - 1];
+        const bool ok = n > sizeof h && h3::fileRead( f, 0, &h, sizeof h ) && h.magic == SIGN && h.version >= BEFORE && h.version <= VERSION && h.size == n && !h.map[sizeof h.map - 1] && !h.title[sizeof h.title - 1];
         if ( f )
             h3::fileClose( f );
         return ok;

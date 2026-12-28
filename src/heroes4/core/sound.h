@@ -41,6 +41,8 @@ namespace h4
     /* the one that plays goes on, another one fades first; nullptr: silence */
     void musicPlay( const char * name );
     void musicTune( const char * name ); /* of a window: once and as loud as a sound; then the music goes on */
+    void musicEnds();                     /* the music goes on now */
+    void musicHold( bool is );             /* what plays stands still */
     void musicGround( int ground );
     void musicBattle( uint32_t chance );
 

@@ -41,6 +41,7 @@
 #include "../core/muster.h"
 #include "../core/realm.h"
 #include "../core/renown.h"
+#include "../core/trail.h"
 #include "../core/options.h"
 #include "../core/smith.h"
 #include "../core/yard.h"
@@ -113,6 +114,8 @@ namespace
     h4::Renown renown H3_COLD; /* the scenario, the thieves' guild, what a game was worth, the best of all */
     h4::Annals annals H3_COLD; /* .sign 0: not read yet */
     h4::MapWords mapWords H3_COLD;
+    h4::Trail trail H3_COLD;     /* a campaign: which one, its story, what it was worth */
+    h4::Journey journey H3_COLD; /* who goes from its one map to the next */
     bool leafs = false;        /* the book was opened there: it is only looked at */
     h4::Smith smith H3_COLD; /* a shop: over a town or instead of the map */
     h4::Yard yard H3_COLD;   /* caravans, or who governs: the same */
@@ -125,6 +128,7 @@ namespace
     bool gated; /* the army came to the town by magic: the map is not there yet */
     int rising = -1; /* the hero it is about; -1: none, and the map is awake */
     h4::SaveCard card[MOST_SAVES] H3_COLD;
+    h4::Setup wanted H3_COLD; /* what was chosen last for a new game */
     char lastName[h4::SaveCard::NAME] H3_COLD; /* of the game that was saved or loaded last */
     int cards;
     uint32_t newest; /* 0: the card was not looked through yet */
@@ -600,7 +604,8 @@ namespace
     void townShow( int which );
     void townPaint();
     void choiceDone();
-    void renownShow( h4::Renown::Kind kind, int line = -1 );
+    void renownShow( h4::Renown::Kind kind, int line = -1, bool campaigns = false );
+    void mapWon();
 
     /* what the others have done is told in the morning, and whether the game is over */
     void morning()
@@ -623,7 +628,7 @@ namespace
         if ( asking == LEAVING && choice )
             return frontShow();
         if ( world.ending != h4::World::GOES_ON )
-            return world.ending == h4::World::WON ? renownShow( h4::Renown::SCORE ) : frontShow();
+            return world.ending != h4::World::WON ? frontShow() : journey.is() ? mapWon() : renownShow( h4::Renown::SCORE );
         const bool asked = world.say->kind >= h4::Say::ASKS;
         const h4::Box b = notice.box();
         notice.close();
@@ -842,12 +847,14 @@ namespace
             return false;
         FILINFO is;
         snprintf( file, sizeof file, "%s/%s", MAPS, h.map );
-        if ( f_stat( file, &is ) != FR_OK ) {
+        int tour, number;
+        if ( !h4::tourOf( file, tour, number ) && f_stat( file, &is ) != FR_OK ) {
             h4::lastError = "The map of this game is not on the card.";
             return false;
         }
         printf( "h4: %s is whole: %lu ms\n", path, since( t ) );
         snprintf( mapFile, sizeof mapFile, "%s", file );
+        journey.clear();
         mapLoad( path );
         return true;
     }
@@ -1158,7 +1165,7 @@ namespace
             tellArmy();
         else
             tell( "Day %d", world.day );
-        if ( world.day > 1 && world.ending == h4::World::GOES_ON ) /* not at once: that would push out what one may still want */
+        if ( ( world.day > 1 || journey.is() ) && world.ending == h4::World::GOES_ON ) /* not at once: that would push out what one may still want */
             autosave();
         morning();
     }
@@ -1168,6 +1175,7 @@ namespace
     {
         begins.close();
         front.close();
+        trail.close();
         options.close();
         files.close();
         asking = NO;
@@ -1578,7 +1586,7 @@ namespace
         }
         printf( "h4: the best games: %s\n", ok ? "written" : "the card does not take them" );
     }
-    void renownShow( const h4::Renown::Kind kind, const int line )
+    void renownShow( const h4::Renown::Kind kind, const int line, const bool campaigns )
     {
         const uint64_t t = time_us_64();
         const bool game = kind == h4::Renown::SCENARIO || kind == h4::Renown::GUILD;
@@ -1589,14 +1597,16 @@ namespace
             view.rest();
             panel.close();
         }
-        else
+        else {
             front.close();
+            trail.close();
+        }
         if ( !game )
             annalsRead();
         static h4::MapHead head H3_COLD;
         if ( kind == h4::Renown::SCENARIO && !head.open( mapFile, &mapWords ) )
             memset( static_cast<void *>( &mapWords ), 0, sizeof mapWords );
-        if ( !h3::paletteBegin() || !renown.open( pack, world, kind, { &map, &mapWords, &annals, line }, h3screen, canvas ) ) {
+        if ( !h3::paletteBegin() || !renown.open( pack, world, kind, { &map, &mapWords, &annals, line, campaigns }, h3screen, canvas ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
             renown.close();
@@ -1626,9 +1636,13 @@ namespace
         if ( what == h4::Renown::KEEPS )
             return annalsKeep();
         const h4::Renown::Kind kind = renown.kind();
+        static const char * const COLOUR[h4::PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
+        if ( const int named = renown.named(); named >= 0 ) {
+            annals.names( named, true, renown.name()[0] ? renown.name() : COLOUR[world.eye % h4::PLAYERS] );
+            annalsKeep();
+        }
         int line = -1;
         if ( kind == h4::Renown::SCORE && !world.cheated ) {
-            static const char * const COLOUR[h4::PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
             line = annals.put( map.name, renown.name()[0] ? renown.name() : COLOUR[world.eye % h4::PLAYERS], static_cast<int>( renown.score().all ), static_cast<int>( renown.score().days ) );
             if ( line >= 0 )
                 annalsKeep();
@@ -1938,7 +1952,7 @@ namespace
         say( "What maps there are.." );
         const uint64_t t = time_us_64();
         world.speaks( store );
-        if ( !h3::paletteBegin() || !begins.open( pack, world, MAPS, listMaps, mapFile, world.setup, bar, h3screen, canvas ) ) {
+        if ( !h3::paletteBegin() || !begins.open( pack, world, MAPS, listMaps, strchr( mapFile, '*' ) ? "" : mapFile, world.setup, bar, h3screen, canvas ) ) {
             say( "%s", h4::lastError );
             begins.close();
             return;
@@ -1958,6 +1972,8 @@ namespace
     void frontShow()
     {
         shut();
+        journey.clear();
+        world.setup = wanted; /* not the tutorial's, nor a loaded game's */
         const uint64_t t = time_us_64();
         world.speaks( store );
         if ( !h3::paletteBegin() || !front.open( pack, world, h3screen, canvas ) ) {
@@ -1974,6 +1990,187 @@ namespace
         coloursShow();
         printf( "h4: the main menu after %lu ms, palette %.1f dB, PSRAM free %u KB\n", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
     }
+    /* ---- campaigns ---- */
+    void wonPath( const int tour, char ( &to )[80] )
+    {
+        snprintf( to, sizeof to, "%s/won-%02d.bin", FILES, tour );
+    }
+    uint32_t toursWon()
+    {
+        uint32_t is = 0;
+        for ( int i = 0; i < h4::TOURS; ++i ) {
+            char path[80];
+            FILINFO info;
+            wonPath( i, path );
+            if ( f_stat( path, &info ) == FR_OK )
+                is |= 1u << i;
+        }
+        return is;
+    }
+    void tourFile( const int tour, const int number )
+    {
+        char name[8];
+        h4::tourMap( tour, number, name, sizeof name );
+        snprintf( mapFile, sizeof mapFile, "%s/%s", MAPS, name );
+    }
+    bool trailShow( const h4::Trail::Kind kind, const h4::Trail::About & about )
+    {
+        shut();
+        const uint64_t t = time_us_64();
+        world.speaks( store );
+        const bool ok = h3::paletteBegin() && trail.open( pack, world, kind, about, h3screen, canvas );
+        if ( !ok ) {
+            printf( "h4: %s\n", h4::lastError );
+            trail.close();
+            h3::paletteEnd( true );
+            return false;
+        }
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        trail.all();
+        h4::Notice::count( pack, canvas );
+        h3::paletteEnd( true );
+        trail.all();
+        coloursShow();
+        printf( "h4: window %d of campaign %d, map %d: %lu ms, palette %.1f dB, PSRAM free %u KB\n", kind, about.tour, about.map, since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+        return true;
+    }
+    void toursShow( const int tour )
+    {
+        journey.clear();
+        h4::Trail::About a;
+        a.tour = tour;
+        a.won = toursWon();
+        if ( !trailShow( h4::Trail::CHOICE, a ) )
+            frontShow();
+    }
+    /* the story of the next map; its heroes wait in the journey */
+    void prologueShow()
+    {
+        h4::Trail::About a;
+        a.tour = journey.told.tour;
+        a.map = journey.told.map;
+        a.journey = &journey;
+        a.how = world.setup;
+        a.how.man = 255;
+        std::fill( std::begin( a.how.kind ), std::end( a.how.kind ), 255 );
+        if ( !trailShow( h4::Trail::PROLOGUE, a ) )
+            frontShow();
+    }
+    /* it begins with those whom other campaigns left */
+    void tourBegin( const int tour )
+    {
+        journey.clear();
+        journey.told.tour = static_cast<uint8_t>( tour );
+        static h4::Tour t H3_COLD;
+        bool ok = t.open( tour );
+        for ( int i = 0; ok && i < t.needed; ++i ) {
+            char path[80];
+            wonPath( std::max( 0, h4::Trail::called( t.needs[i] ) ), path );
+            ok = h4::legacyLoad( path, journey.came );
+        }
+        if ( !ok ) {
+            printf( "h4: %s\n", h4::lastError );
+            return toursShow( tour );
+        }
+        prologueShow();
+    }
+    /* what it leaves for others, and that it was won */
+    void tourKeep( const bool heroes )
+    {
+        static FIL f FRANK_PSRAM_BSS;
+        char part[80], path[80];
+        snprintf( part, sizeof part, "%s/won.new", FILES );
+        wonPath( journey.told.tour, path );
+        f_mkdir( OWN );
+        f_mkdir( FILES );
+        h4::Pool nobody;
+        bool ok = f_open( &f, part, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
+        if ( ok ) {
+            ok = h4::legacySave(
+                     []( const uint32_t at, const void * const from, const uint32_t many ) {
+                         UINT done = 0;
+                         return f_lseek( &f, at ) == FR_OK && f_write( &f, from, many, &done ) == FR_OK && done == many;
+                     },
+                     heroes ? journey.came : nobody )
+                 != 0;
+            ok = f_close( &f ) == FR_OK && ok;
+        }
+        if ( ok ) {
+            f_unlink( path );
+            ok = f_rename( part, path ) == FR_OK;
+        }
+        printf( "h4: %s: %s\n", path, ok ? "written" : h4::lastError );
+    }
+    void tourGoesOn()
+    {
+        static h4::Tour t H3_COLD;
+        if ( !t.open( journey.told.tour ) )
+            return frontShow();
+        if ( journey.told.map + 1 < t.maps ) {
+            ++journey.told.map;
+            return prologueShow();
+        }
+        tourKeep( t.goesOn );
+        h4::Trail::About a;
+        a.tour = journey.told.tour;
+        a.journey = &journey;
+        if ( !trailShow( h4::Trail::RESULTS, a ) )
+            frontShow();
+    }
+    void mapWon()
+    {
+        h4::World::Score s;
+        world.score( s );
+        const int n = journey.told.map;
+        if ( n >= h4::Journey::MAPS || !world.departs() ) {
+            printf( "h4: %s\n", h4::lastError );
+            return frontShow();
+        }
+        journey.told.score[n] = s.all;
+        journey.told.days[n] = static_cast<uint16_t>( std::min<int32_t>( s.days, 65535 ) );
+        shut();
+        journey.came.settles();
+        printf( "h4: the map was worth %ld on day %ld; %lu heroes and %lu artifacts go on\n", static_cast<long>( s.all ), static_cast<long>( s.days ), static_cast<unsigned long>( journey.came.heroes ), static_cast<unsigned long>( journey.came.gifts ) );
+        static h4::MapHead head H3_COLD;
+        h4::Trail::About a;
+        a.tour = journey.told.tour;
+        a.map = n;
+        a.journey = &journey;
+        if ( !head.open( mapFile, &mapWords ) || !mapWords.scene[1].text[0] || !trailShow( h4::Trail::EPILOGUE, a ) )
+            tourGoesOn();
+    }
+    void trailDid( const h4::Trail::Did what )
+    {
+        if ( what == h4::Trail::STAYS )
+            return;
+        press();
+        const h4::Trail::Kind kind = trail.kind();
+        const int tour = trail.tour();
+        if ( kind == h4::Trail::CHOICE )
+            return what == h4::Trail::GOES ? tourBegin( tour ) : frontShow();
+        if ( kind == h4::Trail::EPILOGUE )
+            return tourGoesOn();
+        if ( kind == h4::Trail::PROLOGUE ) {
+            if ( what == h4::Trail::LEAVES )
+                return journey.told.map ? frontShow() : toursShow( tour );
+            world.setup = wanted = trail.setup();
+            tourFile( tour, journey.told.map );
+            lastName[0] = 0;
+            mapLoad();
+            return;
+        }
+        annalsRead();
+        const int line = annals.put( trail.name(), annals.last, trail.score(), trail.days(), true );
+        if ( line >= 0 )
+            annalsKeep();
+        trail.close();
+        journey.clear();
+        if ( line >= 0 )
+            return renownShow( h4::Renown::TABLE, line, true );
+        frontShow();
+    }
+
     void frontDid( const h4::Front::Did what )
     {
         if ( what == h4::Front::STAYS )
@@ -1981,6 +2178,16 @@ namespace
         press();
         if ( what == h4::Front::SCENARIOS )
             beginShow();
+        else if ( what >= h4::Front::CAMPAIGNS && what <= h4::Front::WINDS )
+            toursShow( ( what - h4::Front::CAMPAIGNS ) * 6 );
+        else if ( what == h4::Front::TUTORIAL ) {
+            tourFile( h4::TUTORIAL, 0 );
+            world.setup = h4::Setup();
+            world.setup.level = 0;
+            world.setup.roams = true;
+            lastName[0] = 0;
+            mapLoad();
+        }
         else if ( what == h4::Front::LOADS )
             filesShow( false );
         else if ( what == h4::Front::SETTINGS )
@@ -2001,7 +2208,8 @@ namespace
             filesShow( false );
         else {
             snprintf( mapFile, sizeof mapFile, "%s", begins.file() );
-            world.setup = begins.setup();
+            journey.clear();
+            world.setup = wanted = begins.setup();
             lastName[0] = 0;
             mapLoad();
         }
@@ -2117,6 +2325,13 @@ namespace
             for ( const auto & to : KEYS )
                 if ( to[0] == k )
                     return beginDid( begins.key( to[1] ) );
+            return;
+        }
+        if ( trail.is() ) {
+            static const uint8_t KEYS[][2] = { { KEY_UP, 1 }, { KEY_DOWN, 2 }, { KEY_LEFT, '<' }, { KEY_RIGHT, '>' }, { KEY_ENTER, '\n' }, { KEY_ESC, 27 }, { KEY_G, 'g' }, { KEY_P, 'p' }, { KEY_SPACE, 'p' } };
+            for ( const auto & to : KEYS )
+                if ( to[0] == k )
+                    return trailDid( trail.key( to[1] ) );
             return;
         }
         if ( renown.is() ) {
@@ -2284,6 +2499,8 @@ int main()
         char file[40];
         snprintf( file, sizeof file, "%s/heroes4.bin", OWN );
         const bool data = store.open( DATA );
+        h4::campaignsAt( &store );
+        world.travels( &journey );
         if ( data )
             say( "archives: %lu files, %lu ms", store.count(), since( t ) );
         else
@@ -2301,7 +2518,7 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( say( "The windows are looked through; the first time that takes a minute.." ), !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Begin::prepare( pack ) || !h4::Front::prepare( pack ) || !h4::Pointers::prepare( pack ) || !pointers.open( pack ) || !h4::Options::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Realm::prepare( pack ) || !h4::Renown::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( say( "The windows are looked through; the first time that takes a minute.." ), !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Begin::prepare( pack ) || !h4::Front::prepare( pack ) || !h4::Pointers::prepare( pack ) || !pointers.open( pack ) || !h4::Options::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Realm::prepare( pack ) || !h4::Renown::prepare( pack ) || !h4::Trail::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -2318,6 +2535,7 @@ int main()
     const bool playable = mapNumber == -1;
     if ( playable ) {
         mapNumber = 0;
+        wanted = world.setup;
         frontShow();
     }
     else
@@ -2329,9 +2547,11 @@ int main()
         frank_crumb( 100, 0 );
         h3::alive();
         screenAlive();
-        if ( receive() && ( ready || files.is() || begins.is() || front.is() || options.is() || renown.is() ) ) {
+        if ( receive() && ( ready || files.is() || begins.is() || front.is() || options.is() || renown.is() || trail.is() ) ) {
             if ( front.is() )
                 front.all();
+            else if ( trail.is() )
+                trail.all();
             else if ( begins.is() )
                 begins.all();
             else if ( options.is() )
@@ -2373,7 +2593,7 @@ int main()
             if ( playable || input.keys[i] == KEY_ESC )
                 key( input.keys[i] );
         const int px = input.x * 4 / 5, py = input.y * 4 / 5;
-        if ( !ready && !files.is() && !begins.is() && !front.is() && !options.is() && !renown.is() ) {
+        if ( !ready && !files.is() && !begins.is() && !front.is() && !options.is() && !renown.is() && !trail.is() ) {
             sleep_ms( 5 );
             continue;
         }
@@ -2400,6 +2620,17 @@ int main()
                 beginDid( begins.click( px, py, clock ) );
             else if ( input.held )
                 begins.drag( px, py );
+            last = time_us_64();
+        }
+        else if ( trail.is() ) {
+            trail.point( px, py );
+            trail.step( clock );
+            if ( input.wheel )
+                trail.wheel( input.wheel );
+            if ( input.ask )
+                trail.ask( px, py );
+            else if ( input.click )
+                trailDid( trail.click( px, py ) );
             last = time_us_64();
         }
         else if ( renown.is() ) {

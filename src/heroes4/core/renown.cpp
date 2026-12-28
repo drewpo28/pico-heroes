@@ -153,7 +153,8 @@ namespace h4
         _screen = screen;
         _canvas = canvas;
         _kind = k;
-        _campaigns = _asks = false;
+        _campaigns = about.campaigns;
+        _asks = false;
         _parts = 0;
         _first = std::clamp( about.line - SEEN / 2, 0, Annals::LINES - SEEN );
         _r = static_cast<Room *>( bigAlloc( sizeof( Room ) ) );
@@ -360,6 +361,8 @@ namespace h4
 
     bool Renown::table()
     {
+        if ( named() >= 0 )
+            snprintf( _r->name, sizeof _r->name, "%s", _about.best->last );
         Head * h = _pack->group( WINDOW[TABLE], 4, 5 );
         _r->title = box( h, "Title_Text" );
         static const char * const BOX_[] = { "Rank_Text", "Days_Text", "Score_Text", "Player_Text", "Map_Text", "Creature_Portrait", "Creature_Ring" };
@@ -547,7 +550,7 @@ namespace h4
             if ( face_.data )
                 put( c, c.box(), face_, f.x0, f.y0 );
             draws( c, T_RING, _dx + x, _dy + y );
-            if ( !_campaigns && n == _about.line )
+            if ( _campaigns == _about.campaigns && n == _about.line )
                 bluish( c, _r->row[i] );
             char s[100];
             snprintf( s, sizeof s, "%d", n + 1 );
@@ -556,7 +559,12 @@ namespace h4
             fitted( c, _r->at[T_DAYS].moved( x, y ), s, true );
             snprintf( s, sizeof s, "%s: %d", _r->word[1], static_cast<int>( l.score ) );
             fitted( c, _r->at[T_POINTS].moved( x, y ), s, true );
-            fitted( c, _r->at[T_NAME].moved( x, y ), l.name, true );
+            if ( _campaigns && n == named() ) { /* it is typed there */
+                snprintf( s, sizeof s, "%s_", _r->name );
+                fitted( c, _r->at[T_NAME].moved( x, y ), s, true );
+            }
+            else
+                fitted( c, _r->at[T_NAME].moved( x, y ), l.name, true );
             fitted( c, _r->at[T_MAP].moved( x, y ), l.map, true );
         }
         for ( int i = 0; i < 4; ++i )
@@ -596,6 +604,11 @@ namespace h4
     void Renown::type( const char * const s )
     {
         snprintf( _r->name, sizeof _r->name, "%s", s );
+        if ( const int i = named() - _first; _kind == TABLE ) {
+            if ( _campaigns && i >= 0 && i < SEEN )
+                paint( _r->row[i] );
+            return;
+        }
         for ( size_t n = strlen( _r->name ); n && _large.width( _r->name ) > _r->edit.x1 - _r->edit.x0 - 4; )
             _r->name[--n] = 0;
         paint( { _r->edit.x0 - 2, _r->edit.y0 - 4, _r->edit.x1 + 4, _r->edit.y1 + 8 } );
@@ -691,7 +704,7 @@ namespace h4
             return CLOSES;
         if ( k == 1 || k == 2 )
             scroll( _first + ( k == 1 ? -1 : 1 ) );
-        else if ( _kind == SCORE && !_world->cheated ) {
+        else if ( ( _kind == SCORE && !_world->cheated ) || named() >= 0 ) {
             char s[Annals::NAME + 1];
             const size_t n = strlen( _r->name );
             memcpy( s, _r->name, n + 1 );
@@ -737,7 +750,7 @@ namespace h4
         if ( _kind == TABLE )
             for ( const auto & k : _about.best->line )
                 for ( int i = 1; i < Annals::LINES; ++i )
-                    if ( k[i].score > k[i - 1].score || !k[i].name[0] || !k[i].map[0] )
+                    if ( k[i].score > k[i - 1].score || ( !k[i].name[0] && i != named() ) || !k[i].map[0] )
                         return "the table is not in order";
         return nullptr;
     }

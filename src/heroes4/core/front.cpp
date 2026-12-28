@@ -1,10 +1,11 @@
 /*
  * pico-heroes - see front.h: the main menu, layers.menu.main.0800 before the picture of the newest addition. New Game and Options roll a menu out, as the
- * game does. What there is nothing behind yet is grey: the campaigns, the tutorial, games for several, the high scores; the films are not on the card.
+ * game does. What there is nothing behind yet is grey: games for several; the films are not on the card.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "front.h"
 #include "table.h"
+#include "trail.h"
 #include "window.h"
 
 #include <cstdio>
@@ -227,7 +228,9 @@ namespace h4
     {
         const bool plays = i == NEW;
         const Box b = _r->released[i].ref.box();
-        uint32_t off = 1u << Scroll::CAMPAIGNS | 1u << Scroll::TUTORIAL;
+        uint32_t off = 0;
+        for ( int set = 0; plays && set < 3; ++set ) /* an addition that is not on the card */
+            off |= Trail::there( *_pack, set ) ? 0 : 1u << ( Scroll::CAMPAIGNS + set );
         if ( !_menu.open( *_pack, *_world, SHOW_W - 4, b.y0, plays ? Scroll::SCENARIOS : Scroll::GAME_SETTINGS, plays ? Scroll::TUTORIAL : Scroll::CREDITS, off ) )
             return;
         paint( menuBox() );
@@ -279,8 +282,8 @@ namespace h4
     Front::Did Front::chosen( const Scroll::Item i )
     {
         unroll();
-        if ( i == Scroll::SCENARIOS )
-            return SCENARIOS;
+        if ( i >= Scroll::SCENARIOS && i <= Scroll::TUTORIAL )
+            return static_cast<Did>( SCENARIOS + i - Scroll::SCENARIOS );
         if ( i == Scroll::GAME_SETTINGS )
             return SETTINGS;
         if ( i == Scroll::HIGH_SCORES )

@@ -701,6 +701,7 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.20 (done, 2026-12-28) | the main menu, pointers that tell what a click does |
 | 3.21 (done, 2026-12-28) | the quest log, the overview of the kingdom |
 | 3.22 (done, 2026-12-28) | the scenario's information, the thieves' guild, the score of a won game, the high scores |
+| 3.23 (done, 2026-12-28) | the campaigns of the game and its two additions, the tutorial |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1170,6 +1171,24 @@ Drew missed both on the board: the game began with the list of maps, and the mou
   Two saved games of version 10 are read whole. The sanitizers find nothing. All five boards build; no more SRAM than before.
 - hw-confirmed 2026-12-28 on DV at 504 MHz: the information (0.9 s) and the guild (0.7 s) by their keys, the menu's rows, the table from the main menu (2.1 s the first time, 0.9 later) with both tabs and `Reset`; the score after a victory (brought about through the probe), a name typed, the new line marked in the table and still there after a restart;
   HoMM1 starts from its new place. NOT hw-tested: a victory that was played for, a saved game of version 10 on the board.
+
+### Stage 3.23: the campaigns, the tutorial
+
+- All 18 campaigns with their 70 maps, and the tutorial, lie in the archives the card has already: no new files. A map of theirs is called `*NN.M` (campaign, map; `*18.0` is the tutorial) wherever a map's file is named, also in `h4map`.
+- `campaign.cpp`: what the campaigns' files say, and what goes on from one map to the next. A map names the heroes and artifacts it wants; those named come first, for the others the strongest of the person's heroes take the places. `World::departs()` gathers all heroes, those in prisons too, and the artifacts the map lets go;
+  `boards()` chooses who comes, `lands()` puts them there with skills, spells, experience and what they wear. A map has a highest level: more experience is not given there.
+- Two campaigns take up heroes of others. Who has won a campaign leaves them in `/pico-heroes/heroes4/won-NN.bin`; without such a file the heroes are those the map brings itself.
+- `trail.cpp`: `Trail`, the game's own windows: the choice of six pictures (a tick on those that are won), the story before a map with its voice, which can be begun again or halted, three tabs, the difficulty, the guards; the story after a map where there is one; the results with their average, five times as much for the table.
+  In the table one types the name into the new line, as in the original.
+- The main menu's `New Game` has five rows now; long ones take two lines, as in the original. Without an addition's archives its row is grey.
+- Saved games are version 12, with the campaign in them; versions 10 and 11 are still read. In a campaign the first day is saved too.
+- Messages may have 5200 bytes now, before they were cut at 2000: the longest one of all maps, in "Bloody Cove", has 5083.
+- Checks: `h4map DATA -tours` wins all maps at once and compares who comes with who was asked for; `h4map DATA - -trail CLICKS TOUR [FOLDER]` clicks through the windows; every other mode takes `*NN.M`, with the heroes of the maps before.
+- On the PC: `-tours`: 101 places, 91 of them for somebody by name, 89 came, 69 artifacts, 57 limits of level: 0 wrong (who is missing is freed or joins while the map is played). `-trail 60` over all campaigns: 0 wrong.
+  The 71 maps with `-realm 60`, `-events 2`, `-army`, `-visit` (an odd and an even seed), `-towns 16`, `-caravans 60`, `-yield 40`, `-muster 30`, `-renown 60`, `-rivals 28`, `-seat 60`, `-save 8`: 0 wrong.
+  The 105 usual maps with the whole list of CLAUDE.md: 0 wrong but for map 90's 17 pixels. Eight games of versions 10 and 11 are read whole. The sanitizers find nothing in the engine (`-tours`, `-trail`, campaign maps and the usual list). All five boards build; no more SRAM than before: DV 97.7 %, Z0 has 564 bytes left.
+- hw-confirmed 2026-12-28 on DV at 504 MHz: "A Pirate's Daughter" (5 maps) and "Another Bard's Tale" (3) from the choice to the table, the tutorial, a saved game of a campaign map loaded. The victories were brought about through the probe. The story's window takes 2.1 s; 440 KB of PSRAM are free on the largest map.
+  NOT hw-tested: how the voices sound, a map that was played for, campaigns that take up others' heroes, the other boards.
 
 ### The start page with four games
 

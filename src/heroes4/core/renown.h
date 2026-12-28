@@ -24,7 +24,8 @@ namespace h4
         Line line[2][LINES]; /* scenarios, campaigns */
         void first( const World & w );
         bool good() const;
-        int put( const char * map, const char * name, int score, int days ); /* its place among the scenarios, -1: it is none of the best */
+        int put( const char * map, const char * name, int score, int days, bool campaign = false ); /* its place in that list, -1: it is none of the best */
+        void names( int which, bool campaign, const char * name ); /* it gets another one */
 
     private:
         uint32_t summed() const;
@@ -41,6 +42,7 @@ namespace h4
             const MapWords * told = nullptr;   /* of SCENARIO: what the map says about itself */
             Annals * best = nullptr;           /* of SCORE and TABLE */
             int line = -1;                     /* of TABLE: it is shown lit */
+            bool campaigns = false;            /* of TABLE: that line, and what is shown first */
         };
         bool open( Pack & p, const World & w, Kind k, const About & about, uint8_t * screen, uint16_t * canvas ); /* false: lastError */
         void close();
@@ -67,7 +69,11 @@ namespace h4
         {
             return _r->score;
         }
-        const char * name() const /* of SCORE: as it was typed */
+        int named() const /* of TABLE: the line of a campaign that name() is for; -1 */
+        {
+            return _r && _kind == TABLE && _about.campaigns ? _about.line : -1;
+        }
+        const char * name() const /* as it was typed */
         {
             return _r->name;
         }
