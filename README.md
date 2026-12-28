@@ -120,7 +120,7 @@ The first start unpacks the towns' pictures, which takes about a minute.
 | `/pico-heroes/heroes1/` | Heroes I: saved games (`*.h1s`, `AUTOSAVE` each day, `SCENWNnn` before each next mission of a campaign), the options, the high scores |
 | `/pico-heroes/heroes4.bin` | the unpacked pictures of Heroes IV, 256 MB; made again if deleted |
 | `/pico-heroes/heroes4b.bin` | the same for the figures of its battles, 96 MB |
-| `/pico-heroes/heroes4/` | Heroes IV: saved games (`*.h4s`); `Autosave This Turn` and `Autosave Last Turn` are written each morning. The PC's game cannot read them, nor we its |
+| `/pico-heroes/heroes4/` | Heroes IV: saved games (`*.h4s`); `Autosave This Turn` and `Autosave Last Turn` are written each morning; `best.bin` is the high scores. The PC's game cannot read them, nor we its |
 | `/pico-heroes/start.page` | the start screen as it was the last time, 1 MB; made again if deleted |
 | `/heroes2/swap.bin`, `/pico-heroes/swap.bin` | the swap files, 96 MB each; made again if deleted |
 
@@ -187,7 +187,9 @@ What the map tells is shown when it happens; a long text has more than one page,
 At the end of the day the computer's players have their turns; what you can see of them is shown, and when one attacks you, you command the right side of the field. Who has neither a town nor an army left has lost;
 the last one left has won, or who alone has held towns for three days.
 `K` shows your kingdom: the land with your income a day, the towns, the heroes, the armies, by the tabs at its side; a click chooses one, a second one right after it opens the town or takes the army. The right button on
-the income tells where it comes from. `Q` opens the quest log: what seers and guards have asked for, and the tents whose keys you have; a click on the small map shows the place. Both are in the game's menu too.
+the income tells where it comes from. `Q` opens the quest log: what seers and guards have asked for, and the tents whose keys you have; a click on the small map shows the place.
+`I` tells of the scenario: its description, how it is won and lost, the teams, the difficulty; `G` opens the thieves' guild, which compares the towns, armies and incomes of all players. All four are in the game's menu too.
+A won game is given a score; type a name, and if it is among the best it stands in the table, which the main menu shows too (Options, High Scores). Who has lifted the fog gets no score.
 `M` opens the market, `P` the oracles' map, `O` the settings (how fast armies go, sounds and music, a reminder before the day ends), `D` digs for the grail where the chosen army stands; the panel's second button opens the game's menu. Lairs are fought for what they have gathered, dwellings and taverns on the map sell whom
 they have, a vein becomes a mine for gold and materials; an army hides in a sanctuary until you click it there.
 In a town with the caravans' building, caravans bring troops from another town of yours or from a dwelling you own on the map; `V` shows all that are on their way. The portrait in the town chooses the hero who governs it: he need not be there.

@@ -40,6 +40,7 @@
 #include "../core/lesson.h"
 #include "../core/muster.h"
 #include "../core/realm.h"
+#include "../core/renown.h"
 #include "../core/options.h"
 #include "../core/smith.h"
 #include "../core/yard.h"
@@ -109,6 +110,9 @@ namespace
     h4::Sway sway H3_COLD; /* what that is about */
     h4::Muster muster H3_COLD; /* an army and who is in it */
     h4::Realm realm H3_COLD;   /* the quest log, the kingdom */
+    h4::Renown renown H3_COLD; /* the scenario, the thieves' guild, what a game was worth, the best of all */
+    h4::Annals annals H3_COLD; /* .sign 0: not read yet */
+    h4::MapWords mapWords H3_COLD;
     bool leafs = false;        /* the book was opened there: it is only looked at */
     h4::Smith smith H3_COLD; /* a shop: over a town or instead of the map */
     h4::Yard yard H3_COLD;   /* caravans, or who governs: the same */
@@ -505,7 +509,7 @@ namespace
 
     void menuShow( const bool game = false )
     {
-        while ( !( game ? menu.open( pack, world, 591, 47, h4::Scroll::OVERVIEW, h4::Scroll::CARAVANS ) : menu.open( pack, world, 591, 17 ) ) )
+        while ( !( game ? menu.open( pack, world, 591, 47, h4::Scroll::INFORMATION, h4::Scroll::CARAVANS ) : menu.open( pack, world, 591, 17 ) ) )
             if ( !view.yield() )
                 return tell( "%s", h4::lastError );
         show.menu( &menu );
@@ -596,6 +600,7 @@ namespace
     void townShow( int which );
     void townPaint();
     void choiceDone();
+    void renownShow( h4::Renown::Kind kind, int line = -1 );
 
     /* what the others have done is told in the morning, and whether the game is over */
     void morning()
@@ -615,8 +620,10 @@ namespace
         if ( choice < 0 )
             return;
         press();
-        if ( ( asking == LEAVING && choice ) || world.ending != h4::World::GOES_ON )
+        if ( asking == LEAVING && choice )
             return frontShow();
+        if ( world.ending != h4::World::GOES_ON )
+            return world.ending == h4::World::WON ? renownShow( h4::Renown::SCORE ) : frontShow();
         const bool asked = world.say->kind >= h4::Say::ASKS;
         const h4::Box b = notice.box();
         notice.close();
@@ -882,6 +889,8 @@ namespace
             digs();
         else if ( what == h4::Scroll::OVERVIEW || what == h4::Scroll::QUESTS )
             realmShow( what == h4::Scroll::QUESTS ? h4::Realm::LOG : h4::Realm::LAND );
+        else if ( what == h4::Scroll::INFORMATION || what == h4::Scroll::THIEVES )
+            renownShow( what == h4::Scroll::THIEVES ? h4::Renown::GUILD : h4::Renown::SCENARIO );
         else if ( what == h4::Scroll::CARAVANS )
             yardShow( -1, h4::Yard::VIEW );
         else if ( what == h4::Scroll::LOAD || what == h4::Scroll::SAVE )
@@ -1169,6 +1178,7 @@ namespace
         sheet.close();
         muster.close();
         realm.close();
+        renown.close();
         leafs = false;
         smith.close();
         yard.close();
@@ -1532,6 +1542,106 @@ namespace
             show.go( map.x( to.row, to.column ) - ( on.x1 - on.x0 ) / 2, map.y( to.row, to.column ) - ( on.y1 - on.y0 ) / 2, to.level );
         }
     }
+    /* ---- how one stands, and the best of all ---- */
+    void annalsRead()
+    {
+        if ( annals.sign == h4::Annals::SIGN )
+            return;
+        static FIL f FRANK_PSRAM_BSS;
+        char path[80];
+        snprintf( path, sizeof path, "%s/best.bin", FILES );
+        UINT n = 0;
+        if ( f_open( &f, path, FA_READ ) == FR_OK ) {
+            f_read( &f, &annals, sizeof annals, &n );
+            f_close( &f );
+        }
+        if ( n != sizeof annals || !annals.good() )
+            annals.first( world );
+    }
+    void annalsKeep()
+    {
+        static FIL f FRANK_PSRAM_BSS;
+        char part[80], path[80];
+        snprintf( part, sizeof part, "%s/best.new", FILES );
+        snprintf( path, sizeof path, "%s/best.bin", FILES );
+        f_mkdir( OWN );
+        f_mkdir( FILES );
+        UINT n = 0;
+        bool ok = f_open( &f, part, FA_CREATE_ALWAYS | FA_WRITE ) == FR_OK;
+        if ( ok ) {
+            ok = f_write( &f, &annals, sizeof annals, &n ) == FR_OK && n == sizeof annals;
+            ok = f_close( &f ) == FR_OK && ok;
+        }
+        if ( ok ) {
+            f_unlink( path );
+            ok = f_rename( part, path ) == FR_OK;
+        }
+        printf( "h4: the best games: %s\n", ok ? "written" : "the card does not take them" );
+    }
+    void renownShow( const h4::Renown::Kind kind, const int line )
+    {
+        const uint64_t t = time_us_64();
+        const bool game = kind == h4::Renown::SCENARIO || kind == h4::Renown::GUILD;
+        plain();
+        if ( ready ) {
+            notice.close();
+            show.over( nullptr );
+            view.rest();
+            panel.close();
+        }
+        else
+            front.close();
+        if ( !game )
+            annalsRead();
+        static h4::MapHead head H3_COLD;
+        if ( kind == h4::Renown::SCENARIO && !head.open( mapFile, &mapWords ) )
+            memset( static_cast<void *>( &mapWords ), 0, sizeof mapWords );
+        if ( !h3::paletteBegin() || !renown.open( pack, world, kind, { &map, &mapWords, &annals, line }, h3screen, canvas ) ) {
+            const char * const why = h4::lastError;
+            printf( "h4: %s\n", why );
+            renown.close();
+            h3::paletteEnd( true );
+            if ( !game )
+                return frontShow();
+            mapShow( true );
+            return tell( "%s", why );
+        }
+        static const uint8_t black[256][3] = {};
+        screenPalette( black );
+        renown.all();
+        h3::paletteEnd( true );
+        renown.all();
+        coloursShow();
+        if ( kind == h4::Renown::GUILD )
+            h4::musicTune( "dialogue.thieves_guild" );
+        printf( "h4: window %d of how one stands: %lu ms, palette %.1f dB, PSRAM free %u KB\n", kind, since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+        if ( kind == h4::Renown::SCORE )
+            printf( "h4: the game was worth %ld on day %d\n", static_cast<long>( renown.score().all ), world.day );
+    }
+    void renownDid( const h4::Renown::Did what )
+    {
+        if ( what == h4::Renown::STAYS )
+            return;
+        press();
+        if ( what == h4::Renown::KEEPS )
+            return annalsKeep();
+        const h4::Renown::Kind kind = renown.kind();
+        int line = -1;
+        if ( kind == h4::Renown::SCORE && !world.cheated ) {
+            static const char * const COLOUR[h4::PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
+            line = annals.put( map.name, renown.name()[0] ? renown.name() : COLOUR[world.eye % h4::PLAYERS], static_cast<int>( renown.score().all ), static_cast<int>( renown.score().days ) );
+            if ( line >= 0 )
+                annalsKeep();
+        }
+        renown.close();
+        plain();
+        if ( line >= 0 )
+            return renownShow( h4::Renown::TABLE, line );
+        if ( kind == h4::Renown::SCENARIO || kind == h4::Renown::GUILD )
+            mapShow( true );
+        else
+            frontShow();
+    }
     void sheetDid( const h4::Sheet::Did what )
     {
         if ( what == h4::Sheet::STAYS )
@@ -1875,6 +1985,8 @@ namespace
             filesShow( false );
         else if ( what == h4::Front::SETTINGS )
             optionsShow();
+        else if ( what == h4::Front::SCORES )
+            renownShow( h4::Renown::TABLE );
         else
             startPageStart();
     }
@@ -2007,6 +2119,16 @@ namespace
                     return beginDid( begins.key( to[1] ) );
             return;
         }
+        if ( renown.is() ) {
+            uint8_t c = k >= KEY_A && k <= KEY_Z ? ( input.shift ? 'A' : 'a' ) + k - KEY_A : k >= KEY_1 && k <= KEY_0 ? '0' + ( k - KEY_1 + 1 ) % 10 : k == KEY_MINUS ? ( input.shift ? '_' : '-' ) : 0;
+            static const uint8_t KEYS[][2] = { { KEY_UP, 1 }, { KEY_DOWN, 2 }, { KEY_BACKSPACE, 8 }, { KEY_ENTER, '\n' }, { KEY_ESC, 27 }, { KEY_SPACE, ' ' } };
+            for ( const auto & to : KEYS )
+                if ( to[0] == k )
+                    c = to[1];
+            if ( ( k == KEY_I || k == KEY_G ) && renown.kind() <= h4::Renown::GUILD )
+                c = 27;
+            return c ? renownDid( renown.key( c ) ) : void();
+        }
         if ( files.is() ) {
             using F = h4::Files;
             static const uint8_t KEYS[][2] = { { KEY_UP, F::UP }, { KEY_DOWN, F::DOWN }, { KEY_PAGE_UP, F::EARLIER }, { KEY_PAGE_DOWN, F::LATER }, { KEY_BACKSPACE, F::BACK }, { KEY_ENTER, F::ENTER }, { KEY_ESC, F::ESC }, { KEY_SPACE, ' ' } };
@@ -2099,6 +2221,8 @@ namespace
             puzzleShow();
         else if ( k == KEY_K || k == KEY_Q )
             realmShow( k == KEY_Q ? h4::Realm::LOG : h4::Realm::LAND );
+        else if ( k == KEY_I || k == KEY_G )
+            renownShow( k == KEY_G ? h4::Renown::GUILD : h4::Renown::SCENARIO );
         else if ( k == KEY_O )
             optionsShow();
         else if ( k == KEY_N )
@@ -2118,6 +2242,7 @@ namespace
             yardShow( -1, h4::Yard::VIEW );
         else if ( k == KEY_V ) {
             world.lift( !world.fog().lifted );
+            world.cheated = true; /* the game is worth nothing now */
             show.all();
         }
         else if ( k == KEY_ESC && world.chosen < 0 )
@@ -2176,7 +2301,7 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( say( "The windows are looked through; the first time that takes a minute.." ), !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Begin::prepare( pack ) || !h4::Front::prepare( pack ) || !h4::Pointers::prepare( pack ) || !pointers.open( pack ) || !h4::Options::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Realm::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( say( "The windows are looked through; the first time that takes a minute.." ), !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Begin::prepare( pack ) || !h4::Front::prepare( pack ) || !h4::Pointers::prepare( pack ) || !pointers.open( pack ) || !h4::Options::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Realm::prepare( pack ) || !h4::Renown::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );
@@ -2204,13 +2329,15 @@ int main()
         frank_crumb( 100, 0 );
         h3::alive();
         screenAlive();
-        if ( receive() && ( ready || files.is() || begins.is() || front.is() || options.is() ) ) {
+        if ( receive() && ( ready || files.is() || begins.is() || front.is() || options.is() || renown.is() ) ) {
             if ( front.is() )
                 front.all();
             else if ( begins.is() )
                 begins.all();
             else if ( options.is() )
                 options.all();
+            else if ( renown.is() )
+                renown.all();
             else if ( choice.is() )
                 choice.all();
             else if ( lesson.is() )
@@ -2246,7 +2373,7 @@ int main()
             if ( playable || input.keys[i] == KEY_ESC )
                 key( input.keys[i] );
         const int px = input.x * 4 / 5, py = input.y * 4 / 5;
-        if ( !ready && !files.is() && !begins.is() && !front.is() && !options.is() ) {
+        if ( !ready && !files.is() && !begins.is() && !front.is() && !options.is() && !renown.is() ) {
             sleep_ms( 5 );
             continue;
         }
@@ -2273,6 +2400,17 @@ int main()
                 beginDid( begins.click( px, py, clock ) );
             else if ( input.held )
                 begins.drag( px, py );
+            last = time_us_64();
+        }
+        else if ( renown.is() ) {
+            if ( input.wheel )
+                renown.wheel( input.wheel );
+            if ( input.ask )
+                renown.ask( px, py );
+            else if ( input.click )
+                renownDid( renown.click( px, py ) );
+            else if ( input.held )
+                renown.drag( px, py );
             last = time_us_64();
         }
         else if ( options.is() ) {

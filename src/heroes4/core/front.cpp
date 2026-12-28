@@ -227,7 +227,7 @@ namespace h4
     {
         const bool plays = i == NEW;
         const Box b = _r->released[i].ref.box();
-        uint32_t off = 1u << Scroll::CAMPAIGNS | 1u << Scroll::TUTORIAL | 1u << Scroll::HIGH_SCORES;
+        uint32_t off = 1u << Scroll::CAMPAIGNS | 1u << Scroll::TUTORIAL;
         if ( !_menu.open( *_pack, *_world, SHOW_W - 4, b.y0, plays ? Scroll::SCENARIOS : Scroll::GAME_SETTINGS, plays ? Scroll::TUTORIAL : Scroll::CREDITS, off ) )
             return;
         paint( menuBox() );
@@ -283,6 +283,8 @@ namespace h4
             return SCENARIOS;
         if ( i == Scroll::GAME_SETTINGS )
             return SETTINGS;
+        if ( i == Scroll::HIGH_SCORES )
+            return SCORES;
         if ( i != Scroll::CREDITS )
             return STAYS;
         constexpr uint32_t ROOM = 12000;

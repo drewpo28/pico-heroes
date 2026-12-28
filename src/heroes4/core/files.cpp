@@ -485,7 +485,7 @@ namespace h4
         bigFree( h );
         _text = size.ref.box();
         _end = end.ref.y1 - end.ref.y0;
-        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "kingdom_overview", "quests", "marketplace", "view_puzzle", "dig_treasure", "view_caravans", "main_menu_scenario.misc", "main_menu_campaign.misc", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_credits.misc" };
+        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "scenario_information", "kingdom_overview", "quests", "marketplace", "thieves_guild", "view_puzzle", "dig_treasure", "view_caravans", "main_menu_scenario.misc", "main_menu_campaign.misc", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_credits.misc" };
         _r->first = first;
         _r->rows = static_cast<int8_t>( last - first + 1 );
         for ( int i = 0; i < _r->rows; ++i )

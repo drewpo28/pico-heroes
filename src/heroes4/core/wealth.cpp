@@ -12,8 +12,9 @@
 namespace h4
 {
     /* The game leaves out the heroes in towns and the interest of a treasury, although they pay; here it is all that comes */
-    void World::income( int32_t ( &to )[SOURCES][MATERIALS] ) const
+    void World::income( int32_t ( &to )[SOURCES][MATERIALS], const int who_ ) const
     {
+        const int who = who_ < 0 ? me : who_;
         memset( to, 0, sizeof to );
         const auto heroes = [&]( const Stack ( &s )[STACKS], const Source from ) {
             for ( const Stack & k : s )
@@ -22,17 +23,17 @@ namespace h4
         };
         int32_t interest = 0;
         for ( int i = 0; i < _towns; ++i )
-            if ( where( _town[i] ).owner == me ) {
+            if ( where( _town[i] ).owner == who ) {
                 to[OF_TOWNS][GOLD] += payOf( _town[i] );
                 if ( _town[i].built >> TREASURY & 1 )
-                    interest += static_cast<int32_t>( ( funds[me][GOLD] + interest ) * int64_t{ 137 } / 10000 ); /* one after another */
+                    interest += static_cast<int32_t>( ( funds[who][GOLD] + interest ) * int64_t{ 137 } / 10000 ); /* one after another */
                 heroes( _town[i].stack, OF_HEROES );
             }
         to[OF_TOWNS][GOLD] += interest;
         for ( uint32_t i = 0; i < _map->places; ++i ) {
             const Place & p = _map->place[i];
             const Thing & t = _map->thing[p.thing];
-            if ( t.owner != me || t.kind == GONE || townOf( t ) >= 0 )
+            if ( t.owner != who || t.kind == GONE || townOf( t ) >= 0 )
                 continue;
             if ( KIND[p.kind].is == IS_MINE && _state[i].kind < MATERIALS )
                 to[OF_MINES][_state[i].kind] += _state[i].many;
@@ -40,7 +41,7 @@ namespace h4
                 heroes( *f.stack, OF_GARRISONS );
         }
         for ( int i = 0; i < _armies; ++i )
-            if ( _army[i].there && _army[i].owner == me )
+            if ( _army[i].there && _army[i].owner == who )
                 heroes( _army[i].stack, OF_HEROES );
     }
 

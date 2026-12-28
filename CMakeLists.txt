@@ -59,8 +59,15 @@ function(h3_firmware target name main)
     target_link_libraries(${target} zlib frank_video frank_audio frank_storage frank_input hardware_flash)
     target_link_options(${target} PRIVATE LINKER:--defsym=__dso_handle=0)   # murr-sdk's linker script lacks it
     frank_firmware(${target} NAME ${name})
-    # HoMM2's image begins there (src/heroes3/two/two.h)
-    target_link_options(${target} PRIVATE LINKER:--defsym=__frank_flash_reserve=0x100000)
+    # the next image begins there (src/heroes3/two/two.h): HoMM2's after this one, HoMM1's after HoMM4's
+    if(target MATCHES "^heroes4")
+        set(room 0x160000)
+    elseif(target MATCHES "^heroes1")
+        set(room 0xA0000)
+    else()
+        set(room 0x100000)
+    endif()
+    target_link_options(${target} PRIVATE LINKER:--defsym=__frank_flash_reserve=${room})
 endfunction()
 # the clocks' choice, the date and the flash's writing are the same code as HoMM2's
 file(GLOB H3_APP CONFIGURE_DEPENDS src/heroes3/app/*.cpp)

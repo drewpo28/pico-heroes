@@ -700,6 +700,7 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.19 (done on the PC, 2026-12-28) | surrender, prisoners, armies of nobody's that roam |
 | 3.20 (done, 2026-12-28) | the main menu, pointers that tell what a click does |
 | 3.21 (done, 2026-12-28) | the quest log, the overview of the kingdom |
+| 3.22 (done, 2026-12-28) | the scenario's information, the thieves' guild, the score of a won game, the high scores |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1153,13 +1154,30 @@ Drew missed both on the board: the game began with the list of maps, and the mou
   sieges, books, sounds: 0 wrong. Settings, menu, files, `-begin 700` with six seeds: 0 wrong. The sanitizers find nothing. All five boards build; no more SRAM than before.
 - hw-confirmed 2026-12-28 on DV at 504 MHz: the overview (0.8 s) with its three lists, from the key and the menu, into the town by a double click, the hero's book and back; an empty quest log (0.6 s). NOT hw-tested: a filled log, long lists.
 
+### Stage 3.22: the scenario's information, the thieves' guild, the high scores
+
+- `renown.cpp`: `Renown`, four windows from the game's own layouts (`layers.dialog.scenario_information`, `.thieves_guild`, `.win`, `.high_score`). `score.cpp`: what they tell. Keys `I` and `G`, two more rows in the game's menu, `High Scores` in the main menu's options.
+- The scenario's information: the description, how one wins and loses (the words of the map's own scripts where it has some), the teams, both difficulties. A description that is too long is shown whole by the right button.
+- The thieves' guild: towns, armies' strength and income of all players as columns.
+- The score (`World::score`): eleven parts, the time by the two difficulties, the other nine as points, each with a limit. `World::fame` counts battles and quests while one plays; only a battle against somebody not much weaker gives points. After a victory the window asks for a name, and who is among the best sees the table.
+- The table is `/pico-heroes/heroes4/best.bin`, with a sum over it; a damaged one begins anew. `Reset` asks first.
+- Saved games are version 11 now; those of version 10 are still read, with no battles counted before.
+- Differs from the original: the numbers in the first table are ours; the campaigns' tab has only that first table; who lifts the fog (Shift and `V`) gets no points; materials count in the guild's income as they are worth in gold.
+- The flash: HoMM4's image grew over its 1 MB. HoMM1, which needs 0.55 MB, begins at 0x560000 now, and HoMM4 has 1.375 MB, of which 1.01 are used; HoMM2's sprite store has not moved. The limits: `src/heroes*/ld`, `two.h`, `__frank_flash_reserve` in `CMakeLists.txt`.
+  All images must be flashed together once: an older start page would look for HoMM1 in the old place.
+- Checks: `h4map ... -renown CLICKS SEED [FOLDER]` (a game some time later, all windows clicked at random and drawn anew, the parts of the score within their limits); `OLD=FILE h4map ... -save` reads a game that an earlier version saved.
+- On the PC, all 105 maps: `-renown 60`, `-save 8`, `-realm 60`, `-events 2`, `-muster 30`, `-towns 16`, `-army`, `-visit` (an odd and an even seed), `-caravans 60`, `-yield 40`, `-rivals 28` (two seeds): 0 wrong but for map 90's 17 pixels. `-front`, settings, `-begin 700` with three seeds, files, battles and sieges on some maps: 0 wrong.
+  Two saved games of version 10 are read whole. The sanitizers find nothing. All five boards build; no more SRAM than before.
+- hw-confirmed 2026-12-28 on DV at 504 MHz: the information (0.9 s) and the guild (0.7 s) by their keys, the menu's rows, the table from the main menu (2.1 s the first time, 0.9 later) with both tabs and `Reset`; the score after a victory (brought about through the probe), a name typed, the new line marked in the table and still there after a restart;
+  HoMM1 starts from its new place. NOT hw-tested: a victory that was played for, a saved game of version 10 on the board.
+
 ### The start page with four games
 
 - Four cards, 2 x 2 (`src/heroes3/core/start.cpp`), a plate on each with the game's name and its maps. The pictures are the games' own: HoMM1's `heroes.bmp` (the AGG of the first part has 14 bytes an
   entry and no offsets), HoMM4's menu picture out of `heroes4.h4r`. HoMM1: `/heroes1/data/HEROES.AGG`, `/heroes1/maps/*.map`.
 - The finished page is kept in `/pico-heroes/start.page` and read back when nothing has changed (the files' sizes, the numbers of maps, the version): 0.85 s instead of 3.8, 4.7 the first time, when
   HoMM4's picture is looked for among 19000 names. Another look of the page needs another `MAGIC` there.
-- The flash: HoMM3 and the start page at 0, 1 MB; HoMM2 at 0x100000, 3 MB; HoMM4 at 0x400000, 1 MB; HoMM1 at 0x500000, 1 MB; HoMM2's sprite store from 0x600000, the clocks in the last sectors. `heroes4_image` is HoMM4 linked
+- The flash: HoMM3 and the start page at 0, 1 MB; HoMM2 at 0x100000, 3 MB; HoMM4 at 0x400000, 1.375 MB; HoMM1 at 0x560000, 0.625 MB (till 3.22 1 MB each, HoMM1 at 0x500000); HoMM2's sprite store from 0x600000, the clocks in the last sectors. `heroes4_image` is HoMM4 linked
   for that place, `heroes4` still starts by itself, for work on it.
 - Two files a board: `-pico-heroes.uf2` with all, for 16 MB; `-pico-heroes-4mb.uf2` without HoMM4 and HoMM1: what they would write behind the end of a chip of 4 MB might land on the first image.
 - HoMM4 takes the clocks, the brightness, the mouse's speed and the card's sign from the board's settings. The panel's first button, or Esc with no army chosen, asks in the game's own words and leads back.
@@ -1185,7 +1203,7 @@ Our own engine, `src/heroes1`; the formats and some numbers of the rules are lea
 - `show.cpp`: the frame (`bord.bmp`), a window of 448 x 448 on the map, the small map (2 points a cell, flat colours by ground, darker under trees and mountains), the six
   buttons, the day in the status window. The map is drawn in a band of 21 KB in SRAM and copied out; scrolled, what stays is moved.
 - The disk and Esc lead to the start page, the hourglass counts the day; the other buttons and the lists have nothing behind them yet.
-- The image is at 0x500000. `heroes1` starts by itself, for work on it.
+- The image is at 0x560000. `heroes1` starts by itself, for work on it.
 - Checks: `h1map` over 21 maps and 9 of the campaigns, and by pieces; `-walk` compares 400 moves with a screen drawn anew on each; 334 sprite files whole: 0 wrong. A monster under moving water did not
   let the water move on every other step: found by `-walk`.
 - On DV at 504 MHz, the flash and the PSRAM at 126, hw-confirmed 2026-12-26: the start page's card, Claw and Archipelago, the small map, the hourglass, the way back. A map is there after 0.4 s, 7.0 MB of

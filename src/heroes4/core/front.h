@@ -46,7 +46,7 @@ namespace h4
         void count();
         void point( int x, int y );
         void step( uint32_t ms );
-        enum Did : uint8_t { STAYS, SCENARIOS, LOADS, SETTINGS, QUITS };
+        enum Did : uint8_t { STAYS, SCENARIOS, LOADS, SETTINGS, SCORES, QUITS };
         Did click( int x, int y );
         enum Key : uint8_t { ENTER = 10, ESC = 27 };
         Did key( uint8_t k ); /* those; 'n', 'l', 'o', 'q' */

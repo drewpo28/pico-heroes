@@ -13,7 +13,7 @@ namespace h4
 {
     namespace
     {
-        constexpr uint32_t SIGN = 0x56533448, VERSION = 10; /* H4SV */
+        constexpr uint32_t SIGN = 0x56533448, VERSION = 11, BEFORE = 10 /* the same, but without what World::fame is */; /* H4SV */
         const char * const OTHER_VERSION = "This game was saved by another version.";
         uint32_t summed( uint32_t s, const uint8_t * p, uint32_t n )
         {
@@ -159,7 +159,13 @@ namespace h4
         a.bytes( _been, been );
         if ( !a.writes && ( !a.ok || !_fog.open( m ) ) )
             return a.ok = false;
-        if ( !_fog.pass( a ) || a.writes )
+        if ( !_fog.pass( a ) )
+            return a.ok;
+        if ( a.version >= VERSION ) {
+            a.one( fame );
+            a.one( cheated );
+        }
+        if ( a.writes )
             return a.ok;
         const auto below = []( const int v, const int n ) { return v >= 0 && v < n; };
         a.ok = day > 0 && below( me, PLAYERS ) && below( eye, PLAYERS + 1 ) && chosen >= -1 && chosen < _armies;
@@ -178,7 +184,7 @@ namespace h4
             return 0;
         }
         SaveHead h = {};
-        Ark a = { true, true, sizeof h, 0, 0, SUM_FROM, 0, nullptr, to, static_cast<uint8_t *>( bigAlloc( Ark::ROOM ) ) };
+        Ark a = { true, true, sizeof h, 0, 0, SUM_FROM, 0, nullptr, to, static_cast<uint8_t *>( bigAlloc( Ark::ROOM ) ), VERSION };
         if ( !a.room ) {
             lastError = "no memory for the saved game";
             return 0;
@@ -203,7 +209,7 @@ namespace h4
     {
         File * const f = h3::fileOpen( file, false );
         const uint32_t n = f ? h3::fileSize( f ) : 0;
-        const bool ok = n > sizeof h && h3::fileRead( f, 0, &h, sizeof h ) && h.magic == SIGN && h.version == VERSION && h.size == n && !h.map[sizeof h.map - 1] && !h.title[sizeof h.title - 1];
+        const bool ok = n > sizeof h && h3::fileRead( f, 0, &h, sizeof h ) && h.magic == SIGN && ( h.version == VERSION || h.version == BEFORE ) && h.size == n && !h.map[sizeof h.map - 1] && !h.title[sizeof h.title - 1];
         if ( f )
             h3::fileClose( f );
         return ok;
@@ -237,7 +243,7 @@ namespace h4
         if ( !saveHead( file, h ) )
             return false;
         File * const f = h3::fileOpen( file, false );
-        Ark a = { false, f != nullptr, sizeof h, 0, 0, 0, h.size, f, nullptr, static_cast<uint8_t *>( bigAlloc( Ark::ROOM ) ) };
+        Ark a = { false, f != nullptr, sizeof h, 0, 0, 0, h.size, f, nullptr, static_cast<uint8_t *>( bigAlloc( Ark::ROOM ) ), h.version };
         const bool ok = f && a.room && w.pass( a ) && a.at == a.end && a.taken == a.held;
         if ( f )
             h3::fileClose( f );

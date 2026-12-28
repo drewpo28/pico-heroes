@@ -446,6 +446,10 @@ namespace h4
             s.many = s.kind != GOLD && chance( 2 ) ? 0 : A_WEEK[s.kind];
     }
 
+    int32_t World::begunWith( const int level, const int material )
+    {
+        return PURSE[level][std::min( material, 3 )];
+    }
     bool World::settle( const Store & s )
     {
         Map & m = *_map;
@@ -472,7 +476,9 @@ namespace h4
             return false;
         for ( int p = 0; p < PLAYERS; ++p )
             for ( int i = 0; i < MATERIALS; ++i )
-                funds[p][i] = PURSE[p == eye ? setup.level : 4 - setup.level][std::min( i, 3 )];
+                funds[p][i] = begunWith( p == eye ? setup.level : 4 - setup.level, i );
+        memset( fame, 0, sizeof fame );
+        cheated = false;
         for ( uint32_t i = 0; i < m.heroes; ++i ) {
             Deeds & d = _deeds[i];
             d.level = 1; /* taught() makes it what it is */

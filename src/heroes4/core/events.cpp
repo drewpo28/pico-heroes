@@ -1287,6 +1287,15 @@ namespace h4
         return n != 0;
     }
 
+    bool World::goal( const bool loses, char * const to, const uint32_t room ) const
+    {
+        uint32_t at = _stage && eye < PLAYERS ? _stage->memo.texts[eye][loses] : 0;
+        const uint32_t n = at ? _stage->u( _map->code, at, 2 ) : 0;
+        if ( n )
+            snprintf( to, room, "%.*s", static_cast<int>( n ), reinterpret_cast<const char *>( _map->code + at ) );
+        return n != 0;
+    }
+
     /* ---- marks on the ground ---- */
     bool World::marked( const Spot & at, uint32_t * const which ) const
     {
@@ -1455,6 +1464,8 @@ namespace h4
             f.phase = 6;
             is.many = static_cast<uint16_t>( is.many | done );
             ++tale.quests;
+            if ( me < PLAYERS )
+                ++fame[me].quests;
             if ( kind == IS_QUEST_GUARD )
                 unchain( static_cast<int>( f.i ) );
             return false;

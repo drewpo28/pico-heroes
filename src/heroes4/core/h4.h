@@ -694,6 +694,7 @@ namespace h4
         void look( int row, int column, int rows, int columns, int level, int range, Seen how = SEEN, Which which = ALL );
         int end( View & v ); /* how many cells are not as before */
         uint8_t who = NOBODY; /* a computer's player has its turn: begin(), look() and dark() are about what it knows */
+        uint32_t known() const;      /* so many cells the person has seen */
         bool pass( struct Ark & a ); /* save.h */
         bool lifted = false; /* there is none: for tests, and who wants to look around */
 
@@ -1663,7 +1664,33 @@ namespace h4
         enum Exit : uint8_t { EXITS, NO_TOWN, TOO_CLOSE, SHUT_IN };
         /* wealth.cpp: what the player whose turn it is has */
         enum Source : uint8_t { OF_TOWNS, OF_MINES, OF_HEROES, OF_GARRISONS, SOURCES };
-        void income( int32_t ( &to )[SOURCES][MATERIALS] ) const; /* of the next morning, but for mills */
+        void income( int32_t ( &to )[SOURCES][MATERIALS], int who = -1 /* -1: me */ ) const; /* of the next morning, but for mills */
+        /* score.cpp */
+        struct Fame /* what is counted for the end */
+        {
+            uint16_t battles, points, quests; /* won; what those were worth; done */
+        } fame[PLAYERS] = {};
+        bool cheated = false; /* the fog was lifted: then the game is worth nothing */
+        void acclaims( int player, int32_t mine, int32_t theirs ); /* a battle was won; how strong both were */
+        struct Standing /* of all players, and the most there may be */
+        {
+            struct Of
+            {
+                bool plays;
+                int32_t towns, army, income; /* in gold */
+            } of[PLAYERS];
+            int32_t towns, army, income;
+        };
+        void standing( Standing & s ) const;
+        struct Score
+        {
+            enum Part : uint8_t { DIFFICULTY, MAP, TIME, BATTLES, ARMY, WEALTH, QUESTS, ARTIFACTS, EXPLORED, HERO_, TOWNS_, PARTS };
+            int32_t many[PARTS], points[PARTS]; /* of the first two: 0..4, and by 100 */
+            int32_t all, days;
+            int hero, town = -1; /* the best one; the kind of the person's first town; -1 */
+        };
+        void score( Score & s ) const; /* of the person's side */
+        bool goal( bool loses, char * to, uint32_t room ) const; /* what the map's scripts say the person has to do, or must not let happen */
         int payOf( const Town & t ) const;                       /* gold in a day */
         struct Enlisted
         {
@@ -1905,6 +1932,8 @@ namespace h4
         void ends();
         void holds();
         bool hasKey( const Place & p ) const; /* places.cpp */
+        static int32_t begunWith( int level, int material );
+        template <class F> void troops( int player, const F & does ) const; /* score.cpp: all its lists of creatures */
         Battle * _judge = nullptr;
         uint8_t * _been = nullptr; /* a bit for each player who was at the place */
         Mind * _mind = nullptr;

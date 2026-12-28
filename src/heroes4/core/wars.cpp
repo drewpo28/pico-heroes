@@ -313,6 +313,7 @@ namespace h4
         jumped = false;
         /* the losses, and what they teach */
         uint32_t worth[2] = {};
+        const int32_t strong[2] = { strength( *side[0] ), strength( *side[1] ) };
         Stack lost[2][STACKS] = {};
         for ( auto & l : lost )
             none( l );
@@ -351,6 +352,8 @@ namespace h4
         if ( o.won >= 0 ) { /* shared by the heroes, the higher ones get more */
             const Thing * const at = o.won && who[1] < 0 && was != A_SCRIPT && was != A_GAME ? thingAt( entered ) : nullptr;
             const bool ours = ( !o.won ? _army[chosen].owner : who[1] >= 0 ? _army[who[1]].owner : at ? at->owner : NOBODY ) == eye;
+            if ( was != A_GAME )
+                acclaims( !o.won ? _army[chosen].owner : who[1] >= 0 ? _army[who[1]].owner : at ? at->owner : NOBODY, strong[o.won], strong[1 - o.won] );
             afterwards( *side[o.won], lost[o.won], lost[1 - o.won], ours );
             uint32_t all = 0;
             const auto share = [&]( const auto & does ) {

@@ -33,6 +33,7 @@ namespace h4
         File * from;
         Put to;
         uint8_t * room;
+        uint32_t version;
         void bytes( void * p, uint32_t n );
         void flush();
         template <class T> void one( T & t )
