@@ -13,12 +13,13 @@ namespace h4
 {
     namespace
     {
-        const char *const RINGS = "layers.icons.creature_rings", *const SEATS = "layers.control.creature_select", *const FLAGS = "layers.icons.flags.55", *const SCROLL = "layers.control.vertical_scroll", *const BARS = "layers.town.graph";
+        const char *const RINGS = "layers.icons.creature_rings", *const SEATS = "layers.control.creature_select", *const FLAGS = "layers.icons.flags.55", *const PENNONS = "layers.icons.flags.38", *const SCROLL = "layers.control.vertical_scroll", *const BARS = "layers.town.graph";
         const char *const OK = "layers.button.ok", *const CANCEL = "layers.button.cancel", *const CLOSE = "layers.button.close", *const BUY = "layers.button.buy", *const HALF = "layers.button.split", *const HALF1 = "layers.button.split_single",
                           *const IN = "layers.button.move_caravan_to_garrison", *const OUT = "layers.button.move_caravan_to_visiting", *const DOWN = "layers.button.move_garrison_down", *const UP = "layers.button.move_up";
-        const char * const WHOLE[] = { "layers.dialog.choose_lord", "layers.dialog.caravan_initial", "layers.dialog.caravan_create", "layers.dialog.caravan_view", "layers.dialog.caravan_arrival" };
+        const char * const WHOLE[] = { "layers.dialog.choose_lord", "layers.dialog.caravan_initial", "layers.dialog.caravan_create", "layers.dialog.caravan_view", "layers.dialog.caravan_arrival", "layers.dialog.prison" };
         constexpr int RING_BY = 58, LINE_BY = 65;
         constexpr uint16_t PALE = 0xCE59;
+        const char * const COLOUR[PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
         constexpr int to( const int v )
         {
             return v * 4 / 5;
@@ -53,10 +54,10 @@ namespace h4
 
     bool Yard::prepare( Pack & p )
     {
-        const char * const names[] = { WHOLE[0], WHOLE[1], WHOLE[2], WHOLE[3], WHOLE[4], RINGS, SEATS, FLAGS, SCROLL, BARS, OK, CANCEL, CLOSE, BUY, HALF, HALF1, IN, OUT, DOWN, UP, "layers.icons.creatures.52", "layers.icons.creatures.82" };
+        const char * const names[] = { WHOLE[0], WHOLE[1], WHOLE[2], WHOLE[3], WHOLE[4], WHOLE[5], RINGS, SEATS, FLAGS, PENNONS, SCROLL, BARS, OK, CANCEL, CLOSE, BUY, HALF, HALF1, IN, OUT, DOWN, UP, "layers.icons.creatures.52", "layers.icons.creatures.82" };
         bool ok = groups( p, names, sizeof names / sizeof *names );
         for ( const char * const s : SCHOOL )
-            for ( const char * const f : { "layers.town.%s.caravan", "layers.icons.hero.%s.52" } ) {
+            for ( const char * const f : { "layers.town.%s.caravan", "layers.icons.hero.%s.52", "layers.icons.hero.%s.82" } ) {
                 char name[48];
                 snprintf( name, sizeof name, f, s );
                 const char * const one = name;
@@ -151,13 +152,14 @@ namespace h4
         uint16_t who[2 * STACKS];
         uint32_t any;
         bool some = k == MENU || ( k == LORD && w.nobles( town, who ) ) || ( k == CREATE && ( w.stations( town, true, &any, 1 ) || w.stations( town, false, &any, 1 ) ) );
+        some = some || ( k == CELLS && w.captives( town, who, 1 ) );
         for ( int i = 0; i < w.caravans() && ( k == VIEW || k == ARRIVED ); ++i ) {
             const Caravan & c = w.caravan( i );
             some = some || ( k == ARRIVED ? c.town == town && c.owner == w.me && w.arrived( c ) : town >= 0 ? c.town == town : c.owner == w.me || w.where( w.town( c.town ) ).owner == w.me );
         }
         if ( some )
             return true;
-        w.phrase( k == LORD ? "town.no_lords" : k == CREATE ? "caravan.no_other_locations" : k == ARRIVED ? "caravan_arrivals.no_arrivals" : town < 0 ? "caravan_view.no_caravans_global" : "caravan_view.no_caravans_town", why, size );
+        w.phrase( k == LORD ? "town.no_lords" : k == CREATE ? "caravan.no_other_locations" : k == ARRIVED ? "caravan_arrivals.no_arrivals" : k == CELLS ? "town_prison_no_prisoners.misc" : town < 0 ? "caravan_view.no_caravans_global" : "caravan_view.no_caravans_town", why, size );
         if ( town >= 0 )
             replaced( why, size, "%town", w.town( town ).name );
         return false;
@@ -243,7 +245,7 @@ namespace h4
         }
         _r->back = part( WHOLE[_kind], "Background" );
         _r->title = box( h, "Title" );
-        _ok = _ok && h && ( _kind == LORD ? lords( h ) : _kind == MENU ? menu( h ) : _kind == CREATE ? creates( h ) : _kind == VIEW ? views( h ) : arrivals( h ) );
+        _ok = _ok && h && ( _kind == LORD ? lords( h ) : _kind == MENU ? menu( h ) : _kind == CREATE ? creates( h ) : _kind == VIEW ? views( h ) : _kind == CELLS ? cells( h ) : arrivals( h ) );
         if ( _ok && ( _kind == CREATE ? std::max( _count[0], _count[1] ) : _many ) > _seen ) {
             _r->track = box( h, "Scrollbar" );
             _r->thumb = part( SCROLL, "Thumb" );
@@ -417,6 +419,41 @@ namespace h4
             _r->ring[0][i] = _r->lit[0][i] = part( RINGS, NAME[i] );
         return _ok;
     }
+    /* who sits there: seven of them in a column, and the chosen one at large */
+    bool Yard::cells( Head * const h )
+    {
+        _seen = LINES_MOST;
+        _many = _world->captives( _town, _r->who, PLACES );
+        if ( !_many ) {
+            lastError = "nobody is in the prison";
+            return false;
+        }
+        _world->phrase( "town_prison_prison_title.misc", _r->head, sizeof _r->head );
+        button( h, "Close_Button", B_OK, part( CLOSE, "Released" ) );
+        const Box all_ = box( h, "Imprisoned_Heroes" ), one = box( h, "Hero_1_Flag" );
+        for ( int i = 0; i < _seen; ++i ) {
+            char name[16];
+            snprintf( name, sizeof name, "Hero_%d_Flag", i + 1 );
+            const Box b = box( h, name );
+            _lineX[i] = all_.x0;
+            _lineY[i] = all_.y0 + b.y0 - one.y0;
+            _r->line[i].map = b;
+            _r->line[i].at = Box{ to( 12 ), to( 12 ), to( 70 ), to( 70 ) }.moved( _lineX[i], _lineY[i] );
+        }
+        static const char * const NAME[3] = { "Vertical_Top", "Vertical_Middle", "Vertical_Bottom" };
+        for ( int i = 0; i < 3; ++i ) {
+            char is[28];
+            snprintf( is, sizeof is, "%s_Highlight", NAME[i] );
+            _r->ring[0][i] = part( RINGS, NAME[i] );
+            _r->lit[0][i] = part( RINGS, is );
+        }
+        _r->faceAt = box( h, "Hero_Portrait" );
+        _r->labelAt[3] = box( h, "Hero_Flag" );
+        _r->days_[0] = box( h, "Hero_Name" );
+        _r->days_[1] = box( h, "Hero_Class" );
+        _r->days_[2] = box( h, "Hero_Level" );
+        return _ok;
+    }
     bool Yard::arrivals( Head * const h )
     {
         _seen = 3;
@@ -530,9 +567,14 @@ namespace h4
                 if ( const int at = w.hero( hero ).town - 1; at >= 0 && at < w.towns() )
                     snprintf( l.more, sizeof l.more, "%s", w.town( at ).name );
             }
+            else if ( _kind == CELLS ) {
+                const Captive & c = w.captive( _r->who[k] );
+                l.what = faceOf( { static_cast<uint16_t>( HERO | c.hero ), 1 }, 52 );
+                l.flag = part( PENNONS, COLOUR[c.owner % PLAYERS] );
+                snprintf( l.name, sizeof l.name, "%s", w.nameless( c.hero ) );
+            }
             else if ( _kind == VIEW ) {
                 const Caravan & c = w.caravan( _r->who[k] );
-                static const char * const COLOUR[PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
                 l.flag = part( FLAGS, COLOUR[c.owner % PLAYERS] );
                 w.phrase( c.owner == w.me ? "caravan_view.location_self" : "caravan_view.location_other", l.more, sizeof l.more );
                 char from[40];
@@ -571,6 +613,19 @@ namespace h4
             pictures( _r->line[LINES], w.town( _town ).thing );
             snprintf( _r->line[LINES].name, sizeof _r->line[LINES].name, "%s", w.town( _town ).name );
             choose( _on );
+        }
+        else if ( _kind == CELLS && _ok ) {
+            const Captive & c = w.captive( _r->who[_on] );
+            const char * const trade = skill::CLASS[std::min<int>( w.hero( c.hero ).trade, skill::CLASSES - 1 )];
+            char n[8];
+            _r->large = faceOf( { static_cast<uint16_t>( HERO | c.hero ), 1 }, 82 );
+            _r->inset = part( FLAGS, COLOUR[c.owner % PLAYERS] );
+            snprintf( _r->words, sizeof _r->words, "%s", w.nameless( c.hero ) );
+            if ( !w.phrase( trade, _r->label[0], sizeof _r->label[0] ) )
+                snprintf( _r->label[0], sizeof _r->label[0], "%s", trade );
+            w.phrase( "class_level.dialog", _r->label[1], sizeof _r->label[1] );
+            snprintf( n, sizeof n, "%d", w.deeds( c.hero ).level );
+            replaced( _r->label[1], sizeof _r->label[1], "%level", n );
         }
         else
             dress();
@@ -839,6 +894,8 @@ namespace h4
             if ( _kind == CREATE )
                 choose( i );
             _on = i;
+            if ( _kind == CELLS )
+                lines();
             all();
             return STAYS;
         }
@@ -961,8 +1018,8 @@ namespace h4
                 return does( i.id );
         if ( in( _r->track, x, y ) )
             return drag( x, y );
-        for ( int i = 0; i < _seen && ( _kind == LORD || _kind == CREATE ); ++i )
-            if ( const Line & l = _r->line[i]; _first + i < _many && in( _kind == LORD ? l.at : l.at.with( l.map ), x, y ) )
+        for ( int i = 0; i < _seen && ( _kind == LORD || _kind == CREATE || _kind == CELLS ); ++i )
+            if ( const Line & l = _r->line[i]; _first + i < _many && in( _kind == LORD ? l.at : _kind == CELLS && in( l.map, x, y ) ? l.map : _kind == CELLS ? l.at : l.at.with( l.map ), x, y ) )
                 return does( static_cast<uint8_t>( B_LINE + i ) );
         for ( int row = 0; row < 3; ++row )
             for ( int i = 0; i < STACKS; ++i ) {
@@ -1046,7 +1103,7 @@ namespace h4
             return STAYS;
         };
         if ( k == '\n' || k == 27 )
-            return does( k == '\n' || _kind == MENU || _kind == VIEW || _kind == ARRIVED ? B_OK : B_CANCEL );
+            return does( k == '\n' || _kind == MENU || _kind == VIEW || _kind == ARRIVED || _kind == CELLS ? B_OK : B_CANCEL );
         if ( k == 'c' || k == 'v' || k == 'm' )
             return press( k == 'c' ? B_CREATE : k == 'v' ? B_VIEW : B_ARRIVED );
         if ( k == 'b' || k == 'l' || k == 's' )
@@ -1163,8 +1220,26 @@ namespace h4
                 const Box b = _r->days_[2].moved( x, y );
                 h4::words( c, _font.width( l.more ) <= b.x1 - b.x0 ? _font : _small, b, l.more, true, INK, PALE );
             }
+            else if ( _kind == CELLS ) {
+                if ( l.what )
+                    put( c, all_, *l.what, x + to( 15 ), y + to( 15 ) );
+                const int k = _first + i, of = !i ? 0 : i + 1 < _seen ? 1 : 2;
+                if ( const Part * const ring = ( k == _on ? _r->lit : _r->ring )[0][of] )
+                    put( c, all_, *ring, x, y );
+                at( l.flag, l.map );
+            }
             else if ( _kind == ARRIVED )
                 upon( _r->layer[0], x, y );
+        }
+        if ( _kind == CELLS ) {
+            for ( int i = _many; i < _seen; ++i ) /* the empty ones */
+                if ( const Part * const ring = _r->ring[0][i + 1 < _seen ? 1 : 2] )
+                    put( c, all_, *ring, _lineX[i], _lineY[i] );
+            at( _r->large, _r->faceAt );
+            at( _r->inset, _r->labelAt[3] );
+            h4::words( c, _large, _r->days_[0], _r->words, true, INK, PALE );
+            h4::words( c, _large, _r->days_[1], _r->label[0], true, INK, PALE );
+            h4::words( c, _large, _r->days_[2], _r->label[1], true, INK, PALE );
         }
         for ( int i = 0; i < ROWS; ++i )
             if ( has( i ) )
@@ -1177,7 +1252,8 @@ namespace h4
             at( _r->thumb, Box{ _r->track.x0 + to( 9 ), _r->track.y0 + to( 54 ) + way * _first / ( _many - _seen ), 0, 0 } );
         }
         h4::words( c, _large.width( _r->head ) <= _r->title.x1 - _r->title.x0 ? _large : _font, _r->title, _r->head, true, INK, PALE );
-        block( c, _font, _small, far ? _r->days_[0] : _r->text, _r->words );
+        if ( _kind != CELLS )
+            block( c, _font, _small, far ? _r->days_[0] : _r->text, _r->words );
         if ( far && _r->large )
             at( _r->large, _r->faceAt );
         if ( _kind == MENU )
@@ -1214,15 +1290,15 @@ namespace h4
     /* ---- for tests ---- */
     int Yard::spots() const
     {
-        return BUTTONS + LINES + 3 * STACKS;
+        return BUTTONS + LINES_MOST + 3 * STACKS;
     }
     Box Yard::spot( const int i ) const
     {
         if ( i < BUTTONS )
             return _r->button[i].id && !_r->button[i].dead && _r->button[i].up ? _r->button[i].at : Box{};
-        if ( i < BUTTONS + LINES )
+        if ( i < BUTTONS + LINES_MOST )
             return _first + i - BUTTONS < std::min( _many, _first + _seen ) ? _r->line[i - BUTTONS].at : Box{};
-        const int k = i - BUTTONS - LINES;
+        const int k = i - BUTTONS - LINES_MOST;
         return has( k / STACKS ) ? seat( k / STACKS, k % STACKS ) : Box{};
     }
     const char * Yard::wrong() const

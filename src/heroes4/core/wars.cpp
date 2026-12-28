@@ -1,7 +1,7 @@
 /*
  * pico-heroes - see h4.h: how a battle begins on the map and what it leaves there. An army that is met is fought at once, and so are a town
  * that is held and a garrison; the guards of a dwelling or of a mine are asked about first.
- * Not yet: prisoners (heroes who lose are gone), an army at its gate that helps, the difficulty, who joins or runs away.
+ * Not yet: an army at a town's gate that helps.
  *
  * The rules were learned from the reconstructed source of homm4-decomp; no code is taken from there.
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "h4.h"
+#include "skills.h"
 
 namespace h4
 {
@@ -202,12 +203,54 @@ namespace h4
         stand( army );
     }
 
+    int World::persuades( const Stack ( &s )[STACKS], int & skill ) const
+    {
+        int who[2] = { -1, -1 };
+        const int charm = bestOf( s, skill::CHARM, who ), diplomacy = bestOf( s, skill::DIPLOMACY, who + 1 );
+        skill = diplomacy ? skill::DIPLOMACY : skill::CHARM; /* a little of it is worth more than the most of the other, but for these */
+        if ( charm && ( !diplomacy || 95 - 5 * charm < 90 - 10 * diplomacy ) )
+            skill = skill::CHARM;
+        return who[skill == skill::DIPLOMACY];
+    }
+    int32_t World::ransom( const Stack ( &s )[STACKS] ) const
+    {
+        int64_t all = 0;
+        for ( const Stack & k : s )
+            if ( k.what != NONE && k.many )
+                all += k.what & HERO ? _deeds[k.what & ~HERO].dead ? 0 : 500 * ( _deeds[k.what & ~HERO].level + 1 ) : static_cast<int64_t>( _creature[k.what].cost[GOLD] ) * k.many;
+        int by = 0, part = 100;
+        if ( const int who = persuades( s, by ); who >= 0 )
+            part = by == skill::CHARM ? 95 - 5 * _map->hero[who].skill[by] : 90 - 10 * _map->hero[who].skill[by];
+        return static_cast<int32_t>( std::min<int64_t>( all * part / 100, 2000000000 ) );
+    }
+
+    /* the garrison that surrendered comes out beside another town */
+    int World::leaves( const int town, const int to )
+    {
+        Stack( &in )[STACKS] = _town[town].stack;
+        const Stack * const first = std::find_if( in, in + STACKS, []( const Stack & s ) { return s.what != NONE; } );
+        const Thing & t = where( _town[to] );
+        Spot at{};
+        if ( first == in + STACKS || !exitOf( t, false, at ) )
+            return -1;
+        const int i = arises( *first, where( _town[town] ).owner, at );
+        if ( i < 0 )
+            return -1;
+        memcpy( _army[i].stack, in, sizeof in );
+        none( in );
+        quarters( i, town );
+        _army[i].left = std::min<int32_t>( _army[i].left, WEARY );
+        reshape( i );
+        stand( i );
+        return i;
+    }
+
     /* who is left of it goes to the town that is the nearest: before its gate, or inside when there is no room */
-    bool World::flees( const int army, const int town )
+    bool World::flees( const int army, const int town, const bool keeps )
     {
         Army & a = _army[army];
         for ( Stack & s : a.stack )
-            if ( s.what != NONE && !( s.what & HERO ) )
+            if ( !keeps && s.what != NONE && !( s.what & HERO ) )
                 s = { NONE, 0 };
         if ( town < 0 || a.empty() )
             return false;
@@ -253,7 +296,7 @@ namespace h4
         a.figure = is;
         for ( int k = 0; k < 4 && is >= 0 && a.owner == eye; ++k )
             for ( int d = 0; d < DIRECTIONS; ++d )
-                head( _figure[is], k, d );
+                head( _figure[is], static_cast<Doing>( k ), d );
     }
 
     bool World::fought( const Outcome & o )
@@ -327,18 +370,33 @@ namespace h4
             played( o.won == 0 );
             return true;
         }
+        if ( o.fled >= 0 && o.paid > 0 )
+            for ( int k = 0; k < 2; ++k )
+                if ( const int whose = who[k] >= 0 ? _army[who[k]].owner : at_ >= 0 ? where( _town[at_] ).owner : NOBODY; whose < PLAYERS )
+                    gain( whose, GOLD, k == o.fled ? -o.paid : o.paid );
         /* who is beaten */
+        const auto some = [this]( const int army ) { /* only a hero can take a town */
+            uint16_t heroes[STACKS];
+            return heroesOf( _army[army], heroes ) > 0;
+        };
         for ( int k = 0; k < 2; ++k ) {
             if ( o.won == k )
                 continue;
             const int heir = o.won >= 0 && who[o.won] >= 0 ? who[o.won] : -1;
             if ( who[k] < 0 ) {
+                if ( const int to = o.fled == k && o.paid > 0 && at_ >= 0 ? refuge( where( _town[at_] ).owner ) : -1; to >= 0 && leaves( at_, to ) >= 0 )
+                    continue;
+                const int whose = at_ >= 0 ? where( _town[at_] ).owner : was == A_PLACE ? _map->thing[_map->place[_at].thing].owner : NOBODY;
+                if ( heir >= 0 && o.fled != k )
+                    jails( *side[k], whose, _army[heir].owner, at_ >= 0 && some( heir ) ? at_ : -1, _army[chosen].at );
                 if ( heir >= 0 )
                     spoils( was == A_PLACE ? static_cast<uint16_t>( OF_BAND | _map->place[_at].band ) : at_ >= 0 ? static_cast<uint16_t>( OF_TOWN | at_ ) : static_cast<uint16_t>( NONE ), *side[k], heir );
                 none( *side[k] );
             }
-            else if ( o.fled != k || !flees( who[k], k ? refuge( _army[who[k]].owner ) : town ) ) {
+            else if ( o.fled != k || !flees( who[k], k ? refuge( _army[who[k]].owner ) : town, o.paid > 0 ) ) {
                 spoils( static_cast<uint16_t>( who[k] ), _army[who[k]].stack, heir );
+                if ( o.won >= 0 && o.fled != k && was != A_SCRIPT )
+                    jails( _army[who[k]].stack, _army[who[k]].owner, heir >= 0 ? _army[heir].owner : at_ >= 0 ? where( _town[at_] ).owner : was == A_PLACE ? _map->thing[_map->place[_at].thing].owner : NOBODY, k ? -1 : at_, _army[who[k]].at );
                 vanish( who[k], o.won >= 0 && who[o.won] >= 0 ? who[o.won] : -1 );
             }
         }

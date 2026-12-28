@@ -412,7 +412,10 @@ namespace h4
             return hero >= 0 && _deeds[hero].dead;
         }
         case IS_IMPRISONED:
-            return cellOf( heroCalled( s.u( code, at, 4 ) ) ) >= 0;
+        {
+            const int hero = heroCalled( s.u( code, at, 4 ) );
+            return cellOf( hero ) >= 0 || cellIn( hero ) >= 0;
+        }
         case PLAYS_ALIGNMENT: {
             const int player = playerFor( c, code[at++] ), of = code[at++];
             return player < PLAYERS && std::any_of( _town, _town + _towns, [&]( const Town & t ) { return where( t ).owner == player && t.type == of; } );

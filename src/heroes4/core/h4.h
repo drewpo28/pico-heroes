@@ -154,7 +154,9 @@ namespace h4
         uint32_t least, most; /* so many peasants they are worth; 0: by their level */
         uint8_t level, linked; /* 1..4, 0: any; alignment, TOWNS: any */
         bool more;             /* the first creatures of the owner's town come to it at the start */
+        uint8_t patrol;        /* Patrol, or how far from its place it wanders */
     };
+    enum Patrol : uint8_t { GUARDS = 0, WANDERS = 255 /* as far as it likes */ };
     struct Site /* a town as the map has it */
     {
         uint32_t thing;
@@ -753,6 +755,10 @@ namespace h4
         {
             return _actor[place];
         }
+        int actorsMost() const
+        {
+            return _actors;
+        }
         bool dirty( Box & b );
         /* the fog: draw() lays it over the picture. What a change of it covers is collected in blocks of BLOCK_W x BLOCK_H */
         bool fog( const Fog * f );
@@ -1024,7 +1030,7 @@ namespace h4
         Head * head[4][DIRECTIONS];
         uint32_t name;
     };
-    enum Doing : uint8_t { STANDS, SETS_OFF, WALKS, STOPS };
+    enum class Doing : uint8_t { STANDS, SETS_OFF, WALKS, STOPS }; /* a class: World has a WALKS of its own, and once it was taken for this one */
     struct Creature
     {
         char word[20], name[24];
@@ -1100,7 +1106,10 @@ namespace h4
         uint8_t mired;   /* a bit for each stack that goes half as far on its next turn */
         uint8_t finds;   /* today every ground is like a road */
         uint8_t form; /* Form */
-        uint8_t none;
+        uint8_t patrol;  /* as in Band */
+        int16_t homeRow, homeColumn; /* 0, 0: where it stands */
+        uint8_t heading; /* of one that wanders: a direction + 1, 0: none */
+        uint8_t none[3];
     };
     enum Form : uint8_t { LOOSE, TIGHT, SQUARE, FORMS };
     enum : uint8_t { SIGHT = 8 /* of Deeds::spells: Visions */, LUCKY_ = 16, MERRY_ = 32, ICY_ = 64, ANGEL_ = 128 /* till it is needed */ };
@@ -1160,8 +1169,15 @@ namespace h4
         uint32_t from; /* of Map::thing */
         uint8_t town, owner, none[2];
     };
+    struct Captive /* a hero in the prison of a town */
+    {
+        uint16_t hero;
+        uint8_t town, owner;
+    };
     struct Convoys
     {
+        Captive * cell;
+        uint32_t cells;
         Caravan * list;
         uint32_t many;
         Stack load[STACKS]; /* row 2 of a town: those who are to go */
@@ -1560,6 +1576,7 @@ namespace h4
         struct Outcome /* of the chosen army, then of the other */
         {
             int8_t won, fled;        /* the side, -1 */
+            int32_t paid;            /* gold, by who fled: it surrendered, and keeps its creatures */
             int32_t left[2][STACKS]; /* -1: it was not there */
             int16_t hurt[2][STACKS]; /* the wounds of heroes */
             int16_t points[2][STACKS]; /* their spell points; -1: none */
@@ -1588,7 +1605,7 @@ namespace h4
         int32_t strength( const Stack ( &s )[STACKS] ) const;
         struct
         {
-            uint32_t battles, towns, visits, buildings, heroes, ships, quests, events, circles;
+            uint32_t battles, towns, visits, buildings, heroes, ships, quests, events, circles, prowls, hunts, jailed, freed;
         } tale = {}; /* what they did, for tests */
         /* wars.cpp: a battle is to be fought, against whom */
         enum Against : uint8_t { PEACE, AN_ARMY, A_PLACE, A_CASTLE, A_SCRIPT, A_GAME /* the coliseum's: one hero alone */ };
@@ -1639,7 +1656,20 @@ namespace h4
             return alignmentOf( hero );
         }
         bool casts( int hero ) const; /* it is of a class of magic */
-        int refuge( int player ) const; /* a town of its to flee to, the nearest to the chosen army, -1 */
+        enum Exit : uint8_t { EXITS, NO_TOWN, TOO_CLOSE, SHUT_IN };
+        /* captives.cpp */
+        int captives( int town, uint16_t * to, int most ) const; /* their numbers */
+        const Captive & captive( const int i ) const
+        {
+            return _convoys->cell[i];
+        }
+        void releases( int town );
+        void jails( const Stack ( &s )[STACKS], int owner, int winner, int here /* a town, -1: the nearest */, const Spot & at );
+        bool unheard( Say & s ); /* the news */
+        const char * nameless( int hero ) const; /* its name, or "a hero" */
+        int refuge( int player, Exit * why = nullptr ) const; /* a town of its side to flee to, the nearest to the chosen army, -1 */
+        int32_t ransom( const Stack ( &s )[STACKS] ) const;   /* what it costs all of them to surrender */
+        int persuades( const Stack ( &s )[STACKS], int & skill ) const; /* the hero who is the best at it, -1 */
         const Head * flag( const int player ) const
         {
             return _flag[player];
@@ -1695,8 +1725,8 @@ namespace h4
         int camps( Stack ( &s )[STACKS], int town, int player ); /* the army, -1 */
         void arrives( int player );
         void raids( int town, int player );
+        int cellIn( int hero ) const;
         void hears( const char * text );
-        bool unheard( Say & s ); /* those news */
         Convoys * _convoys = nullptr;
         int16_t _pair[2] = { -1, -1 };
         Stack ( &foes() )[STACKS];
@@ -1809,12 +1839,13 @@ namespace h4
         void warns( const char * key );
         Stack ( &defenders() )[STACKS];
         void vanish( int army, int heir ); /* who gets its artifacts, -1 */
-        bool flees( int army, int town );
+        bool flees( int army, int town, bool keeps );
+        int leaves( int town, int to ); /* the garrison becomes an army beside another town, -1 */
         void reshape( int army );
         const char * wordAnd() const;
         /* rivals.cpp */
         struct Rank;
-        enum Phase : uint8_t { MINE, NEXT, TOWNS_, ARMIES, GOES, FIGHT };
+        enum Phase : uint8_t { MINE, NEXT, TOWNS_, ARMIES, GOES, FIGHT, WILD };
         struct Mind /* of an army, for today */
         {
             uint16_t place, town; /* where it was last */
@@ -1834,6 +1865,10 @@ namespace h4
         void passes();
         void seat( int player );
         Turn turns( uint32_t ms );
+        /* wild.cpp */
+        bool prowls( int army ) const;
+        bool prowl( bool again );
+        Turn wild( uint32_t ms );
         Turn back();
         bool visible() const;
         void talks();
@@ -1849,7 +1884,8 @@ namespace h4
         uint8_t * _been = nullptr; /* a bit for each player who was at the place */
         Mind * _mind = nullptr;
         Phase _phase = MINE;
-        bool _lean = false, _mute = false, _seen = false, _wasGoing = false; /* _mute: nobody reads the words */
+        bool _lean = false, _mute = false, _seen = false, _wasGoing = false, _wilds = false /* they had their turn */;
+        uint8_t _beat = 0; /* of the army that is nobody's */ /* _mute: nobody reads the words */
         int _turn = 0, _which = 0, _wasChosen = -1;
         Spot _wasTo = {};
         uint8_t _outs = 0, _fallen = 0, _sails = 0, _held = 0;
@@ -1896,8 +1932,8 @@ namespace h4
         int leader( const Army & a ) const;
         int figure( const Army & a );
         int figure( const char * name );
-        Head * head( Figure & f, int doing, int direction );
-        void place( int army, int x, int y, int doing, int frame );
+        Head * head( Figure & f, Doing doing, int direction );
+        void place( int army, int x, int y, Doing doing, int frame );
         void stand( int army );
         void point( const Spot & s, int & x, int & y ) const; /* the upper corner of a cell as high as one stands */
         void arrows();

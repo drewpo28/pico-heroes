@@ -1653,7 +1653,7 @@ namespace h4
     bool World::hasKey( const Place & p ) const
     {
         const int k = among( p.sort, KEYS );
-        return k >= 0 && _keys[me] >> k & 1;
+        return k >= 0 && me < PLAYERS && _keys[me] >> k & 1;
     }
 
     void World::answer( const int choice )

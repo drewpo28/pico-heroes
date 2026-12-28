@@ -1872,7 +1872,7 @@ namespace
             return;
         }
         if ( arena ) {
-            static const uint8_t KEYS[][2] = { { KEY_C, 'c' }, { KEY_D, 'd' }, { KEY_W, 'w' }, { KEY_A, 'a' }, { KEY_M, 'm' }, { KEY_R, 'r' }, { KEY_O, 'o' }, { KEY_ENTER, '\n' }, { KEY_ESC, 27 } };
+            static const uint8_t KEYS[][2] = { { KEY_C, 'c' }, { KEY_D, 'd' }, { KEY_W, 'w' }, { KEY_A, 'a' }, { KEY_M, 'm' }, { KEY_R, 'r' }, { KEY_S, 's' }, { KEY_O, 'o' }, { KEY_ENTER, '\n' }, { KEY_ESC, 27 } };
             for ( const auto & to : KEYS )
                 if ( to[0] == k )
                     arena->key( to[1] );
@@ -1993,7 +1993,7 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Begin::prepare( pack ) || !h4::Options::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
+        else if ( data && ( say( "The windows are looked through; the first time that takes a minute.." ), !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Begin::prepare( pack ) || !h4::Options::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
             say( "%s", h4::lastError );
         else if ( data && !nameMap( 0 ) )
             say( "no maps in %s", MAPS );

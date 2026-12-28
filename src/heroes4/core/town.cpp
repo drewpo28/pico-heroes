@@ -731,7 +731,17 @@ namespace h4
     /* a window of the caravans or of the governor: over the town, or why not */
     void TownScreen::yard( const int kind )
     {
-        char text[200];
+        char text[500];
+        if ( kind == Yard::CELLS ) { /* there may be room for them now */
+            _world->releases( _town );
+            _world->arrive( _town );
+            moved();
+            low();
+            if ( Say & s = _x->say; _world->unheard( s ) ) {
+                snprintf( text, sizeof text, "%.499s", s.text );
+                return tells( _name, text );
+            }
+        }
         if ( Yard::may( *_world, static_cast<Yard::Kind>( kind ), _town, text, sizeof text ) )
             _yard = static_cast<int8_t>( kind );
         else
@@ -779,6 +789,8 @@ namespace h4
         }
         if ( b == CARAVAN && mine )
             return yard( Yard::MENU );
+        if ( b == PRISON && mine )
+            return yard( Yard::CELLS );
         _world->titleOf( t.type, b, name, sizeof name, text, sizeof text );
         if ( b == TAVERN && mine ) {
             if ( !t.tavern )
@@ -996,6 +1008,7 @@ namespace h4
                 row( "town_handle_arriving_caravans.misc", YARDS + Yard::ARRIVED );
             }
             row( "town_choose_lord.misc", YARDS + Yard::LORD );
+            row( "town_prison.misc", YARDS + Yard::CELLS );
             ask( Say::CHOOSES );
             return STAYS;
         }

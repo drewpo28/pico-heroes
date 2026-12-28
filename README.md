@@ -164,15 +164,15 @@ Codes, the original's and VCMI's (all of them: `src/heroes3/core/cheats.inc`). A
 
 ## Playing Heroes IV
 
-The list of the card's maps comes first: a click chooses one and tells of it, the shields on the right set how hard it is, the button with the guards whether they may leave their place, and the button of the players leads to
-who plays which colour with which towns. The tick begins the game.
+The list of the card's maps comes first: a click chooses one and tells of it, "Next" leads to who plays: the tick is on your colour, the arrows beside a flag choose its towns, the two arrows below how hard
+the game is, the picture beside them whether guarding creatures may leave their place. "Begin" begins it; the very first start takes a while longer, as pictures are unpacked onto the card.
 A click chooses an army, another shows its way, a second one there sends it; the hourglass ends the day; a click on a
 town in the panel goes to it, one more into it, Esc comes back. The panel's top button, or Esc with no army chosen, opens the menu: load, save, restart,
 or back to the start screen. `L` and `S` open the windows of saved games at once: a click chooses one, a second one right after it takes it; a name can be typed, and one is proposed.
 In a town the scroll button, or a building, opens the game's windows: building, hiring, the tavern. The upper row is the garrison, the lower one the army at the gate: a click takes a
 troop, another puts it down, Shift divides it, the two buttons move all. Enter and Esc answer a window; `1` to `9` open your towns.
 A battle begins with an army one goes to, and with guards when one says yes. In it a click walks, strikes from the side of the pointer or shoots; `D` defends, `W` waits, `M` strikes hand to hand instead of shooting,
-`A` lets the computer lead on, `R` retreats to a town: the buttons on the right do the same. `C` opens the spell book of the hero or the creature whose turn it is: a click on a spell, then on whom it is for; Esc takes it back.
+`A` lets the computer lead on, `R` retreats to a town with the heroes alone, `S` surrenders: that costs gold, but the army keeps what is left of it. The buttons on the right do the same. `C` opens the spell book of the hero or the creature whose turn it is: a click on a spell, then on whom it is for; Esc takes it back.
 A town or a garrison is stormed: a click on the gate strikes it, one on a tower of your own castle sends the creature up, where it is twice as strong. Your own creatures open the gate for themselves.
 On the map `C`, or the button with the book, shows what the army's hero knows; a click on a spell for the map casts it: healing (it asks whom), Summon Ship, Town Gate, Pathfinding,
 Visions, and Mire, which then wants an army near you (the right button takes it back). A click on another hero's ring in the panel opens that hero's book.
@@ -189,6 +189,7 @@ the last one left has won, or who alone has held towns for three days.
 `M` opens the market, `P` the oracles' map, `O` the settings (how fast armies go, sounds and music, a reminder before the day ends), `D` digs for the grail where the chosen army stands; the panel's second button opens the game's menu. Lairs are fought for what they have gathered, dwellings and taverns on the map sell whom
 they have, a vein becomes a mine for gold and materials; an army hides in a sanctuary until you click it there.
 In a town with the caravans' building, caravans bring troops from another town of yours or from a dwelling you own on the map; `V` shows all that are on their way. The portrait in the town chooses the hero who governs it: he need not be there.
+Heroes who are beaten and do not flee sit in a town's prison until their player takes that town; the prison's building shows who is there, and lets your own out if there was no room before.
 In a battle the button with the screen, or `O`, sets how fast it goes and what is told, also that battles are only decided and not shown.
 `N` leads back to the list of maps, Tab shows the map on the whole screen, Shift and `V` lifts the fog.
 

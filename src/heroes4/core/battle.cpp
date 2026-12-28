@@ -1629,13 +1629,18 @@ namespace h4
         tell( Act::DEFENDS, _acting ).word = "defend";
         done();
     }
-    bool Battle::flee( const int side )
+    int Battle::binds() const
     {
-        if ( _over != GOES_ON )
-            return false;
         for ( int i = 0; i < _n; ++i )
             if ( _f[i].chains && _f[i].alive() )
-                return false;
+                return i;
+        return -1;
+    }
+    bool Battle::flee( const int side, const int32_t paid )
+    {
+        if ( _over != GOES_ON || binds() >= 0 )
+            return false;
+        _paid = paid;
         _over = side ? FIRST_WON : SECOND_WON;
         _fled = side;
         _acting = -1;
@@ -1647,6 +1652,7 @@ namespace h4
         World::Outcome o = {};
         o.won = static_cast<int8_t>( _over == FIRST_WON ? 0 : _over == SECOND_WON ? 1 : -1 );
         o.fled = static_cast<int8_t>( _fled );
+        o.paid = _paid;
         for ( auto & side : o.left )
             std::fill( side, side + STACKS, -1 );
         for ( auto & side : o.points )
@@ -1659,7 +1665,7 @@ namespace h4
             if ( f.slot >= STACKS )
                 continue;
             o.left[f.side][f.slot] = f.many;
-            o.hurt[f.side][f.slot] = static_cast<int16_t>( !f.alive() ? 0 : _fled == f.side ? f.flesh - 1 : std::min<int32_t>( f.hurt, f.flesh - 1 ) );
+            o.hurt[f.side][f.slot] = static_cast<int16_t>( !f.alive() ? 0 : _fled == f.side && !_paid ? f.flesh - 1 : std::min<int32_t>( f.hurt, f.flesh - 1 ) );
             o.angel[f.side] = static_cast<uint8_t>( o.angel[f.side] | ( f.ill[GUARDED] ? 1 << f.slot : 0 ) );
             o.points[f.side][f.slot] = f.hero() ? std::max<int16_t>( f.points, 0 ) : static_cast<int16_t>( -1 );
         }

@@ -279,7 +279,12 @@ namespace h4
         {
             return s.does == SACRIFICES || s.does == SHOVES || s.does == TELEPORTS || ( s.does == PUTS && s.ill == PROTECTED );
         }
-        bool flee( int side ); /* everything that is left is lost, but for heroes; false: it is over */
+        bool flee( int side, int32_t paid = 0 ); /* everything that is left is lost, but for heroes, unless it pays; false: it is over, or it cannot */
+        int binds() const; /* the one whose shackles let nobody go, -1 */
+        int32_t paid() const
+        {
+            return _paid;
+        }
         World::Outcome outcome() const;
         const Fighter & muster( const World & w, const Stack & k, bool sea ); /* what it is worth, without a battle */
         struct Sum /* as the game's windows show it */
@@ -438,6 +443,7 @@ namespace h4
         void equips( const World & w, int side ); /* what the heroes of the side wear, for all */
         void hexes( const World & w );            /* and for the others */
         int _n = 0, _acting = -1, _turn = 0, _acts = 0, _steps = 0, _last = 1, _far = 0, _blows = 0, _fled = -1;
+        int32_t _paid = 0;
         Over _over = GOES_ON;
         Ground _ground = GRASS;
         bool _sea = false;

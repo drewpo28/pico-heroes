@@ -480,7 +480,7 @@ int main( int argc, char ** argv )
         static h4::Say told;
         while ( world.tidings( told ) ) {
             ++tidings;
-            if ( !told.text[0] || strchr( told.text, '%' ) || !told.icons || told.kind != h4::Say::TELLS )
+            if ( !told.text[0] || strchr( told.text, '%' ) || ( !told.icons && told.title[0] ) || told.kind != h4::Say::TELLS )
                 printf( "WRONG: what is told of a skill: %s\n", told.text ), ++wrong;
             else if ( getenv( "TOLD" ) )
                 printf( "told: %s\n", told.text );
@@ -653,7 +653,8 @@ int main( int argc, char ** argv )
         printf( "WRONG: it never ends\n" ), ++wrong;
     };
     /* what world.against() asks for: by the rules, or simply won, so that there are armies left to go on with */
-    int besieged = 0, fights = 0, victories = 0, fled = 0;
+    int gives = -1; /* 0: nobody gives up; 1, 2: somebody retreats, or pays; -1: by chance */
+    int besieged = 0, ransoms = 0, fights = 0, victories = 0, fled = 0;
     const auto fight = [&]( const bool quickly ) {
         const bool easy = quickly && !getenv( "RECKON" );
         h4::World::Host h[2];
@@ -694,10 +695,25 @@ int main( int argc, char ** argv )
             h4::World::Outcome quick = {}; /* RECKON=1: what the computers' battles without a field make of it */
             const bool compared = getenv( "RECKON" ) && world.reckon( quick );
             b.begin();
-            const bool runs = !compared && rand() % 2 && world.refuge( world.me ) >= 0;
+            const int who = h[1].player < h4::PLAYERS && against != h4::World::A_PLACE && rand() % 2; /* one side gives up, for gold or without it */
+            const bool runs = !compared && ( gives < 0 ? rand() % 2 : gives ) && h[who].player < h4::PLAYERS && world.refuge( h[who].player ) >= 0;
+            const bool pays = runs && ( ( who && against != h4::World::AN_ARMY ) || ( gives < 0 ? rand() % 2 : gives == 2 ) ) && h[1 - who].player < h4::PLAYERS;
             for ( int n = 0; b.acting() >= 0 && n < 4000; ++n ) {
-                if ( runs && n > 3 )
-                    b.flee( 0 );
+                h4::Stack there[h4::STACKS];
+                for ( int i = 0; i < h4::STACKS; ++i )
+                    there[i] = { h4::NONE, 0 };
+                for ( int i = 0; i < b.fighters(); ++i )
+                    if ( const h4::Fighter & f = b.fighter( i ); f.side == who && f.slot < h4::STACKS && f.alive() )
+                        there[f.slot] = { f.what, static_cast<uint16_t>( f.many ) };
+                const int32_t price = pays ? world.ransom( there ) : 0;
+                if ( runs && n > 3 && ( !who || pays || against == h4::World::AN_ARMY ) && b.binds() < 0 ) {
+                    if ( pays && price <= 0 )
+                        printf( "WRONG: nobody costs anything\n" ), ++wrong;
+                    if ( pays && world.funds[h[who].player][h4::GOLD] < price )
+                        world.funds[h[who].player][h4::GOLD] = price;
+                    b.flee( who, price );
+                    ransoms += pays;
+                }
                 else
                     b.think();
                 b.forget();
@@ -719,10 +735,30 @@ int main( int argc, char ** argv )
         victories += o.won == 0;
         fled += o.fled == 0;
         const int32_t left = o.left[0][0];
+        const auto census = [&]() { /* of all who are on the map */
+            int64_t n = 0;
+            const auto adds = [&n]( const h4::Stack ( &s )[h4::STACKS] ) {
+                for ( const h4::Stack & k : s )
+                    n += k.what == h4::NONE ? 0 : k.many;
+            };
+            for ( int i = 0; i < world.armies(); ++i )
+                if ( world.army( i ).there )
+                    adds( world.army( i ).stack );
+            for ( int i = 0; i < world.towns(); ++i )
+                adds( world.town( i ).stack );
+            return n;
+        };
+        int64_t before = census(), loser = o.fled >= 0 && o.paid ? world.funds[h[o.fled].player][h4::GOLD] : 0;
+        for ( int k = 0; k < 2; ++k )
+            for ( int i = 0; i < h4::STACKS; ++i )
+                if ( o.left[k][i] >= 0 && !( h[k].stack[i].what & h4::HERO ) )
+                    before -= std::max<int32_t>( 0, h[k].stack[i].many - o.left[k][i] );
         world.fought( o );
+        if ( o.fled >= 0 && o.paid && ( census() < before || ( against == h4::World::AN_ARMY && world.funds[h[o.fled].player][h4::GOLD] != loser - o.paid ) ) )
+            printf( "WRONG: who surrendered for %d (side %d, against %d) lost more: %lld of %lld\n", static_cast<int>( o.paid ), o.fled, against, static_cast<long long>( census() ), static_cast<long long>( before ) ), ++wrong;
         if ( world.against() != h4::World::PEACE )
             printf( "WRONG: the battle goes on\n" ), ++wrong;
-        if ( against == h4::World::AN_ARMY && o.won != 1 && world.army( met ).there )
+        if ( against == h4::World::AN_ARMY && o.won != 1 && o.fled != 1 && world.army( met ).there )
             printf( "WRONG: the beaten army %d is there\n", met ), ++wrong;
         if ( o.won == 0 && ( !world.army( mine ).there || world.army( mine ).empty() ) )
             printf( "WRONG: the winner %d is gone, %d\n", mine, left ), ++wrong;
@@ -839,6 +875,9 @@ int main( int argc, char ** argv )
         static h4::Arena arena;
         std::set<std::string> bad;
         std::map<std::string, int> chosen;
+        int asked = 0, paid = 0, away = 0;
+        for ( auto & f : world.funds )
+            f[h4::GOLD] = 200000;
         for ( uint32_t h = 1; h < m.heroes; h += 2 ) { /* and what fighters know, some of it, the others */
             m.hero[h].skill[h4::skill::ARCHERY] = static_cast<uint8_t>( chance( 6 ) );
             m.hero[h].skill[h4::skill::FIGHTING] = static_cast<uint8_t>( chance( 6 ) );
@@ -855,7 +894,7 @@ int main( int argc, char ** argv )
             const bool plays = k % 2 == 0;
             for ( int side = 0; side < 2; ++side ) {
                 const int n = 1 + chance( h4::STACKS );
-                foe[side].player = static_cast<uint8_t>( side ? h4::NOBODY : chance( 6 ) );
+                foe[side].player = static_cast<uint8_t>( side ? chance( 3 ) ? chance( 6 ) : h4::NOBODY : chance( 6 ) );
                 foe[side].mine = !side && plays;
                 for ( int i = 0; i < h4::STACKS; ++i ) {
                     h4::Stack & to = foe[side].army.stack[i];
@@ -863,7 +902,7 @@ int main( int argc, char ** argv )
                     if ( i >= n )
                         continue;
                     const int c = chance( creatures );
-                    to = { static_cast<uint16_t>( c ), static_cast<uint16_t>( std::max( 1, 4000 / n / std::max<int>( 1, world.creature( c ).experience ) ) ) };
+                    to = { static_cast<uint16_t>( c ), static_cast<uint16_t>( std::max( 1, ( side && k % 4 == 2 ? 1300 : 4000 ) / n / std::max<int>( 1, world.creature( c ).experience ) ) ) };
                     if ( !chance( 3 ) && m.heroes )
                         to = { static_cast<uint16_t>( h4::HERO | chance( static_cast<int>( m.heroes ) ) ), 1 };
                 }
@@ -895,6 +934,7 @@ int main( int argc, char ** argv )
             if ( !arena.open( own, pack, view, m, world, foe[0], foe[1], at, false, seed | 1, screen, canvas ) )
                 return printf( "%s\n", h4::lastError ), 1;
             const double opened = now() - t;
+            world.setup.level = static_cast<uint8_t>( k % 5 );
             arena.count();
             arena.all();
             h3::paletteEnd( true );
@@ -953,6 +993,13 @@ int main( int argc, char ** argv )
                         bad.insert( "the picture is another when drawn anew: " + std::to_string( i % 640 ) + "," + std::to_string( i / 640 ) + " in " + std::to_string( k ) + " at " + std::to_string( ms ) );
                     }
                 }
+                if ( arena.asks() && chance( 6 ) == 0 ) {
+                    ++asked;
+                    if ( folder && asked < 12 )
+                        picture( ( std::string( folder ) + "/ask" + std::to_string( asked ) + ".ppm" ).c_str() );
+                    arena.key( chance( 2 ) ? '\n' : 27 );
+                    continue;
+                }
                 if ( plays && !arena.plays() && chance( 3 ) == 0 ) {
                     const int x = chance( 640 ), y = chance( 480 );
                     /* a spell, as if it came from the book; its target is looked for by clicks */
@@ -1006,6 +1053,8 @@ int main( int argc, char ** argv )
             arena.all();
             shots = std::min( shots, 23 );
             keep();
+            paid += arena.battle().paid() > 0;
+            away += arena.battle().fled() >= 0;
             printf( "battle %d: opened in %.0f ms, new %u, memory %zu KB at most; a picture %.1f ms, %.1f dB; %d frames of %.2f ms, worst %.0f; turns %d, thoughts %u ms, won %d, missing %u, cramped %u\n", k, opened, own.made, ( memoryPeak - before ) >> 10, first,
                     psnr, frames, steps / std::max( frames, 1 ), worst, arena.battle().turn(), arena.slowest, arena.won(), arena.missing, arena.cramped );
             if ( arena.missing )
@@ -1017,6 +1066,7 @@ int main( int argc, char ** argv )
             if ( memoryNow != before )
                 bad.insert( "it keeps memory " + std::to_string( memoryNow - before ) );
         }
+        printf( "asked %d times, %d paid, %d away\n", asked, paid, away );
         printf( "cast by hand:" );
         for ( const auto & c : chosen )
             printf( " %s %d,", c.first.c_str(), c.second );
@@ -1658,7 +1708,7 @@ int main( int argc, char ** argv )
             for ( uint32_t i = round; i < m.places + towns.size(); i += 1 + 2 * round ) {
                 const bool town = i >= m.places;
                 const h4::Thing & t = m.thing[town ? towns[i - m.places] : m.place[i].thing];
-                const bool foreign = town && t.owner != world.me;
+                const bool foreign = town && !world.friends( t.owner, world.me );
                 const h4::Head * const h = view.headOf( t );
                 world.choose( world.nextArmy( rand() % std::max( 1, world.armies() ) ) );
                 if ( !h || world.chosen < 0 )
@@ -1704,7 +1754,7 @@ int main( int argc, char ** argv )
         for ( int k = 0; k < h4::MATERIALS; ++k )
             if ( world.funds[world.me][k] < 0 )
                 printf( "WRONG: %d of %d\n", world.funds[world.me][k], k ), ++wrong;
-        printf( "%u places, %d visits, %d are not reached; %d windows, %d notes, %d risen, %d jumps, %d battles (%d sieges, %d for towns, %d taken), %d won, %u artifacts; memory at most %zu KB\n%d wrong\n", m.places, been, away, windows, notes, risen, jumps, fights, besieged, stormed, taken, victories, world.relics(),
+        printf( "%u places, %d visits, %d are not reached; %d windows, %d notes, %d risen, %d jumps, %d battles (%d ransoms, %d sieges, %d for towns, %d taken), %d won, %u artifacts; memory at most %zu KB\n%d wrong\n", m.places, been, away, windows, notes, risen, jumps, fights, ransoms, besieged, stormed, taken, victories, world.relics(),
                 memoryPeak >> 10, wrong );
     }
     else if ( const bool joins = !strcmp( argv[3], "-joins" ); joins || !strcmp( argv[3], "-lessons" ) ) {
@@ -1817,9 +1867,9 @@ int main( int argc, char ** argv )
             stands( mine.stack, rand(), joins ? 2 : rand() % 8 ? 2 * ( rand() % 2 ) : 1 );
             if ( joins ) {
                 int other = rand() % world.armies();
-                for ( int i = 0; i < world.armies() && ( !world.army( other ).there || world.army( other ).owner == world.me || world.army( other ).empty() ); ++i )
+                for ( int i = 0; i < world.armies() && ( !world.army( other ).there || world.friends( world.army( other ).owner, world.me ) || world.army( other ).empty() ); ++i )
                     other = ( other + 1 ) % world.armies();
-                if ( !world.army( other ).there || world.army( other ).owner == world.me || world.army( other ).empty() )
+                if ( !world.army( other ).there || world.friends( world.army( other ).owner, world.me ) || world.army( other ).empty() )
                     break;
                 h4::Army & foe = const_cast<h4::Army &>( world.army( other ) );
                 const h4::Army kept = foe;
@@ -2330,6 +2380,10 @@ int main( int argc, char ** argv )
                 if ( h4::KIND[m.place[i].kind].is == h4::IS_DWELLING )
                     if ( const int who = world.livesIn( h4::World::SITE | static_cast<int>( i ), 0 ); who >= 0 )
                         all[who] += world.waiting( h4::World::SITE | static_cast<int>( i ), 0 );
+            uint16_t cells[200];
+            for ( int i = 0; i < world.towns(); ++i )
+                for ( int k = 0, n = world.captives( i, cells, 200 ); k < n; ++k )
+                    ++all[h4::HERO | world.captive( cells[k] ).hero];
             for ( auto i = all.begin(); i != all.end(); )
                 i = i->second ? std::next( i ) : all.erase( i );
         };
@@ -2367,6 +2421,20 @@ int main( int argc, char ** argv )
                     s = { static_cast<uint16_t>( rand() % 60 ), static_cast<uint16_t>( 1 + rand() % 300 ) };
             }
         world.choose( -1 );
+        int jailed = 0, locked = 0;
+        std::vector<int> taken; /* for the prisons: out of armies that keep somebody */
+        for ( int i = 0; i < world.armies(); ++i ) {
+            h4::Army & a = const_cast<h4::Army &>( world.army( i ) );
+            int n = 0;
+            for ( const h4::Stack & s : a.stack )
+                n += s.what != h4::NONE;
+            for ( h4::Stack & s : a.stack )
+                if ( a.there && n > 1 && s.what != h4::NONE && s.what & h4::HERO ) {
+                    taken.push_back( s.what & ~h4::HERO );
+                    s = { h4::NONE, 0 };
+                    --n;
+                }
+        }
         int roads[4] = {}; /* between towns: open, held, none; on another level */
         for ( int a = 0; a < world.towns(); ++a )
             for ( int b = 0, days; b < world.towns(); ++b )
@@ -2377,12 +2445,35 @@ int main( int argc, char ** argv )
             for ( int32_t & f : world.funds[world.me] )
                 f = 20000;
             const int in = mine[rand() % mine.size()];
-            const h4::Yard::Kind kind = static_cast<h4::Yard::Kind>( rand() % 5 );
+            const h4::Yard::Kind kind = static_cast<h4::Yard::Kind>( rand() % 6 );
             const int of = kind == h4::Yard::VIEW && rand() % 2 ? -1 : in;
             char why[200] = "";
             const size_t before = memoryNow;
             if ( world.where( world.town( in ) ).owner != world.me )
                 continue;
+            if ( kind == h4::Yard::CELLS ) { /* somebody is brought there; who is the player's comes out if there is room */
+                for ( int i = rand() % 12; i-- && !taken.empty(); taken.pop_back() ) {
+                    h4::Stack s[h4::STACKS];
+                    for ( h4::Stack & x : s )
+                        x = { h4::NONE, 0 };
+                    s[0] = { static_cast<uint16_t>( h4::HERO | taken.back() ), 1 };
+                    world.jails( s, rand() % h4::PLAYERS, world.me, rand() % 3 ? in : -1, world.where( world.town( in ) ) .level ? h4::Spot{ 0, 0, 1, false } : h4::Spot{} );
+                    ++jailed;
+                }
+                std::map<int, int> was, is;
+                count( was );
+                world.releases( in );
+                count( is );
+                if ( was != is )
+                    bad.insert( "somebody is lost in a prison" );
+                uint16_t cells[200];
+                const int n = world.captives( in, cells, 200 );
+                locked = std::max( locked, n );
+                h4::Say news;
+                while ( world.unheard( news ) )
+                    if ( strchr( news.text, '%' ) || !news.text[0] )
+                        bad.insert( std::string( "the news of a prison: " ) + news.text );
+            }
             if ( !h4::Yard::may( world, kind, of, why, sizeof why ) ) {
                 ++refused;
                 if ( !why[0] || strchr( why, '%' ) )
@@ -2491,7 +2582,7 @@ int main( int argc, char ** argv )
         }
         for ( const std::string & s : bad )
             printf( "WRONG: %s\n", s.c_str() ), ++wrong;
-        printf( "%zu towns, %d windows, %d refused, %d clicks, %d of governors, %d sent, %d arrived, %d times told, %d on the way; open in %.0f ms, %zu KB; %d wrong\n", mine.size(), windows, refused, clicks, lords, sent, came, told, world.caravans(), slowest, most >> 10, wrong );
+        printf( "%zu towns, %d windows, %d refused, %d clicks, %d brought to prison, %d in one, %d of governors, %d sent, %d arrived, %d times told, %d on the way; open in %.0f ms, %zu KB; %d wrong\n", mine.size(), windows, refused, clicks, jailed, locked, lords, sent, came, told, world.caravans(), slowest, most >> 10, wrong );
         return wrong;
     }
     else if ( !strcmp( argv[3], "-shade" ) ) { /* -shade ROUNDS SEED: Stealth: who is seen, whose cells are kept, what is learnt by slipping by, and who waits hidden */
@@ -3338,6 +3429,87 @@ int main( int argc, char ** argv )
         printf( "%u events, %u quests: %d happened, %d visits, %d marks reached; %u in all, %u quests done, %d windows, %d battles, %d names unknown; memory at most %zu KB\n%d wrong\n", m.events, m.quests, done, asked, reached, world.tale.events,
                 world.tale.quests, windows, fights, unknown, memoryPeak >> 10, wrong );
     }
+    else if ( !strcmp( argv[3], "-yield" ) ) { /* -yield ROUNDS SEED: armies and towns are fought with, and one side retreats, surrenders, or its heroes come to prison */
+        const int rounds = number( 4, 40 );
+        srand( static_cast<unsigned>( number( 5, 1 ) ) );
+        const size_t before = memoryNow;
+        int fought_ = 0, towns_ = 0, brought = 0, let = 0;
+        const auto thing = [&]( const uint32_t i ) -> h4::Thing & { return const_cast<h4::Thing &>( m.thing[i] ); };
+        for ( int k = 0; k < rounds && world.ending == h4::World::GOES_ON; ++k ) {
+            std::vector<int> all;
+            for ( int i = 0; i < world.armies(); ++i )
+                if ( const h4::Army & a = world.army( i ); a.there && !a.empty() && a.boat == 255 && world.ways().there( a.at ) )
+                    all.push_back( i );
+            if ( all.size() < 2 || !world.towns() )
+                break;
+            const int one = all[rand() % all.size()], other = all[rand() % all.size()], town = rand() % world.towns();
+            int foe = 0;
+            while ( foe < h4::PLAYERS && ( world.friends( foe, world.me ) || !world.plays( foe ) ) )
+                ++foe;
+            if ( one == other || foe == h4::PLAYERS )
+                continue;
+            for ( int i = 0; i < world.towns(); ++i ) /* both have somewhere to go */
+                thing( world.town( i ).thing ).owner = static_cast<uint8_t>( i % 3 == 0 ? world.me : i % 3 == 1 ? foe : h4::NOBODY );
+            h4::Army &a = const_cast<h4::Army &>( world.army( one ) ), &b = const_cast<h4::Army &>( world.army( other ) );
+            a.owner = static_cast<uint8_t>( world.me );
+            b.owner = static_cast<uint8_t>( rand() % 5 ? foe : h4::NOBODY );
+            world.choose( one );
+            gives = rand() % 3;
+            const bool siege = rand() % 3 == 0;
+            uint16_t cells[200];
+            const auto held = [&]() {
+                int n = 0;
+                for ( int i = 0; i < world.towns(); ++i )
+                    n += world.captives( i, cells, 200 );
+                return n;
+            };
+            const int had = held();
+            if ( siege ) {
+                h4::Thing & t = thing( world.town( town ).thing );
+                const h4::Head * const h = view.headOf( t );
+                h4::Town & in = const_cast<h4::Town &>( world.town( town ) );
+                t.owner = static_cast<uint8_t>( foe );
+                if ( std::all_of( in.stack, in.stack + h4::STACKS, []( const h4::Stack & s ) { return s.what == h4::NONE; } ) )
+                    in.stack[rand() % h4::STACKS] = { static_cast<uint16_t>( rand() % 60 ), static_cast<uint16_t>( 1 + rand() % 90 ) };
+                bool found = false;
+                h4::Spot s{ 0, 0, t.level, false };
+                for ( int r = -1; h && r <= h->rows && !found; ++r )
+                    for ( int c = -1; c <= h->columns && !found; ++c ) {
+                        s.row = static_cast<int16_t>( t.row + r ), s.column = static_cast<int16_t>( t.column + c );
+                        found = m.index( s.row, s.column ) >= 0 && world.thingAt( s ) == &t;
+                    }
+                if ( !found )
+                    continue;
+                world.entered = s;
+                world.visit();
+            }
+            else {
+                world.met = other;
+                world.challenge();
+            }
+            if ( world.against() == h4::World::PEACE )
+                continue;
+            ++fought_, towns_ += siege;
+            while ( world.heralds() )
+                world.stir();
+            fight( false );
+            const int now_ = held();
+            brought += std::max( 0, now_ - had ), let += std::max( 0, had - now_ );
+            for ( int i = 0; i < world.towns(); ++i )
+                for ( int j = 0, n = world.captives( i, cells, 200 ); j < n; ++j )
+                    if ( const h4::Captive & c = world.captive( cells[j] ); world.playerOf( c.hero ) != h4::NOBODY || world.deeds( c.hero ).dead )
+                        printf( "WRONG: hero %d is in a prison and elsewhere\n", c.hero ), ++wrong;
+            for ( int i = 0; i < 60 && ( world.busy() || world.say->kind >= h4::Say::ASKS || world.against() != h4::World::PEACE ); ++i )
+                if ( world.against() != h4::World::PEACE && !world.heralds() )
+                    fight( true );
+                else if ( world.busy() )
+                    world.stir();
+                else
+                    world.answer( 0 );
+            world.say->kind = h4::Say::NOTHING;
+        }
+        printf( "%d battles, %d for towns, %d fled, %d paid, %d brought to prison, %d let out; memory %lld\n%d wrong\n", fought_, towns_, fled, ransoms, brought, let, static_cast<long long>( memoryNow ) - static_cast<long long>( before ), wrong );
+    }
     else if ( !strcmp( argv[3], "-save" ) ) { /* -save DAYS SEED: every other day the game is saved, played a day on, loaded again and played the same day: it is the same */
         h4::Show show;
         const auto shown = [&]() {
@@ -3346,6 +3518,20 @@ int main( int argc, char ** argv )
             framed( show );
         };
         shown();
+        for ( int i = 0, in = 0; i < world.armies(); ++i ) { /* some sit in prisons */
+            h4::Army & a = const_cast<h4::Army &>( world.army( i ) );
+            int n = 0;
+            for ( const h4::Stack & s : a.stack )
+                n += s.what != h4::NONE;
+            for ( h4::Stack & s : a.stack )
+                if ( a.there && a.owner >= h4::PLAYERS && n > 1 && s.what != h4::NONE && s.what & h4::HERO && world.towns() ) {
+                    h4::Stack one[h4::STACKS];
+                    std::fill( one, one + h4::STACKS, h4::Stack{ h4::NONE, 0 } );
+                    std::swap( one[0], s );
+                    world.jails( one, rand() % h4::PLAYERS, world.me, in++ % world.towns(), a.at );
+                    --n;
+                }
+        }
         static FILE * out;
         const std::string kept = std::string( file ) + ".h4s";
         uint32_t longest = 0;
@@ -3394,7 +3580,7 @@ int main( int argc, char ** argv )
             for ( int k = 0; k < 200 && world.busy(); ++k ) {
                 world.stir();
                 if ( world.against() != h4::World::PEACE && !world.busy() )
-                    fight( true );
+                    fight( rand() % 4 );
                 else if ( world.say->kind >= h4::Say::ASKS )
                     world.answer( rand() % 2 );
             }
@@ -3603,6 +3789,22 @@ int main( int argc, char ** argv )
                     if ( s.what != h4::NONE && ( !s.many || ( !( s.what & h4::HERO ) && s.what >= world.creatures() ) ) )
                         printf( "WRONG: a stack of army %d\n", i ), ++wrong;
             }
+            for ( int i = 0; i < world.armies(); ++i ) {
+                const h4::Army & a = world.army( i );
+                const h4::March & w = world.march( i );
+                if ( !a.there || a.owner < h4::PLAYERS || a.empty() || ( !w.homeRow && !w.homeColumn ) || w.patrol == h4::WANDERS )
+                    continue;
+                const int r = a.at.row - w.homeRow, c = a.at.column - w.homeColumn, far = w.patrol == h4::GUARDS ? world.setup.roams ? 100 : 0 : w.patrol + 8;
+                if ( r * r + c * c > far * far )
+                    printf( "WRONG: day %d: army %d is %d %d away from its place, it may go %d\n", day, i, r, c, w.patrol ), ++wrong;
+            }
+            {
+                uint16_t cells[200];
+                for ( int i = 0; i < world.towns(); ++i )
+                    for ( int k = 0, n = world.captives( i, cells, 200 ); k < n; ++k )
+                        if ( const h4::Captive & c = world.captive( cells[k] ); world.playerOf( c.hero ) != h4::NOBODY || world.deeds( c.hero ).dead )
+                            printf( "WRONG: day %d: hero %d is in a prison and elsewhere\n", day, c.hero ), ++wrong;
+            }
             for ( int i = 0; i < world.towns(); ++i )
                 if ( const uint8_t p = world.where( world.town( i ) ).owner; p < h4::PLAYERS && !world.plays( p ) )
                     printf( "WRONG: town %d is of one who is out\n", i ), ++wrong;
@@ -3639,8 +3841,8 @@ int main( int argc, char ** argv )
                 places += m.thing[m.place[i].thing].owner == p;
             printf( "  %d%s: %d towns, %d armies, %lld strong, %d places, %d gold%s\n", p, p == eye ? " (the person)" : "", have, armies, static_cast<long long>( strong ), places, world.funds[p][0], world.plays( p ) ? "" : ", out" );
         }
-        printf( "%s, day %d: %u battles, %d with the person, %u towns taken, %u visits, %u buildings, %u heroes, %d at sea, %d steps seen; a day %.0f ms, the worst %.0f, %u steps; memory %zu KB more, at most %zu KB\n%d wrong\n",
-                world.ending == h4::World::WON ? "won" : world.ending == h4::World::LOST ? "lost" : "goes on", world.day, world.tale.battles, mineFights, world.tale.towns, world.tale.visits, world.tale.buildings, world.tale.heroes, flown, seen,
+        printf( "%s, day %d: %u battles, %d with the person, %u towns taken, %u visits, %u buildings, %u heroes, %d at sea, %d steps seen; %u prowled, %u attacks, %u to prison, %u out of it; a day %.0f ms, the worst %.0f, %u steps; memory %zu KB more, at most %zu KB\n%d wrong\n",
+                world.ending == h4::World::WON ? "won" : world.ending == h4::World::LOST ? "lost" : "goes on", world.day, world.tale.battles, mineFights, world.tale.towns, world.tale.visits, world.tale.buildings, world.tale.heroes, flown, seen, world.tale.prowls, world.tale.hunts, world.tale.jailed, world.tale.freed,
                 all / std::max( 1, world.day - 1 ), worst, steps, ( memoryNow - std::min( memoryNow, mine ) ) >> 10, memoryPeak >> 10, wrong );
     }
     else if ( !strcmp( argv[3], "-view" ) ) {
@@ -3800,6 +4002,16 @@ int main( int argc, char ** argv )
                     for ( int frames = 0; world.walking(); ++frames ) {
                         e = world.walk( clock += 20 + rand() % 60 );
                         ++moved;
+                        if ( const h4::Box b = world.boxOf( i ); world.walking() && !b.empty() ) { /* who walks is seen in each frame */
+                            for ( int k = 0; k < view.actorsMost(); ++k )
+                                if ( const h4::Actor & who = view.actor( k ); who.head && who.about == i ) {
+                                    bool seen = false;
+                                    for ( int r = 0; r < who.head->refs; ++r )
+                                        seen |= who.head->ref()[r].what == h4::PICTURE && ( !who.head->ref()[r].frame || who.head->ref()[r].frame == who.frame + 1 );
+                                    if ( !seen )
+                                        printf( "WRONG: army %d walks unseen: frame %d of %d, to %d\n", i, who.frame, who.head->frames, a.facing ), ++wrong;
+                                }
+                        }
                         while ( show.step( 0, 1000000 ) )
                             ;
                         if ( frames % 16 == 5 )

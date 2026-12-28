@@ -505,6 +505,12 @@ namespace h4
                 if ( b.ok && !more( map.band, map.bands, band ) )
                     no( "no memory for an army" );
             }
+            /* what it does there, and how far it goes; without a distance an army does not guard, but monsters do */
+            void patrol( const bool army )
+            {
+                const int kind = static_cast<int8_t>( b.u8() ) + 1, far = static_cast<int8_t>( b.u8() );
+                band.patrol = static_cast<uint8_t>( kind == 1 && ( far >= 0 || !army ) ? int( GUARDS ) : far < 0 ? int( WANDERS ) : std::max( far, 1 ) );
+            }
             void armyRest( const uint32_t v, Thing & t )
             {
                 if ( v >= 2 )
@@ -515,8 +521,9 @@ namespace h4
                 }
                 else
                     stacks();
+                band.patrol = GUARDS;
                 if ( v >= 4 && ( v < 5 || flag() ) )
-                    b.take( 2 );
+                    patrol( true );
                 if ( v >= 6 )
                     events( 3, false );
                 if ( v >= 7 )
@@ -734,8 +741,9 @@ namespace h4
             void monster( const uint32_t v, Thing & t )
             {
                 linked = TOWNS;
-                if ( v >= 3 && flag() ) /* how it stands, how far it goes */
-                    b.take( 2 );
+                band.patrol = GUARDS;
+                if ( v >= 3 && flag() )
+                    patrol( false );
                 if ( v >= 2 )
                     events( 3, false );
                 link();

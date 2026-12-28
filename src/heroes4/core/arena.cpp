@@ -868,12 +868,13 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         case AUTO:
             return _battle.over() != Battle::GOES_ON;
         case RETREAT:
+        case SURRENDER:
             return !mine;
         case CAST:
             return !mine || !_battle.fighter( who ).casts();
         case OPTIONS:
             return false;
-        default: /* there is nobody to surrender to */
+        default:
             return true;
         }
     }
@@ -1650,7 +1651,8 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                 play( ms );
             else if ( _battle.over() == Battle::GOES_ON && !ours() && static_cast<int32_t>( ms - _hold ) >= 150 ) {
                 const uint64_t from = h3::nowUs();
-                _battle.think();
+                if ( !yields() )
+                    _battle.think();
                 slowest = std::max( slowest, static_cast<uint32_t>( ( h3::nowUs() - from ) / 1000 ) );
                 _hold = ms;
                 play( ms );
@@ -2015,7 +2017,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         }
         if ( _button < 0 )
             return does();
-        static const uint8_t LETTER[BUTTONS] = { 'c', 'd', 'w', 'm', 'a', 'o', 'r', 0 };
+        static const uint8_t LETTER[BUTTONS] = { 'c', 'd', 'w', 'm', 'a', 'o', 'r', 's' };
         sound( "miscellaneous.button" );
         key( LETTER[_button] );
     }
@@ -2075,36 +2077,130 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             return true;
         case 'r':
             if ( !dead( RETREAT ) )
-                retreats();
+                retreats( false );
+            return true;
+        case 's':
+            if ( !dead( SURRENDER ) )
+                retreats( true );
             return true;
         default:
             return false;
         }
     }
 
-    /* only heroes can, and only to a town of theirs */
-    void Arena::retreats()
+    /* ---- who gives up ---- */
+    void Arena::says( const char * const text, const Say::Kind kind )
     {
-        const int side = _battle.commander( _battle.acting() );
-        bool some = false;
-        for ( int i = 0; i < _battle.fighters(); ++i )
-            some = some || ( _battle.fighter( i ).side == side && _battle.fighter( i ).hero() && _battle.fighter( i ).alive() );
-        const int town = _world->refuge( _foe[side].player );
         Say & s = _r->say;
         memset( static_cast<void *>( &s ), 0, sizeof s );
-        char text[300];
-        _world->phrase( !some ? "no_heroes.misc" : town < 0 ? "no_town_after_retreat.combat" : "wish_to_retreat.combat", text, sizeof text );
-        const char * const at = strstr( text, "%town_name" );
-        if ( at && town >= 0 )
-            snprintf( s.text, sizeof s.text, "%.*s%s%s", static_cast<int>( at - text ), text, _world->town( town ).name, at + 10 );
-        else
-            snprintf( s.text, sizeof s.text, "%s", text );
-        _asks = some && town >= 0;
-        s.kind = _asks ? Say::ASKS : Say::TELLS;
+        snprintf( s.text, sizeof s.text, "%s", text );
+        s.kind = kind;
         s.x = FIELD_W / 2;
         s.y = SHOW_H / 2;
         if ( _r->notice.open( *_pack, _font, s, 0, 0 ) )
             paint( _r->notice.box() );
+        else
+            _asks = NOTHING;
+    }
+    void Arena::left( const int side, Stack ( &to )[STACKS] ) const
+    {
+        for ( Stack & s : to )
+            s = { NONE, 0 };
+        for ( int i = 0; i < _battle.fighters(); ++i )
+            if ( const Fighter & f = _battle.fighter( i ); f.side == side && f.slot < STACKS && f.alive() )
+                to[f.slot] = { f.what, static_cast<uint16_t>( std::min<int32_t>( f.many, 65535 ) ) };
+    }
+    /* only heroes retreat, and only to a town of theirs; who pays keeps everybody, but the neutral ones take no gold */
+    const char * Arena::barred( const int side, const bool pays, int & town, int32_t & cost )
+    {
+        Stack s[STACKS];
+        left( side, s );
+        World::Exit why = World::EXITS;
+        const int player = _foe[side].player;
+        town = _world->refuge( player, &why );
+        cost = pays ? std::max<int32_t>( _world->ransom( s ), 1 ) : 0;
+        const bool inside = side && _foe[1].walls, garrison = inside && _foe[1].kind >= TOWNS;
+        if ( _battle.binds() >= 0 )
+            return "shackles_prevent_retreat.misc";
+        if ( pays && _foe[1 - side].player >= PLAYERS )
+            return "no_surrender_to_neutral.combat";
+        if ( inside && !pays )
+            return "no_retreat_from_town.combat";
+        if ( garrison )
+            return "town_blocked_surrender.combat";
+        if ( !pays && std::none_of( s, s + STACKS, []( const Stack & k ) { return k.what != NONE && k.what & HERO; } ) )
+            return "no_heroes.misc";
+        if ( town < 0 )
+            return why == World::NO_TOWN ? ( pays ? "no_town_after_surrender.combat" : "no_town_after_retreat.combat" ) : why == World::TOO_CLOSE ? "town_too_close.combat" : pays ? "town_blocked_surrender.combat" : "town_blocked_retreat.combat";
+        if ( pays && ( player >= PLAYERS || _world->funds[player][GOLD] < cost ) )
+            return "insufficient_gold.combat";
+        return nullptr;
+    }
+    void Arena::retreats( const bool pays )
+    {
+        int town = -1;
+        const char * const no = barred( _battle.commander( _battle.acting() ), pays, town, _cost );
+        char text[400], n[14];
+        _world->phrase( no ? no : pays ? "wish_to_surrender.combat" : "wish_to_retreat.combat", text, sizeof text );
+        if ( town >= 0 )
+            replaced( text, sizeof text, "%town_name", _world->town( town ).name );
+        snprintf( n, sizeof n, "%ld", static_cast<long>( _cost ) );
+        replaced( text, sizeof text, "%surrender_cost", n );
+        if ( const int who = _battle.binds(); who >= 0 ) {
+            replaced( text, sizeof text, "%hero_name", _battle.fighter( who ).hero() ? _world->hero( _battle.fighter( who ).what & ~HERO ).name : "" );
+            replaced( text, sizeof text, "%an_artifact", "the Shackles of War" );
+        }
+        _asks = no ? NOTHING : pays ? PAYS : LEAVES;
+        says( text, no ? Say::TELLS : Say::ASKS );
+    }
+    /* once for an army: when it is less than half as strong as the other, and would not live through the next turn or can do nothing any more */
+    bool Arena::yields()
+    {
+        const int side = _battle.commander( _battle.acting() );
+        if ( side < 0 || _foe[side].mine || !_foe[1 - side].mine || _foe[side].player >= PLAYERS || !_world->setup.level || _gave >> side & 1 )
+            return false;
+        double worth[2] = {}, hits[2] = {}, harm[2] = {};
+        for ( int i = 0; i < _battle.fighters(); ++i )
+            if ( const Fighter & f = _battle.fighter( i ); f.alive() ) {
+                worth[f.side] += static_cast<double>( f.worth ) * f.many;
+                hits[f.side] += f.hits();
+                harm[f.side] += ( f.least + f.most ) / 2. * f.many;
+            }
+        if ( worth[side] * 2 > worth[1 - side] || ( harm[1 - side] < hits[side] && harm[side] * 50 > hits[1 - side] ) )
+            return false;
+        _gave = static_cast<uint8_t>( _gave | 1 << side );
+        if ( _world->setup.level == 1 && ( _chance >> 9 & 1 ) )
+            return false;
+        int town = -1;
+        if ( barred( side, true, town, _cost ) ) {
+            int32_t nothing = 0;
+            return !barred( side, false, town, nothing ) && _battle.flee( side );
+        }
+        /* a hero who has a better tongue than anybody there is not asked */
+        Stack s[2][STACKS];
+        int skill[2] = {}, who[2];
+        for ( int k = 0; k < 2; ++k ) {
+            left( k, s[k] );
+            who[k] = _world->persuades( s[k], skill[k] );
+        }
+        const auto well = [&]( const int k ) { return who[k] < 0 ? 0 : static_cast<int>( _world->hero( who[k] ).skill[skill[k]] ); };
+        const bool forced = well( side ) > well( 1 - side );
+        char text[400], n[40];
+        _world->phrase( forced ? "forced_surrender.combat" : "request_surrender.misc", text, sizeof text );
+        if ( forced ) {
+            const Hero & h = _world->hero( who[side] );
+            replaced( text, sizeof text, "%Hero_name", h.name );
+            _world->nameOfSkill( static_cast<uint8_t>( skill[side] ), n, sizeof n );
+            replaced( text, sizeof text, "%skill_name", n );
+            _world->phrase( h.man ? "his.hero" : "her.hero", n, sizeof n );
+            replaced( text, sizeof text, "%his", n );
+        }
+        replaced( text, sizeof text, "%town_name", _world->town( town ).name );
+        snprintf( n, sizeof n, "%ld", static_cast<long>( _cost ) );
+        replaced( text, sizeof text, "%surrender_cost", n );
+        _asks = forced ? FORCES : BEGS;
+        says( text, forced ? Say::TELLS : Say::ASKS );
+        return true;
     }
     void Arena::answer( const int choice )
     {
@@ -2113,9 +2209,10 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         const Box b = _r->notice.box();
         _r->notice.close();
         paint( b );
-        if ( _asks && choice )
-            _battle.flee( _battle.commander( _battle.acting() ) );
-        _asks = false;
+        const Asked asked = _asks;
+        _asks = NOTHING;
+        if ( asked == FORCES || ( choice && asked != NOTHING ) )
+            _battle.flee( _battle.commander( _battle.acting() ), asked == LEAVES ? 0 : _cost );
     }
 
     /* ---- the pointers ---- */

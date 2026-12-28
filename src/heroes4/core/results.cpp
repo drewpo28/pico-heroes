@@ -67,7 +67,8 @@ namespace h4
                 one = f.what & ~HERO;
             }
         const bool fled = _battle.fled() >= 0;
-        phrase( won_ < 0 ? "both_died.combat" : won_ == mine ? ( fled ? "enemy_retreats.combat" : "player_won_battle.combat" ) : !fled ? "player_loses_battle.combat" : heroes == 1 ? "one_hero_retreats.combat" : "player_retreats.combat", text,
+        const int32_t paid = _battle.paid();
+        phrase( won_ < 0 ? "both_died.combat" : won_ == mine ? ( paid ? "enemy_surrenders.combat" : fled ? "enemy_retreats.combat" : "player_won_battle.combat" ) : !fled ? "player_loses_battle.combat" : paid ? "player_surrenders.combat" : heroes == 1 ? "one_hero_retreats.combat" : "player_retreats.combat", text,
                 sizeof text );
         const int town = _world->refuge( _foe[mine].player );
         char * out = _r->say.text;
@@ -87,6 +88,10 @@ namespace h4
             else if ( !strncasecmp( p, "%town_name", 10 ) ) {
                 out += snprintf( out, 30, "%s", town >= 0 ? _world->town( town ).name : "" );
                 p += 10;
+            }
+            else if ( !strncasecmp( p, "%amount", 7 ) ) {
+                out += snprintf( out, 14, "%ld", static_cast<long>( paid ) );
+                p += 7;
             }
             else
                 *out++ = *p++;
@@ -144,7 +149,7 @@ namespace h4
             const Box rings = box( k ? "Loser_Rings" : "Winner_Rings" );
             const auto gone = [&]( const int i ) {
                 const Fighter & f = _battle.fighter( i );
-                return f.side != side || f.slot >= STACKS /* called by a spell */ ? 0 : f.first - ( _battle.fled() == side && !f.hero() ? 0 : std::min( f.many, f.first ) );
+                return f.side != side || f.slot >= STACKS /* called by a spell */ ? 0 : f.first - ( _battle.fled() == side && !_battle.paid() && !f.hero() ? 0 : std::min( f.many, f.first ) );
             };
             int slot = 0, all_ = 0;
             for ( int i = 0; i < _battle.fighters(); ++i )

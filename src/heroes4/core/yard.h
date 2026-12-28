@@ -1,5 +1,5 @@
 /*
- * pico-heroes - see h4.h: the windows of a town's caravans, and of who governs it (yard.cpp)
+ * pico-heroes - see h4.h: the windows of a town's caravans, of who governs it and of its prison (yard.cpp)
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #pragma once
@@ -11,11 +11,12 @@ namespace h4
     class Yard
     {
     public:
-        enum Kind : uint8_t { LORD, MENU, CREATE, VIEW, ARRIVED };
+        enum Kind : uint8_t { LORD, MENU, CREATE, VIEW, ARRIVED, CELLS };
         enum Did : uint8_t { STAYS, CLOSES };
         /* town: -1: VIEW of all the player's. Without anything to show it tells so, and is closed after that. The panel was open once. false: lastError */
         bool open( Pack & p, World & w, Panel & panel, Kind k, int town, uint8_t * screen, uint16_t * canvas );
         /* may that window open for the town? false: why not, in the game's words */
+        /* CELLS: World::releases() first */
         static bool may( const World & w, Kind k, int town, char * why, size_t size );
         void close();
         ~Yard()
@@ -42,11 +43,11 @@ namespace h4
         Box spot( int i ) const; /* what may be clicked */
 
     private:
-        static constexpr int ROWS = 6 /* the garrison, the army at the gate, the new caravan; three that are there */, PARTS = 150, PLACES = 100, LINES = 4, NEAR_W = 48, NEAR_H = 52, BUTTONS = 24;
+        static constexpr int ROWS = 6 /* the garrison, the army at the gate, the new caravan; three that are there */, PARTS = 150, PLACES = 100, LINES = 4, LINES_MOST = 7 /* of CELLS */, NEAR_W = 48, NEAR_H = 52, BUTTONS = 24;
         enum Is : uint8_t
         {
             B_OK = 1, B_CANCEL, B_CREATE, B_VIEW, B_ARRIVED, B_FROM, B_TO, B_SEND, B_BACK, B_LOAD, B_LOAD2, B_HALF, B_BUY, B_UP, B_DOWN, B_TO_GATE, B_TO_TOWN, B_IN /* 3 of them */, B_OUT = B_IN + 3 /* the same */,
-            B_LINE = B_OUT + 3 /* LINES */
+            B_LINE = B_OUT + 3 /* LINES_MOST */
         };
         struct Button
         {
@@ -68,7 +69,7 @@ namespace h4
             uint32_t id[PARTS];
             Part part[PARTS];
             Button button[BUTTONS];
-            Line line[LINES + 1]; /* the last one: the town itself */
+            Line line[LINES_MOST]; /* the last one: the town itself */
             const Part *back, *layer[26], *ring[3][3], *lit[3][3], *inset, *seat[2], *thumb, *face[ROWS][STACKS], *large;
             uint32_t place[2][PLACES];
             int16_t days[2][PLACES]; /* 0: not known yet; HELD, NEVER */
@@ -91,6 +92,7 @@ namespace h4
         bool creates( Head * h );
         bool views( Head * h );
         bool arrivals( Head * h );
+        bool cells( Head * h );
         void purge(); /* the pictures that go with what is chosen */
         void lines(); /* what is in the list there */
         void choose( int i );
@@ -127,7 +129,7 @@ namespace h4
         uint8_t * _screen = nullptr;
         uint16_t * _canvas = nullptr;
         Font _large, _font, _small, _tiny, _huge;
-        int _town = 0, _origin = -1, _many = 0, _count[2] = {}, _first = 0, _on = 0, _was[2] = {}, _pick = -1, _fixed = 0, _then = 0, _next = 0, _seen = 3, _dx = 0, _dy = 0, _lineX[LINES] = {}, _lineY[LINES] = {};
+        int _town = 0, _origin = -1, _many = 0, _count[2] = {}, _first = 0, _on = 0, _was[2] = {}, _pick = -1, _fixed = 0, _then = 0, _next = 0, _seen = 3, _dx = 0, _dy = 0, _lineX[LINES_MOST] = {}, _lineY[LINES_MOST] = {};
         Kind _kind = MENU, _from = MENU; /* the first one: closing another leads back to MENU, if that was it */
         uint8_t _side = 0; /* of CREATE: 0 the caravan comes from there, 1 it goes there */
         bool _ok = false, _half = false, _two = false;

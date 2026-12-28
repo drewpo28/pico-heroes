@@ -52,6 +52,10 @@ namespace h4
             _sets = false;
             return is;
         }
+        bool asks() const /* a window is open over the field */
+        {
+            return _r && _r->notice.is();
+        }
         void rush(); /* the computer leads both sides, and nothing is shown: once more until it is over */
         void choose( int spell ); /* it is cast, or its target is asked for */
         int won() const /* the side, -1 */
@@ -240,7 +244,11 @@ namespace h4
         int under( int x, int y );
         bool ours() const;
         void does();
-        void retreats();
+        void retreats( bool pays );
+        bool yields();                                /* the computer gives up, or asks for it */
+        void says( const char * text, Say::Kind kind ); /* over the field */
+        void left( int side, Stack ( &to )[STACKS] ) const; /* who is still there of an army */
+        const char * barred( int side, bool pays, int & town, int32_t & cost ); /* why it cannot leave: the text's name, nullptr */
         void answer( int choice );
         static Box boxOf( const Seen & s )
         {
@@ -268,7 +276,10 @@ namespace h4
         int _models = 0, _things = 0, _next = 0, _marks = 0, _acts = -1, _state = -1, _x = 0, _y = 0;
         int _pointer = 0, _button = -1, _target = -1, _row = 0, _column = 0, _do = 0;
         int _spell = -1, _first = -1; /* what the player casts, and on whom, when there is more to choose */
+        enum Asked : uint8_t { NOTHING, LEAVES, PAYS, BEGS, FORCES } _asks = NOTHING; /* BEGS: the computer wants to surrender; FORCES: nobody asks */
+        int32_t _cost = 0;
+        uint8_t _gave = 0; /* a bit for each side of the computer's that has made up its mind */
         Box _mark[MARKS] = {};
-        bool _auto = false, _hand = false, _shade = false, _leaves = false, _ends = false, _asks = false, _opens = false, _sets = false, _lent = false;
+        bool _auto = false, _hand = false, _shade = false, _leaves = false, _ends = false, _opens = false, _sets = false, _lent = false;
     };
 }

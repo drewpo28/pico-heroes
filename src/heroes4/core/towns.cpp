@@ -388,16 +388,25 @@ namespace h4
         return true;
     }
 
-    int World::refuge( const int player ) const
+    int World::refuge( const int player, Exit * const why ) const
     {
+        constexpr int NEAR = 10; /* cells: there the enemy would be at once */
         int best = -1, least = 0;
+        Exit is = NO_TOWN;
         const Spot at = chosen >= 0 ? _army[chosen].at : Spot{};
         for ( int i = 0; i < _towns; ++i )
-            if ( const Thing & t = where( _town[i] ); player < PLAYERS && t.owner == player ) {
+            if ( const Thing & t = where( _town[i] ); player < PLAYERS && t.owner < PLAYERS && friends( t.owner, player ) ) {
                 const int r = t.row - at.row, c = t.column - at.column, far = r * r + c * c;
-                if ( best < 0 || far < least )
+                Spot to{};
+                if ( t.level == at.level && far < NEAR * NEAR )
+                    is = is == NO_TOWN ? TOO_CLOSE : is;
+                else if ( !exitOf( t, false, to ) )
+                    is = SHUT_IN;
+                else if ( best < 0 || far < least )
                     best = i, least = far;
             }
+        if ( why )
+            *why = best < 0 ? is : EXITS;
         return best;
     }
     bool World::phrase( const char * const key, char * const to, const uint32_t room ) const
@@ -748,7 +757,7 @@ namespace h4
                 a.figure = is;
                 for ( int k = 0; k < 4 && is >= 0 && a.owner == eye; ++k )
                     for ( int d = 0; d < DIRECTIONS; ++d )
-                        head( _figure[is], k, d );
+                        head( _figure[is], static_cast<Doing>( k ), d );
             }
             _ways.hold( a.at, heldBy( a ) );
         }
@@ -1139,6 +1148,7 @@ namespace h4
             t.owner = static_cast<uint8_t>( me );
             owned( t );
             raids( i, me );
+            releases( i );
             comes( t );
         }
         put( "%town_name", say->title );

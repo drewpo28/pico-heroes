@@ -151,8 +151,11 @@ namespace h4
         _army = static_cast<Army *>( bigAlloc( most * sizeof( Army ) + 1 ) );
         _way = static_cast<Step *>( bigAlloc( WAY * sizeof( Step ) ) );
         _figure = static_cast<Figure *>( bigAlloc( FIGURES * sizeof( Figure ) ) );
-        if ( !_army || !_way || !_figure || !tables( s ) ) {
-            if ( _creature || !_army || !_way || !_figure )
+        _march = static_cast<March *>( bigAlloc( most * sizeof( March ) + 1 ) );
+        if ( _march )
+            memset( static_cast<void *>( _march ), 0, most * sizeof( March ) );
+        if ( !_army || !_way || !_figure || !_march || !tables( s ) ) {
+            if ( _creature || !_army || !_way || !_figure || !_march )
                 lastError = "no memory for the armies";
             const char * const why = lastError;
             close();
@@ -199,6 +202,10 @@ namespace h4
             a.facing = static_cast<uint8_t>( chance( 2 ) ? 2 : 4 );
             a.there = true;
             a.figure = -1;
+            March & will = _march[_armies];
+            will.patrol = m.band[t.kind == A_MONSTER ? t.many : t.model].patrol;
+            will.homeRow = a.at.row;
+            will.homeColumn = a.at.column;
             if ( t.kind == A_MONSTER ) {
                 monsters( t, a );
                 if ( a.empty() )
@@ -225,9 +232,10 @@ namespace h4
                 if ( a.empty() && a.boat == 255 )
                     continue;
             }
-            a.left = mostOf( a, a.boat != 255 );
             who[i] = static_cast<uint16_t>( _armies );
-            _army[_armies++] = a;
+            _army[_armies] = a;
+            _army[_armies].left = mostOf( _army[_armies], a.boat != 255 );
+            ++_armies;
         }
         const bool staged = stage( who );
         bigFree( who );
@@ -235,13 +243,11 @@ namespace h4
         christen( s ); /* whose class and sex are known by now */
         for ( uint32_t i = 0; i < m.heroes; ++i )
             taught( static_cast<int>( i ) );
-        _march = static_cast<March *>( bigAlloc( _room * sizeof( March ) ) );
-        if ( !_march || !built || !staged ) {
+        if ( !built || !staged ) {
             close();
             lastError = "no memory for the armies";
             return false;
         }
-        memset( static_cast<void *>( _march ), 0, _room * sizeof( March ) );
         if ( !laden() )
             return false;
         for ( int i = 0; i < _armies; ++i )
@@ -534,12 +540,13 @@ namespace h4
         return figure( name );
     }
 
-    Head * World::head( Figure & f, const int doing, const int direction )
+    Head * World::head( Figure & f, const Doing doing, const int direction )
     {
-        Head *& h = f.head[doing][direction];
-        if ( !h && f.sequence[doing][direction] && !( h = _pack->sequence( f.sequence[doing][direction] ) ) ) {
+        const int k = static_cast<int>( doing );
+        Head *& h = f.head[k][direction];
+        if ( !h && f.sequence[k][direction] && !( h = _pack->sequence( f.sequence[k][direction] ) ) ) {
             ++missing;
-            f.sequence[doing][direction] = 0;
+            f.sequence[k][direction] = 0;
         }
         return h;
     }
@@ -599,7 +606,7 @@ namespace h4
     }
 
     /* the places for Actors: the ring, the arrows, two for each army, the flags of what stands on the map */
-    void World::place( const int army, const int x, const int y, const int doing, const int frame )
+    void World::place( const int army, const int x, const int y, const Doing doing, const int frame )
     {
         const Army & a = _army[army];
         const int slot = 1 + ARROWS + army * 2;
@@ -610,8 +617,8 @@ namespace h4
             Figure & f = _figure[a.figure];
             Head * h = head( f, doing, a.facing );
             if ( !h )
-                h = head( f, STANDS, a.facing );
-            body = { h, static_cast<int16_t>( x + f.x ), static_cast<int16_t>( y + f.y + 16 ), depth, static_cast<uint16_t>( frame ), a.at.level, static_cast<uint8_t>( doing == STANDS ? f.fps[STANDS] : 0 ),
+                h = head( f, Doing::STANDS, a.facing );
+            body = { h, static_cast<int16_t>( x + f.x ), static_cast<int16_t>( y + f.y + 16 ), depth, static_cast<uint16_t>( frame ), a.at.level, static_cast<uint8_t>( doing == Doing::STANDS ? f.fps[0] : 0 ),
                      static_cast<uint16_t>( army ) };
             if ( a.owner < PLAYERS )
                 flag = { _flag[a.owner], static_cast<int16_t>( x + f.flagX ), static_cast<int16_t>( y + f.flagY ), depth, 0, a.at.level, static_cast<uint8_t>( _flag[a.owner] ? _flag[a.owner]->fps : 0 ), NONE };
@@ -628,7 +635,7 @@ namespace h4
     {
         int x, y;
         point( _army[army].at, x, y );
-        place( army, x, y, STANDS, 0 );
+        place( army, x, y, Doing::STANDS, 0 );
     }
     Box World::boxOf( const int army ) const
     {
@@ -679,7 +686,7 @@ namespace h4
             if ( a.figure >= 0 && ( a.owner == me || a.empty() ) ) /* all it may need on its way, so that it does not wait for the card then */
                 for ( int k = 0; k < 4; ++k )
                     for ( int d = 0; d < DIRECTIONS; ++d )
-                        head( _figure[a.figure], k, d );
+                        head( _figure[a.figure], static_cast<Doing>( k ), d );
             _ways.hold( a.at, heldBy( a ) );
             stand( i );
             h3::alive();
@@ -730,14 +737,15 @@ namespace h4
     /* after _fog.begin(), which may have been told of more: what the armies and the objects of the player see */
     void World::watch()
     {
+        const int whose = me < PLAYERS ? me : eye; /* the armies that are nobody's have no fog of their own: it stays the person's */
         for ( int i = 0; i < _armies; ++i ) {
             const Army & a = _army[i];
-            if ( a.there && friends( a.owner, me ) && !a.empty() )
+            if ( a.there && friends( a.owner, whose ) && !a.empty() )
                 sees( a );
         }
         for ( uint32_t i = 0; i < _map->things; ++i ) {
             const Thing & t = _map->thing[i];
-            const Head * const h = t.kind < GONE && friends( t.owner, me ) ? _view->headOf( t ) : nullptr;
+            const Head * const h = t.kind < GONE && friends( t.owner, whose ) ? _view->headOf( t ) : nullptr;
             if ( h )
                 _fog.look( t.row, t.column, h->rows, h->columns, t.level, std::max( h->rows, h->columns ) / 2 + 3 );
         }
@@ -873,7 +881,7 @@ namespace h4
             _length += _way[i].direction & 1 ? 48 : 32;
         const int d = _today ? _way[0].direction : a.facing;
         for ( int k = 0; k < 3; ++k ) {
-            const Head * const h = _today ? head( f, SETS_OFF + k, d ) : nullptr;
+            const Head * const h = _today ? head( f, static_cast<Doing>( 1 + k ), d ) : nullptr;
             _frames[k] = h ? h->frames : 0;
         }
         const int ends = ( _frames[0] ? f.length[0] : 0 ) + ( _frames[2] ? f.length[2] : 0 );
@@ -897,19 +905,20 @@ namespace h4
         Army & a = _army[chosen];
         const Figure & f = _figure[a.figure];
         const int all = _frames[0] + _frames[1] * _rounds + _frames[2];
-        const int frame = static_cast<int>( ( ms - _since ) * f.fps[WALKS] * 3 / 2000 );
+        const int frame = static_cast<int>( ( ms - _since ) * f.fps[static_cast<int>( Doing::WALKS )] * 3 / 2000 );
         if ( _today && all && frame < all ) {
             /* how far it is, in the lengths the pictures are made for */
             const int l0 = _frames[0] ? f.length[0] : 0, l1 = f.length[1] * _rounds, l2 = _frames[2] ? f.length[2] : 0;
-            int doing = STOPS, at = frame - _frames[0] - _frames[1] * _rounds;
+            Doing doing = Doing::STOPS;
+            int at = frame - _frames[0] - _frames[1] * _rounds;
             int far;
             if ( frame < _frames[0] ) {
-                doing = SETS_OFF;
+                doing = Doing::SETS_OFF;
                 at = frame;
                 far = l0 * ( frame + 1 ) / _frames[0];
             }
             else if ( frame < _frames[0] + _frames[1] * _rounds ) {
-                doing = WALKS;
+                doing = Doing::WALKS;
                 at = ( frame - _frames[0] ) % _frames[1];
                 far = l0 + l1 * ( frame - _frames[0] + 1 ) / ( _frames[1] * _rounds );
             }
@@ -1030,7 +1039,8 @@ namespace h4
         _ways.hold( a.at, heldBy( a ) );
         slips();
         if ( me != eye ) {
-            sees( a );
+            if ( me < PLAYERS )
+                sees( a );
             return;
         }
         _fog.begin();

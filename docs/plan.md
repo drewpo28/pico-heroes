@@ -697,7 +697,7 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.16 (done on the PC, 2026-12-28) | sound and music |
 | 3.17 (done on the PC, 2026-12-28) | Stealth, the gifts of the higher classes, what is told of towns and garrisons, governors, caravans |
 | 3.18 (done on the PC, 2026-12-28) | a new game: the list of maps and who plays, difficulty, allies; the settings, quick battles |
-| 3.19 | surrender, prisoners, armies of nobody's that roam |
+| 3.19 (done on the PC, 2026-12-28) | surrender, prisoners, armies of nobody's that roam |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1076,7 +1076,7 @@ partly in the mire already for a free one, and the town of map 105 is mended wit
 ### Stage 3.18: a new game, difficulty, allies, settings
 
 - `head.cpp` reads of a map only what a list needs. `begin.cpp` is the game's own window for a new game: the maps of the card with their size, players and how they are won, what the author says of the chosen one, the five levels of difficulty, whether guards
-  may move (that comes with 3.19), and who plays which colour with which towns. Heroes IV begins with it, and `N` in the game leads back to it. The last map and choice are there when it opens again.
+  may move, and who plays which colour with which towns. Heroes IV begins with it, and `N` in the game leads back to it. The last map and choice are there when it opens again.
 - Difficulty, as in the original: how many creatures neutral armies have, what the computer's players get in a day, how well they fight against neutral armies, what a hero learns; at the first level the computer does not think of what comes back for a blow, and takes heroes lightly.
 - Allies, where a map has them: they do not fight each other, share what they see, pass each other's garrisons, and win and lose together. Places and towns stay with who has them.
 - `options.cpp`: the game's two windows of settings, for the map (`O`, and in the menu) and for battles (the button there, `O`): how fast armies and battles are, sounds and music, whether the others' turns are shown, a reminder before the day ends, the grid,
@@ -1090,6 +1090,29 @@ partly in the mire already for a free one, and the town of map 105 is mended wit
 
 Checked on the PC, at the third level of difficulty: the whole list over all 105 maps, 210 games of 28 days, 90 more on the 18 maps with allies at all five levels, 80 battles as they are seen (40 of them sieges) and 32 with random settings, 1800 clicks on the settings, 5600 on the new game's
 window: 0 wrong but the 17 pixels of map 90, and four checks that expected a battle with an ally (the checks are mended). All five boards build. NOT hw-tested.
+
+### Stage 3.19: surrender, prisons, armies that roam
+
+- Surrender (`S` in a battle, or its button) costs what the creatures left cost in gold and 500 for a hero and each of its levels, less by Charm or Diplomacy; the army keeps everything it still has and goes to the nearest town of its side. Not against neutral armies,
+  not without a town ten cells away or more, not with shackles in the battle. From inside a town one cannot retreat, but its garrison may surrender and comes out as an army beside another town. The game says why something cannot be.
+- The computer gives up, too, in battles with a person: once, when it is less than half as strong and would not live through the next turn. It asks to surrender if it has the gold, else its heroes retreat; a hero with a better tongue than anybody on the other side
+  is not refused. Never at the first level of difficulty, half as often at the second.
+- `captives.cpp`: the heroes of a player who is beaten and has not fled live on in the prison of the town that was fought for, or of the winner's town that is the nearest; if he has none they are dead, and so it is after a neutral army's victory. They are let out when their player
+  takes the town, or when he looks into the prison and there is room now. The prison has the original's window (`yard.cpp`), from its building or the town's menu.
+- `wild.cpp`: the armies of nobody have a turn after all the players. A map says which of them wander, and how far: they go up to six cells a day and attack who is near and less than twice as strong. Guards do so only if the game was begun with "guards move", within half a
+  day's way, and go back to their place then.
+- Saved games have version 10: those before are refused.
+- Left out: neutral heroes do not take mines and towns; the game does not propose to surrender by itself; where nobody is a person (a check) neutral armies stay.
+- Checks: `-yield ROUNDS SEED` fights with armies and towns where one side retreats, pays or is taken prisoner, and counts every creature and coin; `-rivals` with `ROAMS=1` watches how far the armies go from their places; `-save` has prisoners, `-caravans` opens the prison, `-arena`
+  answers what the computer asks.
+
+Results (PC): with guards that move and difficulty 3, 1680 runs over the 105 maps (walks, armies, visits, musters, shops, towns, places, scripts, caravans, shadows, charms, yields, saved games, skills, lessons, joins), 210 games of the computer's players, 80 battles,
+6 towns, books, files, sounds, settings and the pages before a game: 0 wrong, but for a few pixels of the map under a window on maps 81 (10) and 90 (17): it is another picture there when all is drawn anew, and the picture that stays is a good one; not found yet why.
+
+A mistake that was there since stage 3.8, found by drew on the board: an army that walked was not seen in four frames of six. `World::WALKS`, a computer's turn, hid the figure's `WALKS`, so the few frames of setting off were shown for the whole way. `Doing` is an `enum class` now, and `-army`
+looks whether who walks has a picture in each frame (the series above ran before that; `-army` was run anew on 5 maps: 0 wrong).
+
+hw-confirmed 2026-12-28 (DV, 504 MHz): only that it starts, unpacks the new windows (40 s, once), lists the maps and begins a game. All the rest of this stage is NOT hw-tested; the sanitizers were not run on it yet.
 
 ### The start page with four games
 

@@ -2,7 +2,7 @@
  * pico-heroes - see h4.h: the computer's players. One of them has its turn as a person would: by the same orders, to its own towns and
  * armies, and it knows of the map what it has seen. An army goes where the most is to be had for the way there; what a battle would bring
  * is reckoned before (reckon), and between two that no person looks at so it is decided, too.
- * Not yet: spells for the map, two armies that meet, caravans, prisoners, neutral armies that move, allies, the levels of difficulty.
+ * As in the original it casts no spells on the map. Not yet: caravans, two of its armies that meet.
  *
  * The rules of the original were learned from the reconstructed source of homm4-decomp; no code is taken from there, and how the
  * computer decides is our own.
@@ -276,6 +276,7 @@ namespace h4
                 _ways.hold( _army[i].at, heldBy( _army[i] ) );
         passes();
         _ways.minds = nullptr;
+        _ways.fog = player < PLAYERS ? &_fog : nullptr; /* those who are nobody's know their way */
         _shies = 0;
         for ( int l = 0; l < _map->levels; ++l )
             _ways.guard( l );
@@ -304,6 +305,7 @@ namespace h4
         if ( _wasGoing )
             _wasTo = { _way[_steps - 1].row, _way[_steps - 1].column, _army[chosen].at.level, _way[_steps - 1].up != 0 };
         _turn = eye < PLAYERS && !first ? me : -1;
+        _wilds = false;
         _phase = NEXT;
     }
 
@@ -327,12 +329,26 @@ namespace h4
             bool over = false;
             do
                 if ( ++_turn == PLAYERS ) {
+                    if ( !_wilds && eye < PLAYERS ) { /* those who are nobody's come last; without a person nobody would see them */
+                        --_turn;
+                        _wilds = true;
+                        for ( _which = 0; _which < _armies && !prowls( _which ); )
+                            ++_which;
+                        if ( _which < _armies ) {
+                            _beat = 0;
+                            seat( NOBODY );
+                            _phase = WILD;
+                            return THINKS;
+                        }
+                        continue;
+                    }
+                    _wilds = false;
                     _turn = 0;
                     endDay();
                     holds();
                     over = true;
                 }
-            while ( !plays( _turn ) && !( over && eye >= PLAYERS ) && ending == GOES_ON );
+            while ( ( !plays( _turn ) || ( _wilds && _turn == PLAYERS - 1 ) ) && !( over && eye >= PLAYERS ) && ending == GOES_ON );
             if ( ending != GOES_ON || _turn == eye || ( over && eye >= PLAYERS ) )
                 return back();
             seat( _turn );
@@ -383,10 +399,10 @@ namespace h4
             const Event e = walk( _seen ? ms : _since + 1000000 );
             if ( _walks )
                 return WALKS;
-            _phase = ARMIES;
+            _phase = me < PLAYERS ? ARMIES : WILD;
             _at = -1; /* not the place that was visited last */
             if ( e == MET && challenge() ) {
-                if ( Sway s; sways( s ) ) { /* who is worth more, if there is the gold */
+                if ( Sway s; me < PLAYERS && sways( s ) ) { /* who is worth more, if there is the gold */
                     const bool buys = s.any( 1 ) && funds[me][GOLD] >= 2 * s.cost && strength( s.who[1] ) > strength( s.who[0] ) + s.cost / 4;
                     if ( buys || s.any( 0 ) )
                         sway( s, buys );
@@ -408,16 +424,18 @@ namespace h4
             }
             else if ( acting() ) /* it stepped on something, and may still go on */
                 talks();
-            else if ( e == MET || e == TIRED )
+            else if ( me < PLAYERS && ( e == MET || e == TIRED ) )
                 _mind[was].sleeps = true;
             return _phase == FIGHT ? FIGHTS : THINKS;
         }
         case FIGHT: /* the person's battle is over */
             if ( _against != PEACE )
                 return FIGHTS;
-            _phase = ARMIES;
+            _phase = me < PLAYERS ? ARMIES : WILD;
             talks();
             return _phase == FIGHT ? FIGHTS : THINKS;
+        case WILD:
+            return wild( ms );
         default:
             return back();
         }
@@ -522,7 +540,7 @@ namespace h4
         }
         if ( _at < 0 )
             _at = place;
-        if ( _at >= 0 && _at < static_cast<int>( _map->places ) )
+        if ( me < PLAYERS && _at >= 0 && _at < static_cast<int>( _map->places ) )
             _been[_at] = static_cast<uint8_t>( _been[_at] | 1 << me );
         if ( chosen >= 0 )
             _mind[chosen].place = static_cast<uint16_t>( _at );
@@ -851,6 +869,7 @@ namespace h4
     /* what it builds, hires and sends out in the morning */
     void World::rules( const int town )
     {
+        releases( town );
         Town & t = _town[town];
         const Thing & on = where( t );
         int heroes = 0, armies = 0, mine = 0;

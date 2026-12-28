@@ -54,8 +54,10 @@ namespace h4
     }
     void World::unyard()
     {
-        if ( _convoys )
+        if ( _convoys ) {
             bigFree( _convoys->list );
+            bigFree( _convoys->cell );
+        }
         bigFree( _convoys );
         _convoys = nullptr;
     }
@@ -356,6 +358,8 @@ namespace h4
             unlist( static_cast<int>( i ) );
         }
         char key[64], text[400], n[12];
+        const bool mute = _mute;
+        _mute = mute && loser != eye && player != eye; /* the person is told, though it is another one's turn */
         if ( loser != NOBODY && ( player == eye || loser == eye ) ) {
             snprintf( key, sizeof key, "caravan_arrived.killed_%s_%s", heroes && others ? "both" : heroes ? "heroes" : "creatures", player == eye ? "victor" : "loser" );
             phrase( key, text, sizeof text );
@@ -373,6 +377,7 @@ namespace h4
             replaced( text, sizeof text, "%count", n );
             hears( text );
         }
+        _mute = mute;
     }
     void World::hears( const char * const text )
     {
