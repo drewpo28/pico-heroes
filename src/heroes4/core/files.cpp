@@ -485,7 +485,7 @@ namespace h4
         bigFree( h );
         _text = size.ref.box();
         _end = end.ref.y1 - end.ref.y0;
-        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "scenario_information", "kingdom_overview", "quests", "marketplace", "thieves_guild", "view_puzzle", "dig_treasure", "view_caravans", "main_menu_scenario.misc", "storm_new_campaign_original", "storm_new_campaign_storm", "new_campaign_x2", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_credits.misc" };
+        static const char * const WORD[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "scenario_information", "kingdom_overview", "quests", "marketplace", "thieves_guild", "trade", "view_world", "view_puzzle", "dig_treasure", "replay_turn", "view_caravans", "main_menu_scenario.misc", "storm_new_campaign_original", "storm_new_campaign_storm", "new_campaign_x2", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_replay_intro.misc", "main_menu_credits.misc" };
         _r->first = first;
         _r->rows = static_cast<int8_t>( last - first + 1 );
         for ( int i = 0; i < _r->rows; ++i )
@@ -548,7 +548,7 @@ namespace h4
         const Box all_ = c.box(), on = Box{ _x, _y + from - 1, _x + _r->right.ref.x1, _y + from + _open }.cut( all_ );
         put( c, all_, _r->top, _x, _y );
         if ( !on.empty() ) {
-            for ( int y = -1; tile > 1 && y < _open; y += tile - 1 )
+            for ( int y = -1; tile > 2 && y < _open; y += tile - 2 ) /* their first and last rows are not whole: they are smaller than the game's */
                 for ( const Part * const a : { &_r->back, &_r->right, &_r->left } )
                     put( c, on, *a, _x, _y + y );
             const int end = row( _r->rows ).y0;

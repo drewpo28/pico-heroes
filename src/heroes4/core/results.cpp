@@ -97,7 +97,23 @@ namespace h4
                 *out++ = *p++;
         }
         *out = 0;
-        return part( WINDOW, "Background" )->data != nullptr;
+        /* of a castle the film shows what becomes of it, not of the player */
+        const char *first = "win_battle_intro", *round = "win_battle_loop";
+        if ( _r->fort.level ) {
+            first = won_ == 0 ? "capture_town_intro" : "defend_town_intro";
+            round = won_ == 0 ? "capture_town_loop" : "defend_town_loop";
+        }
+        else if ( won_ != mine ) {
+            first = !fled ? "lose_battle_intro" : paid ? nullptr : "retreat_intro";
+            round = !fled ? "lose_battle_loop" : paid ? "surrender_loop" : "retreat_loop";
+        }
+        const Part * const back = part( WINDOW, "Background" );
+        _r->screenOfFilm = part( WINDOW, "Cut_Scene" )->ref.box();
+        if ( _r->reel.open( first, round, _canvas ) ) {
+            Film::count( first, 100 );
+            Film::count( round, 100 );
+        }
+        return back->data != nullptr;
     }
 
     void Arena::window( const Canvas & c )
@@ -106,9 +122,12 @@ namespace h4
         put( c, part( WINDOW, "Background" ), 0, 0 );
         const auto box = [this]( const char * const name ) { return part( WINDOW, name )->ref.box(); };
         constexpr uint16_t BLACK = 0x0020;
-        /* the game shows a film there: here it is the field */
+        /* the game shows a film there; without movies.h4r it is the field */
         const Box film = box( "Cut_Scene" );
-        for ( int y = std::max( film.y0, c.y ); y < std::min( film.y1, c.y + c.h ); ++y )
+        const bool runs = _r->reel.film.at() >= 0;
+        if ( runs )
+            _r->reel.film.draw( c, film.x0, film.y0 );
+        for ( int y = runs ? film.y1 : std::max( film.y0, c.y ); y < std::min( film.y1, c.y + c.h ); ++y )
             for ( int x = std::max( film.x0, c.x ); x < std::min( film.x1, c.x + c.w ); ++x )
                 *c.at( x, y ) = _land[( ( SHOW_H - film.y1 + film.y0 ) / 2 + y - film.y0 ) * LAND_WIDE + ( FIELD_W - film.x1 + film.x0 ) / 2 + x - film.x0];
         put( c, part( WINDOW, "Cut_Scene_Frame" ), 0, 0 );

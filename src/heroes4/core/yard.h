@@ -11,18 +11,19 @@ namespace h4
     class Yard
     {
     public:
-        enum Kind : uint8_t { LORD, MENU, CREATE, VIEW, ARRIVED, CELLS };
+        enum Kind : uint8_t { LORD, MENU, CREATE, VIEW, ARRIVED, CELLS, POST };
         enum Did : uint8_t { STAYS, CLOSES };
         /* town: -1: VIEW of all the player's. Without anything to show it tells so, and is closed after that. The panel was open once. false: lastError */
         bool open( Pack & p, World & w, Panel & panel, Kind k, int town, uint8_t * screen, uint16_t * canvas );
         /* may that window open for the town? false: why not, in the game's words */
-        /* CELLS: World::releases() first */
+        /* CELLS: World::releases() first. POST: World::inn for the town, once it is set */
         static bool may( const World & w, Kind k, int town, char * why, size_t size );
         void close();
         ~Yard()
         {
             close();
         }
+        Tip tip( int x, int y ) const; /* tips.cpp: what there is a hint about */
         bool is() const
         {
             return _r != nullptr;
@@ -93,6 +94,7 @@ namespace h4
         bool views( Head * h );
         bool arrivals( Head * h );
         bool cells( Head * h );
+        bool posts( Head * h );
         void purge(); /* the pictures that go with what is chosen */
         void lines(); /* what is in the list there */
         void choose( int i );
@@ -132,6 +134,6 @@ namespace h4
         int _town = 0, _origin = -1, _many = 0, _count[2] = {}, _first = 0, _on = 0, _was[2] = {}, _pick = -1, _fixed = 0, _then = 0, _next = 0, _seen = 3, _dx = 0, _dy = 0, _lineX[LINES_MOST] = {}, _lineY[LINES_MOST] = {};
         Kind _kind = MENU, _from = MENU; /* the first one: closing another leads back to MENU, if that was it */
         uint8_t _side = 0; /* of CREATE: 0 the caravan comes from there, 1 it goes there */
-        bool _ok = false, _half = false, _two = false;
+        bool _ok = false, _half = false, _two = false, _guest = false; /* _guest: in an ally's town, only the army before the gate, row 1 */
     };
 }

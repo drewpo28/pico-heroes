@@ -188,4 +188,42 @@ namespace h4
         if ( me != eye )
             say->kind = Say::NOTHING, say->icons = 0;
     }
+
+    /* Where an enemy who is seen can come to when it is his turn: the game shows no more than three cells around him, and less when he keeps
+     * nearer to his place. */
+    void World::menace( uint32_t * const steps ) const
+    {
+        constexpr int FAR = 3, SIDE = FAR * 2 + 1;
+        for ( int i = 0; i < _armies; ++i ) {
+            const Army & a = _army[i];
+            if ( !a.there || a.empty() || friends( a.owner, me ) || a.at.level != _army[chosen].at.level )
+                continue;
+            const int patrol = _march[i].patrol, far = patrol && patrol != GUARDS && patrol != WANDERS ? std::min( patrol, FAR ) : FAR;
+            const auto near = [&]( const int k ) { return std::max( std::abs( _way[k].row - a.at.row ), std::abs( _way[k].column - a.at.column ) ) <= far; };
+            int k = 0;
+            while ( k < _steps && k < ARROWS && !near( k ) )
+                ++k;
+            if ( k == _steps || k == ARROWS || ( !_fog.lifted && ( _fog.at( a.at.row, a.at.column, a.at.level ) != Fog::SEEN || unseen( i, me ) ) ) )
+                continue;
+            uint8_t been[SIDE * SIDE] = {};
+            Spot next[SIDE * SIDE * 2];
+            int from = 0, to = 0;
+            const auto mark = [&]( const Spot & s ) -> uint8_t & { return been[( s.row - a.at.row + FAR ) * SIDE + s.column - a.at.column + FAR]; };
+            next[to++] = a.at;
+            mark( a.at ) = 1 << a.at.up;
+            while ( from < to ) {
+                const Spot s = next[from++];
+                for ( int d = 0; d < DIRECTIONS; ++d ) {
+                    Spot t;
+                    if ( !_ways.next( s, d, t ) || std::max( std::abs( t.row - a.at.row ), std::abs( t.column - a.at.column ) ) > far || mark( t ) >> t.up & 1 || !_ways.there( t ) || _ways.wall( s, d ) || ( !t.up && _ways.sea( t ) != ( a.boat != 255 ) ) )
+                        continue;
+                    mark( t ) |= 1 << t.up;
+                    next[to++] = t;
+                }
+            }
+            for ( ; k < _steps && k < ARROWS; ++k )
+                if ( near( k ) && been[( _way[k].row - a.at.row + FAR ) * SIDE + _way[k].column - a.at.column + FAR] >> ( _way[k].up != 0 ) & 1 )
+                    steps[k / 32] |= 1u << ( k % 32 );
+        }
+    }
 }

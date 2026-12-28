@@ -3,6 +3,7 @@
  * gone through: scripts, armies, quests. What is not needed yet is passed over.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include "numbers.h"
 #include "script.h"
 
 #include <algorithm>
@@ -67,6 +68,18 @@ namespace h4
                       { "random_temple", RANDOM_TEMPLE },
                       { "school", SCHOOL } };
 
+        /* by the tables, NONE: no such one (numbers.h) */
+        uint32_t creatureOf( Bytes & b )
+        {
+            const uint32_t is = b.u16();
+            return is < sizeof CREATURE_ROW ? CREATURE_ROW[is] : NONE;
+        }
+        uint32_t spellOf( Bytes & b )
+        {
+            const uint32_t is = b.u16();
+            return is < sizeof SPELL_ROW ? SPELL_ROW[is] : NONE;
+        }
+
         const char * const ALIGNMENT[TOWNS] = { "life", "order", "death", "chaos", "nature", "might" };
         uint8_t alignment( const Word & w )
         {
@@ -108,7 +121,7 @@ namespace h4
             {
                 uint32_t a = b.u16();
                 if ( a == 124 || a == 166 ) /* a parchment, a scroll: with a spell */
-                    a = ( a == 166 ? A_SCROLL : A_PARCHMENT ) | ( b.u16() & 0xFF );
+                    a = ( a == 166 ? A_SCROLL : A_PARCHMENT ) | ( spellOf( b ) & 0xFF );
                 if ( of != NONE && b.ok && a != 0xFFFF && !more( map.load, map.loads, Gift{ of, static_cast<uint16_t>( a ), at, 0 } ) )
                     no( "no memory for an artifact" );
             }
@@ -130,7 +143,7 @@ namespace h4
                     return;
                 memset( to, 0, 24 );
                 for ( uint32_t i = 0; from && i < n; ++i )
-                    if ( const uint32_t is = v == 0 && i >= 37 ? i + 2 : i; from[i >> 3] >> ( i & 7 ) & 1 ) /* two came between them */
+                    if ( const uint32_t is = SPELL_ROW[v == 0 && i >= 37 ? i + 2 : i]; from[i >> 3] >> ( i & 7 ) & 1 ) /* two came between them */
                         to[is >> 3] = static_cast<uint8_t>( to[is >> 3] | 1 << ( is & 7 ) );
             }
             void skills( uint8_t * const to = nullptr ) /* 5 bytes, a bit for each */
@@ -182,7 +195,7 @@ namespace h4
             {
                 const uint32_t a = b.u16();
                 put( a, 2 );
-                put( a == 124 || a == 166 ? b.u16() : NONE, 2 );
+                put( a == 124 || a == 166 ? spellOf( b ) : NONE, 2 );
             }
             void tree( const script::Grammar * const words, const int count, const uint32_t version, const int deep )
             {
@@ -200,6 +213,12 @@ namespace h4
                         break;
                     case '2':
                         put( b.u16(), 2 );
+                        break;
+                    case 'k':
+                        put( creatureOf( b ), 2 );
+                        break;
+                    case 'z':
+                        put( spellOf( b ), 2 );
                         break;
                     case '4':
                         put( b.u32(), 4 );
@@ -470,8 +489,8 @@ namespace h4
                     return;
                 if ( kind )
                     return no( "the kind of a stack" );
-                const uint32_t v = version( 1, "the version of a stack" ), who = b.u16(), n = b.u16();
-                if ( who != 0xFFFF )
+                const uint32_t v = version( 1, "the version of a stack" ), who = creatureOf( b ), n = b.u16();
+                if ( who != NONE )
                     to = { static_cast<uint16_t>( who ), static_cast<uint16_t>( n ) };
                 if ( v )
                     artifacts( static_cast<uint16_t>( OF_BAND | map.bands ) );
@@ -537,6 +556,7 @@ namespace h4
 
             uint8_t linked = TOWNS; /* the alignment, TOWNS: any */
             uint32_t radius = 0; /* of a marker */
+            bool stays = false; /* its guards have sworn not to leave */
             bool guarded = false, manned = false; /* somebody is there; the map says who */
             Word text = { nullptr, 0 };
             uint32_t number = NOTHING_; /* of the object */
@@ -701,7 +721,7 @@ namespace h4
                     if ( v < 2 )
                         return;
                     if ( t.owner < PLAYERS )
-                        b.u8();
+                        stays = !b.u8();
                     events( 4, true );
                     return garrison();
                 case MARKER:
@@ -896,7 +916,7 @@ namespace h4
                 if ( word( b ).is( "artifact" ) ) {
                     one.what = static_cast<uint16_t>( b.u16() );
                     if ( one.what == 124 || one.what == 166 )
-                        one.spell = static_cast<uint16_t>( b.u16() );
+                        one.spell = static_cast<uint16_t>( spellOf( b ) );
                 }
                 else
                     one.material = static_cast<uint8_t>( b.u8() );
@@ -986,7 +1006,7 @@ namespace h4
                 if ( t.kind == MONSTER )
                     r.band.level = static_cast<uint8_t>( more.n && more.s[more.n - 1] >= '1' && more.s[more.n - 1] <= '4' ? more.s[more.n - 1] - '0' : 0 );
                 r.linked = TOWNS;
-                r.guarded = r.manned = false;
+                r.guarded = r.manned = r.stays = false;
                 r.text = { nullptr, 0 };
                 r.number = i;
                 if ( b.ok )
@@ -996,6 +1016,7 @@ namespace h4
                 if ( const uint8_t kind = kindOf( is ); kind && b.ok ) {
                     const char * const digit = std::find_if( more.s, more.s + more.n, []( const char c ) { return c >= '1' && c <= '9'; } );
                     Place p{ i, Store::hash( more.s, more.n ), 0, kind, static_cast<uint8_t>( digit < more.s + more.n ? *digit - '0' : 0 ), r.linked, r.guarded, NONE };
+                    p.stays = r.stays;
                     if ( t.kind == SHRINE )
                         p.linked = alignment( third );
                     if ( t.kind == Kind::PRISON )
@@ -1017,7 +1038,7 @@ namespace h4
                     if ( b.ok && !h4::more( place, places, p ) )
                         r.no( "no memory for places" );
                 }
-                if ( t.kind == ANY_TOWN && picture.n > 2 && !strncmp( picture.s + picture.n - 2, " r", 2 ) )
+                if ( ( t.kind == ANY_TOWN || t.kind == A_TOWN ) && picture.n > 2 && picture.s[picture.n - 2] == ' ' && ( picture.s[picture.n - 1] | 32 ) == 'r' )
                     t.boat |= 4; /* it looks to the right */
                 const uint32_t h = Store::hash( ".h4d", 4, Store::hash( picture.s, picture.n, Store::hash( "adv_object.", 11 ) ) );
                 const int k = modelOf( h );

@@ -98,7 +98,7 @@ namespace h4
     {
         if ( where_ & SITE )
             return row || chosen < 0 ? Stack{ NONE, 0 } : _army[chosen].stack[slot];
-        return stackOf( where_, row, slot );
+        return !row && guests( where_ ) ? Stack{ NONE, 0 } : stackOf( where_, row, slot );
     }
     /* a hero puts it on, if there is room; the creatures' things are the army's */
     bool World::buys( const int where_, const int row, const int slot, const int relic, const int32_t cost )

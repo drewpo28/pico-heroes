@@ -703,8 +703,13 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.22 (done, 2026-12-28) | the scenario's information, the thieves' guild, the score of a won game, the high scores |
 | 3.23 (done, 2026-12-28) | the campaigns of the game and its two additions, the tutorial |
 | 3.24 (done, 2026-12-28) | several persons by turns at one board |
+| 3.25 (done, 2026-12-28) | the view of the world, resources for allies, the others' last turn once more, the last pointers |
+| 3.26 (done, 2026-12-28) | what a film of the original showed: hints, books of creatures, the battle's panel; pictures while it loads, neutral heroes, the computer's caravans, allies' towns, garrisons in mines |
+| 3.27 (done, 2026-12-28) | screens and windows appear at once instead of being painted before the eyes |
+| 3.28 (done, 2026-12-28) | the films: logos, the introduction, the results of battles, a game won or lost |
+| 3.29 (done, 2026-12-29) | compared with a second film of the original (the tutorial): the enemy who would run, faces and numbers in the windows, what a scout knows |
 
-What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are not opened), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
+What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are read by `sound.cpp` and `film.cpp`), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
 
 Measured on the PC with the 105 maps of the Complete edition, all NOT hw-tested:
@@ -718,7 +723,7 @@ Measured on the PC with the 105 maps of the Complete edition, all NOT hw-tested:
 ### Stage 2
 
 `./build.sh DV heroes4` makes `dv_heroes4.elf` / `.uf2`, a firmware of its own (`src/heroes4/app/main.cpp`; its keys are at the top of the file).
-On the card: `/heroes4/data/*.h4r` without music and movies (806 MB), `/heroes4/maps/*.h4c`.
+On the card: `/heroes4/data/*.h4r` (806 MB without music and movies, which may be left out), `/heroes4/maps/*.h4c`.
 
 - `pack.cpp`: a picture is unpacked once into `/pico-heroes/heroes4.bin` (96 MB are taken at once), each layer by itself with its colours ready; its
   frame, size and commonest colours stay in memory, so what an object covers is known without reading it. All 105 maps together fill 56 MB.
@@ -1047,7 +1052,7 @@ artifact than the map's maker meant. NOT hw-tested.
 - `muster.cpp` is the army's window: its troops, the chosen hero's figure with what is worn, the pack, the skills; when two armies of one player meet, both, and troops and artifacts go from one to the other. `relics.cpp` is what each artifact does,
   in battle and on the map; potions are drunk, scrolls and wands cast. `smith.cpp` and `shops.cpp`: the smithies of the towns and on the map, the conservatories.
 - Artifacts are taken up, given by places and scripts, won from a beaten hero, and saved. Saved games have version 7: those before are refused.
-- Left out: the boots of levitation (walking on water), the blowgun's stab in the back, the moccasins; what a fallen hero's artifacts gave the army stays until the battle ends; shackles do hinder a retreat, but the button does not say why; the
+- Left out: the boots of levitation (the original's effect does nothing either); the blowgun and the moccasins are names in the data files only, the original's program does not know them; what a fallen hero's artifacts gave the army stays until the battle ends; shackles do hinder a retreat, but the button does not say why; the
   computer's players do not buy in shops; the list of a visited shop's wares under the right button.
 - One picture is not drawn anew quite as it was: 17 pixels of a wood pile's window on the map The Dragon's Wrath, seen by the check only.
 - Checks: `-muster ROUNDS` and `-shops ROUNDS` open the windows, click at random, and compare what is there before and after.
@@ -1072,7 +1077,7 @@ artifact than the map's maker meant. NOT hw-tested.
   the town finds those who wait. `yard.cpp` is the four windows of it and the one that chooses the governor. In the town: the building, the menu, the governor's portrait; on the map V shows all caravans.
 - A town beside the largest maps borrows the sounds' 256 KB while it is open (map 105 found no memory for it), and gives way itself to these windows if they find none.
 - Saved games have version 8: those before are refused.
-- Left out: the computer's players send no caravans; nobody can be left inside of a mine; with allies, their towns as an end of the way.
+- Left out then, there since 3.26: the computer's caravans, garrisons in mines, caravans out of an ally's town.
 - Checks: `-shade ROUNDS`, `-caravans WINDOWS` (both with a seed; the second clicks at random, counts every creature and lets days go by), `-save` has caravans on their way, `-seat` has governors, `-charms` opens the windows of towns.
 
 Checked on the PC: the whole list over all 105 maps, 210 games of 28 days, 80 battles as they are seen (40 of them sieges), sounds. Three findings, all of the checks themselves or of memory: `-seat` asked for a governor who stood elsewhere too, `-charms` took an army that was
@@ -1089,7 +1094,7 @@ partly in the mire already for a free one, and the town of map 105 is mended wit
 - The keys are the original's now: `O` settings, `P` the oracles' map, `Q` nothing yet, `V` caravans; Shift and `V` lifts the fog, `N` asks and leads to the list of maps.
 - The computer casts no spells on the map: neither does the original's, whose `adventure_ai` has none. That point of the plan is dropped.
 - Saved games have version 9: those before are refused.
-- Left out: a time limit for a turn, random maps, games of several people at one board; caravans to an ally's towns and troops for his armies; a kingdom's overview and the list of quests.
+- Left out: a time limit for a turn (the original has it in the network game only); random maps (the original makes none). Several people, the kingdom and the quests came with 3.21 and 3.24, allies' towns with 3.26.
 - Checks: `MAPS-DIR -begin CLICKS SEED` clicks the new game's window at random over all maps, `-options CLICKS SEED` the settings; `LEVEL` (0 to 4), `MAN`, `KINDS` and `ROAMS` in the environment set how the other checks begin their game; `-arena` has random settings and every fourth
   battle is a quick one; `-rivals` sees to it that nobody takes from an ally.
 
@@ -1124,7 +1129,7 @@ hw-confirmed 2026-12-28 (DV, 504 MHz): only that it starts, unpacks the new wind
 Drew missed both on the board: the game began with the list of maps, and the mouse was the same arrow everywhere on the map.
 
 - `front.cpp`: `Front`, the main menu: `layers.menu.main.0800` over `bitmap_raw.menu.main.0800`, the newest addition's picture (three bytes a pixel, blue first; four pixels of five, 600 KB while it is open). New Game and Options roll out the scroll that the panel's menu has
-  (`Scroll` has more items now, and grey ones). Credits run as in the game. Grey, for there is nothing behind them: campaigns, tutorial, multiplayer, high scores. Replay Cinematic is left out, the films are not on the card. Quit asks, then leads to the start page. The list of maps, a game that is left and
+  (`Scroll` has more items now, and grey ones). Credits run as in the game. Grey, for there is nothing behind them: campaigns, tutorial, multiplayer, high scores. Replay Cinematic was left out till 3.28. Quit asks, then leads to the start page. The list of maps, a game that is left and
   one that has ended come back here.
 - `pointer.cpp`: `Pointers`: the game's glove, and on the map a horse (go), a rearing horse (visit), swords (attack), two arrows (one's own army), a ship, a ship that lights up, an anchor (ashore), each with 2, 3 or 4+ for the days it takes; arrows at the edges of the screen. `World::points()` has the
   original's rules. The way is looked for when the mouse has rested for 40 ms; a search that went everywhere in vain is remembered. A battle has its own as before, but with cleaner edges.
@@ -1205,6 +1210,100 @@ Drew missed both on the board: the game began with the list of maps, and the mou
   The sanitizers find nothing (`-persons`, `-arena` with two persons, `-save`). All five boards build; no more SRAM than before: DV 97.7 %, Z0 has 564 bytes left.
 - hw-confirmed 2026-12-28 on DV at 504 MHz, "Beyond the Lake" with two persons: the black screen between the turns, each one's own map and panel, a battle in which both lead their sides, the computer's lead for one of them, the results, the prisoners told to both, the second day saved and loaded.
   The battle was brought about through the probe. The board showed what the PC could not: `main.cpp` had let the computer lead the person who was attacked. A saved campaign of version 12 was read too. NOT hw-tested: more than two persons, one who falls, a siege between persons, the other boards.
+
+### Stage 3.25: the view of the world, trade, the last turn once more
+
+- The game's menu has all its rows now, in the original's order. Keys as there: `V` the view of the world, `R` trade; `L` is taken by loading and `A` by the army, so the last turn is `T` and the caravans are `W`.
+- The view of the world (`atlas.cpp`): the map at a half, a quarter or an eighth, with a sign and a flag for each place, army and heap that the person sees. All of it does not fit beside the map, so it opens in steps: the small maps while the map is awake,
+  the frame while it rests, then the map is woken and drawn part by part, the middle first; until then the small map stands there. What stays when one scrolls is moved. `World::marks()` says what is where.
+- Trade (`Deal::GIVE`): the original's window; resources are given to an ally, nothing comes back. Without allies the game's own words say so.
+- The last turn once more (`past.cpp`), as the original does it, also against the computer alone: each change of an army's place and look, of a thing's owner and picture is written down, 2000 at most, with who saw it. To show it the things are turned back and
+  the armies are drawn from the list; the game's own armies are not touched. Esc, Enter or a click ends it. It takes about 80 KB of PSRAM and gives them up when a picture has no room: on the largest map with six persons there may be nothing to show. It is not in the saved games.
+- Pointers: the hourglass while others play, the divided troop while Shift is held in the army's, the town's and the caravans' windows, the wand over whom Mire can reach.
+- Found on the way, all older than this stage: at the map's left edge the stars of the dark were read from in front of their list (`View::veil`, a negative remainder), a few pixels of any colour; on the largest maps a walking army could be unseen, as there was no
+  memory for its picture (`World::head` now takes a ground from the map); the small map in windows used owners that were not counted yet when the panel had not been drawn.
+- Checks: `h4map -atlas CLICKS SEED [FOLDER]`: what was scrolled is the same as when drawn anew, no memory is kept. `-rivals` with an odd seed and `-persons` show the last turn again: the game's state and the picture are the same afterwards; `PAST=FOLDER` keeps pictures. `-visit` gives to allies: the sum of all stays.
+- On the PC: `-atlas 40` and `-visit` over the 105 maps, `-persons 45` with `PERSONS=63`: 0 wrong but map 90's 17 pixels; `-rivals 28` with seeds 7, 8 and 9: 953 days shown again with 1430 walks (another 125 turns with several persons), 0 wrong. The usual list over the 105 maps and the 71 maps of the campaigns
+  (`-army 14`, `-events 2`, `-save 8`, `-rivals 27`, `-caravans 60`, `-visit`, `-yield 40`, `-atlas 40`): 0 wrong. The sanitizers find nothing. All five boards build, no more SRAM than before: DV 97.7 %, Z0 has 564 bytes left.
+- hw-confirmed 2026-12-28 on DV at 504 MHz: the menu with its new rows; the view of the world of "Witch Hunt" in 1.8 s, 209 signs, some seconds more until all of the map is drawn, three sizes, back to the map; 15 wood given to an ally on "Wheel of Mis-Fortune (Allied)"; the others' turn
+  shown again to its end in 28 s and ended by Esc, with the fog lifted through the probe. After a game without fog the next one had none either: `Fog::close()` puts it back. NOT hw-tested: the new pointers (the probe's pictures do not show them), the other level in the view, several persons with the last turn, the other boards.
+
+### Stage 3.26: compared with a film of the original, garrisons
+
+- **Creatures, spells and heroes' faces were wrong on all maps till now**: the numbers in the maps were taken for places in another list. Games saved before keep the wrong troops.
+- Hints in the bar and under the right button (`hint.cpp`, `tips.cpp`), the yellow arrows, the creatures' own books, the battle's panel, the rising words as the film shows them.
+- While it loads (`loading.cpp`) the menu's picture stands there (the start, the unpacking, the list of maps), and over a map one of the 75 pictures of the campaigns, a campaign's map with its own, with its name and size. The menu's picture is kept for the menu.
+- Neutral armies with a living hero take mines, dwellings and towns that somebody owns.
+- The computer's players send caravans every fifth day: from their dwellings to the nearest town with the building, as long as 2500 gold are left, and garrisons to where their armies are.
+- An army that enters an ally's town sees it as a guest (`World::guests()`): it learns, buys at the smith's and a ship, moves its own row, and sends caravans to towns of its own. The garrison, the houses and hiring are the ally's.
+- Garrisons (`World::lodges()`, `Yard::POST`, the original's window): an army that comes to an own mine or stays in the gate of an own pass leaves troops there and takes them; without an army chosen a click on it opens the window, and who comes out is a new army.
+  To an ally creatures may only be given, no heroes. Guards that the map makes swear (`Place::stays`) never leave, nor does who joins them. Who has walked today does not walk again out of the mine. The computer leaves nobody there.
+- Auto combat: when the player's side is lost the game asks whether to surrender, and when that is refused whether to retreat (`Arena::offers()`).
+- The largest maps: the search for ways gives up its room (about 800 KB) while a window is open (`World::lean()`); a town, the army's window and the caravans' had no memory there, the last one once without its words.
+- Checks: `-posts WINDOWS SEED [FOLDER]` (mines and passes, clicked at random: nobody is lost, nothing comes from an ally or the sworn), `GUEST=1` with `-caravans` and `-seat` (an ally's town), `GIVEUP=1` with `-arena` (few against many), `-loading 0 SEED`, `LED=1 ROAMS=1` with `-rivals` and an odd seed (neutral heroes).
+  `-visit` now and then said on map 14 that a window was another when drawn anew: with little memory the objects around a window are given up till it is closed, and the check drew all of it; the game never does.
+- Not there: the network game (GameSpy is gone; the original uses WinSock) with its time limit (the films came with 3.28). The kingdom's overview does not list the garrisons.
+- hw-confirmed 2026-12-28 on DV at 504 MHz: the pictures while it loads (1.2 s the first time, 0.46 later). NOT hw-tested: the ally's town, the garrisons, the question in auto combat, neutral heroes and the computer's caravans.
+
+### Stage 3.27: nobody sees how a screen is painted
+
+- `curtain.cpp`: all painting goes through `toPalette()`, and there it is caught. A screen with other colours (`curtainFalls`, `curtainRises`) is made in 300 KB of PSRAM while the old one stays; then the
+  colours and the copy come right after the beam has left the picture (`h3::nextFrame()`), the copy runs ahead of the beam. With less than 400 KB free it is black for a while as before, and the log says so.
+- A part of 12000 pixels and more that is painted with the same colours (`Change`; a town and a battle from 60000) keeps only the words that differ, in 320 KB or as little as there is, and shows them at once.
+  Not while the map scrolls or a battle moves: each would wait for the beam.
+- What was seen stays while a window's pictures are read: text and black come only when there is something to say (`blanks()`).
+- Faster: `toPaletteFast()` takes four pixels at a time with `uqadd8`, `skinDraw()` whole runs that are solid or empty, `Notice::solid()` keeps the map from being drawn under a message. A message window of
+  600 x 280: 84 ms of painting instead of 121 (measured with timers that are taken out again).
+- The first unpacking had no memory while the loading picture was there: `Loading::lighter()` keeps only the strip with the words. No host test of its own.
+- The town's object is in PSRAM now, 1.4 KB of SRAM: Z0 has 888 bytes left.
+- Checks: `curtain.cpp` is in all of `h4map`'s modes, the pictures are drawn anew and compared as before; once with a buffer of only 8 KB, too. `curtainFalls()` is the firmware's only.
+- hw-confirmed 2026-12-28 on DV at 504 MHz: the unpacking, the menu, saved games, the list of maps, two maps, messages, the game's menu, the kingdom, the army's window and a town: right pictures, never black in
+  the log. The user looked at it there on 2026-12-29: definitely better. Still slow is reading: 0.6 to 0.8 s for a town, 1.5 for the army's window.
+
+### Stage 3.28: the films
+
+- `film.cpp`: Bink ("BIKi") written after FFmpeg's description of the format, the numbers of its tables in `filmdata.h` (LGPL-2.1-or-later, named there). `Film` is the decoder, `Reel` a first film and one that goes
+  round after it, in time and with sound, `Cinema` one over the whole screen in the game's frame. All 20 films of `movies.h4r` come out as with ffmpeg: the pictures byte for byte, the sound within 1.
+- Where: the two logos at each start (a key or a click ends them), the introduction the first time and with Options, Replay Cinematic; `win_game` and `lose_game` before the score and the menu; in the window after
+  a battle those of a victory, a defeat, a retreat, a surrender, a town taken or held. `prison_*` and `lose_siege_intro` are not shown: `prison_*` is not used by the original.
+- Without `movies.h4r`, or without memory for one, the game goes on as before. `Film::open()` wants 0.5 MB for a small film, 2.3 for `win_game`.
+- The palettes: the colours of 18 films are counted once, about two minutes, and kept in `/pico-heroes/films4.bin`; that is done with the first unpacking.
+- The sound: a ring of 65536 frames in PSRAM that `soundMix()` adds at the music's level (`soundFilm`, `soundFilmPut`); music waits meanwhile.
+- PSRAM: a cached write runs at 16.5 MB/s, one past the cache at 60. `h3::bigPut()` forgets the cache's lines and writes past it; the decoder and the curtain use it. Blocks that are the same in both pictures are
+  not written at all.
+- `Film::paint()` goes from the film to the palette's colours in one pass, two pixels at a time (`smlad`, `sadd16`, `usat16`), not through `pieces()`: that waits for the beam. 27 ms for a picture of the introduction, 80 before.
+  Neither `-O3` nor the code in SRAM made it faster, so both were taken out again; the decoder's code in SRAM gains 14 %, which is not worth 7 KB.
+- What comes too late is decoded and not shown. DV, 504 MHz: the introduction (15 a second) loses 22 % of its pictures, `lose_game` 40 %, `nwc_logo` (30 a second, 30 ms to decode one) two of three; the small ones are not measured in the window.
+- Checks: `h4map DATA - -films SEED [NAME [EVERY]]`: every film to its end in time, what is painted by parts is the same as the whole, loops go round, 24 times with bytes that are wrong, all memory comes back.
+  Four seeds: 0 wrong; two of them under the sanitizers, too.
+- hw-confirmed 2026-12-28 on DV at 504 MHz: the logos, the introduction and its end by a key, the film after a victory in battle, `lose_game` (the end was written into the memory by the probe) and the menu after it: right
+  pictures and colours. NOT hw-tested: the sound by ear, the other results of a battle, `win_game`, other boards.
+
+### Stage 3.29: compared with the tutorial
+
+The tutorial (`*18.0`) as a player of the original goes through it, 45 minutes, against ours. What was different and is now as there:
+
+- Wild creatures that are worth no more than a fifth of the army ask to run: "The enemy turns to flee at your approach", with Let Them Run (they are gone, nobody learns anything), Fight, Use Quick Combat (this battle
+  only). `World::shies()`, `Say::RUNS`, the window `layers.dialog.enemy_runs`. After the map's scripts, Charm and Diplomacy, as there; not with Quick Combat in the settings, and no key answers it.
+- Creatures and heroes stand in windows as faces in rings, 52 pixels wide, with their number or "Dozens" below, not as square pictures with their names; skills are 52 wide, too, with the mark of how well they are known.
+  A spell and a skill of a shrine have a rim.
+- A shrine names the skill with its level ("Advanced Life Magic", it was "Life Magic") and shows it; who learns the spell is there with a face. So is who learns spells with a new skill.
+- Guards of banks, dwellings and old mines: with Advanced Scouting near by they are counted ("70 bandits"), with Expert the window tells how the battle would end. Of a mine's garrison nobody knows the number.
+- The right button on a place tells what is known of it: who guards a bank, that it is empty, how many can be hired, the shrine's spell, that somebody was there already. It was always the same general text.
+- Between two armies: who has walked too far is told so ("The titans do not have enough movement to make this transfer"), before nothing happened. Going on board or ashore takes the rest of the day.
+
+The same already: the numbers of the creatures, what their spells do (12 magi: Magic Fist 57, Poison 28, 19 skeletons), the market, the smith's prices, the level window, the texts of the schools and the War University,
+every number of the final score and the rank (210: Wolf), the question at the end of the day.
+
+- Known: the window of the experience of several heroes has no faces with a small star; the windows of the mana vortex and the temple have no faces.
+- An old mistake found by the address sanitizer: smaller pictures with a scale beyond 1/6 took their number in the pack from behind the end of a text (`smaller()` in `pack.cpp`). The numbers of the others are as before,
+  packs on cards stay good.
+- Checks: the whole list over the 105 maps, the towns, battles, sieges and books: 0 wrong. The 71 campaign maps in ten modes, 710 runs: `-lessons` complained on 13 of them of a hero without a face, which was the
+  test's own fault (it taught heroes who come from the map before); corrected, 0 wrong. `-joins 300` on three maps. After the correction in `pack.cpp` only the modes with such pictures again (`-muster`, `-shops`,
+  `-caravans`, `-charms`, `-visit`, `-skills`, `-towns`, `-persons`, `-realm`, on one or two maps each): 0 wrong. The address and undefined sanitizers on some maps: 0 wrong.
+- Sizes: the flash 84 to 86 % of HoMM4's 1408 KB on the five boards; SRAM 94.2 % on OL, 94.4 on M2, 97.8 on DV and M1, 99.9 on Z0 (464 bytes are free there).
+- hw-confirmed 2026-12-29 on DV at 504/126/126: the tutorial begun, a walk, the end of the day, a shrine's window with the spell in its rim and the hero's face, the right button on the shrine. The image with the
+  correction in `pack.cpp`: only the start, the film and the main menu. NOT hw-tested: the question about the enemy who runs, the counted guards, the other boards.
 
 ### The start page with four games
 

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "table.h"
+#include "curtain.h"
 #include "sound.h"
 #include "yard.h"
 
@@ -353,7 +354,7 @@ namespace h4
             if ( _world->where( t ).owner != _world->me || n++ < 0 || n > 2 )
                 continue;
             const int walls = _world->where( t ).boat & 3;
-            const uint32_t is = 1u + static_cast<uint32_t>( i * 32 + t.type * 4 + walls );
+            const uint32_t is = 1u + static_cast<uint32_t>( i * 64 + ( t.today ? 32 : 0 ) + t.type * 4 + walls );
             if ( is == _x->viewIs[n - 1] )
                 continue;
             _x->viewIs[n - 1] = is;
@@ -364,8 +365,8 @@ namespace h4
                 Part & to = _x->view[n - 1][k];
                 bigFree( to.data );
                 to = {};
-                if ( k != 1 || walls )
-                    read( to, hashed( k == 0 ? Panel::LAND[Panel::landOf( _panel->map(), _world->where( t ) )] : k == 1 ? WALLS[walls] : "villagehall" ) );
+                if ( k == 0 || ( k == 1 && walls ) )
+                    read( to, hashed( k == 0 ? Panel::LAND[Panel::landOf( _panel->map(), _world->where( t ) )] : WALLS[walls] ) );
             }
         }
         return ok;
@@ -462,13 +463,14 @@ namespace h4
                 put( bar, find( bar, name ), 0 );
             const auto text = [&]( const char * const where, const Font & f, const char * const s ) {
                 if ( const Ref * const r = find( bar, where ) )
-                    f.draw( c, ( r->x0 + r->x1 - f.width( s ) ) / 2, ( r->y0 + r->y1 - f.height() ) / 2, s, 0xFFFF );
+                    f.draw( c, ( r->x0 + r->x1 - f.width( s ) ) / 2, ( r->y0 + r->y1 - f.height() ) / 2, s, 0x0020, 0xCE59 );
             };
             text( "town_name", _font, _under >= 0 || _button ? pointed() : _name );
             static const char * const NUMBER[MATERIALS] = { "gold_number", "wood_number", "ore_number", "crystal_number", "sulfur_number", "mercury_number", "gems_number" };
             for ( int k = 0; k < MATERIALS; ++k ) {
                 char s[16];
-                snprintf( s, sizeof s, "%ld", static_cast<long>( _world ? _world->funds[_world->me][k] : 0 ) );
+                const Ref * const at = find( bar, NUMBER[k] );
+                shorten( _world ? _world->funds[_world->me][k] : 0, _small, at ? at->x1 - at->x0 : 60, s, sizeof s );
                 text( NUMBER[k], _small, s );
             }
             if ( _x )
@@ -511,6 +513,7 @@ namespace h4
     void TownScreen::paint( Box b )
     {
         b = b.cut( { 0, 0, SHOW_W, SHOW_H } );
+        const Change change( b, _screen, 60000 ); /* not for what moves: each would wait for the beam */
         const int wide = 160, high = CANVAS / wide;
         for ( int y = b.y0; y < b.y1; y += high )
             for ( int x = b.x0; x < b.x1; x += wide ) {
@@ -539,6 +542,10 @@ namespace h4
         const uint64_t from = h3::nowUs();
         bool some = false;
         const bool window = _x && ( _x->deal.is() || _x->notice.is() ); /* the town stands meanwhile */
+        if ( Box b; _x && _x->deal.is() && !_x->notice.is() && _x->deal.step( ms, b ) ) {
+            paint( b );
+            some = true;
+        }
         for ( int n = 0; n < _houses && !window && h3::nowUs() - from < us; ++n ) {
             _turn = ( _turn + 1 ) % _houses;
             House & h = _house[_turn];
@@ -661,9 +668,13 @@ namespace h4
                 if ( s.what == NONE )
                     continue;
                 put( _x->inset, x, y );
+                if ( s.what & HERO ) {
+                    heroBars( c, c.box(), x, y, _world->barsOf( s.what & ~HERO ) );
+                    continue;
+                }
                 char n[8];
-                snprintf( n, sizeof n, "%d", s.what & HERO ? _world->deeds( s.what & ~HERO ).level : s.many );
-                _small.draw( c, x + ( to( 16 ) + to( 68 ) - _small.width( n ) ) / 2, y + ( to( 61 ) + to( 83 ) - _small.height() ) / 2, n, WHITE );
+                shorten( s.many, _small, NUMBER_W, n, sizeof n );
+                _small.draw( c, x + ( to( 16 ) + to( 68 ) - _small.width( n ) ) / 2, y + ( to( 61 ) + to( 83 ) - _small.height() ) / 2, n, INK, 0xCE59 );
             }
         int n = -_firstTown;
         for ( int i = 0; i < _world->towns(); ++i ) {
@@ -672,14 +683,16 @@ namespace h4
             if ( n >= 0 && n < 2 ) {
                 const int x = to( LIST_X ), y = to( LIST_Y + n * LIST_BY );
                 const Box inside{ x + to( 10 ), y + to( 12 ), x + to( 78 ), y + to( 60 ) };
-                for ( const Part & p : _x->view[n] )
-                    if ( p.data )
+                for ( int k = 0; k < 2; ++k )
+                    if ( const Part & p = _x->view[n][k]; p.data )
                         skinDraw( c, inside.cut( c.box() ), p.ref, p.data, true, inside.x0 - 1, inside.y0 );
+                townBars( c, inside, inside.x0, inside.y0, _world->progress( _world->town( i ) ) );
                 const Box near = Box{ 0, 0, NEAR_W, NEAR_H }.moved( x + to( 81 ), y + to( 12 ) ), seen = near.cut( c.box() );
                 for ( int v = seen.y0; v < seen.y1; ++v )
                     for ( int u = seen.x0; u < seen.x1; ++u )
                         *c.at( u, v ) = _x->near[n][( v - near.y0 ) * NEAR_W + u - near.x0];
                 put( _x->frame[i == _town || _button == B_TOWN + n], x, y );
+                put( _x->view[n][2], x, y );
             }
             ++n;
         }
@@ -751,7 +764,7 @@ namespace h4
     void TownScreen::visit( const int b )
     {
         const Town & t = _world->town( _town );
-        const bool mine = _world->where( t ).owner == _world->me;
+        const bool mine = _world->where( t ).owner == _world->me, guest = _world->guests( _town );
         char name[40], text[400];
         if ( b == VILLAGE_HALL || b == TOWN_HALL || b == CITY_HALL )
             return deals( Deal::HALL, 0 );
@@ -775,11 +788,11 @@ namespace h4
         }
         if ( b == PORTAL )
             return deals( Deal::HIRE, SUMMONED );
-        if ( ( b == SEMINARY || b == UNIVERSITY ) && mine ) {
+        if ( ( b == SEMINARY || b == UNIVERSITY ) && ( mine || guest ) ) {
             _learns = true;
             return;
         }
-        if ( b == SMITHY && mine ) {
+        if ( b == SMITHY && ( mine || guest ) ) {
             for ( int i = 0; i < 2 * STACKS && !_sells; ++i )
                 _sells = _world->customer( _town, i / STACKS, i % STACKS ).what != NONE;
             if ( _sells )
@@ -787,7 +800,7 @@ namespace h4
             _world->phrase( "no_armies_for_blacksmith.text", text, sizeof text );
             return tells( _name, text );
         }
-        if ( b == CARAVAN && mine )
+        if ( b == CARAVAN && ( mine || guest ) )
             return yard( Yard::MENU );
         if ( b == PRISON && mine )
             return yard( Yard::CELLS );
@@ -802,7 +815,7 @@ namespace h4
                 snprintf( p, sizeof text - static_cast<size_t>( p - text ), "%d%s", t.tavern, rest );
             }
         }
-        else if ( b == SHIPYARD && mine ) {
+        else if ( b == SHIPYARD && ( mine || guest ) ) {
             Spot at{};
             const bool room = _world->shipAt( _town, at ), rich = _world->funds[_world->me][GOLD] >= World::SHIP_GOLD && _world->funds[_world->me][WOOD] >= World::SHIP_WOOD;
             _world->phrase( !room ? "town_no_place_for_boat.misc" : !rich ? "town_no_money_for_boat.misc" : "town_buy_boat.misc", text, sizeof text );
@@ -812,6 +825,8 @@ namespace h4
                 snprintf( s.title, sizeof s.title, "%s", name );
                 snprintf( s.text, sizeof s.text, "%s", text );
                 s.icons = 2;
+                s.icon[0].well = s.icon[1].well = 0;
+                s.icon[0].framed = s.icon[1].framed = false;
                 s.icon[0].set = s.icon[1].set = Say::MATERIAL;
                 s.icon[0].name = hashed( "gold" );
                 s.icon[1].name = hashed( "wood" );
@@ -1039,5 +1054,53 @@ namespace h4
                 return STAYS;
             }
         return STAYS;
+    }
+    void TownScreen::hint( const int x, const int y, const bool held, char * const text, const uint32_t room ) const
+    {
+        text[0] = 0;
+        if ( !_x || _x->notice.is() )
+            return;
+        if ( _x->deal.is() )
+            return _x->deal.hint( x, y, held, text, room );
+        const auto tell = [&]( const char * const item, const char * const of = "town_screen" ) { _world->advice( of, item, held, text, room ); };
+        switch ( const int b = button( x, y ) ) {
+        case B_MENU:
+            return tell( "main_menu" );
+        case B_UP:
+            return tell( "move_adjacent_to_garrison", "shared" );
+        case B_DOWN:
+            return tell( "move_garrison_to_adjacent", "shared" );
+        case B_HALF:
+            return tell( "split" );
+        case B_OK:
+            return tell( "ok", "shared" );
+        case B_LORD:
+            return tell( "governer" );
+        case B_TOWN:
+        case B_TOWN2: {
+            int n = b - B_TOWN + _firstTown;
+            for ( int i = 0; i < _world->towns(); ++i )
+                if ( _world->where( _world->town( i ) ).owner == _world->me && !n-- )
+                    snprintf( text, room, "%s", _world->town( i ).name );
+            return;
+        }
+        default:
+            break;
+        }
+        for ( int row = 0; row < 2; ++row )
+            for ( int i = 0; i < STACKS; ++i )
+                if ( const int rx = RING_X + i * RING_BY + 12, ry = RING_Y + row * ROW_BY_ + 10; in( to( Box{ rx, ry, rx + RING_BY, ry + ROW_BY_ } ), x, y ) )
+                    if ( const Stack s = _world->stackOf( _town, row, i ); s.what != NONE )
+                        return _world->tellStack( s, text, room );
+        static const char * const FUND[] = { "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems" };
+        for ( const char * const f : FUND )
+            if ( const Ref * const r = find( _group[BAR], f ); r && in( r->box(), x, y ) )
+                return tell( f, "shared" );
+        if ( const int is = at( x, y ); is >= 0 ) {
+            char name[48];
+            _world->titleOf( _type, _house[is].building, name, sizeof name, held ? text : nullptr, room );
+            if ( !held )
+                snprintf( text, room, "%s", name );
+        }
     }
 }

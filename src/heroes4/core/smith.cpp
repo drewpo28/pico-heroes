@@ -445,17 +445,20 @@ namespace h4
         for ( int k = 0; k < 2 * STACKS; ++k )
             if ( const Stack is = w.customer( _where, k / STACKS, k % STACKS ); is.what != NONE ) {
                 char n[8];
-                snprintf( n, sizeof n, "%d", is.what & HERO ? w.deeds( is.what & ~HERO ).level : is.many );
+                shorten( is.many, _tiny, NUMBER_W, n, sizeof n );
                 const int x = _r->row.x0 + to( k % STACKS * RING_BY ), y = _r->row.y0 + to( k / STACKS * LINE_BY );
                 if ( _r->inset )
                     put( c, all_, *_r->inset, x, y );
-                _tiny.draw( c, x + ( to( 16 ) + to( 68 ) - _tiny.width( n ) ) / 2, y + ( to( 61 ) + to( 83 ) - _tiny.height() ) / 2, n, 0xFFFF, 0x0020 );
+                if ( is.what & HERO )
+                    heroBars( c, all_, x, y, w.barsOf( is.what & ~HERO ) );
+                else
+                    _tiny.draw( c, x + ( to( 16 ) + to( 68 ) - _tiny.width( n ) ) / 2, y + ( to( 61 ) + to( 83 ) - _tiny.height() ) / 2, n, 0x0020, 0xCE59 );
             }
         at( _r->buy[!pays()], _r->buyAt );
         at( _r->okay, _r->okayAt );
         char s[16];
         h4::words( c, _font, _r->title, _r->head, true, INK, GLINT );
-        snprintf( s, sizeof s, "%ld", static_cast<long>( w.funds[w.me][GOLD] ) );
+        shorten( w.funds[w.me][GOLD], _tiny, _r->gold.x1 - _r->gold.x0, s, sizeof s );
         h4::words( c, _tiny, _r->gold, s, true, INK, GLINT );
         snprintf( s, sizeof s, "%ld", static_cast<long>( sum() ) );
         h4::words( c, _small, _r->total, s, true, INK, GLINT );

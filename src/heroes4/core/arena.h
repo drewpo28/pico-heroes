@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "film.h"
 #include "battle.h"
 
 namespace h4
@@ -28,10 +29,12 @@ namespace h4
         void all();
         bool step( uint32_t ms ); /* everything that moves; false: the battle is over and was played to its end: then results() */
         void point( int x, int y );
+        void hint( int x, int y, bool held, char * to, uint32_t room ); /* World::advice() */
         void click( int x, int y );
         bool key( uint8_t letter ); /* 'w', 'd', 'a', 'm', '\n', 27; false: it means nothing here */
         /* the window at the end: then only all(), point() and click(), until leaves() */
         bool results();
+        void film( uint32_t ms ); /* while they are seen: ms goes on whatever the game's pace */
         bool leaves() const
         {
             return _leaves;
@@ -57,7 +60,7 @@ namespace h4
             return _r && _r->notice.is();
         }
         void rush(); /* the computer leads both sides, and nothing is shown: once more until it is over */
-        void choose( int spell ); /* it is cast, or its target is asked for */
+        void choose( int spell, int how = -1 /* Battle::Pays */ ); /* it is cast, or its target is asked for */
         int won() const /* the side, -1 */
         {
             return _battle.over() == Battle::FIRST_WON ? 0 : _battle.over() == Battle::SECOND_WON ? 1 : -1;
@@ -77,7 +80,7 @@ namespace h4
         {
             return _battle.acts() > 0;
         }
-        uint32_t missing = 0, slowest = 0; /* pictures; ms of the computer's thoughts */
+        uint32_t missing = 0, offered = 0, slowest = 0; /* pictures; how often the player was told to give up; ms of the computer's thoughts */
         uint32_t cramped = 0; /* there was no memory for so many movements of a figure: it stands still */
         const char * wrong() const;        /* for tests */
 
@@ -125,8 +128,9 @@ namespace h4
             uint32_t since;
             int16_t x, y, up;
             const Part * icon;
+            uint16_t colour;
             bool on;
-            char s[40];
+            char s[16];
         };
         struct Missile
         {
@@ -167,6 +171,8 @@ namespace h4
         };
         struct Room
         {
+            Reel reel; /* in the window after the battle */
+            Box screenOfFilm;
             Model model[MODELS + SHOT_KINDS];
             Look look[Battle::FIGHTERS];
             Float rise[FLOATS];
@@ -186,6 +192,9 @@ namespace h4
             Say say;
             Notice notice;
             char words[1000], title[40], won[24], lost[24], losses[2][24];
+            char deed[64]; /* what is done now stands beside the buttons */
+            uint32_t deedTill;
+            uint8_t deedOf, deedRank, doer; /* whose it is; the greater goes before; who is on the move */
         };
         int model( const char * name );
         bool ringOpen(); /* as large as there is room for */
@@ -202,7 +211,7 @@ namespace h4
         {
             return _r->door.left <= 0 || ( _r->door.open && !_r->door.moves );
         }
-        void rises( int x, int y, const char * icon, const char * s, uint32_t ms );
+        void rises( int x, int y, const char * icon, const char * s, uint32_t ms, uint16_t colour = 0xFFFF );
         bool hit( const Seen & s, int x, int y );
         int wallAt( int x, int y ); /* a thing: a tower or the gate, -1 */
         const Part * part( const char * group, const char * name );
@@ -238,6 +247,7 @@ namespace h4
         void move( Look & l, uint32_t ms );
         void rise( int who, const char * icon, const char * s, uint32_t ms );
         void tells( int who, const char * key, uint32_t ms, int spell = -1 );
+        void deed( int who, const char * s, uint32_t ms, int rank = 2 );
         void turns();
         void aim();
         void reach( bool is );
@@ -245,7 +255,8 @@ namespace h4
         bool ours() const;
         void does();
         void retreats( bool pays );
-        bool yields();                                /* the computer gives up, or asks for it */
+        bool yields();                                /* the computer gives up, or asks for it, or tells the player to when it leads on for them */
+        bool offers( int side, bool pays, const char * text );
         void says( const char * text, Say::Kind kind ); /* over the field */
         void left( int side, Stack ( &to )[STACKS] ) const; /* who is still there of an army */
         const char * barred( int side, bool pays, int & town, int32_t & cost ); /* why it cannot leave: the text's name, nullptr */
@@ -276,9 +287,9 @@ namespace h4
         int _models = 0, _things = 0, _next = 0, _marks = 0, _acts = -1, _state = -1, _x = 0, _y = 0;
         int _pointer = 0, _button = -1, _target = -1, _row = 0, _column = 0, _do = 0;
         int _spell = -1, _first = -1; /* what the player casts, and on whom, when there is more to choose */
-        enum Asked : uint8_t { NOTHING, LEAVES, PAYS, BEGS, FORCES } _asks = NOTHING; /* BEGS: the computer wants to surrender; FORCES: nobody asks */
+        enum Asked : uint8_t { NOTHING, LEAVES, PAYS, BEGS, FORCES, OFFERS } _asks = NOTHING; /* BEGS: the computer wants to surrender; FORCES: nobody asks; OFFERS: the player is told to surrender */
         int32_t _cost = 0;
-        uint8_t _gave = 0; /* a bit for each side of the computer's that has made up its mind */
+        uint8_t _gave = 0; /* a bit for each side that has been thought about */
         Box _mark[MARKS] = {};
         uint8_t _auto = 0; /* bits of the sides the computer leads on for */
         int leads() const; /* the side whose person has the buttons */

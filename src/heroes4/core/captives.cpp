@@ -99,7 +99,7 @@ namespace h4
             const uint16_t is = static_cast<uint16_t>( HERO | c.hero );
             const int gate = owner == player ? gateOf( town ) : -1;
             bool out = owner == player && into( _town[town].stack, is, 1 );
-            if ( !out && gate >= 0 && into( _army[gate].stack, is, 1 ) ) {
+            if ( !out && gate >= 0 && _army[gate].owner == owner && into( _army[gate].stack, is, 1 ) ) {
                 out = true;
                 changed( static_cast<uint16_t>( gate ) );
             }

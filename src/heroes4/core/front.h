@@ -14,17 +14,17 @@ namespace h4
     {
     public:
         static constexpr int WIDE = 40, HIGH = 33;
-        enum Which : uint8_t { ARROW, MOVES, ACTS, FIGHTS, MEETS, SAILS, SAILS_IN, LANDS, SCROLLS, WHICH }; /* the first; then four of each, by the days it takes; SCROLLS: eight, as World's directions */
+        enum Which : uint8_t { ARROW, MOVES, ACTS, FIGHTS, MEETS, SAILS, SAILS_IN, LANDS, SCROLLS, WAITS, SPLITS, CASTS, WHICH }; /* the first; then four of each, by the days it takes; SCROLLS: eight, as World's directions; then one each */
         bool open( Pack & p );
         /* into 8 bits of the palette there is now, 255: nothing; to: HIGH rows of WIDE; x, y: what points */
         bool made( Which which, int n, uint16_t * canvas, uint8_t * to, int & w, int & h, int & x, int & y ) const;
         static bool prepare( Pack & p );
 
     private:
-        static constexpr int ALL = 1 + 7 * 4 + 8;
+        static constexpr int ALL = 1 + 7 * 4 + 8 + 3;
         static int at( Which which, int n )
         {
-            return which == ARROW ? 0 : which == SCROLLS ? 29 + n : 1 + ( which - MOVES ) * 4 + n;
+            return which == ARROW ? 0 : which == SCROLLS ? 29 + n : which > SCROLLS ? 37 + which - WAITS : 1 + ( which - MOVES ) * 4 + n;
         }
         Part _part[ALL];
         int16_t _spot[ALL][2];
@@ -38,6 +38,7 @@ namespace h4
     public:
         bool open( Pack & p, const World & w, uint8_t * screen, uint16_t * canvas );
         void close();
+        Tip tip( int x, int y ) const; /* tips.cpp: what there is a hint about */
         bool is() const
         {
             return _r != nullptr;
@@ -46,7 +47,7 @@ namespace h4
         void count();
         void point( int x, int y );
         void step( uint32_t ms );
-        enum Did : uint8_t { STAYS, SCENARIOS, CAMPAIGNS, STORM, WINDS, TUTORIAL, LOADS, SETTINGS, SCORES, QUITS };
+        enum Did : uint8_t { STAYS, SCENARIOS, CAMPAIGNS, STORM, WINDS, TUTORIAL, LOADS, SETTINGS, SCORES, FILM, QUITS };
         Did click( int x, int y );
         enum Key : uint8_t { ENTER = 10, ESC = 27 };
         Did key( uint8_t k ); /* those; 'n', 'l', 'o', 'q' */
@@ -85,7 +86,7 @@ namespace h4
         void unroll();
         Box menuBox() const;
         Room * _r = nullptr;
-        uint16_t * _picture = nullptr; /* the newest addition's, as large as the screen */
+        const uint16_t * _picture = nullptr; /* the newest addition's, as large as the screen (loading.h) */
         char * _names = nullptr;       /* the credits, row after row */
         int _rows = 0, _up = 0;
         uint32_t _since = 0;

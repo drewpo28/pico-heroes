@@ -629,6 +629,8 @@ namespace h4
             if ( !n )
                 replaced( s.text, sizeof s.text, "%skill_name", name );
             Say::Icon & to_ = s.icon[s.icons++];
+            to_.well = h.skill[k];
+            to_.framed = false;
             to_.set = static_cast<Say::Set>( Say::SKILL + familyOf( k ) );
             to_.name = hashed( WORD[k] );
             snprintf( to_.words, sizeof to_.words, "%.20s: %.32s", h.name[0] ? h.name : "a hero", name );

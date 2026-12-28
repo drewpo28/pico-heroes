@@ -134,10 +134,26 @@ namespace h4
             }
         return std::max( is, 1 );
     }
+    bool Battle::pays( const int who, const int spell, const Pays with ) const
+    {
+        const Fighter & f = _f[who];
+        const uint8_t bit = static_cast<uint8_t>( 1 << ( spell & 7 ) );
+        return with == A_WAND ? f.wand == spell : ( with == A_BOTTLE ? f.flask : f.learnt )[spell >> 3] & bit;
+    }
+    int Battle::bottles( const int who, const int spell ) const
+    {
+        const Fighter & f = _f[who];
+        int left = f.hero() ? _world->bottles( f.what & ~HERO, spell ) : 0;
+        for ( int i = 0; i < static_cast<int>( _drunk ); ++i )
+            left -= _drink[i].hero == ( f.what & ~HERO ) && _drink[i].spell == spell;
+        return left;
+    }
     Battle::Pays Battle::pays( const int who, const int spell ) const
     {
         const Fighter & f = _f[who];
         const auto has = [spell]( const uint8_t ( &b )[26] ) { return b[spell >> 3] >> ( spell & 7 ) & 1; };
+        if ( uses >= 0 && pays( who, spell, static_cast<Pays>( uses ) ) && ( uses != A_WAND || f.charge >= _world->spell( spell ).cost ) )
+            return static_cast<Pays>( uses );
         const int cost = _world->spell( spell ).cost;
         if ( f.wand == spell && f.charge >= cost )
             return A_WAND;
@@ -146,14 +162,18 @@ namespace h4
     int32_t Battle::powerOf( const int who, const int spell ) const
     {
         const Fighter & f = _f[who];
-        const Spell & s = _world->spell( spell );
-        if ( f.hero() )
-            return _world->powerOf( f.what & ~HERO, spell );
+        return f.hero() ? _world->powerOf( f.what & ~HERO, spell ) : powerOf( *_world, { f.what, static_cast<uint16_t>( f.many ) }, spell );
+    }
+    int32_t Battle::powerOf( const World & w, const Stack & of, const int spell )
+    {
+        const Spell & s = w.spell( spell );
+        if ( of.what == NONE )
+            return 0;
         int64_t is = s.base;
         if ( s.is( DAMAGE ) || s.is( SUMMONING ) || s.does == REVIVES )
-            is = is * f.mind * f.many / 100;
+            is = is * w.creature( of.what ).mind * of.many / 100;
         if ( s.is( SUMMONING ) && s.summons >= 0 )
-            is = std::max<int64_t>( 1, is / std::max<int>( _world->creature( s.summons ).experience, 1 ) );
+            is = std::max<int64_t>( 1, is / std::max<int>( w.creature( s.summons ).experience, 1 ) );
         return static_cast<int32_t>( std::min<int64_t>( is, 1000000 ) );
     }
     int Battle::friendly( const int a, const int b ) const
@@ -754,13 +774,12 @@ namespace h4
         }
         }
         f.points = static_cast<int16_t>( f.points - cost );
+        uses = -1;
         if ( with == A_WAND )
             f.charge = static_cast<int16_t>( f.charge - s.cost );
         else if ( with == A_BOTTLE && _drunk < sizeof _drink / sizeof *_drink ) {
             _drink[_drunk++] = { static_cast<uint16_t>( f.what & ~HERO ), static_cast<uint8_t>( spell ) };
-            int left = f.hero() ? _world->bottles( f.what & ~HERO, spell ) : 0;
-            for ( int i = 0; i < _drunk; ++i )
-                left -= _drink[i].hero == ( f.what & ~HERO ) && _drink[i].spell == spell;
+            const int left = bottles( who, spell );
             const uint8_t bit = static_cast<uint8_t>( 1 << ( spell & 7 ) );
             if ( left <= 0 || _drunk == sizeof _drink / sizeof *_drink )
                 f.flask[spell >> 3] = static_cast<uint8_t>( f.flask[spell >> 3] & ~bit );

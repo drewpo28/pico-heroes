@@ -14,12 +14,13 @@ namespace h4
     {
         const char * const POINT = "animation.sample_cursor", *const EDGES = "layers.cursor.scroll";
         const char * const CURSOR[] = { "layers.cursor.move", "layers.cursor.activate", "layers.cursor.attack", "layers.cursor.exchange", "layers.cursor.boat_move", "layers.cursor.boat_activate", "layers.cursor.anchor" };
+        const char * const ONE[3][3] = { { "layers.cursor.wait", "Layer 1", nullptr }, { "layers.cursor.split", "Layer 1", nullptr }, { "layers.cursor.combat.cast_spell", "frame_01", "hot_spot" } };
         const char * const EDGE[DIRECTIONS] = { "north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest" };
     }
 
     bool Pointers::prepare( Pack & p )
     {
-        const char * const names[] = { POINT, EDGES, CURSOR[0], CURSOR[1], CURSOR[2], CURSOR[3], CURSOR[4], CURSOR[5], CURSOR[6] };
+        const char * const names[] = { POINT, EDGES, CURSOR[0], CURSOR[1], CURSOR[2], CURSOR[3], CURSOR[4], CURSOR[5], CURSOR[6], ONE[0][0], ONE[1][0], ONE[2][0] };
         return groups( p, names, sizeof names / sizeof *names );
     }
 
@@ -55,6 +56,11 @@ namespace h4
             read( h, 29 + i, EDGE[i], spot );
         }
         bigFree( h );
+        for ( int i = 0; i < 3; ++i ) {
+            h = p.group( ONE[i][0], 4, 5 );
+            read( h, 37 + i, ONE[i][1], ONE[i][2] );
+            bigFree( h );
+        }
         if ( !ok )
             lastError = "a pointer's picture is missing";
         return ok;

@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "front.h"
+#include "film.h"
+#include "loading.h"
 #include "table.h"
 #include "trail.h"
 #include "window.h"
@@ -14,9 +16,8 @@ namespace h4
 {
     namespace
     {
-        const char *const MENU = "layers.menu.main.0800", *const PICTURE_ = "bitmap_raw.menu.main.0800";
+        const char * const MENU = "layers.menu.main.0800";
         const char * const NAME[] = { "New_Game", "Load_Game", "Network", "Options", "Quit" }, *const WORD[] = { "new_game.main_menu", "load_game.main_menu", "multiplayer.main_menu", "options.main_menu", "quit.main_menu" };
-        constexpr int FROM_W = 800, FROM_H = 600;
         constexpr uint32_t EACH = 40; /* ms for a row of pixels of the credits */
         constexpr uint16_t WHITE = 0xFFFF, GREY = 0x630C;
     }
@@ -65,26 +66,7 @@ namespace h4
         for ( const char * const key : { "x2_copyright.main_menu", "storm_copyright.main_menu", "copyright.main_menu" } )
             if ( ok && w.phrase( key, _r->right, sizeof _r->right ) )
                 break;
-        /* four pixels of five, each of what it covers; in the file blue comes first */
-        uint32_t size = 0;
-        uint8_t * const raw = ok ? p.store().load( PICTURE_, size ) : nullptr;
-        if ( raw && size >= FROM_W * FROM_H * 3 && ( _picture = static_cast<uint16_t *>( bigAlloc( SHOW_W * SHOW_H * 2 ) ) ) ) {
-            const uint8_t * const px = raw + size - FROM_W * FROM_H * 3;
-            for ( int y = 0; y < SHOW_H; ++y ) {
-                if ( !( y & 31 ) )
-                    h3::alive();
-                const int j = y * 5 / 4, down = ( y & 3 ) + 1; /* sixteenths: 4 - part of the next, and that part */
-                for ( int x = 0; x < SHOW_W; ++x ) {
-                    const int i = x * 5 / 4, right = ( x & 3 ) + 1;
-                    const uint8_t * const a = px + ( j * FROM_W + i ) * 3, *const b = a + FROM_W * 3;
-                    uint32_t v[3];
-                    for ( int k = 0; k < 3; ++k )
-                        v[k] = ( ( a[k] * ( 5 - right ) + a[k + 3] * right ) * ( 5 - down ) + ( b[k] * ( 5 - right ) + b[k + 3] * right ) * down ) / 25;
-                    _picture[y * SHOW_W + x] = static_cast<uint16_t>( v[2] >> 3 << 11 | v[1] >> 2 << 5 | v[0] >> 3 );
-                }
-            }
-        }
-        bigFree( raw );
+        _picture = ok ? menuPicture( p.store() ) : nullptr;
         if ( !_picture ) /* without the additions */
             read( _r->back, "Background" );
         bigFree( h );
@@ -105,7 +87,6 @@ namespace h4
         }
         bigFree( _r->back.data );
         bigFree( _r );
-        bigFree( _picture );
         bigFree( _names );
         _r = nullptr;
         _picture = nullptr;
@@ -231,6 +212,8 @@ namespace h4
         uint32_t off = 0;
         for ( int set = 0; plays && set < 3; ++set ) /* an addition that is not on the card */
             off |= Trail::there( *_pack, set ) ? 0 : 1u << ( Scroll::CAMPAIGNS + set );
+        if ( !plays && !Film::there( "intro" ) )
+            off |= 1u << Scroll::FILM;
         if ( !_menu.open( *_pack, *_world, SHOW_W - 4, b.y0, plays ? Scroll::SCENARIOS : Scroll::GAME_SETTINGS, plays ? Scroll::TUTORIAL : Scroll::CREDITS, off ) )
             return;
         paint( menuBox() );
@@ -288,6 +271,8 @@ namespace h4
             return SETTINGS;
         if ( i == Scroll::HIGH_SCORES )
             return SCORES;
+        if ( i == Scroll::FILM )
+            return FILM;
         if ( i != Scroll::CREDITS )
             return STAYS;
         constexpr uint32_t ROOM = 12000;

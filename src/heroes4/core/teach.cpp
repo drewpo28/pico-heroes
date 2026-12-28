@@ -122,9 +122,10 @@ namespace h4
             for ( const uint8_t k : t.course )
                 if ( k < SKILLS )
                     c.skill[c.skills++] = k;
-            adds( t.stack );
+            if ( !guests( town ) )
+                adds( t.stack );
             c.inside = c.pupils;
-            if ( const int army = gateOf( town ); army >= 0 && _army[army].owner == where( t ).owner )
+            if ( const int army = gateOf( town ); army >= 0 && ( guests( town ) || _army[army].owner == where( t ).owner ) )
                 adds( _army[army].stack );
             return c.skills > 0;
         }

@@ -405,7 +405,7 @@ namespace h4
         tell( LUCK, "%d", s.luck );
         tell( MORALE, "%d", s.morale );
         if ( hero )
-            tell( LEARNT, "%lu", static_cast<unsigned long>( w.deeds( who ).experience ) );
+            shorten( static_cast<int32_t>( w.deeds( who ).experience ), _tiny, _r->number[LEARNT].x1 - _r->number[LEARNT].x0, _r->number_[LEARNT], sizeof _r->number_[LEARNT] );
         for ( int i = 0; i < 2; ++i ) {
             char name[16];
             snprintf( name, sizeof name, "%d %s", i ? s.luck : s.morale, i ? "luck" : "morale" );

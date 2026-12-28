@@ -5,6 +5,7 @@
 #pragma once
 
 #include "h4.h"
+#include "curtain.h"
 
 #include <algorithm>
 #include <cstring>
@@ -28,6 +29,7 @@ namespace h4
     template <typename D> void pieces( Box b, uint8_t * const screen, uint16_t * const canvas, const D & draw )
     {
         b = b.cut( { 0, 0, SHOW_W, SHOW_H } );
+        const Change change( b, screen );
         constexpr int WIDE = 160, HIGH = CANVAS / WIDE;
         for ( int y = b.y0; y < b.y1; y += HIGH )
             for ( int x = b.x0; x < b.x1; x += WIDE ) {

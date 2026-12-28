@@ -21,6 +21,7 @@ namespace h4
     namespace
     {
         constexpr int PLANS = 15; /* an army goes to so many places in a day at most */
+        constexpr uint32_t A_DAY_ = 3000; /* of a caravan */
         constexpr int HOLDS = 3;  /* days to keep all the towns that players have */
         constexpr int WORTH[MATERIALS] = { 1, 90, 90, 180, 180, 180, 180 }; /* of each Material, in gold */
 
@@ -154,7 +155,11 @@ namespace h4
     int World::outlook( const int of )
     {
         Force f;
-        if ( chosen < 0 || of == chosen || !force( of, f ) || friends( f.owner, _army[chosen].owner ) || !judge() )
+        return of != chosen && force( of, f ) ? outlook( f ) : -1;
+    }
+    int World::outlook( const Force & f )
+    {
+        if ( chosen < 0 || friends( f.owner, _army[chosen].owner ) || !judge() )
             return -1;
         const bool sea = f.sea;
         int is = 0;
@@ -300,6 +305,7 @@ namespace h4
         if ( _walks || _phase != MINE || ending != GOES_ON )
             return;
         remembers();
+        pastEnds();
         Was & w = _was[eye < PLAYERS ? eye : 0];
         w.chosen = static_cast<int16_t>( chosen );
         w.going = _steps > 0;
@@ -386,6 +392,8 @@ namespace h4
                         most = is, best = i;
             if ( best < 0 ) {
                 _phase = NEXT;
+                if ( day % 5 == 0 && std::any_of( _town, _town + _towns, [this]( const Town & t ) { return where( t ).owner == me && t.built >> CARAVAN & 1; } ) )
+                    _phase = CARTS, _which = 0;
                 return THINKS;
             }
             choose( best );
@@ -397,6 +405,13 @@ namespace h4
             }
             return THINKS;
         }
+        case CARTS: /* one after another: each looks for its way */
+            while ( _which < static_cast<int>( _map->places ) && ( KIND[_map->place[_which].kind].is != IS_DWELLING || _map->thing[_map->place[_which].thing].owner != me || !_state[_which].many ) )
+                ++_which;
+            if ( _which == static_cast<int>( _map->places ) )
+                _phase = NEXT;
+            carts( _which++ );
+            return THINKS;
         case GOES: {
             const int was = chosen;
             const Event e = walk( _seen ? ms : _since + 1000000 );
@@ -454,6 +469,7 @@ namespace h4
         if ( eye >= PLAYERS )
             return DONE;
         seat( eye );
+        pastBegins();
         begins( eye );
         arrives( eye );
         dawns();
@@ -749,6 +765,20 @@ namespace h4
         }
     }
 
+    /* the nearest cell one enters it from, after a search; what the way there takes */
+    uint32_t World::entryOf( const Thing & t, Spot & s ) const
+    {
+        const Head * const h = _view->headOf( t );
+        uint32_t least = Ways::NEVER;
+        for ( int r = 0; h && r < h->rows; ++r )
+            for ( int c = 0; c < h->columns; ++c ) {
+                const Spot k{ static_cast<int16_t>( t.row + r ), static_cast<int16_t>( t.column + c ), t.level, false };
+                if ( const uint32_t cost = _ways.costTo( k ); cost < least && Ways::enters( t, *h, k ) )
+                    least = cost, s = k;
+            }
+        return least;
+    }
+
     /* the place that brings the most for its way; false: there is none */
     bool World::aims()
     {
@@ -780,23 +810,12 @@ namespace h4
                 if ( is > best )
                     best = is, to = s;
             };
-            const auto entries = [&]( const Thing & t, Spot & s ) { /* the nearest */
-                const Head * const h = _view->headOf( t );
-                uint32_t least = Ways::NEVER;
-                for ( int r = 0; h && r < h->rows; ++r )
-                    for ( int c = 0; c < h->columns; ++c ) {
-                        const Spot k{ static_cast<int16_t>( t.row + r ), static_cast<int16_t>( t.column + c ), t.level, false };
-                        if ( const uint32_t cost = _ways.costTo( k ); cost < least && Ways::enters( t, *h, k ) )
-                            least = cost, s = k;
-                    }
-                return least;
-            };
             for ( uint32_t i = 0; i < _map->places; ++i ) {
                 const Thing & t = _map->thing[_map->place[i].thing];
                 Spot s{};
                 if ( t.kind == GONE || t.kind == A_WAY || t.level != a.at.level )
                     continue;
-                if ( const uint32_t cost = entries( t, s ); cost != Ways::NEVER )
+                if ( const uint32_t cost = entryOf( t, s ); cost != Ways::NEVER )
                     if ( const int32_t is = worthOf( i, heroes, who ); is > 0 )
                         offers_( s, cost, is, false );
             }
@@ -805,7 +824,7 @@ namespace h4
                 const Town & k = _town[i];
                 const Thing & t = where( k );
                 Spot s{};
-                const uint32_t cost = t.level == a.at.level ? entries( t, s ) : Ways::NEVER;
+                const uint32_t cost = t.level == a.at.level ? entryOf( t, s ) : Ways::NEVER;
                 if ( cost == Ways::NEVER || afloat || ( t.owner != me && friends( t.owner, me ) ) )
                     continue;
                 if ( t.owner != me ) {
@@ -871,12 +890,74 @@ namespace h4
         _mind[army].town = static_cast<uint16_t>( town );
     }
 
+    bool World::besieged( const int town ) const
+    {
+        const Thing & on = where( _town[town] );
+        const int32_t inside = strength( _town[town].stack );
+        for ( int i = 0; i < _armies; ++i )
+            if ( const Army & b = _army[i]; b.there && b.owner < PLAYERS && !friends( b.owner, me ) && b.at.level == on.level && away( b.at.row, b.at.column, on.row, on.column ) < 16 && strength( b.stack ) > inside )
+                return true;
+        return false;
+    }
+
+    /* Every fifth day: whom a dwelling has and the player can pay goes to the nearest town that receives caravans, and the garrisons go where
+     * the army is that moved last, when it has not come from there just now. The gold for the next building is not touched. */
+    void World::carts( const int which )
+    {
+        constexpr int KEEPS = 2500;
+        int armies = 0;
+        for ( int i = 0; i < _armies; ++i )
+            armies += _army[i].there && _army[i].owner == me && !_army[i].empty();
+        if ( armies >= 8 || !yard() || loaded() )
+            return;
+        const auto takes = [this]( const int i ) { return where( _town[i] ).owner == me && _town[i].built >> CARAVAN & 1; };
+        int days = 0;
+        if ( which < static_cast<int>( _map->places ) ) {
+            const uint32_t from = _map->place[which].thing;
+            int to = -1, best = 0;
+            for ( int i = 0; i < _towns; ++i )
+                if ( takes( i ) && road( from, i, days ) == OPEN && ( to < 0 || days < best ) )
+                    to = i, best = days;
+            if ( to < 0 )
+                return;
+            hires( to ); /* into the caravan */
+            const int c = livesIn( SITE | which, 0 ), gold = c < 0 ? 0 : std::max<int>( _creature[c].cost[GOLD], 1 );
+            const int n = c < 0 ? 0 : std::min<int>( payable( SITE | which, 0 ), std::max<int>( funds[me][GOLD] - KEEPS, 0 ) / gold );
+            if ( n > 0 && hire( SITE | which, 0, n ) )
+                tale.carts += send( from, to, best );
+            _convoys->town = -1;
+            return;
+        }
+        if ( chosen < 0 || !_army[chosen].there || _army[chosen].owner != me || _army[chosen].boat != 255 )
+            return;
+        const Army & a = _army[chosen];
+        const int all = mostOf( a, false ), most[2] = { all, all }, left[2] = { all, all };
+        grounds( chosen );
+        if ( !_ways.search( a.at, false, left, most, nullptr ) )
+            return;
+        int to = -1;
+        uint32_t near = Ways::NEVER;
+        for ( int i = 0; i < _towns; ++i )
+            if ( Spot s{}; takes( i ) && where( _town[i] ).level == a.at.level )
+                if ( const uint32_t cost = entryOf( where( _town[i] ), s ); cost < near )
+                    near = cost, to = i;
+        for ( int i = 0; i < _towns && to >= 0; ++i ) {
+            if ( i == to || !takes( i ) || gateOf( i ) >= 0 || besieged( i ) || !strength( _town[i].stack ) )
+                continue;
+            if ( road( _town[i].thing, to, days ) != OPEN || near * 3 / 2 > static_cast<uint32_t>( days ) * A_DAY_ )
+                continue;
+            hireAll( i );
+            moveRow( i, 0, 2 );
+            tale.carts += send( _town[i].thing, to, days );
+            unload( i );
+        }
+    }
+
     /* what it builds, hires and sends out in the morning */
     void World::rules( const int town )
     {
         releases( town );
         Town & t = _town[town];
-        const Thing & on = where( t );
         int heroes = 0, armies = 0, mine = 0;
         const auto count = [&]( const Stack ( &s )[STACKS] ) {
             int n = 0;
@@ -935,11 +1016,7 @@ namespace h4
         arrive( town );
 
         /* who goes out: with a hero, and not while a stronger enemy is near */
-        bool danger = false;
-        const int32_t inside = strength( t.stack );
-        for ( int i = 0; i < _armies; ++i )
-            if ( const Army & b = _army[i]; b.there && b.owner < PLAYERS && !friends( b.owner, me ) && b.at.level == on.level && away( b.at.row, b.at.column, on.row, on.column ) < 16 && strength( b.stack ) > inside )
-                danger = true;
+        const bool danger = besieged( town );
         if ( gateOf( town ) >= 0 )
             moveAll( town, 1 );
         else if ( count( t.stack ) && !danger && armies < most + 2 )

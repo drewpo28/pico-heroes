@@ -6,8 +6,8 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 - **Heroes III** is an engine of our own: scenarios, campaigns, random maps, the tutorial; against the computer or
   several persons by turns at one board; towns, battles with spells and sieges, the sea, saved games, high scores.
 - **Heroes II** is [fheroes2](https://github.com/ihhub/fheroes2) 1.1.18 with the port's changes.
-- **Heroes IV** is an engine of our own too, at its beginning: a map with armies that walk, the fog, what is taken and visited, towns
-  where one builds and hires, battles with spells and sieges, heroes who learn skills, who wear artifacts, against the computer's players or several persons by turns at one board, the campaigns, saved games, sounds and music. It needs 16 MB of flash.
+- **Heroes IV** is an engine of our own too: a map with armies that walk, the fog, what is taken and visited, towns
+  where one builds and hires, battles with spells and sieges, heroes who learn skills, who wear artifacts, against the computer's players or several persons by turns at one board, the campaigns, saved games, sounds, music and films. It needs 16 MB of flash.
 - **Heroes I**, our own engine as well, plays its scenarios and campaigns: against the computer or several persons by turns at one board, with towns, battles, spells,
   sieges, ships, saved games and high scores. It needs 16 MB of flash too.
 
@@ -102,11 +102,12 @@ will do for the end of a game: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` (11 MB
 
 | | From the game's folder | To the card | |
 |---|---|---|---|
-| **needed** | `Data/*.h4r` but `music.h4r` and `movies.h4r` (806 MB) | `/heroes4/data/` | pictures, texts, sounds |
+| **needed** | `Data/*.h4r` but the two below (806 MB) | `/heroes4/data/` | pictures, texts, sounds |
 | | `Data/music.h4r` (76 MB) | `/heroes4/data/` | the music |
+| | `Data/movies.h4r` (56 MB) | `/heroes4/data/` | the films |
 | **needed** | `Maps/*.h4c` | `/heroes4/maps/` | the maps |
 
-The first start unpacks the towns' pictures, which takes about a minute.
+The first start unpacks the towns' pictures, which takes about a minute, and counts the films' colours, about two.
 
 ### What the games write
 
@@ -120,6 +121,7 @@ The first start unpacks the towns' pictures, which takes about a minute.
 | `/pico-heroes/heroes1/` | Heroes I: saved games (`*.h1s`, `AUTOSAVE` each day, `SCENWNnn` before each next mission of a campaign), the options, the high scores |
 | `/pico-heroes/heroes4.bin` | the unpacked pictures of Heroes IV, 256 MB; made again if deleted |
 | `/pico-heroes/heroes4b.bin` | the same for the figures of its battles, 96 MB |
+| `/pico-heroes/films4.bin` | the colours of its films; made again if deleted |
 | `/pico-heroes/heroes4/` | Heroes IV: saved games (`*.h4s`); `Autosave This Turn` and `Autosave Last Turn` are written each morning; `best.bin` is the high scores, `won-NN.bin` the heroes of a won campaign. The PC's game cannot read them, nor we its |
 | `/pico-heroes/start.page` | the start screen as it was the last time, 1 MB; made again if deleted |
 | `/heroes2/swap.bin`, `/pico-heroes/swap.bin` | the swap files, 96 MB each; made again if deleted |
@@ -164,6 +166,7 @@ Codes, the original's and VCMI's (all of them: `src/heroes3/core/cheats.inc`). A
 
 ## Playing Heroes IV
 
+A click or a key ends a film: the logos at the start, the introduction (Options, Replay Cinematic shows it again).
 The game opens with its main menu: New Game, then Scenarios, leads to the list of the card's maps; below are the campaigns of the game and of both additions, and the tutorial; Quit leads back to the start screen. What is grey is not there yet. In the list a click chooses one and tells of it, "Next" leads to who plays: the tick is on your colour, the arrows beside a flag choose its towns, the two arrows below how hard
 the game is, the picture beside them whether guarding creatures may leave their place. With more than one tick several persons play by turns: the screen is black until the next one clicks, and each sees only what is theirs. "Begin" begins it; the very first start takes a while longer, as pictures are unpacked onto the card.
 A campaign tells its story before each map; its heroes go on to the next one with all they have learnt. The arrows there choose the difficulty, for each map anew.
@@ -193,9 +196,12 @@ the income tells where it comes from. `Q` opens the quest log: what seers and gu
 A won game is given a score; type a name, and if it is among the best it stands in the table, which the main menu shows too (Options, High Scores). Who has lifted the fog gets no score.
 `M` opens the market, `P` the oracles' map, `O` the settings (how fast armies go, sounds and music, a reminder before the day ends), `D` digs for the grail where the chosen army stands; the panel's second button opens the game's menu. Lairs are fought for what they have gathered, dwellings and taverns on the map sell whom
 they have, a vein becomes a mine for gold and materials; an army hides in a sanctuary until you click it there.
-In a town with the caravans' building, caravans bring troops from another town of yours or from a dwelling you own on the map; `V` shows all that are on their way. The portrait in the town chooses the hero who governs it: he need not be there.
+In a town with the caravans' building, caravans bring troops from another town of yours or from a dwelling you own on the map; `W` shows all that are on their way. The portrait in the town chooses the hero who governs it: he need not be there. An army that enters an ally's town can send its troops from there by caravan.
+An army that comes to a mine or a pass of yours can leave troops there as guards, and fetch them again.
 Heroes who are beaten and do not flee sit in a town's prison until their player takes that town; the prison's building shows who is there, and lets your own out if there was no room before.
 In a battle the button with the screen, or `O`, sets how fast it goes and what is told, also that battles are only decided and not shown.
+`V` opens the view of the world: the buttons at its right, or `1`, `2` and `4`, choose how large it is, the mouse drags it, a click on the small map goes there, `U` shows the other level. `R` gives resources to an ally, `T` shows once more
+what the others did in their last turn, as far as you saw it; Esc ends that. All three are in the game's menu too.
 `N` leads back to the main menu, Tab shows the map on the whole screen, Shift and `V` lifts the fog.
 
 ## Heroes I, as far as it is
@@ -316,4 +322,5 @@ Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map 
 
 GPL-2.0-or-later ([LICENSE](LICENSE)). murr-sdk is MIT, zlib has its own.
 What the files of Heroes I mean and some numbers of its rules come from [OpenHeroes1](https://github.com/sonchau-dev/openheroes1), MIT (`src/heroes1/LICENSE.openheroes1`).
+The films' format of Heroes IV and the numbers of its tables (`src/heroes4/core/filmdata.h`) come from [FFmpeg](https://ffmpeg.org), LGPL-2.1-or-later.
 Heroes of Might and Magic is a trademark of Ubisoft; this project has nothing to do with them.

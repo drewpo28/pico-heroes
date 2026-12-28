@@ -28,6 +28,7 @@ namespace h4
         {
             close();
         }
+        Tip tip( int x, int y ) const; /* tips.cpp: what there is a hint about */
         bool is() const
         {
             return _r != nullptr;
@@ -93,6 +94,9 @@ namespace h4
             Box title, story, words, press[2], pressed, sizeAt, hardAt, hardText, guard, guardText, left, right, replay, pause, tab[TABS], at[LINES], line[LINES + 3], lineName, lineScore, track;
             char head_[64], button[2][32], tabs[TABS][32], hard[5][32], guards[2][48], tale[TABS][1700], voice[48], map[Journey::MAPS][48], average[40];
             char rows[1200]; /* of the story */
+            char text[1900]; /* of the tab */
+            int lines, seen;
+            Slider slider;
             bool can[LINES], won[LINES];
             int count, score, days, mean;
             Say say;
@@ -117,6 +121,8 @@ namespace h4
         void paint( const Box & b );
         void harder( int by );
         void scroll( int to );
+        void leaf(); /* the tab's text */
+        Box slide() const;
         void tells( const char * title, const char * text );
         void pauses();
         Did takes();

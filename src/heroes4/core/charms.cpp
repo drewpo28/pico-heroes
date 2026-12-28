@@ -72,14 +72,21 @@ namespace h4
         is += is * boon( hero, B_HEALTH ) / 100;
         return d.spells & 4 ? is + ( is + 2 ) / 4 : is; /* VIGOR */
     }
-    bool World::castable( const int hero, const int spell ) const
+    uint16_t World::barsOf( const int hero ) const
+    {
+        const Deeds & d = _deeds[hero];
+        const auto part = []( const int is, const int all ) { return all > 0 ? std::clamp( ( is * HERO_BAR + all - 1 ) / all, 0, HERO_BAR ) : 0; };
+        const int most = healthOf( hero );
+        return static_cast<uint16_t>( part( d.dead ? 0 : most - d.hurt, most ) | part( d.points, mostPoints( hero ) ) << 8 );
+    }
+    bool World::castable( const int hero, const int spell, const int how ) const
     {
         if ( chosen < 0 || _walks || std::none_of( _army[chosen].stack, _army[chosen].stack + STACKS, [hero]( const Stack & s ) { return s.what == ( HERO | hero ); } ) )
             return false;
         const On on = onMap( _spell[spell] );
         if ( _deeds[hero].dead || _army[chosen].owner != me || on == NOTHING_ )
             return false;
-        return bottles( hero, spell ) || ( on != DRUNK && knows( hero, spell ) && _deeds[hero].points >= asks( hero, spell ) );
+        return ( how != 1 && bottles( hero, spell ) ) || ( how != 2 && on != DRUNK && knows( hero, spell ) && _deeds[hero].points >= asks( hero, spell ) );
     }
     int World::needy( uint16_t ( &who )[STACKS] ) const
     {
@@ -159,8 +166,10 @@ namespace h4
     int World::insight( const int of ) const
     {
         Force a;
-        if ( !force( of, a ) )
-            return 0;
+        return force( of, a ) ? insight( a ) : 0;
+    }
+    int World::insight( const Force & a ) const
+    {
         if ( friends( a.owner, eye ) )
             return 5;
         int is = 0;
@@ -182,7 +191,10 @@ namespace h4
     {
         if ( me == eye )
             soundSpell( _spell[spell].word );
-        if ( bottles( hero, spell ) && ( !knows( hero, spell ) || _deeds[hero].points < asks( hero, spell ) || bitOf( _spell[spell].word ) ) )
+        const bool own = knows( hero, spell ) && _deeds[hero].points >= asks( hero, spell ) && !bitOf( _spell[spell].word );
+        const bool drinks = bottles( hero, spell ) && ( !own || with == 2 );
+        with = 0;
+        if ( drinks )
             drink( hero, spell );
         else
             _deeds[hero].points = static_cast<int16_t>( _deeds[hero].points - asks( hero, spell ) );

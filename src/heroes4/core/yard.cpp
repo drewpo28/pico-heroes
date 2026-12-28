@@ -16,7 +16,7 @@ namespace h4
         const char *const RINGS = "layers.icons.creature_rings", *const SEATS = "layers.control.creature_select", *const FLAGS = "layers.icons.flags.55", *const PENNONS = "layers.icons.flags.38", *const SCROLL = "layers.control.vertical_scroll", *const BARS = "layers.town.graph";
         const char *const OK = "layers.button.ok", *const CANCEL = "layers.button.cancel", *const CLOSE = "layers.button.close", *const BUY = "layers.button.buy", *const HALF = "layers.button.split", *const HALF1 = "layers.button.split_single",
                           *const IN = "layers.button.move_caravan_to_garrison", *const OUT = "layers.button.move_caravan_to_visiting", *const DOWN = "layers.button.move_garrison_down", *const UP = "layers.button.move_up";
-        const char * const WHOLE[] = { "layers.dialog.choose_lord", "layers.dialog.caravan_initial", "layers.dialog.caravan_create", "layers.dialog.caravan_view", "layers.dialog.caravan_arrival", "layers.dialog.prison" };
+        const char * const WHOLE[] = { "layers.dialog.choose_lord", "layers.dialog.caravan_initial", "layers.dialog.caravan_create", "layers.dialog.caravan_view", "layers.dialog.caravan_arrival", "layers.dialog.prison", "layers.dialog.garrison" };
         constexpr int RING_BY = 58, LINE_BY = 65;
         constexpr uint16_t PALE = 0xCE59;
         const char * const COLOUR[PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
@@ -32,15 +32,11 @@ namespace h4
                                          "Move_Back_Disabled" };
         /* of what is built: in the order of the picture's rows */
         const char * const KINDS[3] = { "misc", "magic", "creatures" };
-        int sortOf( const int b )
-        {
-            return ( b >= DWELLING && b < DWELLING + DWELLINGS ) || b == PORTAL ? 2 : b >= GUILD && b < LIBRARY + 2 ? 1 : b == GRAIL || b == SHIPYARD || b == FORT || b == CITADEL || b == CASTLE ? -1 : 0;
-        }
     }
 
     bool Yard::prepare( Pack & p )
     {
-        const char * const names[] = { WHOLE[0], WHOLE[1], WHOLE[2], WHOLE[3], WHOLE[4], WHOLE[5], RINGS, SEATS, FLAGS, PENNONS, SCROLL, BARS, OK, CANCEL, CLOSE, BUY, HALF, HALF1, IN, OUT, DOWN, UP, "layers.icons.creatures.52", "layers.icons.creatures.82" };
+        const char * const names[] = { WHOLE[0], WHOLE[1], WHOLE[2], WHOLE[3], WHOLE[4], WHOLE[5], WHOLE[6], RINGS, SEATS, FLAGS, PENNONS, SCROLL, BARS, OK, CANCEL, CLOSE, BUY, HALF, HALF1, IN, OUT, DOWN, UP, "layers.icons.creatures.52", "layers.icons.creatures.82" };
         bool ok = groups( p, names, sizeof names / sizeof *names );
         for ( const char * const s : SCHOOL )
             for ( const char * const f : { "layers.town.%s.caravan", "layers.icons.hero.%s.52", "layers.icons.hero.%s.82" } ) {
@@ -135,9 +131,12 @@ namespace h4
     /* ---- it opens ---- */
     bool Yard::may( const World & w, const Kind k, const int town, char * const why, const size_t size )
     {
+        why[0] = 0;
+        if ( k == POST )
+            return town >= 0 && town & World::SITE;
         uint16_t who[2 * STACKS];
         uint32_t any;
-        bool some = k == MENU || ( k == LORD && w.nobles( town, who ) ) || ( k == CREATE && ( w.stations( town, true, &any, 1 ) || w.stations( town, false, &any, 1 ) ) );
+        bool some = k == MENU || ( k == LORD && w.nobles( town, who ) ) || ( k == CREATE && ( !w.guests( town ) || w.gateOf( town ) >= 0 ) && ( w.stations( town, true, &any, 1 ) || w.stations( town, false, &any, 1 ) ) );
         some = some || ( k == CELLS && w.captives( town, who, 1 ) );
         for ( int i = 0; i < w.caravans() && ( k == VIEW || k == ARRIVED ); ++i ) {
             const Caravan & c = w.caravan( i );
@@ -145,7 +144,7 @@ namespace h4
         }
         if ( some )
             return true;
-        w.phrase( k == LORD ? "town.no_lords" : k == CREATE ? "caravan.no_other_locations" : k == ARRIVED ? "caravan_arrivals.no_arrivals" : k == CELLS ? "town_prison_no_prisoners.misc" : town < 0 ? "caravan_view.no_caravans_global" : "caravan_view.no_caravans_town", why, size );
+        w.phrase( k == LORD ? "town.no_lords" : k == CREATE ? !w.guests( town ) ? "caravan.no_other_locations" : w.gateOf( town ) < 0 ? "caravan.no_owned_troops" : "caravan.no_other_locations_allied" : k == ARRIVED ? "caravan_arrivals.no_arrivals" : k == CELLS ? "town_prison_no_prisoners.misc" : town < 0 ? "caravan_view.no_caravans_global" : "caravan_view.no_caravans_town", why, size );
         if ( town >= 0 )
             replaced( why, size, "%town", w.town( town ).name );
         return false;
@@ -217,7 +216,7 @@ namespace h4
         _half = false;
         _then = 0;
         _was[0] = _was[1] = 0;
-        _origin = k == ARRIVED ? _town : -1;
+        _origin = k == ARRIVED || k == POST ? _town : -1;
         return lay();
     }
     bool Yard::lay()
@@ -231,7 +230,7 @@ namespace h4
         }
         _r->back = part( WHOLE[_kind], "Background" );
         _r->title = box( h, "Title" );
-        _ok = _ok && h && ( _kind == LORD ? lords( h ) : _kind == MENU ? menu( h ) : _kind == CREATE ? creates( h ) : _kind == VIEW ? views( h ) : _kind == CELLS ? cells( h ) : arrivals( h ) );
+        _ok = _ok && h && ( _kind == LORD ? lords( h ) : _kind == MENU ? menu( h ) : _kind == CREATE ? creates( h ) : _kind == VIEW ? views( h ) : _kind == CELLS ? cells( h ) : _kind == POST ? posts( h ) : arrivals( h ) );
         if ( _ok && ( _kind == CREATE ? std::max( _count[0], _count[1] ) : _many ) > _seen ) {
             _r->track = box( h, "Scrollbar" );
             _r->thumb = part( SCROLL, "Thumb" );
@@ -488,6 +487,36 @@ namespace h4
         return _ok;
     }
 
+    /* the guards of a mine or a pass, and the army that is there */
+    bool Yard::posts( Head * const h )
+    {
+        const World & w = *_world;
+        _two = w.lodging( _town );
+        snprintf( _r->head, sizeof _r->head, "%s", w.say->title );
+        snprintf( _r->words, sizeof _r->words, "%s", w.say->text );
+        _r->text = box( h, "Text" );
+        if ( !_two )
+            _r->layer[0] = part( WHOLE[POST], "Single_Row_Background" );
+        button( h, "OK_Button", B_OK, part( OK, "Released" ) );
+        button( h, _two ? "Split_Button" : "Single_split_Button", B_HALF, part( _two ? HALF : HALF1, "Released" ), part( _two ? HALF : HALF1, "Pressed" ) );
+        if ( _two ) {
+            button( h, "Move_Down", B_TO_GATE, part( DOWN, "Released" ) );
+            button( h, "Move_Up", B_TO_TOWN, part( UP, "Released" ) );
+        }
+        _r->rowAt[0] = box( h, "Garrison_Rings" );
+        _r->rowAt[1] = _r->rowAt[0].moved( 0, to( 72 ) );
+        static const char * const NAME[3][3] = { { "Left", "Middle", "Right" }, { "Top_Left", "Top", "Top_Right" }, { "Bottom_Left", "Bottom", "Bottom_Right" } };
+        for ( int k = _two; k < ( _two ? 3 : 1 ); ++k )
+            for ( int i = 0; i < 3; ++i ) {
+                char is[28];
+                snprintf( is, sizeof is, "%s_Highlight", NAME[k][i] );
+                _r->ring[k][i] = part( RINGS, NAME[k][i] );
+                _r->lit[k][i] = part( RINGS, is );
+            }
+        _r->inset = part( RINGS, "inset" );
+        return _ok;
+    }
+
     /* ---- what is in the list ---- */
     bool Yard::dwelling() const
     {
@@ -515,14 +544,8 @@ namespace h4
             const Town & is = _world->town( town );
             snprintf( group, sizeof group, "layers.town.%s.caravan", SCHOOL[is.type] );
             l.what = part( group, WALLS[t.boat & 3] );
-            int all_[3] = {}, built[3] = {};
-            for ( int b = 0; b < BUILDINGS; ++b )
-                if ( const int k = World::wordOf( is.type, b ) ? sortOf( b ) : -1; k >= 0 ) {
-                    ++all_[k];
-                    built[k] += is.built >> b & 1;
-                }
             for ( int k = 0; k < 3; ++k )
-                l.bar[k] = static_cast<uint8_t>( 1 + ( all_[k] ? 100 * built[k] / all_[k] : 0 ) );
+                l.bar[k] = static_cast<uint8_t>( 1 + ( _world->progress( is ) >> 8 * k & 255 ) );
         }
         else {
             const Creature & c = _world->creature( _world->livesIn( World::SITE | static_cast<int>( m.placeOf( t ) - m.place ), 0 ) );
@@ -626,6 +649,7 @@ namespace h4
         const uint32_t thing = _r->place[_side][i];
         const Thing & t = _panel->map().thing[thing];
         const int town = w.townOf( t ), days = daysTo( i );
+        w.lean( 1024 * 1024 ); /* the search for the roads has taken its room again: beside the largest map the words would not find theirs */
         char from[48], n[12], key[56];
         if ( town >= 0 )
             snprintf( from, sizeof from, "%s", w.town( town ).name );
@@ -636,12 +660,14 @@ namespace h4
         _r->large = nullptr;
         if ( town >= 0 ) {
             _origin = _side ? _town : town;
-            _two = w.gated( _origin );
+            _guest = w.guests( _origin );
+            _two = !_guest && w.gated( _origin );
             snprintf( key, sizeof key, "caravan.%s%s_text", days > 0 ? "reachable_" : "", how );
             w.phrase( key, _r->words, sizeof _r->words );
         }
         else {
             _origin = -1;
+            _guest = false;
             const int site = World::SITE | static_cast<int>( _panel->map().placeOf( t ) - _panel->map().place ), who = w.livesIn( site, 0 ), many = w.waiting( site, 0 );
             const Creature & c = w.creature( who );
             snprintf( key, sizeof key, "caravan.buy_%s_%s", !many ? "none" : many == 1 ? "one" : "multiple", how );
@@ -671,6 +697,10 @@ namespace h4
                 const Stack s = has( row ) ? stack( row, i ) : Stack{ NONE, 0 };
                 _r->face[row][i] = s.what == NONE ? nullptr : faceOf( s, 52 );
             }
+        if ( _kind == POST )
+            for ( Button & b : _r->button )
+                if ( b.id == B_HALF )
+                    b.up = _half ? b.off : part( _two ? HALF : HALF1, "Released" );
         if ( _kind != CREATE )
             return;
         const bool open = _origin >= 0 && _r->days[_side][_on] > 0, loaded = _world->loaded();
@@ -689,7 +719,7 @@ namespace h4
                 b.up = open ? _r->layer[_two ? LOAD1 : LOAD] : nullptr;
                 b.off = open ? _r->layer[_two ? LOAD1_OFF : LOAD_OFF] : nullptr;
                 b.at = _r->layer[_two ? LOAD1 : LOAD]->ref.box().moved( _dx, _dy );
-                b.dead = !open || !some( 0 );
+                b.dead = !open || !some( _guest );
                 break;
             case B_LOAD2:
                 b.up = open && _two ? _r->layer[LOAD2] : nullptr;
@@ -730,7 +760,7 @@ namespace h4
             return ( _kind == VIEW || _kind == ARRIVED ) && _first + row - 3 < _many;
         if ( _origin < 0 )
             return false;
-        return !row || ( row == 1 ? _two : _kind == CREATE && _r->days[_side][_on] > 0 );
+        return !row ? !_guest : ( row == 1 ? _two || _guest : _kind == CREATE && _r->days[_side][_on] > 0 );
     }
     Stack Yard::stack( const int row, const int i ) const
     {
@@ -766,7 +796,7 @@ namespace h4
             const Box b = seat( row, i );
             const int x = b.x0 - to( 12 + i * RING_BY ) + to( i * RING_BY ), y = b.y0 - to( 10 );
             char n[24];
-            snprintf( n, sizeof n, "%d", s.what & HERO ? w.deeds( s.what & ~HERO ).level : s.many );
+            shorten( s.many, _tiny, NUMBER_W, n, sizeof n );
             if ( _kind == VIEW ) { /* under the ring */
                 if ( s.what & HERO )
                     n[0] = 0;
@@ -780,7 +810,10 @@ namespace h4
             }
             if ( _r->inset )
                 put( c, all_, *_r->inset, x, y );
-            _tiny.draw( c, x + ( to( 16 ) + to( 68 ) - _tiny.width( n ) ) / 2, y + ( to( 61 ) + to( 83 ) - _tiny.height() ) / 2, n, 0xFFFF, 0x0020 );
+            if ( s.what & HERO )
+                heroBars( c, all_, x, y, w.barsOf( s.what & ~HERO ) );
+            else
+                _tiny.draw( c, x + ( to( 16 ) + to( 68 ) - _tiny.width( n ) ) / 2, y + ( to( 61 ) + to( 83 ) - _tiny.height() ) / 2, n, 0x0020, 0xCE59 );
         }
     }
 
@@ -948,17 +981,19 @@ namespace h4
             return STAYS;
         case B_LOAD:
         case B_LOAD2:
-            w.moveRow( _origin, id == B_LOAD2, 2 );
+            w.moveRow( _origin, id == B_LOAD2 || _guest, 2 );
             break;
         case B_BACK:
-            w.moveRow( _origin, 2, 0 );
-            if ( _two )
+            if ( !_guest )
+                w.moveRow( _origin, 2, 0 );
+            if ( _two || _guest )
                 w.moveRow( _origin, 2, 1 );
             break;
         case B_TO_GATE:
         case B_TO_TOWN:
             w.moveRow( _origin, id == B_TO_TOWN, id == B_TO_GATE );
-            w.arrive( _origin );
+            if ( _kind == ARRIVED )
+                w.arrive( _origin );
             break;
         case B_HALF:
             _half = !_half;
@@ -1089,7 +1124,7 @@ namespace h4
             return STAYS;
         };
         if ( k == '\n' || k == 27 )
-            return does( k == '\n' || _kind == MENU || _kind == VIEW || _kind == ARRIVED || _kind == CELLS ? B_OK : B_CANCEL );
+            return does( k == '\n' || _kind == MENU || _kind == VIEW || _kind == ARRIVED || _kind == CELLS || _kind == POST ? B_OK : B_CANCEL );
         if ( k == 'c' || k == 'v' || k == 'm' )
             return press( k == 'c' ? B_CREATE : k == 'v' ? B_VIEW : B_ARRIVED );
         if ( k == 'b' || k == 'l' || k == 's' )
@@ -1172,6 +1207,8 @@ namespace h4
             picture( _r->line[LINES] );
             upon( _r->layer[TARGET] );
         }
+        else if ( _kind == POST )
+            upon( _r->layer[0] );
         else if ( _kind == VIEW )
             upon( _r->layer[4] );
         else if ( _kind == ARRIVED )
@@ -1294,7 +1331,7 @@ namespace h4
         if ( !_r->head[0] || strchr( _r->head, '%' ) )
             return "the title of a window";
         if ( strchr( _r->words, '%' ) || ( ( _kind == CREATE || _kind == MENU || _kind == LORD || _kind == ARRIVED ) && !_r->words[0] ) )
-            return "the words of a window";
+            return _r->words[0] ? _r->words : "no words in a window";
         for ( int i = 0; i < _seen && _first + i < _many && _kind != ARRIVED; ++i ) {
             const Line & l = _r->line[i];
             if ( !l.name[0] || strchr( l.name, '%' ) || strchr( l.more, '%' ) || strchr( l.state, '%' ) )

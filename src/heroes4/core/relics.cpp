@@ -465,6 +465,15 @@ namespace h4
                 ++n;
         return n;
     }
+    int World::holds( const int hero, const int spell, const bool wand ) const
+    {
+        for ( uint32_t i = 0; i < _gifts; ++i )
+            if ( const Boon * const b = _gift[i].of == ( OF_HERO | hero ) && ( !wand || _gift[i].at != SACK ) ? boons( _gift[i].relic ) : nullptr )
+                for ( const Boon * k = b; k->what; ++k )
+                    if ( k->what == ( wand ? B_WAND : B_BOTTLE ) && k->word && !strcmp( k->word, _spell[spell].word ) )
+                        return static_cast<int>( i );
+        return -1;
+    }
     void World::drink( const int hero, const int spell )
     {
         for ( uint32_t i = 0; i < _gifts; ++i )
@@ -626,7 +635,7 @@ namespace h4
     int World::brings( const int town ) const
     {
         const Town & t = _town[town];
-        const int gate = gateOf( town );
+        const int gate = guests( town ) ? -1 : gateOf( town );
         const uint32_t word = Store::hash( "grail", 5 );
         for ( uint32_t i = 0; i < _gifts; ++i )
             if ( const Gift & g = _gift[i]; g.relic < _relics && _relic[g.relic].word == word && ( carries( static_cast<uint16_t>( OF_TOWN | town ), t.stack, g ) || ( gate >= 0 && carries( static_cast<uint16_t>( gate ), _army[gate].stack, g ) ) ) )

@@ -27,6 +27,7 @@ namespace h4
         /* folder: where the maps are; file: which is proposed, with the folder in it, and how it was played */
         bool open( Pack & p, const World & w, const char * folder, List list, const char * file, const Setup & how, void ( *done )( uint32_t, uint32_t ), uint8_t * screen, uint16_t * canvas );
         void close();
+        Tip tip( int x, int y ) const; /* tips.cpp: what there is a hint about */
         bool is() const
         {
             return _r != nullptr;
@@ -74,7 +75,7 @@ namespace h4
         struct Room
         {
             MapCard card[MOST];
-            Part back, grid, story, head_[COLUMNS][2], button, bar[4], level[5], type[6];                                        /* of the first page */
+            Part back, grid, rule, story, head_[COLUMNS][2], button, bar[4], level[5], type[6];                                        /* of the first page */
             Part field, name_, guards[2], left, right, square, hard[5], flag[PLAYERS], kind[TOWNS + 1], team[PLAYERS], arrows[2], check[2]; /* of the second */
             Box line[LINES], place[2][3], words, track, about;
             Box title[4], name, flagAt, kindAt, teamAt, manAt, row[PLAYERS], wins, tale, mark, hardAt, moves;

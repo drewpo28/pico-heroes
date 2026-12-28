@@ -2,6 +2,7 @@
  * pico-heroes - see h4.h: what sounds belong to the things of the map, to the places and to who walks on it.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -171,5 +172,71 @@ namespace h4
         const int is = what & ~HERO;
         const Hero & h = hero( is );
         return snprintf( to, room, "hero.%s_%s_%s", SCHOOL[schoolOf( is ) % TOWNS], casts( is ) ? "mage" : h.skill[skill::ARCHERY] ? "archer" : "fighter", h.man ? "male" : "female" );
+    }
+
+    /* what the view of the world has a sign for (atlas.cpp: ICON), as far as the person knows of it; the far ones first */
+    int World::marks( Mark * const to, const int most ) const
+    {
+        constexpr uint8_t ARMIES_ = 7, RELICS = 8, DWELLS = 9, TOWN_ = 10, GATE_ = 11, PORTAL_ = 12, HEAP = 13;
+        int n = 0;
+        const auto add = [&]( const int x, const int y, const uint8_t level, const uint8_t icon, const bool flag, const uint8_t owner ) {
+            if ( n < most )
+                to[n++] = { static_cast<int16_t>( x ), static_cast<int16_t>( y ), level, icon, owner, flag };
+        };
+        for ( uint32_t i = 0, next = 0; i < _map->things; ++i ) {
+            const Thing & t = _map->thing[i];
+            while ( next < _map->places && _map->place[next].thing < i )
+                ++next;
+            const int place = next < _map->places && _map->place[next].thing == i ? static_cast<int>( next ) : -1;
+            const bool town = t.kind == A_TOWN || t.kind == ANY_TOWN;
+            const Head * const h = t.kind < GONE && ( town || place >= 0 ) ? _view->headOf( t ) : nullptr;
+            if ( !h )
+                continue;
+            int icon = town ? TOWN_ : -1;
+            bool flag = town;
+            const uint8_t what = place < 0 ? 0 : _state[place].kind;
+            switch ( place < 0 || town ? IS_NOTHING : KIND[_map->place[place].kind].is ) {
+            case IS_PILE:
+            case IS_ANY_PILE:
+                icon = what < MATERIALS ? HEAP + what : -1;
+                break;
+            case IS_MINE:
+            case IS_OLD_MINE:
+            case IS_VEIN:
+                icon = what < MATERIALS ? HEAP + what : -1;
+                flag = true;
+                break;
+            case IS_ARTIFACT:
+            case IS_ANY_ARTIFACT:
+            case IS_ANY_POTION:
+                icon = RELICS;
+                break;
+            case IS_DWELLING:
+            case IS_ANY_DWELLING:
+                icon = DWELLS;
+                flag = true;
+                break;
+            case IS_PORTAL:
+            case IS_ONE_WAY:
+            case IS_EXIT:
+                icon = PORTAL_;
+                break;
+            case IS_TUNNEL:
+                icon = GATE_;
+                break;
+            default:
+                break;
+            }
+            if ( icon >= 0 && _fog.best( t, h->rows, h->columns ) != Fog::DARK )
+                add( _map->x( t.row, t.column ) + ( h->columns - h->rows ) * 16, _map->y( t.row, t.column ) - _view->highOf( t ) + ( h->rows + h->columns ) * 8, t.level, static_cast<uint8_t>( icon ), flag, t.owner );
+        }
+        for ( int i = 0; i < _armies; ++i )
+            if ( const Army & a = _army[i]; a.there && !a.empty() && _fog.at( a.at.row, a.at.column, a.at.level ) == Fog::SEEN && !unseen( i, eye ) ) {
+                int x, y;
+                point( a.at, x, y );
+                add( x, y, a.at.level, ARMIES_, true, a.owner );
+            }
+        std::sort( to, to + n, []( const Mark & a, const Mark & b ) { return a.y != b.y ? a.y < b.y : a.x < b.x; } );
+        return n;
     }
 }

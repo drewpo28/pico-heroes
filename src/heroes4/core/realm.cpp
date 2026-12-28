@@ -37,32 +37,6 @@ namespace h4
         const char * const NUMBER[] = { "Damage_text", "Health_Text", "Spell_Points_Text", "Experience_Text", "Speed_Text", "Movement_Text", "Luck_Text", "Morale_Text" };
         /* and its boxes */
         enum { FACE_AT, MAP_AT, RINGS_AT, HIRE_AT, WORDS_AT, WORDS2_AT, WORDS3_AT, SKILL_AT /* PRIMARY */, SIGN_AT = SKILL_AT + 5 };
-
-        /* 1234567 as 1,234,567, 1,234.5k, 1,234k or 1.2M: as much as there is room for */
-        void shorten( const int32_t n, const Font & f, const int wide, char * const to_, const size_t room, const char * const after = "" )
-        {
-            static const char * const BY[] = { "", "k", "M" };
-            int32_t v = n < 0 ? -n : n;
-            for ( int i = 0; i < 3; ++i ) {
-                for ( int part = i ? 1 : 0; part >= 0; --part ) { /* with a tenth, then without it */
-                    const int32_t whole = i ? v / 10 : v;
-                    char s[20];
-                    if ( whole >= 1000000 )
-                        snprintf( s, sizeof s, "%d,%03d,%03d", static_cast<int>( whole / 1000000 ), static_cast<int>( whole / 1000 % 1000 ), static_cast<int>( whole % 1000 ) );
-                    else if ( whole >= 1000 )
-                        snprintf( s, sizeof s, "%d,%03d", static_cast<int>( whole / 1000 ), static_cast<int>( whole % 1000 ) );
-                    else
-                        snprintf( s, sizeof s, "%d", static_cast<int>( whole ) );
-                    if ( part )
-                        snprintf( to_, room, "%s%s.%d%s%s", n < 0 ? "-" : "", s, static_cast<int>( v % 10 ), BY[i], after );
-                    else
-                        snprintf( to_, room, "%s%s%s%s", n < 0 ? "-" : "", s, BY[i], after );
-                    if ( f.width( to_ ) <= wide )
-                        return;
-                }
-                v = i ? v / 1000 : v / 100; /* tenths of the next */
-            }
-        }
     }
 
     bool Realm::prepare( Pack & p )
@@ -428,7 +402,7 @@ namespace h4
                 snprintf( name, sizeof name, "layers.town.%s.adventure", SCHOOL[t.type % TOWNS] );
                 l.face[0] = part( name, Panel::LAND[Panel::landOf( m, at )] );
                 l.face[1] = at.boat & 3 ? part( name, WALLS[at.boat & 3] ) : nullptr;
-                l.face[2] = part( name, "villagehall" );
+                l.face[2] = t.today ? part( "layers.town.small_list", "built" ) : nullptr;
                 l.map.x1 = std::min( l.map.x1, l.map.x0 + NEAR_W );
                 l.map.y1 = std::min( l.map.y1, l.map.y0 + NEAR_H );
                 _ok = _panel->near( at, l.near, l.map.x1 - l.map.x0, l.map.y1 - l.map.y0 ) && _ok;
@@ -774,10 +748,10 @@ namespace h4
         };
         const auto many = [&]( const int u, const int v, const int is ) {
             char n[8];
-            snprintf( n, sizeof n, "%u", static_cast<unsigned>( is & 0xFFFF ) );
+            shorten( is & 0xFFFF, _tiny, NUMBER_W, n, sizeof n );
             if ( _r->inset )
                 put( c, all_, *_r->inset, u, v );
-            _tiny.draw( c, u + ( to( 16 ) + to( 68 ) - _tiny.width( n ) ) / 2, v + ( to( 61 ) + to( 83 ) - _tiny.height() ) / 2, n, 0xFFFF, INK );
+            _tiny.draw( c, u + ( to( 16 ) + to( 68 ) - _tiny.width( n ) ) / 2, v + ( to( 61 ) + to( 83 ) - _tiny.height() ) / 2, n, INK, 0xCE59 );
         };
         const auto rings_ = [&]() {
             const Box b = ringsAt( i, 0 );
@@ -792,7 +766,14 @@ namespace h4
                 const Stack s = ( *r.with )[k];
                 if ( s.what == NONE )
                     continue;
-                many( b.x0 + to( k * RING_BY ), b.y0, s.what & HERO ? w.deeds( s.what & ~HERO ).level : s.many );
+                const int u = b.x0 + to( k * RING_BY );
+                if ( !( s.what & HERO ) ) {
+                    many( u, b.y0, s.many );
+                    continue;
+                }
+                if ( _r->inset )
+                    put( c, all_, *_r->inset, u, b.y0 );
+                heroBars( c, all_, u, b.y0, w.barsOf( s.what & ~HERO ) );
             }
         };
         const auto words_ = [&]( const int k, const char * const s ) {
@@ -807,12 +788,15 @@ namespace h4
         }
         else if ( _kind == LAND ) {
             const Box b = faceAt( i );
-            for ( const Part * const p : l.face )
-                if ( p && p->data )
+            for ( int k = 0; k < 2; ++k )
+                if ( const Part * const p = l.face[k]; p && p->data )
                     put( c, b.cut( all_ ), *p, b.x0 - 1, b.y0 );
+            townBars( c, b, b.x0, b.y0, w.progress( w.town( static_cast<int>( r.of ) ) ) );
             map();
             if ( _r->layer[TOWN_FRAME] )
                 put( c, all_, *_r->layer[TOWN_FRAME], _r->at[SKILL_AT].x0 + x, _r->at[SKILL_AT].y0 + y );
+            if ( l.face[2] && l.face[2]->data )
+                put( c, all_, *l.face[2], b.x0 - to( 10 ), b.y0 - to( 12 ) );
             upon( GOLD_ );
             upon( GOLD_BACK );
             words_( WORDS_AT, l.text );

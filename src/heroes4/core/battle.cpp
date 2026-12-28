@@ -164,6 +164,18 @@ namespace h4
         return 0;
     }
 
+    bool Battle::taught( const World & w, const int creature, uint8_t ( &spells )[26] )
+    {
+        bool some = false;
+        for ( const auto & a : CASTERS )
+            if ( !strcasecmp( a.word, w.creature( creature ).word ) )
+                for ( const char * const word : a.spell )
+                    if ( const int i = word ? spellOf( w, word ) : -1; i >= 0 ) {
+                        spells[i >> 3] = static_cast<uint8_t>( spells[i >> 3] | 1 << ( i & 7 ) );
+                        some = true;
+                    }
+        return some;
+    }
     bool Battle::covers( const int foot, const int row, const int column )
     {
         const int x = 1 - foot + 2 * column, y = 1 - foot + 2 * row;
@@ -381,11 +393,7 @@ namespace h4
             f.can = f.own = abilities( c.word );
             f.points = c.points;
             f.mind = c.mind;
-            for ( const auto & a : CASTERS )
-                if ( !strcasecmp( a.word, c.word ) )
-                    for ( const char * const word : a.spell )
-                        if ( const int i = word ? spellOf( w, word ) : -1; i >= 0 )
-                            f.book[i >> 3] = static_cast<uint8_t>( f.book[i >> 3] | 1 << ( i & 7 ) );
+            taught( w, k.what, f.book );
             memcpy( f.learnt, f.book, sizeof f.learnt );
             f.level = c.level;
             f.alignment = c.alignment;
@@ -1209,12 +1217,13 @@ namespace h4
         Fighter & f = _f[whom];
         if ( !f.alive() )
             return 0;
+        int8_t luck = 0;
         if ( lucky ) {
             const int is = chance( 10 );
             if ( is < luckOf( f ) )
-                damage = std::max<int32_t>( 1, damage * 2 / 3 );
+                damage = std::max<int32_t>( 1, damage * 2 / 3 ), luck = 1;
             else if ( is < -luckOf( f ) )
-                damage += damage / 2;
+                damage += damage / 2, luck = -1;
         }
         if ( f.ill[PROTECTED] && f.saviour >= 0 && _f[f.saviour].alive() )
             return hurt( who, f.saviour, damage, false, with, "martyr_protector" );
@@ -1254,6 +1263,7 @@ namespace h4
         a.dead = before_ - f.many;
         a.left = f.many;
         a.word = word;
+        a.luck = luck;
         if ( !f.many )
             falls( whom );
         return damage;

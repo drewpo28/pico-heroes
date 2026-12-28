@@ -3,6 +3,7 @@
  *
  * What the arguments of a word are, a letter each, and how they lie in the bytes behind the word's number (all low byte first):
  *   1 2 4  bytes                 the same
+ *   k z    a creature, a spell   2: its place in the tables, NONE
  *   p      a player              a byte: 0 the owner, 1 whose turn it is, 2 the opposing one, 3.. a colour
  *   s      a name                4: the hash of its small letters
  *   t      a text                2: its length; the letters; 0
@@ -37,9 +38,9 @@ namespace h4::script
     inline constexpr Grammar ACTIONS[] = {
         { "seq", "L" }, { "if", "BXX" }, { "text", "tl" }, { "ask", "tXX" }, { "combat", "1cXX" }, { "no_op", "" }, { "rem_event", "" }, { "rem_this", "" }, { "detonate", "s" }, { "gosub", "s" },
         { "set_num", "sN" }, { "set_bool", "sB" }, { "win", "p" }, { "lose", "p" }, { "disable_vc", "p" }, { "enable_vc", "p" }, { "set_vc_text", "pt" }, { "set_lc_text", "pt" }, { "set_v_msg", "pt" }, { "set_l_msg", "pt" },
-        { "clear_vc_text", "p" }, { "clear_lc_text", "p" }, { "clear_v_msg", "p" }, { "clear_l_msg", "p" }, { "give_creature", "122" }, { "take_creature", "122" }, { "give_material", "pm" }, { "take_material", "pm" },
+        { "clear_vc_text", "p" }, { "clear_lc_text", "p" }, { "clear_v_msg", "p" }, { "clear_l_msg", "p" }, { "give_creature", "1k2" }, { "take_creature", "1k2" }, { "give_material", "pm" }, { "take_material", "pm" },
         { "give_artifact", "1A" }, { "rem_artifact", "1A" }, { "change_owner", "1" }, { "build", "1" }, { "inc_morale", "11" }, { "dec_morale", "11" }, { "inc_luck", "11" }, { "dec_luck", "11" }, { "give_skill", "111" },
-        { "inc_skill", "111" }, { "give_spell", "12" }, { "inc_exp", "14" }, { "inc_level", "11" }, { "inc_damage", "121" }, { "dec_damage", "121" }, { "inc_max_hp", "121" }, { "dec_max_hp", "121" },
+        { "inc_skill", "111" }, { "give_spell", "1z" }, { "inc_exp", "14" }, { "inc_level", "11" }, { "inc_damage", "121" }, { "dec_damage", "121" }, { "inc_max_hp", "121" }, { "dec_max_hp", "121" },
         { "inc_max_mana", "121" }, { "dec_max_mana", "121" }, { "inc_speed", "121" }, { "dec_speed", "121" }, { "inc_mana", "12" }, { "dec_mana", "12" }, { "inc_move", "11" }, { "inc_pop", "12" }, { "dec_pop", "12" } };
     static_assert( sizeof ACTIONS / sizeof *ACTIONS == ACTS );
 
@@ -59,7 +60,7 @@ namespace h4::script
         LITERAL, VALUE, NEGATIVE, PLUS, MINUS, TIMES, DIVIDED, REST, RANDOM, DAY_, DAY_OF_WEEK, WEEK_, WEEK_OF_MONTH, MONTH_, CREATURES_, ALL_CREATURES, ALL_HEROES, LEVEL, MASTERY, HAS_MATERIAL, PLAYER, NUMBERS_
     };
     inline constexpr Grammar NUMBERS[] = { { "lit", "4" }, { "var", "s" }, { "neg", "N" }, { "+", "NN" }, { "-", "NN" }, { "*", "NN" }, { "/", "NN" }, { "%", "NN" }, { "rand", "44" }, { "day", "" }, { "dow", "" },
-                                           { "week", "" }, { "wom", "" }, { "month", "" }, { "creatures", "12" }, { "total_creatures", "1" }, { "total_heroes", "1" }, { "exp_level", "1" }, { "mastery", "11" },
+                                           { "week", "" }, { "wom", "" }, { "month", "" }, { "creatures", "1k" }, { "total_creatures", "1" }, { "total_heroes", "1" }, { "exp_level", "1" }, { "mastery", "11" },
                                            { "materials", "p1" }, { "player", "p" } };
     static_assert( sizeof NUMBERS / sizeof *NUMBERS == NUMBERS_ );
 

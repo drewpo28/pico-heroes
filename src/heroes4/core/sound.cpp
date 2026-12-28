@@ -269,6 +269,15 @@ namespace h4
         }
     }
 
+    namespace
+    {
+        struct Reel_ /* a film's sound: both sides by turns */
+        {
+            static constexpr uint32_t ROOM = 1u << 16; /* frames, three seconds */
+            std::atomic<int16_t *> ring;
+            std::atomic<uint32_t> put, got;
+        } reel;
+    }
     void soundMix( int16_t * const frames )
     {
         int32_t left[SOUND_BLOCK] = {}, right[SOUND_BLOCK];
@@ -315,6 +324,17 @@ namespace h4
                     }
             }
         }
+        if ( const int16_t * const ring = reel.ring.load( std::memory_order_acquire ) ) {
+            const uint32_t put = reel.put.load( std::memory_order_acquire );
+            uint32_t got = reel.got.load( std::memory_order_relaxed );
+            const int loud = music.load( std::memory_order_relaxed );
+            for ( int i = 0; i < SOUND_BLOCK && got != put; ++i, ++got ) {
+                const int16_t * const f = ring + ( got & ( Reel_::ROOM - 1 ) ) * 2;
+                left[i] += f[0] * ( loud >> 1 ) >> 14;
+                right[i] += f[1] * ( loud >> 1 ) >> 14;
+            }
+            reel.got.store( got, std::memory_order_release );
+        }
         std::atomic_thread_fence( std::memory_order_seq_cst );
         mixing.store( false );
         for ( int i = 0; i < SOUND_BLOCK; ++i ) {
@@ -327,6 +347,33 @@ namespace h4
     }
 
     /* ---- the first core ---- */
+    void soundFilm( const bool begins )
+    {
+        if ( begins == ( reel.ring.load() != nullptr ) )
+            return;
+        if ( begins ) {
+            reel.put = reel.got = 0;
+            reel.ring.store( static_cast<int16_t *>( h3::bigAlloc( Reel_::ROOM * 4 ) ), std::memory_order_release );
+            return;
+        }
+        int16_t * const was = reel.ring.exchange( nullptr );
+        std::atomic_thread_fence( std::memory_order_seq_cst );
+        while ( mixing.load() )
+            ;
+        h3::bigFree( was );
+    }
+    void soundFilmPut( const int16_t * const frames, const int n )
+    {
+        int16_t * const ring = reel.ring.load();
+        if ( !ring )
+            return;
+        uint32_t put = reel.put.load();
+        const int fits = static_cast<int>( std::min<uint32_t>( n, Reel_::ROOM - ( put - reel.got.load( std::memory_order_acquire ) ) ) );
+        for ( int i = 0; i < fits; ++i, ++put )
+            memcpy( ring + ( put & ( Reel_::ROOM - 1 ) ) * 2, frames + i * 2, 4 );
+        reel.put.store( put, std::memory_order_release );
+    }
+
     uint32_t soundName( const char * const name )
     {
         return Store::hash( ".h4d", 4, Store::hash( name, static_cast<uint32_t>( strlen( name ) ), Store::hash( "sound.", 6 ) ) );

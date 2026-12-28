@@ -19,6 +19,7 @@ namespace h4
         {
             close();
         }
+        Tip tip( int x, int y ) const; /* tips.cpp: what there is a hint about */
         bool is() const
         {
             return _r != nullptr;

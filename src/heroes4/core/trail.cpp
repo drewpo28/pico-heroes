@@ -39,7 +39,7 @@ namespace h4
 
     bool Trail::prepare( Pack & p )
     {
-        const char * const names[] = { WINDOW[1], WINDOW[2], WINDOW[3], LARGE, OK, CANCEL, HARD, SIZE };
+        const char * const names[] = { WINDOW[1], WINDOW[2], WINDOW[3], LARGE, OK, CANCEL, HARD, SIZE, "layers.control.vertical_scroll" };
         bool ok = groups( p, names, sizeof names / sizeof *names );
         for ( int set = 0; set < 3; ++set ) {
             if ( !there( p, set ) )
@@ -158,6 +158,7 @@ namespace h4
         _r->notice.close();
         for ( Part & a : _r->part )
             bigFree( a.data );
+        _r->slider.drop();
         bigFree( _r );
         _r = nullptr;
         for ( Font * const f : { &_huge, &_large, &_font, &_small, &_tiny } )
@@ -281,7 +282,7 @@ namespace h4
             part( SIZE, SIZES[cells <= 76 ? 0 : cells <= 152 ? 1 : cells <= 228 ? 2 : 3] );
             for ( int i = 0; i < 5; ++i ) {
                 part( HARD, LEVEL[i] );
-                snprintf( name, sizeof name, "%s.score", LEVEL[i] );
+                snprintf( name, sizeof name, "new_map_difficulty_balloon_help_%s.misc", LEVEL[i] );
                 phrase( name, _r->hard[i], sizeof _r->hard[i] );
             }
             static const char * const TAB[TABS] = { "campaign_info.campaign", "scenario_info.campaign", "scenario_details.campaign" };
@@ -313,6 +314,8 @@ namespace h4
             }
             row( "map_difficulty.campaign", _r->hard[std::min<int>( _r->head.level, 4 )] );
             row( "carryover.campaign", _r->told.carries );
+            _ok = _r->slider.read( *_pack ) && _ok;
+            leaf();
         }
         else
             phrase( "new_map_next.misc", _r->button[0], sizeof _r->button[0] );
@@ -408,7 +411,7 @@ namespace h4
     {
         const Box & b = _r->press[i];
         draws( c, P_BUTTON, b.x0, b.y0 );
-        fitted( c, _r->pressed.moved( b.x0, b.y0 ), _r->button[i], 1 );
+        h4::words( c, _font, _r->pressed.moved( b.x0, b.y0 ), _r->button[i], true, INK, GLINT );
     }
     void Trail::draw( const Canvas & c ) const
     {
@@ -468,22 +471,21 @@ namespace h4
         button( c, 1 );
         for ( int i = 0; i < TABS; ++i ) {
             draws( c, P_TAB + ( i == _tab ? TABS : 0 ) + i, _dx, _dy );
-            fitted( c, { _r->tab[i].x0 + 6, _r->tab[i].y0 + 6, _r->tab[i].x1 - 6, _r->tab[i].y1 }, _r->tabs[i], 1 );
+            const int top = _r->tab[i].y0, middle = top + ( i == _tab ? 25 : 21 );
+            Canvas seen = c; /* the labels of the others go under the sheet */
+            if ( i != _tab )
+                seen.h = std::min( c.h, top + 26 - c.y );
+            if ( seen.h > 0 )
+                h4::words( seen, _font.width( _r->tabs[i] ) <= _r->tab[i].x1 - _r->tab[i].x0 - 24 ? _font : _small, { _r->tab[i].x0 + 6, middle - 10, _r->tab[i].x1 - 6, middle + 10 }, _r->tabs[i], true, INK, GLINT );
         }
         const Box & b = _r->words;
         if ( reaches( c, b ) ) {
-            static char rows[1900] H3_COLD;
-            const Font * f = nullptr;
-            int n = 0;
-            for ( const Font * const k : { &_font, &_small, &_tiny } ) {
-                f = k;
-                n = wrapped( *f, _r->tale[_tab], b.x1 - b.x0, rows, sizeof rows );
-                if ( n * f->height() <= b.y1 - b.y0 + 2 )
-                    break;
-            }
-            int y = b.y0;
-            for ( const char * r = rows; n-- && y + f->height() <= b.y1 + 4; r += strlen( r ) + 1, y += f->height() )
-                f->draw( c, b.x0, y, r, INK, GLINT );
+            const char * r = _r->text;
+            for ( int i = 0; i < _first; ++i )
+                r += strlen( r ) + 1;
+            for ( int i = _first, y = b.y0; i < std::min( _r->lines, _first + _r->seen ); ++i, r += strlen( r ) + 1, y += _small.height() )
+                _small.draw( c, b.x0, y, r, INK, GLINT );
+            _r->slider.draw( c, slide(), _first, _r->seen, _r->lines );
         }
         const auto at = [&]( const int i, const Box & to ) {
             draws( c, i, to.x0, to.y0 );
@@ -562,11 +564,33 @@ namespace h4
     }
     void Trail::scroll( const int to )
     {
+        if ( _kind == PROLOGUE ) {
+            const int now = std::clamp( to, 0, std::max( 0, _r->lines - _r->seen ) );
+            if ( now != _first ) {
+                _first = now;
+                paint( _r->words );
+            }
+            return;
+        }
         const int now = std::clamp( to, 0, std::max( 0, _r->count - LINES ) );
         if ( _kind != RESULTS || now == _first )
             return;
         _first = now;
         paint( _r->line[0].with( _r->line[LINES - 1] ) );
+    }
+    void Trail::leaf()
+    {
+        const Box & b = _r->words;
+        _first = 0;
+        _r->seen = std::max( 1, ( b.y1 - b.y0 + 3 ) / _small.height() );
+        _r->lines = wrapped( _small, _r->tale[_tab], b.x1 - b.x0, _r->text, sizeof _r->text );
+        if ( _r->lines > _r->seen )
+            _r->lines = wrapped( _small, _r->tale[_tab], slide().x0 - 4 - b.x0, _r->text, sizeof _r->text );
+    }
+    Box Trail::slide() const
+    {
+        const Box & b = _r->words;
+        return { b.x1 - Slider::WIDE, b.y0, b.x1, b.y1 };
     }
     void Trail::tells( const char * const title, const char * const text )
     {
@@ -666,8 +690,11 @@ namespace h4
         for ( int i = 0; i < TABS; ++i )
             if ( in( _r->tab[i], x, y ) && i != _tab ) {
                 _tab = static_cast<int8_t>( i );
+                leaf();
                 paint( _r->tab[0].with( _r->tab[TABS - 1] ).with( _r->words ).with( { _r->tab[0].x0, _r->tab[0].y0, _r->tab[0].x1, _r->tab[0].y1 + 16 } ) );
             }
+        if ( const int by = _r->lines > _r->seen ? Slider::hit( slide(), x, y, _r->seen ) : 0 )
+            scroll( _first + by );
         return STAYS;
     }
     void Trail::point( const int x, const int y )

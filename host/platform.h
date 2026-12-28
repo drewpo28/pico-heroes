@@ -2,6 +2,10 @@
 #include <cstddef>
 #include "../src/heroes3/core/h3.h"
 extern size_t memoryNow, memoryPeak, memoryLimit;
+namespace h3
+{
+    extern int spoil; /* fileStream(): one byte of so many is another; 0: none */
+}
 
 /* from here on the memory is the board's: so much, with its allocator, which leaves holes */
 void memoryBoard();

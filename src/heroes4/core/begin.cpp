@@ -119,6 +119,7 @@ namespace h4
         read( _r->back, "Background" );
         read( _r->grid, "Choose_File_Grid" );
         read( _r->story, "Description_Box" );
+        read( _r->rule, "Vertical_Line" );
         static const char * const HEAD[COLUMNS][2] = { { "", "" }, { "Size_Released", "Size_Pressed" }, { "Difficulty_Released", "Difficulty_Pressed" }, { "Players_Released", "Players_Pressed" }, { "Humans_Released", "Humans_Pressed" }, { "Allies_Released", "Allies_Pressed" },
                                                        { "Map_Type_released", "Map_Type_Pressed" } };
         for ( int i = 1; i < COLUMNS; ++i )
@@ -241,7 +242,7 @@ namespace h4
         if ( !_r )
             return;
         _ask.close();
-        for ( Part * const a : { &_r->back, &_r->grid, &_r->story, &_r->button, &_r->field, &_r->name_, &_r->left, &_r->right, &_r->square } )
+        for ( Part * const a : { &_r->back, &_r->grid, &_r->rule, &_r->story, &_r->button, &_r->field, &_r->name_, &_r->left, &_r->right, &_r->square } )
             bigFree( a->data );
         for ( auto & a : _r->head_ )
             for ( Part & k : a )
@@ -514,6 +515,8 @@ namespace h4
         put( c, all_, _r->bar[2] );
         if ( const Box t = thumbBox(); !t.empty() )
             put( c, all_, _r->bar[3], 0, t.y0 - _r->bar[3].ref.y0 );
+        for ( int i = 1; i < COLUMNS; ++i ) /* between the columns, over the rows */
+            put( c, all_, _r->rule, ( 1 - i ) * 66 * 4 / 5, 0 );
     }
     void Begin::drawOptions( const Canvas & c ) const
     {
@@ -785,7 +788,7 @@ namespace h4
         for ( const auto & w : _r->word )
             if ( !w[0] )
                 return "a word is missing";
-        for ( const Part * const a : { &_r->back, &_r->grid, &_r->story, &_r->button, &_r->field, &_r->name_, &_r->left, &_r->right, &_r->square, &_r->guards[0], &_r->guards[1], &_r->arrows[0], &_r->arrows[1], &_r->check[0], &_r->check[1] } )
+        for ( const Part * const a : { &_r->back, &_r->grid, &_r->rule, &_r->story, &_r->button, &_r->field, &_r->name_, &_r->left, &_r->right, &_r->square, &_r->guards[0], &_r->guards[1], &_r->arrows[0], &_r->arrows[1], &_r->check[0], &_r->check[1] } )
             if ( !a->data )
                 return "a picture is missing";
         for ( const Box & b : { _r->line[LINES - 1], _r->track, _r->about, _r->name, _r->flagAt, _r->kindAt, _r->teamAt, _r->manAt, _r->row[PLAYERS - 1], _r->wins, _r->tale, _r->mark, _r->hardAt, _r->moves, _r->place[0][2], _r->place[1][1] } )

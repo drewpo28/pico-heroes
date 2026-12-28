@@ -6,6 +6,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "magic.h"
+#include "numbers.h"
 #include "skills.h"
 #include "table.h"
 #include "sound.h"
@@ -182,7 +183,7 @@ namespace h4
                     if ( ( kind[p] < 0 || n ) && m.kinds[p] >> k & 1 && !chance( ++n ) )
                         kind[p] = static_cast<int>( k );
         }
-        towns( kind );
+        towns( s, kind );
         if ( !settle( s ) ) {
             close();
             lastError = "no memory for what there is on the map, or a table is missing";
@@ -310,66 +311,86 @@ namespace h4
             }
     }
 
-    /* heroes the map gives no name get one of the game's own, by their class and sex; nobody's twice while there are others */
+    /* Who has a portrait by the map is that hero of the game: of its class and sex, and called so if the map has no name for it. The others get one of those
+       of their class and sex, nobody's twice while there are others. */
     void World::christen( const Store & s )
     {
         static const char * const CLASS[] = { "knight", "priest", "lord", "mage", "death_knight", "necromancer", "thief", "sorcerer", "archer", "druid", "barbarian" };
         Table t( s, "table.heroes" );
         uint8_t * const used = _hired;
-        /* who comes from the map before looks as it did, but no other one gets its name */
-        for ( const bool came : { true, false } )
+        const auto is = []( const Word & w, const uint32_t face ) { return w.n && Store::hash( w.s, w.n ) == face; };
+        const auto take = [used]( const uint32_t row ) { used[row / 8] = static_cast<uint8_t>( used[row / 8] | 1 << row % 8 ); };
         for ( uint32_t i = 0; i < _map->heroes; ++i ) {
             Hero & h = _map->hero[i];
-            if ( guest( static_cast<int>( i ), came ) != came )
+            const bool came = guest( static_cast<int>( i ), true ); /* from the map before: it looks as it did, but no other one gets its name */
+            if ( !came && ( guest( static_cast<int>( i ), false ) || h.who >= sizeof PORTRAIT_FACE / sizeof *PORTRAIT_FACE ) )
                 continue;
-            if ( h.trade >= sizeof TRADES - 1 )
+            if ( !came )
+                h.face = PORTRAIT_FACE[h.who];
+            t.again();
+            for ( uint32_t row = 0; t.row() && row < HEROES * 8; ++row ) {
+                if ( !is( t.cell( 0 ), h.face ) )
+                    continue;
+                take( row );
+                if ( came )
+                    break;
+                for ( uint8_t k = 0; k < sizeof CLASS / sizeof *CLASS; ++k )
+                    if ( t.cell( 3 ).is( CLASS[k] ) )
+                        h.trade = k;
+                h.man = t.cell( 2 ).is( "male" );
+                if ( !h.name[0] )
+                    copy( h.name, sizeof h.name, t.cell( 1 ) );
+                break;
+            }
+        }
+        for ( uint32_t i = 0; i < _map->heroes; ++i ) {
+            Hero & h = _map->hero[i];
+            if ( h.face || h.trade >= sizeof TRADES - 1 || guest( static_cast<int>( i ), false ) )
                 continue;
             const char * const word = CLASS[strchr( TRADES, TRADES[h.trade] ) - TRADES]; /* the higher classes are called as the first of theirs */
-            const bool named = h.name[0];
-            uint32_t n = 0, is = 0, row = 0;
-            bool taken = true, found = false;
-            for ( t.again(); !found && t.row() && row < HEROES * 8; ++row ) {
+            uint32_t n = 0, chosen_ = 0, row = 0;
+            bool taken = true;
+            for ( t.again(); t.row() && row < HEROES * 8; ++row ) {
                 const bool has = used[row / 8] >> row % 8 & 1;
-                const Word name = t.cell( 1 );
-                /* one the map calls as a hero of the game looks like that one */
-                found = named && name.n && name.is( h.name );
-                if ( !found && came )
+                if ( !t.cell( 3 ).is( word ) || !t.cell( 5 ).is( "x" ) || !t.cell( 2 ).is( h.man == 1 ? "male" : "female" ) || ( has && !taken ) )
                     continue;
-                if ( !found ) {
-                    if ( !t.cell( 3 ).is( word ) || !t.cell( 5 ).is( "x" ) || !t.cell( 2 ).is( h.man == 1 ? "male" : "female" ) || ( has && !taken ) )
-                        continue;
-                    if ( taken && !has )
-                        taken = false, n = 0;
-                    if ( chance( ++n ) )
-                        continue;
-                }
-                n += !n;
-                is = row;
-                if ( !came )
-                    h.face = Store::hash( t.cell( 0 ).s, t.cell( 0 ).n );
-                if ( !named )
-                    snprintf( h.name, sizeof h.name, "%.*s", static_cast<int>( name.n ), name.s );
+                if ( taken && !has )
+                    taken = false, n = 0;
+                if ( chance( ++n ) )
+                    continue;
+                chosen_ = row;
+                h.face = Store::hash( t.cell( 0 ).s, t.cell( 0 ).n );
+                if ( !h.named )
+                    copy( h.name, sizeof h.name, t.cell( 1 ) );
             }
             if ( n )
-                used[is / 8] = static_cast<uint8_t>( used[is / 8] | 1 << is % 8 );
+                take( chosen_ );
         }
     }
 
-    /* the towns the map leaves open: of their owner's kind, or of any; the picture is that of their walls */
-    void World::towns( const int * const kind )
+    /* the picture of a town is that of its walls */
+    uint32_t World::walled( const Thing & t, const int walls )
     {
         static const char * const IS[TOWNS] = { "haven", "academy", "necropolis", "asylum", "preserve", "stronghold" };
         static const char * const WALLS[4] = { "village", "fort", "citadel", "castle" };
+        char file[64];
+        snprintf( file, sizeof file, "adv_object.castle.%s.%s%s.h4d", IS[t.many], WALLS[walls], t.boat & 4 ? " r" : "" );
+        return Store::hash( file, static_cast<uint32_t>( strlen( file ) ) );
+    }
+
+    /* the towns the map leaves open: of their owner's kind, or of any. The map knows the pictures of the higher walls, too: they may be built */
+    void World::towns( const Store & s, const int * const kind )
+    {
         for ( uint32_t i = 0; i < _map->things; ++i ) {
             Thing & t = _map->thing[i];
-            if ( t.kind != ANY_TOWN )
+            if ( t.kind != ANY_TOWN && t.kind != A_TOWN )
                 continue;
             if ( t.many >= TOWNS )
                 t.many = static_cast<uint16_t>( t.owner < PLAYERS && kind[t.owner] >= 0 ? kind[t.owner] : static_cast<int>( chance( TOWNS ) ) );
-            char file[64];
-            snprintf( file, sizeof file, "adv_object.castle.%s.%s%s.h4d", IS[t.many], WALLS[t.boat & 3], t.boat & 4 ? " r" : "" );
-            if ( const int k = _map->modelOf( Store::hash( file, static_cast<uint32_t>( strlen( file ) ) ) ); k >= 0 )
-                t.model = static_cast<uint16_t>( k );
+            for ( int walls = 3; walls >= ( t.boat & 3 ); --walls )
+                if ( const uint32_t is = walled( t, walls ); s.find( is ) )
+                    if ( const int k = _map->modelOf( is ); k >= 0 && walls == ( t.boat & 3 ) )
+                        t.model = static_cast<uint16_t>( k );
         }
     }
 
@@ -399,6 +420,7 @@ namespace h4
         for ( void * p : { static_cast<void *>( _army ), static_cast<void *>( _creature ), static_cast<void *>( _figure ), static_cast<void *>( _way ), static_cast<void *>( _ring ), static_cast<void *>( say ),
                            static_cast<void *>( _state ), static_cast<void *>( _deeds ), static_cast<void *>( _march ), static_cast<void *>( _relic ), static_cast<void *>( _visit ), static_cast<void *>( _gift ), static_cast<void *>( _diploma ), static_cast<void *>( _word ), static_cast<void *>( _town ), static_cast<void *>( _cost ), static_cast<void *>( _hired ), static_cast<void *>( _been ), static_cast<void *>( _mind ) } )
             bigFree( p );
+        pastClose();
         dismiss();
         unstage();
         _been = nullptr;
@@ -567,7 +589,12 @@ namespace h4
     {
         const int k = static_cast<int>( doing );
         Head *& h = f.head[k][direction];
-        if ( !h && f.sequence[k][direction] && !( h = _pack->sequence( f.sequence[k][direction] ) ) ) {
+        if ( h || !f.sequence[k][direction] )
+            return h;
+        /* beside the largest maps the others' last turn is given up for it, and then some of the ground */
+        while ( !( h = _pack->sequence( f.sequence[k][direction] ) ) && ( pastGives() || ( _view && _view->yield( 2 ) ) ) )
+            ;
+        if ( !h ) {
             ++missing;
             f.sequence[k][direction] = 0;
         }
@@ -631,12 +658,17 @@ namespace h4
     /* the places for Actors: the ring, the arrows, two for each army, the flags of what stands on the map */
     void World::place( const int army, const int x, const int y, const Doing doing, const int frame )
     {
-        const Army & a = _army[army];
+        Pose p = poseOf( army );
+        /* in the fog one does not see who is there, but for a ship that stands */
+        p.seen = p.there && ( p.owner == eye || ( _fog.at( p.at.row, p.at.column, p.at.level ) == Fog::SEEN && ( _fog.lifted || !unseen( army, eye ) ) ) );
+        picture( army, p, x, y, doing, frame );
+    }
+    void World::picture( const int army, const Pose & a, const int x, const int y, const Doing doing, const int frame )
+    {
         const int slot = 1 + ARROWS + army * 2;
         Actor body = {}, flag = {}, ring = {};
         const int16_t depth = static_cast<int16_t>( -1 - a.at.row - a.at.column );
-        /* in the fog one does not see who is there, but for a ship that stands */
-        if ( a.there && a.figure >= 0 && ( a.owner == eye || ( _fog.at( a.at.row, a.at.column, a.at.level ) >= ( a.empty() ? Fog::KNOWN : Fog::SEEN ) && ( _fog.lifted || !unseen( army, eye ) ) ) ) ) {
+        if ( a.there && a.figure >= 0 && ( a.seen || ( a.empty && _fog.at( a.at.row, a.at.column, a.at.level ) >= Fog::KNOWN ) ) ) {
             Figure & f = _figure[a.figure];
             Head * h = head( f, doing, a.facing );
             if ( !h )
@@ -657,6 +689,7 @@ namespace h4
     void World::stand( const int army )
     {
         int x, y;
+        notes( army );
         point( _army[army].at, x, y );
         place( army, x, y, Doing::STANDS, 0 );
     }
@@ -687,10 +720,11 @@ namespace h4
             }
         missing += !( _ring = p.moving( "animation.highlight_ring" ) );
         static const char * const TO[DIRECTIONS] = { "ne", "e", "se", "s", "sw", "w", "nw", "n" };
-        for ( int i = 0; i < 50; ++i ) {
+        for ( int i = 0; i < 75; ++i ) {
             static const char * const TURN[3] = { "straight", "left", "right" };
             char file[80];
-            const char * const colour = i < 25 ? "green" : "red";
+            static const char * const DYE[3] = { "green", "red", "yellow" };
+            const char * const colour = DYE[i / 25];
             const int k = i % 25;
             if ( k == 24 )
                 snprintf( file, sizeof file, "adv_object.internal.%s_arrow.dest.h4d", colour );
@@ -737,6 +771,7 @@ namespace h4
 
     void World::lean()
     {
+        _ways.slim();
         for ( int i = 0; i < _figures; ++i )
             for ( auto & doing : _figure[i].head )
                 for ( Head *& h : doing ) {
@@ -745,8 +780,22 @@ namespace h4
                 }
         _lean = true;
     }
+    void World::lean( const uint32_t wants )
+    {
+        constexpr uint32_t PIECE = 128 * 1024;
+        void * piece[32] = {};
+        const uint32_t n = std::min<uint32_t>( wants / PIECE, 32 );
+        bool is = true;
+        for ( uint32_t i = 0; i < n && is; ++i )
+            is = ( piece[i] = bigAlloc( PIECE ) ) != nullptr;
+        for ( void * const p : piece )
+            bigFree( p );
+        if ( !is )
+            lean();
+    }
     void World::dressed()
     {
+        _ways.whole(); /* before the grounds take the rest */
         for ( int i = 0; _lean && i < _armies; ++i )
             stand( i );
         _lean = false;
@@ -820,6 +869,9 @@ namespace h4
     void World::arrows()
     {
         int n = 0;
+        uint32_t near[ARROWS / 32 + 1] = {};
+        if ( chosen >= 0 && me == eye && habits.path && _steps )
+            menace( near );
         if ( chosen >= 0 && me == eye && habits.path )
             for ( int i = 0; i < _steps && n < ARROWS; ++i ) {
                 const Step & s = _way[i];
@@ -830,7 +882,7 @@ namespace h4
                     /* a slight turn has a picture of its own, a sharp one shows where it goes on */
                     k = turn == 1 ? 16 + s.direction : turn == 7 ? 8 + s.direction : _way[i + 1].direction;
                 }
-                Head * const h = _arrow[static_cast<int>( s.cost ) > _army[chosen].left][k];
+                Head * const h = _arrow[static_cast<int>( s.cost ) > _army[chosen].left ? 1 : near[i / 32] >> ( i % 32 ) & 1 ? 2 : 0][k];
                 int x, y;
                 point( at, x, y );
                 /* above what lies on the ground, below who stands there */
@@ -1122,6 +1174,7 @@ namespace h4
         a.left = std::max<int32_t>( 0, a.left - ( static_cast<int>( s.cost ) - _spent ) );
         _spent = static_cast<int>( s.cost );
         _ways.hold( a.at, heldBy( a ) );
+        notes( chosen );
         slips();
         if ( me != eye ) {
             if ( me < PLAYERS )

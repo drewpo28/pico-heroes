@@ -42,6 +42,8 @@ namespace h4
                     _cell[i] = w;
                 if ( i == HELP )
                     _last = w;
+                if ( i == HELP + 1 )
+                    longer = w;
             }
             return _b.ok;
         }
@@ -66,6 +68,7 @@ namespace h4
             return n;
         }
         uint32_t rows;
+        Word longer = {}; /* the longer help of a creature */
 
     private:
         static constexpr uint32_t MOST = 42, HELP = 26;

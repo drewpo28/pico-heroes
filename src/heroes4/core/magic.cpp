@@ -188,6 +188,35 @@ namespace h4
         /* of a summoning it is the experience the creatures are worth */
         return s.is( SUMMONING ) && s.summons >= 0 ? std::max( 1, is / std::max<int>( _creature[s.summons].experience, 1 ) ) : is;
     }
+    void World::spelled( char * const text, const uint32_t room, const int spell, const int32_t power, const char * const name, const bool man ) const
+    {
+        const Spell & s = _spell[spell];
+        char n[16], what[64], lives[40];
+        const auto many = [&]( char * const to, const uint32_t size, const char * const one, const char * const more ) {
+            char word[32];
+            phrase( power == 1 ? one : more, word, sizeof word );
+            snprintf( to, size, "%s %s", n, word );
+        };
+        snprintf( n, sizeof n, "%d", static_cast<int>( power ) );
+        what[0] = lives[0] = 0;
+        if ( strstr( text, "%creatures" ) ) {
+            if ( s.is( SUMMONING ) && s.summons >= 0 )
+                snprintf( what, sizeof what, "%s %s", n, power == 1 ? _creature[s.summons].one : _creature[s.summons].name );
+            else
+                many( what, sizeof what, "creature.hero", "creatures.hero" );
+        }
+        if ( strstr( text, "%lives" ) )
+            many( lives, sizeof lives, "life.hero", "lives.hero" );
+        for ( const char * const key : { "%Spell_Name", "%Spell_name", "%spell_name", "%Capitalize_spell_name", "%capitalize_spell_name" } )
+            replaced( text, room, key, s.name );
+        for ( const char * const key : { "%hero_name", "%Hero_name" } )
+            replaced( text, room, key, name ? name : "" );
+        replaced( text, room, "%creatures", what );
+        replaced( text, room, "%creature_name", s.summons >= 0 ? _creature[s.summons].name : "" );
+        replaced( text, room, "%power", n );
+        replaced( text, room, "%lives", lives );
+        replaced( text, room, "%he", man ? "he" : "she" );
+    }
     bool World::knows( const int hero, const int spell ) const
     {
         return ( ( learned( hero, spell ) || booked( hero, spell ) ) && schoolLevel( hero, _spell[spell].school ) >= _spell[spell].level ) || scrolled( hero, spell );

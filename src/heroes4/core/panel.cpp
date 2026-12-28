@@ -31,8 +31,8 @@ namespace h4
                                 { FRAME, "resources_background" }, { FRAME, "gold_background" }, { FRAME, "gold" }, { FRAME, "wood" }, { FRAME, "ore" }, { FRAME, "crystal" }, { FRAME, "sulfur" }, { FRAME, "mercury" },
                                 { FRAME, "gems" }, { DAY, "background" },
                                 { DAY, "right" }, { RINGS, "army_frame" }, { RINGS, "army_frame_highlight" }, { RINGS, "empty_background" }, { RINGS, "move_bar" }, { RINGS, "mana_bar" },
-                                { TOWNS_, "frame" }, { TOWNS_, "highlighted" }, { BAR, "background" }, { BAR, "thumb" }, { BAR, "up_released" }, { BAR, "down_released" }, { SLOTS_, "inset" } };
-        constexpr uint16_t WHITE = 0xFFFF, INK = 0x0020, GREY = 0x8410;
+                                { TOWNS_, "frame" }, { TOWNS_, "highlighted" }, { BAR, "background" }, { BAR, "thumb" }, { BAR, "up_released" }, { BAR, "down_released" }, { SLOTS_, "inset" }, { TOWNS_, "built" } };
+        constexpr uint16_t WHITE = 0xFFFF, INK = 0x0020;
 
         uint32_t hashed( const char * const s, const uint32_t from = 2166136261u )
         {
@@ -55,6 +55,84 @@ namespace h4
             LEVEL_AT{ 739, 101, 782, 134 }, SPELL_AT{ 739, 138, 784, 180 }, SYSTEM_AT{ 740, 21, 782, 58 }, GAME_AT{ 741, 60, 784, 100 };
         constexpr int ARMY_BY = 77, TOWN_BY = 72, BAR_A = 502, BAR_T = 752, BAR_Y = 183, BAR_T_Y = 201, BAR_END = 415;
         constexpr int FULL = 1500;
+
+        constexpr uint16_t rgb( const uint32_t c )
+        {
+            return static_cast<uint16_t>( ( c >> 19 & 31 ) << 11 | ( c >> 10 & 63 ) << 5 | ( c >> 3 & 31 ) );
+        }
+        /* the small map has colours of its own: two for each ground, one for each player and for what is nobody's */
+        constexpr uint16_t LANDS[GROUNDS][2] = {
+            { rgb( 0x5385b7 ), rgb( 0x41688f ) }, { rgb( 0x446013 ), rgb( 0x2c670f ) }, { rgb( 0x7a7963 ), rgb( 0xb0af90 ) }, { rgb( 0x3e4125 ), rgb( 0x6b7040 ) }, { rgb( 0x831a0d ), rgb( 0x35212f ) },
+            { rgb( 0xe9ecf5 ), rgb( 0xbecbf1 ) }, { rgb( 0xded291 ), rgb( 0xfcce60 ) }, { rgb( 0x705840 ), rgb( 0x584c30 ) }, { rgb( 0xa59c6b ), rgb( 0xd8d1b6 ) }, { rgb( 0x5385b7 ), rgb( 0x5385b7 ) },
+            { rgb( 0xdf2f00 ), rgb( 0xdf2f00 ) }, { rgb( 0xbecbf1 ), rgb( 0xbecbf1 ) }, { rgb( 0x696b79 ), rgb( 0x696b79 ) }, { rgb( 0xba7fd3 ), rgb( 0xba7fd3 ) }, { rgb( 0x6853d3 ), rgb( 0x6853d3 ) },
+            { rgb( 0x1f1e2d ), rgb( 0x1f1e2d ) }, { rgb( 0x9b2626 ), rgb( 0x9b2626 ) }, { rgb( 0x3ec550 ), rgb( 0x3ec550 ) }, { rgb( 0x90400f ), rgb( 0x90400f ) } };
+        constexpr uint16_t WHOSE[PLAYERS + 1] = { rgb( 0xe63c3c ), rgb( 0x1633e0 ), rgb( 0x14a014 ), rgb( 0xf89d0d ), rgb( 0xd246d2 ), rgb( 0x46dcdc ), rgb( 0xa0a0a0 ) };
+        constexpr uint16_t BEACON = rgb( 0xffff00 );
+        constexpr int BEACON_BY = 4;
+        uint16_t beaconAt( const int x, const int y ) /* 0..BEACON_BY - 1 */
+        {
+            return x < BEACON_BY - 1 && y < BEACON_BY - 1 ? BEACON : 0;
+        }
+    }
+
+    void heroBars( const Canvas & c, const Box & clip, const int x, const int y, const uint16_t bars )
+    {
+        static constexpr uint16_t FILL[2][2] = { { rgb( 0xd91700 ), rgb( 0xaf0000 ) }, { rgb( 0x2050ff ), rgb( 0x0000af ) } };
+        for ( int k = 0; k < 2; ++k ) {
+            const Box is = Box{ x + 21, y + 54 + 3 * k, x + 23 + HERO_BAR, y + 57 + 3 * k + k };
+            const Box seen = is.cut( clip ).cut( c.box() );
+            for ( int v = seen.y0; v < seen.y1; ++v )
+                for ( int u = seen.x0; u < seen.x1; ++u ) {
+                    const bool edge = v == is.y0 || v == is.y1 - 1 || u == is.x0 || u == is.x1 - 1;
+                    *c.at( u, v ) = edge ? FILL[k][1] : u - is.x0 - 1 < ( bars >> 8 * k & 255 ) ? FILL[k][0] : 0;
+                }
+        }
+    }
+    /* 1234567 as 1,234,567, 1,234.5k, 1,234k or 1.2M: as much as there is room for */
+    void shorten( const int32_t n, const Font & f, const int wide, char * const to_, const size_t room, const char * const after )
+    {
+        static const char * const BY[] = { "", "k", "M" };
+        int32_t v = n < 0 ? -n : n;
+        for ( int i = 0; i < 3; ++i ) {
+            for ( int part = i ? 1 : 0; part >= 0; --part ) { /* with a tenth, then without it */
+                const int32_t whole = i ? v / 10 : v;
+                char s[20];
+                if ( whole >= 1000000 )
+                    snprintf( s, sizeof s, "%d,%03d,%03d", static_cast<int>( whole / 1000000 ), static_cast<int>( whole / 1000 % 1000 ), static_cast<int>( whole % 1000 ) );
+                else if ( whole >= 1000 )
+                    snprintf( s, sizeof s, "%d,%03d", static_cast<int>( whole / 1000 ), static_cast<int>( whole % 1000 ) );
+                else
+                    snprintf( s, sizeof s, "%d", static_cast<int>( whole ) );
+                if ( part )
+                    snprintf( to_, room, "%s%s.%d%s%s", n < 0 ? "-" : "", s, static_cast<int>( v % 10 ), BY[i], after );
+                else
+                    snprintf( to_, room, "%s%s%s%s", n < 0 ? "-" : "", s, BY[i], after );
+                if ( f.width( to_ ) <= wide )
+                    return;
+            }
+            v = i ? v / 1000 : v / 100; /* tenths of the next */
+        }
+    }
+    void townBars( const Canvas & c, const Box & clip, const int x, const int y, const uint32_t progress )
+    {
+        static constexpr uint8_t FROM[3][3] = { { 1, 71, 42 }, { 0, 21, 172 }, { 172, 0, 5 } }, TILL[3][3] = { { 148, 255, 5 }, { 173, 183, 255 }, { 255, 173, 175 } };
+        constexpr int WIDE = 55;
+        for ( int k = 0; k < 3; ++k ) {
+            const int w = WIDE * static_cast<int>( progress >> 8 * k & 255 ) / 100;
+            if ( !w )
+                continue;
+            const Box is{ x + 3, y + 2 + 3 * k, x + 3 + w, y + 4 + 3 * k }, seen = Box{ is.x0, is.y0, is.x1 + 1, is.y1 + 1 }.cut( clip ).cut( c.box() );
+            for ( int v = seen.y0; v < seen.y1; ++v )
+                for ( int u = seen.x0; u < seen.x1; ++u ) {
+                    int now[3];
+                    for ( int i = 0; i < 3; ++i )
+                        now[i] = FROM[k][i] + ( TILL[k][i] - FROM[k][i] ) * ( u - is.x0 ) / 68;
+                    if ( u < is.x1 && v < is.y1 )
+                        *c.at( u, v ) = static_cast<uint16_t>( ( now[0] >> 3 ) << 11 | ( now[1] >> 2 ) << 5 | now[2] >> 3 );
+                    else if ( u > is.x0 && v > is.y0 )
+                        *c.at( u, v ) = lit( *c.at( u, v ), 6 ); /* its shadow */
+                }
+        }
     }
 
     const Box Panel::WINDOW[WINDOWS] = { { 16, 16, 390, 415 }, { 16, 415, 71, 464 } };
@@ -125,20 +203,6 @@ namespace h4
             close();
             lastError = why;
             return false;
-        }
-        for ( int i = 0; i < GROUNDS; ++i )
-            _ground[i] = v.meanOf( i );
-        /* a player's colour is what is brightest in the flag */
-        for ( int i = 0; i <= PLAYERS; ++i ) {
-            const Head * const flag = i < PLAYERS ? w.flag( i ) : nullptr;
-            int best = -1;
-            _colour[i] = GREY;
-            for ( int k = 0; flag && k < 16; ++k ) {
-                const int c = flag->tint.colour[k], r = c >> 11, g = c >> 6 & 31, b = c & 31;
-                const int is = ( std::max( { r, g, b } ) - std::min( { r, g, b } ) ) * 4 + std::max( { r, g, b } );
-                if ( flag->tint.weight[k] && is > best )
-                    best = is, _colour[i] = static_cast<uint16_t>( c );
-            }
         }
         /* the date as the game puts it */
         snprintf( _date, sizeof _date, "Day %%day of Week %%week\nMonth %%month" );
@@ -214,10 +278,13 @@ namespace h4
             snprintf( name, sizeof name, "layers.icons.hero.%s.52", s );
             group( name, 9 );
         }
-        for ( const uint16_t c : _colour )
+        for ( const uint16_t c : WHOSE )
             add( c, 60 );
-        for ( const uint16_t c : _ground )
-            add( c, 60 );
+        for ( const auto & two : LANDS )
+            for ( const uint16_t c : two )
+                add( c, 60 );
+        for ( const uint32_t c : { 0xd91700u, 0xaf0000u, 0x2050ffu, 0x0000afu, 0xffff00u, 0x0015acu, 0x5666d5u, 0xadb7ffu, 0xac0005u, 0xd5565au, 0xffadafu, 0x01472au, 0x4aa317u, 0x94ff05u } )
+            add( rgb( c ), 40 );
     }
 
     const Part & Panel::fixed( const char * const name ) const
@@ -332,12 +399,13 @@ namespace h4
         for ( uint32_t k = 0; k < m.things; ++k ) {
             const Thing & t = m.thing[k];
             const Head * const h = t.kind < GONE ? _view->headOf( t ) : nullptr;
-            if ( !h || !( h->flagged || t.kind == A_TOWN || t.kind == ANY_TOWN ) )
+            const bool owned = h && ( h->flagged || t.kind == A_TOWN || t.kind == ANY_TOWN );
+            if ( !h || !( owned || m.placeOf( t ) ) ) /* only what stands there for the eye makes the ground darker */
                 continue;
             for ( int r = 0; r < h->rows; ++r )
                 for ( int c = 0; c < h->columns; ++c )
                     if ( const int i = m.index( t.row + r, t.column + c ); i >= 0 )
-                        _cell[m.cells() * t.level + i] = static_cast<uint8_t>( 1 + std::min<int>( t.owner, PLAYERS ) );
+                        _cell[m.cells() * t.level + i] = owned ? static_cast<uint8_t>( 1 + std::min<int>( t.owner, PLAYERS ) ) : 0;
         }
     }
     uint16_t Panel::colourAt( const int x, const int y, const int level ) const
@@ -349,9 +417,9 @@ namespace h4
             return 0;
         const uint8_t is = _cell[m.cells() * level + i];
         if ( is & 127 )
-            return _colour[( is & 127 ) - 1];
+            return WHOSE[( is & 127 ) - 1];
         const Cell & c = *m.cell( row, column, level );
-        return lit( _ground[c.ground & 31], c.over >> 2 & 3 ? 4 : is ? 12 : 16 );
+        return c.over >> 2 & 3 ? 0 : lit( LANDS[std::min( c.ground & 31, GROUNDS - 1 )][c.ground >> 5 & 1], is ? 12 : 16 );
     }
     void Panel::small( const int level )
     {
@@ -360,9 +428,36 @@ namespace h4
         for ( int j = 0; j < h; ++j )
             for ( int i = 0; i < w; ++i )
                 _small[j * w + i] = colourAt( ( 2 * i + 1 ) * _map->size * 16 / w, ( 2 * j + 1 ) * _map->size * 8 / h, level );
+        dots( level );
         _level = level;
         _seen = _world->changes;
         h3::alive();
+    }
+    void Panel::dots( const int level )
+    {
+        const Map & m = *_map;
+        const World & w = *_world;
+        const Box b = to( MINI_AT );
+        const int wide = b.x1 - b.x0, high = b.y1 - b.y0;
+        for ( int k = 0; k < w.armies(); ++k ) {
+            const Army & a = w.army( k );
+            if ( !a.there || a.at.level != level || a.empty() || w.fog().at( a.at.row, a.at.column, level ) != Fog::SEEN || ( a.owner != w.eye && w.unseen( k, w.eye ) ) )
+                continue;
+            /* the pixels whose middle is in its cell, one at least */
+            const int x = m.x( a.at.row, a.at.column ), y = m.y( a.at.row, a.at.column ) + 16;
+            const int u = std::clamp( x * wide / ( m.size * 32 ), 0, wide - 1 ), v = std::clamp( y * high / ( m.size * 16 ), 0, high - 1 ), by = wide / m.size + 1;
+            const uint16_t is = WHOSE[std::min<int>( a.owner, PLAYERS )];
+            for ( int j = std::max( 0, v - by ); j <= std::min( high - 1, v + by ); ++j )
+                for ( int i = std::max( 0, u - by ); i <= std::min( wide - 1, u + by ); ++i )
+                    if ( const int dx = std::abs( ( 2 * i + 1 ) * m.size * 16 / wide - x ), dy = std::abs( ( 2 * j + 1 ) * m.size * 8 / high - y ); dx + 2 * dy < 32 || ( i == u && j == v ) )
+                        _small[j * wide + i] = is;
+        }
+    }
+    void Panel::beacon( const Thing & t, const int w, const int h, int & x, int & y ) const
+    {
+        const int row = t.row + 3, column = t.column + 3; /* every town has 6 x 6 */
+        x = std::clamp( _map->x( row, column ) * w / ( _map->size * 32 ) - BEACON_BY / 2, 0, w - BEACON_BY );
+        y = std::clamp( _map->y( row, column ) * h / ( _map->size * 16 ) - BEACON_BY / 2, 0, h - BEACON_BY );
     }
     void Panel::middle( const int x, const int y, int & mapX, int & mapY ) const
     {
@@ -432,6 +527,8 @@ namespace h4
         const bool lent = !_cell;
         if ( lent && !lend() )
             return false;
+        if ( !lent && _owned != _world->owns ) /* it was not drawn since */
+            owners();
         for ( int y = 0; y < h; ++y )
             for ( int x = 0; x < w; ++x )
                 to[y * w + x] = colourAt( ( 2 * x + 1 ) * _map->size * 16 / w, ( 2 * y + 1 ) * _map->size * 8 / h, level );
@@ -443,17 +540,13 @@ namespace h4
     }
     bool Panel::near( const Thing & t, uint16_t * const to, const int w, const int h )
     {
-        const Head * const head = _view->headOf( t );
-        const bool lent = !_cell;
-        if ( lent && !lend() )
+        if ( !whole( t.level, to, w, h ) )
             return false;
-        for ( int y = 0; y < h; ++y )
-            for ( int x = 0; x < w; ++x )
-                to[y * w + x] = colourAt( _map->x( t.row, t.column ) + ( 2 * x - w ) * 14, _map->y( t.row, t.column ) + ( head ? head->rows * 16 : 0 ) + ( 2 * y - h ) * 7, t.level );
-        if ( lent ) {
-            bigFree( _cell );
-            _cell = nullptr;
-        }
+        int x, y;
+        beacon( t, w, h, x, y );
+        for ( int v = 0; v < BEACON_BY; ++v )
+            for ( int u = 0; u < BEACON_BY; ++u )
+                to[( y + v ) * w + x + u] = beaconAt( u, v );
         return true;
     }
     void Panel::town( const int row, const int thing )
@@ -462,22 +555,27 @@ namespace h4
         const int x = to( TOWNS_AT.x0 ), y = to( TOWNS_AT.y0 + row * TOWN_BY );
         char group[48];
         snprintf( group, sizeof group, "layers.town.%s.adventure", SCHOOL[t.many % TOWNS] );
-        const Head * const h = _view->headOf( t );
         const Box in{ x + to( 10 ), y + to( 12 ), x + to( 78 ), y + to( 60 ) };
         const auto layer = [&]( const char * const name ) { put( picture( group, hashed( name ) ), hashed( name, hashed( group ) ), in.x0 - 1, in.y0, in ); };
         layer( LAND[landOf( *_map, t )] );
         static const char * const WALLS[4] = { "", "fort", "citadel", "castle" };
         if ( t.boat & 3 )
             layer( WALLS[t.boat & 3] );
-        layer( "villagehall" );
+        const int which = _world->townOf( t );
+        if ( Item * const i = which >= 0 ? add( TOWN_BARS, in ) : nullptr )
+            i->id = _world->progress( _world->town( which ) );
         if ( Item * const i = add( NEAR_MAP, { x + to( 81 ), y + to( 12 ), x + to( 127 ), y + to( 60 ) } ) ) {
+            int u, v;
+            beacon( t, i->clip.x1 - i->clip.x0, i->clip.y1 - i->clip.y0, u, v );
             i->id = _world->changes + ( _world->owns << 16 );
-            i->x = static_cast<int16_t>( _map->x( t.row, t.column ) );
-            i->y = static_cast<int16_t>( _map->y( t.row, t.column ) + ( h ? h->rows * 16 : 0 ) );
+            i->x = static_cast<int16_t>( u );
+            i->y = static_cast<int16_t>( v );
             i->colour = t.level;
         }
         const char * const frame = _over == Point{ TOWN, thing } ? "highlighted" : "frame";
         put( &fixed( frame ), hashed( frame ), x, y );
+        if ( which >= 0 && _world->town( which ).today )
+            put( &fixed( "built" ), 7, x, y );
     }
 
     /* the seven places of the army: columns of one and of two in turns, each ring touches the next */
@@ -520,10 +618,18 @@ namespace h4
             const bool hero = s.what & HERO;
             const Box b = slotAt( i );
             const int x = to( b.x0 ), y = to( b.y0 );
-            char n[8];
-            snprintf( n, sizeof n, "%d", hero ? _world->deeds( s.what & ~HERO ).level : s.many );
             put( &fixed( "inset" ), 1, x, y );
-            words( { x + to( 16 ), y + to( 61 ), x + to( 68 ), y + to( 83 ) }, n, WHITE, _font );
+            if ( hero ) {
+                if ( Item * const k = add( HERO_BARS, { x + 21, y + 54, x + 23 + HERO_BAR, y + 61 } ) ) {
+                    k->id = _world->barsOf( s.what & ~HERO );
+                    k->x = static_cast<int16_t>( x );
+                    k->y = static_cast<int16_t>( y );
+                }
+                continue;
+            }
+            char n[8];
+            shorten( s.many, _font, NUMBER_W, n, sizeof n );
+            words( { x + to( 16 ), y + to( 61 ), x + to( 68 ), y + to( 83 ) }, n, INK, _font );
         }
     }
 
@@ -540,23 +646,29 @@ namespace h4
         const World & w = *_world;
         /* what there is */
         _armies = _towns = 0;
-        for ( int i = 0; i < w.armies() && _armies < LISTED; ++i )
-            if ( const Army & a = w.army( i ); a.there && a.owner == w.eye && !a.empty() )
-                _list[_armies++] = static_cast<uint16_t>( i );
+        uint32_t spots = 1;
+        for ( int i = 0; i < w.armies(); ++i )
+            if ( const Army & a = w.army( i ); a.there && !a.empty() ) {
+                if ( a.owner == w.eye && _armies < LISTED )
+                    _list[_armies++] = static_cast<uint16_t>( i );
+                if ( a.at.level == level && w.fog().at( a.at.row, a.at.column, level ) == Fog::SEEN )
+                    spots = ( spots ^ static_cast<uint32_t>( a.at.row << 16 | a.at.column << 4 | a.owner ) ) * 16777619u;
+            }
         for ( uint32_t i = 0; i < _map->things && _towns < LISTED; ++i )
             if ( const Thing & t = _map->thing[i]; ( t.kind == A_TOWN || t.kind == ANY_TOWN ) && t.owner == w.eye && t.many < TOWNS )
                 _town[_towns++] = static_cast<uint16_t>( i );
         _firstArmy = std::clamp( _firstArmy, 0, std::max( 0, _armies - ROWS ) );
         _firstTown = std::clamp( _firstTown, 0, std::max( 0, _towns - ROWS ) );
         /* the small map */
-        if ( const bool owned = _owned != w.owns; owned || _seen != w.changes || _level != level ) {
+        if ( const bool owned = _owned != w.owns; owned || _seen != w.changes || _level != level || _dots != spots ) {
             if ( owned )
                 owners();
             small( level );
+            _dots = spots;
         }
         const Box map = to( MINI_AT );
         if ( Item * const i = add( SMALL_MAP, map ) )
-            i->id = w.changes * 4 + w.owns * 1024 + level;
+            i->id = ( w.changes * 4 + w.owns * 1024 + level ) ^ spots;
         const int all = _map->size * 32, mw = map.x1 - map.x0, mh = map.y1 - map.y0;
         const Box see{ map.x0 + x * mw / all, map.y0 + y * mh * 2 / all, map.x0 + ( x + WINDOW[0].x1 - WINDOW[0].x0 ) * mw / all + 1, map.y0 + ( y + WINDOW[0].y1 - WINDOW[0].y0 ) * mh * 2 / all + 1 };
         for ( int k = 0; k < 4; ++k )
@@ -566,8 +678,9 @@ namespace h4
         static const int16_t RES[MATERIALS][3] = { { 429, 477, 555 }, { 358, 406, 555 }, { 305, 353, 556 }, { 204, 252, 556 }, { 153, 201, 556 }, { 102, 150, 556 }, { 255, 303, 556 } };
         for ( int i = 0; i < MATERIALS; ++i ) {
             char n[16];
-            snprintf( n, sizeof n, "%ld", static_cast<long>( w.funds[std::min( w.eye, PLAYERS - 1 )][i] ) );
-            words( to( Box{ RES[i][0], RES[i][2], RES[i][1], RES[i][2] + 18 } ), n, INK, _font );
+            const Box at = to( Box{ RES[i][0], RES[i][2], RES[i][1], RES[i][2] + 18 } );
+            shorten( w.funds[std::min( w.eye, PLAYERS - 1 )][i], _font, at.x1 - at.x0, n, sizeof n );
+            words( at, n, INK, _font );
         }
         /* the day */
         {
@@ -648,12 +761,21 @@ namespace h4
                 skinDraw( c, b, i.part->ref, i.part->data, true, i.x, i.y );
             else if ( i.kind == WORDS )
                 ( i.id ? _large : _font ).draw( c, i.x, i.y, i.s, i.colour, i.colour == WHITE ? INK : 0xCE59 );
-            else
+            else if ( i.kind == HERO_BARS )
+                heroBars( c, b, i.x, i.y, static_cast<uint16_t>( i.id ) );
+            else if ( i.kind == TOWN_BARS )
+                townBars( c, b, i.clip.x0, i.clip.y0, i.id );
+            else {
+                const int w = i.clip.x1 - i.clip.x0, h = i.clip.y1 - i.clip.y0;
                 for ( int y = b.y0; y < b.y1; ++y )
-                    for ( int x = b.x0; x < b.x1; ++x )
+                    for ( int x = b.x0; x < b.x1; ++x ) {
+                        const int u = x - i.clip.x0, v = y - i.clip.y0;
                         *c.at( x, y ) = i.kind == EDGE        ? i.colour
-                                        : i.kind == SMALL_MAP ? _small[( y - i.clip.y0 ) * ( i.clip.x1 - i.clip.x0 ) + x - i.clip.x0]
-                                                              : colourAt( i.x + ( 2 * x - i.clip.x0 - i.clip.x1 ) * 14, i.y + ( 2 * y - i.clip.y0 - i.clip.y1 ) * 7, i.colour );
+                                        : i.kind == SMALL_MAP ? _small[v * w + u]
+                                        : u >= i.x && u < i.x + BEACON_BY && v >= i.y && v < i.y + BEACON_BY ? beaconAt( u - i.x, v - i.y )
+                                                              : colourAt( ( 2 * u + 1 ) * _map->size * 16 / w, ( 2 * v + 1 ) * _map->size * 8 / h, i.colour );
+                    }
+            }
         }
     }
 
@@ -720,5 +842,55 @@ namespace h4
         for ( int i = 0; i < _armies; ++i )
             if ( _list[i] == army )
                 _firstArmy = std::clamp( _firstArmy, i - ROWS + 1, i );
+    }
+    void Panel::hint( const int x, const int y, const bool held, char * const to_, const uint32_t room ) const
+    {
+        const auto tell = [&]( const char * const item, const char * const of = "adventure_map" ) { _world->advice( of, item, held, to_, room ); };
+        to_[0] = 0;
+        const Point p = at( x, y );
+        const Army * const a = _world->chosen >= 0 ? &_world->army( _world->chosen ) : nullptr;
+        switch ( p.hit ) {
+        case MINI:
+            return tell( "mini_map" );
+        case END_TURN:
+            return tell( "end_turn" );
+        case LEVEL:
+            return tell( _level ? "surface" : "underground" );
+        case SPELLS:
+            return tell( "cast_spell" );
+        case LEAVE:
+            return tell( "system_menu" );
+        case GAME:
+            return tell( "game_menu" );
+        case ARMY:
+            if ( held )
+                return _world->tellLeader( _world->army( p.which ), to_, room );
+            if ( const int k = _world->leaderOf( _world->army( p.which ) ); k >= 0 )
+                if ( const Stack & s = _world->army( p.which ).stack[k]; s.what != NONE )
+                    snprintf( to_, room, "%s", s.what & HERO ? _world->hero( s.what & ~HERO ).name : _world->creature( s.what ).name );
+            return;
+        case TOWN:
+            if ( const int k = _world->townOf( _map->thing[p.which] ); k >= 0 )
+                snprintf( to_, room, "%s", _world->town( k ).name );
+            return;
+        case SLOT:
+            if ( a )
+                _world->tellStack( a->stack[p.which], to_, room );
+            return;
+        case THE_MAP:
+            return;
+        default:
+            break;
+        }
+        static const struct
+        {
+            Box at;
+            const char * item;
+        } FUND[] = { { { 429, 507, 477, 575 }, "gold" }, { { 358, 507, 406, 575 }, "wood" }, { { 305, 507, 353, 575 }, "ore" }, { { 204, 507, 252, 575 }, "crystal" }, { { 153, 507, 201, 575 }, "sulfur" }, { { 102, 507, 150, 575 }, "mercury" }, { { 255, 507, 303, 575 }, "gems" } };
+        for ( const auto & f : FUND )
+            if ( in( to( f.at ), x, y ) )
+                return tell( f.item, "shared" );
+        if ( in( to( END_AT ).moved( -110, 0 ), x, y ) )
+            tell( "calendar" );
     }
 }

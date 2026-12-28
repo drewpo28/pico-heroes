@@ -17,7 +17,7 @@ namespace h4
     namespace
     {
         const char *const WHOLE = "layers.dialog.army.layout", *const RINGS = "layers.icons.creature_rings", *const FACES = "layers.icons.creatures.52", *const LARGE = "layers.icons.creatures.82", *const MOODS = "layers.icons.morale.34",
-                          *const GIFTS = "layers.icons.skills.creature.52", *const OK = "layers.button.ok", *const HALF = "layers.button.split_single", *const OUT = "layers.button.dismiss", *const SCROLL = "layers.control.vertical_scroll",
+                          *const GIFTS = "layers.icons.skills.creature.52", *const OK = "layers.button.ok", *const HALF = "layers.button.split_single", *const OUT = "layers.button.dismiss", *const HALVES = "layers.button.split", *const ALL_UP = "layers.button.move_up", *const ALL_DOWN = "layers.button.move_down", *const VIALS = "layers.button.hide_potion", *const SCROLL = "layers.control.vertical_scroll",
                           *const HOOPS = "layers.control.army_rings", *const DOLL = "layers.dialog.army.%s_%s_%s", *const MODEL = "layers.control.creature_model.%s";
         const char * const THINGS[4] = { "layers.icons.artifacts.item", "layers.icons.artifacts.armor", "layers.icons.artifacts.weapon", "layers.icons.artifacts.special" };
         const char * const NUMBER[] = { "Damage_Text", "Melee_Attack_Text", "Melee_Defense_Text", "Hit_Points_Text", "Morale_Text", "Speed_Text", "Move_Text", "Ranged_Attack_Text", "Ranged_Defense_Text", "Shots_Text", "Spell_Points_Text", "Luck_Text", "Experience_Text" };
@@ -25,7 +25,7 @@ namespace h4
         const char * const STILL[] = { "Background", "Double_Ring_Background", "Damage", "Melee_Attack", "Melee_Defense", "Hit Points", "Speed", "Move", "Ranged_Attack", "Ranged_Defense", "Shots", "Spell_Points", "Experience", "Portrait_Border" }, *const ALONE = "Single_Ring_Background";
         /* as Worn has them */
         const char * const SLOT[WORN] = { "Bow", "Feet", "Head", "Left Ring", "Right Ring", "Misc_1", "Misc_2", "Misc_3", "Misc_4", "Neck", "Left Hand", "shoulders", "torso", "Right Hand" };
-        constexpr int RING_X = 153, RING_Y = 449, RING_BY = 58, LINE_BY = 65, HOOP_BY = 78;
+        constexpr int RING_X = 153, RING_Y = 449, RING_BY = 58, LINE_BY = 65, ALONE_BY = 31 /* one row stands between the two */, HOOP_BY = 78;
         constexpr uint16_t PALE = GLINT, WHITE = 0xFFFF;
         constexpr int to( const int v )
         {
@@ -39,7 +39,7 @@ namespace h4
 
     bool Muster::prepare( Pack & p )
     {
-        const char * const names[] = { WHOLE, RINGS, FACES, LARGE, MOODS, GIFTS, OK, HALF, OUT, SCROLL, HOOPS, THINGS[0], THINGS[1], THINGS[2], THINGS[3] };
+        const char * const names[] = { WHOLE, RINGS, FACES, LARGE, MOODS, GIFTS, OK, HALF, HALVES, ALL_UP, ALL_DOWN, VIALS, OUT, SCROLL, HOOPS, THINGS[0], THINGS[1], THINGS[2], THINGS[3] };
         bool ok = groups( p, names, sizeof names / sizeof *names );
         for ( const char * const s : SCHOOL )
             for ( const char * const m : { "magic", "might" } )
@@ -55,9 +55,9 @@ namespace h4
     }
 
     /* ---- its parts ---- */
-    const Part * Muster::part( const char * const group, const uint32_t name )
+    const Part * Muster::part( const char * const group, const uint32_t name, const int num )
     {
-        const uint32_t id = hashed( group ) * 31 + name;
+        const uint32_t id = hashed( group ) * 31 + name + static_cast<uint32_t>( num );
         int i = 0;
         while ( i < PARTS && _r->id[i] && _r->id[i] != id )
             ++i;
@@ -68,7 +68,7 @@ namespace h4
         }
         if ( _r->id[i] )
             return &_r->part[i];
-        Head * const h = _pack->group( group, 4, 5 );
+        Head * const h = num ? _pack->group( group, num, GROUND_DEN ) : _pack->group( group, 4, 5 );
         _ok = h && partRead( *_pack, _r->part[i], h, name ) && _ok;
         bigFree( h );
         _r->id[i] = id;
@@ -112,8 +112,9 @@ namespace h4
         }
         memset( static_cast<void *>( _r ), 0, sizeof *_r );
         new ( &_r->deal ) Deal;
+        new ( &_r->figures ) Figures{};
         new ( &_r->notice ) Notice;
-        _ok = _font.open( p.store(), "font.prose_antique.18" ) && _small.open( p.store(), "font.prose_antique.14" ) && _tiny.open( p.store(), "font.prose_antique.12" );
+        _ok = _font.open( p.store(), "font.prose_antique.18" ) && _small.open( p.store(), "font.prose_antique.14" ) && _tiny.open( p.store(), "font.prose_antique.12" ) && _fine.open( p.store(), "font.prose_antique.10" );
         for ( const char * const & s : STILL )
             _r->still[&s - STILL] = part( WHOLE, s );
         static const char * const NAME[] = { "Left", "Middle", "Right" };
@@ -138,8 +139,14 @@ namespace h4
         }
         _r->shown[B_OK] = part( OK, "Released" );
         _r->shown[B_BOOK] = part( WHOLE, "SpellBook_Released" );
-        _r->shown[B_TO_DOWN] = part( SCROLL, "Down_Released" ); /* the layout has only lines for them */
-        _r->shown[B_TO_UP] = part( SCROLL, "Up_Released" );
+        _r->shown[B_TO_DOWN] = part( ALL_DOWN, "Released" );
+        _r->shown[B_TO_UP] = part( ALL_UP, "Released" );
+        _r->shown[B_VIALS] = part( VIALS, "Show_Potions_Released" );
+        _r->vials = part( VIALS, "Hide_Potions_Released" );
+        _r->halves[0] = part( HALVES, "Released" );
+        _r->halves[1] = part( HALVES, "Pressed" );
+        _r->ground[0] = part( WHOLE, "Creature_Background" );
+        _r->ground[1] = part( WHOLE, "Hero_Background" );
         _r->inset = part( RINGS, "inset" );
         _r->shown[B_HALF] = part( HALF, "Released" );
         _r->pressed[FORMS] = part( HALF, "Pressed" );
@@ -166,8 +173,10 @@ namespace h4
             stands( B_OK, find( "ok_button" ) );
             stands( B_HALF, find( "Single_Split_Button" ) );
             stands( B_DISMISS, find( "dismiss" ) );
-            stands( B_TO_DOWN, to( Box{ 100, 462, 140, 510 } ) );
-            stands( B_TO_UP, to( Box{ 100, 527, 140, 575 } ) );
+            stands( B_TO_DOWN, find( "Move_Army_Down" ) );
+            stands( B_TO_UP, find( "Move_Army_Up" ) );
+            stands( B_VIALS, find( "Hide_Potions_Button" ) );
+            _r->both = Box{ 0, 0, _r->halves[0]->ref.x1 - _r->halves[0]->ref.x0, _r->halves[0]->ref.y1 - _r->halves[0]->ref.y0 }.moved( find( "split_button" ).x0, find( "split_button" ).y0 );
             stands( B_LESS, to( Box{ 568, 168, 600, 220 } ) );
             stands( B_MORE, to( Box{ 568, 372, 600, 430 } ) );
             for ( int i = 0; i < NUMBERS; ++i )
@@ -223,6 +232,7 @@ namespace h4
             return;
         _r->deal.close();
         _r->notice.close();
+        _r->figures.close();
         if ( _world->paired( 0 ) >= 0 )
             _world->uncouple();
         for ( Part & a : _r->part )
@@ -232,6 +242,7 @@ namespace h4
         _font.close();
         _small.close();
         _tiny.close();
+        _fine.close();
         _on = _hand = -1;
         _from = _first = _many = _kept = 0;
         _half = _drags = _asks = false;
@@ -319,22 +330,25 @@ namespace h4
         }
         else {
             const Creature & c = w.creature( who );
-            snprintf( _r->name_, sizeof _r->name_, "%s", s.many == 1 ? c.one : c.name );
-            snprintf( _r->level_, sizeof _r->level_, "%d", s.many );
+            char many[16];
+            shorten( s.many, _small, 60, many, sizeof many );
+            snprintf( _r->name_, sizeof _r->name_, "%s %s", many, s.many == 1 ? c.one : c.name );
+            _r->level_[0] = 0;
             snprintf( name, sizeof name, MODEL, SCHOOL[c.alignment % TOWNS] );
-            _r->body = part( name, c.alignment == 1 ? "Layer 1" : "background" ); /* so the order's file has it */
+            _r->body = part( name, hashed( c.alignment == 1 ? "Layer 1" : "background" ) /* so the order's file has it */, groundNum( _r->creature ) );
+            w.called( name, sizeof name, s.what );
+            _r->figures.set( 0, name, _r->creature );
             const uint64_t can = abilities( c.word );
             int n = 0;
             for ( const auto & g : GIFT )
-                if ( can >> g.can & 1 && n < IN_ROW ) {
-                    const size_t l = strlen( _r->can );
-                    snprintf( _r->can + l, sizeof _r->can - l, "%s%s", l ? ", " : "", g.layer );
+                if ( can >> g.can & 1 && n < IN_ROW )
                     _r->gifts[n++] = part( GIFTS, g.layer );
-                }
             if ( n < IN_ROW && c.points )
                 _r->gifts[n++] = part( GIFTS, "Spellcaster" );
-            for ( char * p = _r->can; *p; ++p )
-                *p = *p == '_' ? ' ' : *p;
+            Table list( _pack->store(), "table.creatures" );
+            while ( list.row() )
+                if ( list.cell( 0 ).is( c.word ) && list.number( 5 ) )
+                    copy( _r->can, sizeof _r->can, list.longer );
         }
         for ( char * t : { _r->level_, _r->name_ } )
             for ( char * c = t; *c; ++c ) /* each word begins with a large letter */
@@ -352,8 +366,11 @@ namespace h4
             return part( THINGS[set == Say::SPECIAL ? 3 : set - Say::ITEM], layer );
         };
         _many = 0;
-        for ( uint32_t i = 0; i < w.relics(); ++i ) {
+        for ( uint32_t k = 0; k < ( _last ? 2 : 1 ) * w.relics(); ++k ) { /* the potions may stand last */
+            const uint32_t i = k % w.relics();
             const Gift & g = w.gift( i );
+            if ( _last && w.bottled( g.relic ) != ( k >= w.relics() ) )
+                continue;
             if ( g.at != SACK && hero && g.of == ( OF_HERO | who ) ) {
                 _r->wears[g.at] = static_cast<uint16_t>( i );
                 _r->wear[g.at] = looks( g );
@@ -387,20 +404,21 @@ namespace h4
         tell( STRIKES, "%d", k.attack[0] );
         tell( STANDS_, "%d", k.defence[0] );
         tell( SHOTS_STAND, "%d", k.defence[1] );
-        k.hurt ? tell( HEALTH_, "%d/%d", static_cast<int>( k.health - k.hurt ), static_cast<int>( k.health ) ) : tell( HEALTH_, "%d", static_cast<int>( k.health ) );
+        k.hurt ? tell( HEALTH_, "%d\n(%d)", static_cast<int>( k.health - k.hurt ), static_cast<int>( k.health ) ) : tell( HEALTH_, "%d", static_cast<int>( k.health ) );
         if ( k.shots >= 0 ) {
             tell( SHOTS_HIT, "%d", k.attack[1] );
             k.shots ? tell( SHOTS, "%d", k.shots ) : tell( SHOTS, "%s", "Inf" );
         }
-        tell( SPEED_, "%d", k.speed );
-        tell( MOVES, "%d", static_cast<int>( w.army( army ).left / 100 ) );
-        tell( POINTS_, "%d", k.points );
-        tell( LUCK_, "%d", k.luck );
-        tell( MORALE_, "%d", k.morale );
-        if ( hero )
-            tell( LEARNT, "%lu", static_cast<unsigned long>( w.deeds( who ).experience ) );
         else
-            tell( LEARNT, "%d", static_cast<int>( w.creature( who ).experience ) );
+            for ( const int i : { SHOTS_HIT, SHOTS } )
+                w.phrase( "not_applicable.dialog", _r->number_[i], sizeof _r->number_[i] );
+        tell( SPEED_, "%d", k.speed );
+        tell( MOVES, "%d\n(%d)", static_cast<int>( w.army( army ).left / 100 ), w.mostOf( w.army( army ), w.army( army ).boat != 255 ) / 100 );
+        hero ? tell( POINTS_, "%d\n(%d)", k.points, w.mostPoints( who ) ) : tell( POINTS_, "%d", k.points );
+        tell( LUCK_, k.luck > 0 ? "+%d" : "%d", k.luck );
+        tell( MORALE_, k.morale > 0 ? "+%d" : "%d", k.morale );
+        if ( hero )
+            shorten( static_cast<int32_t>( w.deeds( who ).experience ), _small, _r->number[LEARNT].x1 - _r->number[LEARNT].x0, _r->number_[LEARNT], sizeof _r->number_[LEARNT] );
         for ( int i = 0; i < 2; ++i ) {
             snprintf( name, sizeof name, "%d %s", i ? k.luck : k.morale, i ? "luck" : "morale" );
             _r->sign[i] = part( MOODS, name );
@@ -429,9 +447,9 @@ namespace h4
     }
 
     /* ---- what is done ---- */
-    Box Muster::seat( const int row, const int i )
+    Box Muster::seat( const int row, const int i ) const
     {
-        const int x = RING_X + 12 + i * RING_BY, y = RING_Y + 10 + row * LINE_BY;
+        const int x = RING_X + 12 + i * RING_BY, y = RING_Y + 10 + row * LINE_BY + ( _world->paired( 1 ) < 0 ? ALONE_BY : 0 );
         return to( Box{ x, y, x + RING_BY, y + LINE_BY - 3 } );
     }
     int Muster::seatAt( const int x, const int y ) const
@@ -441,12 +459,17 @@ namespace h4
                 return i;
         return -1;
     }
+    bool Muster::teaches( const int creature ) const
+    {
+        uint8_t can[26] = {};
+        return Battle::taught( *_world, creature, can );
+    }
     bool Muster::has( const int b ) const
     {
         const Stack s = chosen();
         switch ( b ) {
         case B_BOOK:
-            return s.what != NONE && s.what & HERO && _world->reads( s.what & ~HERO );
+            return s.what != NONE && ( s.what & HERO || teaches( s.what ) );
         case B_HALF:
         case B_TO_UP:
         case B_TO_DOWN:
@@ -468,7 +491,7 @@ namespace h4
     int Muster::button( const int x, const int y ) const
     {
         for ( int b = 1; b < BUTTONS; ++b )
-            if ( has( b ) && in( _r->button[b], x, y ) )
+            if ( has( b ) && in( b == B_HALF && _world->paired( 1 ) >= 0 ? _r->both : _r->button[b], x, y ) )
                 return b;
         return B_NO;
     }
@@ -491,9 +514,21 @@ namespace h4
     void Muster::goes( const int from, const int to_, const bool half )
     {
         const Stack s = _world->stackOf( World::PAIR, from / STACKS, from % STACKS );
+        if ( const Stack l = _world->lags( from / STACKS, from % STACKS, to_ / STACKS, to_ % STACKS ); l.what != NONE ) {
+            memset( static_cast<void *>( &_r->say ), 0, sizeof( Say ) );
+            char name[64];
+            if ( l.what & HERO )
+                snprintf( name, sizeof name, "%s", _world->hero( l.what & ~HERO ).name );
+            else
+                snprintf( name, sizeof name, "The %s", l.many == 1 ? _world->creature( l.what ).one : _world->creature( l.what ).name );
+            _world->phrase( l.many == 1 ? "needs_movement.does.dialog" : "needs_movement.do.dialog", _r->say.text, sizeof _r->say.text );
+            replaced( _r->say.text, sizeof _r->say.text, l.many == 1 ? "%The_creature" : "%The_creatures", name );
+            _asks = false;
+            return open( Say::TELLS );
+        }
         if ( half && s.many > 1 && !( s.what & HERO ) ) {
             _half = false;
-            paint( _r->button[B_HALF] );
+            paint( _world->paired( 1 ) >= 0 ? _r->both : _r->button[B_HALF] );
             if ( _world->mayMove( World::PAIR, from / STACKS, from % STACKS, to_ / STACKS, to_ % STACKS, 1 ) && _r->deal.open( *_pack, *_world, World::PAIR, Deal::SPLIT, ( from / STACKS ) << 9 | ( from % STACKS ) << 6 | ( to_ / STACKS ) << 3 | to_ % STACKS ) )
                 paint( _r->deal.box() );
             return;
@@ -626,7 +661,12 @@ namespace h4
         case B_OK:
             return CLOSES;
         case B_BOOK:
-            return READS;
+            return whom() < 0 || _world->reads( whom() ) ? READS : STAYS;
+        case B_VIALS:
+            _last = !_last;
+            _from = 0;
+            renew();
+            return STAYS;
         case B_LOOSE:
         case B_TIGHT:
         case B_SQUARE:
@@ -635,7 +675,7 @@ namespace h4
             return STAYS;
         case B_HALF:
             _half = !_half;
-            paint( _r->button[B_HALF] );
+            paint( _world->paired( 1 ) >= 0 ? _r->both : _r->button[B_HALF] );
             return STAYS;
         case B_TO_UP:
         case B_TO_DOWN:
@@ -806,6 +846,9 @@ namespace h4
                 middle( _r->large, _r->face_ );
             own( i == 1 && w.paired( 1 ) < 0 ? _r->alone : _r->still[i] );
         }
+        own( _r->ground[hero] );
+        for ( const Part * const p : { _r->still[13], _r->still[1] } ) /* the ground lies over the edges of these */
+            own( p == _r->still[1] && w.paired( 1 ) < 0 ? _r->alone : p );
         own( _r->back );
         if ( hero ) {
             if ( _r->body )
@@ -819,9 +862,11 @@ namespace h4
                             put( c, all_, *p, _r->skill[k][i].x0, _r->skill[k][i].y0 );
         }
         else {
-            if ( _r->body && _r->body->data )
-                put( c, _r->creature.cut( all_ ), *_r->body, _r->creature.x0 - 40, _r->creature.y0 - 40 );
-            middle( _r->large, _r->creature );
+            middle( _r->body, _r->creature );
+            if ( _r->figures.is( 0 ) )
+                _r->figures.draw( c, 0 );
+            else
+                middle( _r->large, _r->creature );
             for ( int i = 0; i < IN_ROW; ++i )
                 if ( _r->gifts[i] )
                     put( c, all_, *_r->gifts[i], _r->gift[i].x0, _r->gift[i].y0 );
@@ -835,11 +880,12 @@ namespace h4
                     put( c, all_, *_r->mark, b.x0 - _r->headAt.x0, b.y0 - _r->headAt.y0 );
                 }
         /* the two rows */
+        const int down = w.paired( 1 ) < 0 ? ALONE_BY : 0;
         for ( int k = 0; k < 2 * STACKS; ++k ) {
             const int row = k / STACKS, i = k % STACKS;
             if ( row && w.paired( 1 ) < 0 )
                 break;
-            const int x = to( RING_X + i * RING_BY ), y = to( RING_Y + row * LINE_BY );
+            const int x = to( RING_X + i * RING_BY ), y = to( RING_Y + row * LINE_BY + down );
             if ( _r->face[row][i] )
                 put( c, all_, *_r->face[row][i], x + to( 15 ), y + to( 15 ) );
             const Part * const ring = k == _on ? _r->lit[row][!i ? 0 : i < STACKS - 1 ? 1 : 2] : _r->ring[row][!i ? 0 : i < STACKS - 1 ? 1 : 2];
@@ -848,15 +894,18 @@ namespace h4
         for ( int k = 0; k < 2 * STACKS; ++k ) /* the numbers over all rings */
             if ( const Stack is = w.stackOf( World::PAIR, k / STACKS, k % STACKS ); is.what != NONE ) {
                 char n[8];
-                snprintf( n, sizeof n, "%d", is.what & HERO ? w.deeds( is.what & ~HERO ).level : is.many );
-                const int x = to( RING_X + k % STACKS * RING_BY ), y = to( RING_Y + k / STACKS * LINE_BY );
+                shorten( is.many, _tiny, NUMBER_W, n, sizeof n );
+                const int x = to( RING_X + k % STACKS * RING_BY ), y = to( RING_Y + k / STACKS * LINE_BY + down );
                 if ( _r->inset )
                     put( c, all_, *_r->inset, x, y );
-                _tiny.draw( c, x + ( to( 16 ) + to( 68 ) - _tiny.width( n ) ) / 2, y + ( to( 61 ) + to( 83 ) - _tiny.height() ) / 2, n, is.what & HERO && w.deeds( is.what & ~HERO ).dead ? 0xF800 : WHITE, 0x0020 );
+                if ( is.what & HERO )
+                    heroBars( c, all_, x, y, w.barsOf( is.what & ~HERO ) );
+                else
+                    _tiny.draw( c, x + ( to( 16 ) + to( 68 ) - _tiny.width( n ) ) / 2, y + ( to( 61 ) + to( 83 ) - _tiny.height() ) / 2, n, 0x0020, 0xCE59 );
             }
         for ( int b = 1; b < BUTTONS; ++b )
             if ( has( b ) )
-                at( b >= B_LOOSE && b <= B_SQUARE && w.paired( _on / STACKS ) >= 0 && w.march( w.paired( _on / STACKS ) ).form == b - B_LOOSE ? _r->pressed[b - B_LOOSE] : b == B_HALF && _half ? _r->pressed[FORMS] : _r->shown[b], _r->button[b] );
+                at( b == B_HALF && w.paired( 1 ) >= 0 ? _r->halves[_half] : b == B_VIALS && _last ? _r->vials : b >= B_LOOSE && b <= B_SQUARE && w.paired( _on / STACKS ) >= 0 && w.march( w.paired( _on / STACKS ) ).form == b - B_LOOSE ? _r->pressed[b - B_LOOSE] : b == B_HALF && _half ? _r->pressed[FORMS] : _r->shown[b], b == B_HALF && w.paired( 1 ) >= 0 ? _r->both : _r->button[b] );
         for ( int i = 0; i < LISTED; ++i )
             if ( _r->army[i] != NONE ) {
                 const Box b = hoop( i );
@@ -865,25 +914,25 @@ namespace h4
                 if ( const Part * const p = _r->hoop[_r->army[i] == w.paired( 0 ) || _r->army[i] == w.paired( 1 )] )
                     put( c, all_, *p, b.x0, b.y0 );
             }
-        h4::words( c, _font.width( _r->name_ ) <= _r->name.x1 - _r->name.x0 ? _font : _small, _r->name, _r->name_, true, INK, PALE );
-        h4::words( c, _small.width( _r->level_ ) <= _r->level.x1 - _r->level.x0 ? _small : _tiny, _r->level, _r->level_, true, INK, PALE );
-        for ( int i = 0; i < NUMBERS; ++i )
-            h4::words( c, _tiny, _r->number[i], _r->number_[i], true, INK, PALE );
+        h4::words( c, _font.width( _r->name_ ) <= _r->name.x1 - _r->name.x0 ? _font : _small, _r->name, _r->name_, false, INK, PALE );
+        h4::words( c, _small.width( _r->level_ ) <= _r->level.x1 - _r->level.x0 ? _small : _tiny, _r->level, _r->level_, false, INK, PALE );
+        for ( int i = 0; i < NUMBERS; ++i ) {
+            const Box & b = _r->number[i];
+            if ( const char * const next = strchr( _r->number_[i], '\n' ) ) { /* what is left, and of how much */
+                char first[16];
+                snprintf( first, sizeof first, "%.*s", static_cast<int>( next - _r->number_[i] ), _r->number_[i] );
+                const int half = ( b.y0 + b.y1 ) / 2, high = _fine.height() - 1;
+                h4::words( c, _fine, { b.x0, half - high, b.x1, half }, first, true, INK, PALE );
+                h4::words( c, _fine, { b.x0, half, b.x1, half + high }, next + 1, true, INK, PALE );
+            }
+            else
+                h4::words( c, i == LEARNT || i == LUCK_ || i == MORALE_ ? _small : _tiny, b, _r->number_[i], true, INK, PALE );
+        }
         for ( int i = 0; i < 2; ++i )
             if ( _r->sign[i] )
                 put( c, all_, *_r->sign[i], _r->icon[i].x0, _r->icon[i].y0 );
-        if ( !hero ) {
-            char text[sizeof _r->can];
-            snprintf( text, sizeof text, "%s", _r->can );
-            int y = _r->text.y0 + to( 14 );
-            for ( char * p = text; p && *p; y += _small.height() ) {
-                char * const next = strstr( p, ", " );
-                if ( next )
-                    *next = 0;
-                h4::words( c, _small, { _r->text.x0 + 8, y, _r->text.x1 - 8, y + _small.height() }, p, true, INK, PALE );
-                p = next ? next + 2 : nullptr;
-            }
-        }
+        if ( !hero )
+            h4::block( c, _small, _tiny, _r->text, _r->can );
         if ( _r->deal.is() )
             _r->deal.draw( c );
         if ( _r->notice.is() )
@@ -893,8 +942,27 @@ namespace h4
     {
         pieces( b, _screen, _canvas, [this]( const Canvas & c ) { draw( c ); } );
     }
+    void Muster::step( const uint32_t ms )
+    {
+        Box b;
+        if ( _r->deal.is() ? _r->deal.step( ms, b ) : !_r->notice.is() && whom() < 0 && _r->figures.step( ms, b ) )
+            paint( b );
+    }
     void Muster::all()
     {
+        if ( h3::paletteCounting() && whom() >= 0 ) /* the ground of the creatures who may be looked at next */
+            for ( int i = 0; i < 2 * STACKS; ++i )
+                if ( const Stack s = _world->stackOf( World::PAIR, i / STACKS, i % STACKS ); s.what != NONE && !( s.what & HERO ) ) {
+                    const int town = _world->creature( s.what ).alignment % TOWNS;
+                    char name[56];
+                    snprintf( name, sizeof name, MODEL, SCHOOL[town] );
+                    if ( const Part * const p = part( name, hashed( town == 1 ? "Layer 1" : "background" ), groundNum( _r->creature ) ) )
+                        pieces( { 0, 0, p->ref.x1 - p->ref.x0, p->ref.y1 - p->ref.y0 }, _screen, _canvas, [p]( const Canvas & c ) {
+                            memset( c.px, 0, c.w * c.h * sizeof *c.px );
+                            put( c, c.box(), *p, -p->ref.x0, -p->ref.y0 );
+                        } );
+                    break;
+                }
         paint( { 0, 0, SHOW_W, SHOW_H } );
     }
 
@@ -902,7 +970,7 @@ namespace h4
     {
         if ( !_ok )
             return lastError ? lastError : "its pictures";
-        if ( strchr( _r->name_, '%' ) || !_r->name_[0] || strchr( _r->level_, '%' ) || !_r->level_[0] )
+        if ( strchr( _r->name_, '%' ) || !_r->name_[0] || strchr( _r->level_, '%' ) || ( whom() >= 0 && !_r->level_[0] ) )
             return "words of a window";
         for ( int i = 0; i < 2 * STACKS; ++i )
             if ( _world->stackOf( World::PAIR, i / STACKS, i % STACKS ).what != NONE && ( !_r->face[i / STACKS][i % STACKS] || !_r->face[i / STACKS][i % STACKS]->data ) )
@@ -921,5 +989,45 @@ namespace h4
         if ( !_r->body || !_r->body->data || !_r->large || !_r->large->data || !_r->sign[0]->data || !_r->sign[1]->data )
             return "a picture is missing";
         return nullptr;
+    }
+    void Muster::hint( const int x, const int y, const bool held, char * const text, const uint32_t room ) const
+    {
+        text[0] = 0;
+        if ( !_r || _r->notice.is() || _r->deal.is() || _hand >= 0 )
+            return;
+        const auto tell = [&]( const char * const item, const char * const of = "shared" ) { _world->advice( of, item, held, text, room ); };
+        static const char * const BUTTON_[BUTTONS] = { nullptr, "ok", "spellbook", "spread", "tight", "square", "split", "dismiss", "move_army_up", "move_army_down", "click_army_up", "click_army_down", "backpack_scroll", "backpack_scroll", nullptr };
+        if ( const int b = button( x, y ); b == B_VIALS )
+            return tell( _last ? "undo_hide_potions" : "hide_potions", "army_screen" );
+        else if ( b )
+            return tell( BUTTON_[b], b == B_OK ? "shared" : "army_screen" );
+        static const char * const NUMBER_[NUMBERS] = { "damage", "melee_attack", "melee_defense", "hit_points", "morale", "speed", "movement", "ranged_attack", "ranged_defense", "shots", "spell_points", "luck", "experience" };
+        for ( int i = 0; i < NUMBERS; ++i )
+            if ( Box b = _r->number[i]; b.x0 -= i == MORALE_ || i == LUCK_ ? 26 : 22, in( b, x, y ) )
+                return tell( NUMBER_[i], i == STRIKES || i == STANDS_ || i == SHOTS_HIT || i == SHOTS_STAND ? "army_screen" : "shared" );
+        if ( const int i = seatAt( x, y ); i >= 0 )
+            return _world->tellStack( _world->stackOf( World::PAIR, i / STACKS, i % STACKS ), text, room );
+        if ( whom() < 0 )
+            return;
+        for ( int k = 0; k < SKILLED; ++k )
+            for ( int i = 0; i < IN_ROW; ++i )
+                if ( _r->skills[k][i][0] && in( _r->skill[k][i], x, y ) ) {
+                    Say * const s = static_cast<Say *>( bigAlloc( sizeof( Say ) ) );
+                    if ( !s )
+                        return;
+                    memset( static_cast<void *>( s ), 0, sizeof *s );
+                    _world->tellSkill( whom(), _r->skillOf[k][i], *s );
+                    snprintf( text, room, "%s", held ? s->text : s->title );
+                    return bigFree( s );
+                }
+        static const char * const WORN_[WORN] = { "bow", "feet", "head", "ring", "ring", "miscellaneous", "miscellaneous", "miscellaneous", "miscellaneous", "neck", "left_hand", "shoulders", "torso", "right_hand" };
+        for ( int i = 0; i < WORN + SACKS; ++i )
+            if ( in( i < WORN ? _r->worn[i] : _r->sack[i - WORN], x, y ) ) {
+                if ( const uint16_t g = i < WORN ? _r->wears[i] : _r->has[i - WORN]; g == NONE )
+                    tell( i < WORN ? WORN_[i] : "backpack", "army_screen" );
+                else if ( !held )
+                    _world->nameOf( _world->gift( g ).relic, false, text, room );
+                return;
+            }
     }
 }

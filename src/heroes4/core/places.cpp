@@ -711,6 +711,8 @@ namespace h4
             const Head * const h = _view->headOf( t );
             if ( !h || !h->flagged )
                 continue;
+            if ( regained( t ) )
+                notes( t, 1 );
             Actor a = {};
             if ( t.owner < PLAYERS && _flag[t.owner] ) {
                 const int column = h->deep ? std::clamp( ( h->flagX >> 5 ) - h->first, 0, h->deep - 1 ) : 0;
@@ -726,6 +728,7 @@ namespace h4
         const Head * const h = _view->headOf( t );
         const Thing was = t;
         ++owns;
+        notes( t, 2 );
         _view->drop( t );
         if ( h )
             _ways.renew( was, *h, *_view );
@@ -820,8 +823,7 @@ namespace h4
             snprintf( name, sizeof name, "%s.town", SCHOOLS[taught_.school] );
             phrase( name, s, sizeof s );
             change( to, room, "%magic_type", s );
-            snprintf( name, sizeof name, "%s_magic.skill", SCHOOLS[taught_.school] );
-            phrase( name, s, sizeof s );
+            titleOfSkill( skill::LIFE + taught_.school, taught_.level, s, sizeof s );
             change( to, room, "%skill_name", s );
         }
         if ( KIND[p.kind].is == IS_SCHOOL ) {
@@ -837,6 +839,20 @@ namespace h4
                 at += static_cast<uint32_t>( snprintf( list + at, sizeof list - at, "%s%s%s%s", !i ? "" : last ? " " : ", ", i && last ? _word[AND] : "", i && last ? " " : "", name ) );
             }
             change( to, room, "%skill_list", list );
+        }
+        if ( const State & s = _state[&p - _map->place]; strchr( to, '%' ) ) {
+            const Is is = KIND[p.kind].is;
+            char name[48];
+            if ( is == IS_ALTAR && courseAt( s, 0 ) >= 0 ) {
+                nameOfSkill( courseAt( s, 0 ), name, sizeof name );
+                change( to, room, "%skill_type", name );
+            }
+            else if ( is == IS_MANA ) {
+                snprintf( name, sizeof name, "%d%%", FILLS[std::clamp( among( p.sort, WELLS ), 0, 4 )] );
+                change( to, room, "%percentage", name );
+            }
+            else if ( is == IS_WEEKLY && !strcmp( key, "help" ) && s.kind < MATERIALS )
+                change( to, room, "%material_name", _word[s.kind] );
         }
         spellless( to, room );
         return some;
@@ -866,7 +882,7 @@ namespace h4
         }
     }
 
-    void World::nameOf( const int relic, const bool article, char * const to, const uint32_t room )
+    void World::nameOf( const int relic, const bool article, char * const to, const uint32_t room ) const
     {
         if ( relic & ( A_SCROLL | A_PARCHMENT ) ) { /* "Fireball Scroll" */
             const bool sheet = relic & A_PARCHMENT;
@@ -905,13 +921,15 @@ namespace h4
         put( "%object_name", say->title );
     }
 
-    void World::icon( const Say::Set set, const uint32_t layer, const char * const caption )
+    void World::icon( const Say::Set set, const uint32_t layer, const char * const caption, const int well, const bool framed )
     {
         if ( say->icons == sizeof say->icon / sizeof *say->icon )
             return;
         Say::Icon & i = say->icon[say->icons++];
         i.set = set;
         i.name = layer;
+        i.well = static_cast<uint8_t>( well );
+        i.framed = framed;
         snprintf( i.words, sizeof i.words, "%s", caption );
     }
     void World::iconOf( const int material, const int32_t n, const bool daily )
@@ -1157,6 +1175,7 @@ namespace h4
     void World::visit()
     {
         _against = PEACE;
+        inn = -1;
         say->kind = Say::NOTHING;
         puzzle = -1;
         say->icons = say->rows = 0;
@@ -1237,7 +1256,7 @@ namespace h4
             owned( t );
             if ( me == eye )
                 sound( "miscellaneous.flag_mine" );
-            return true;
+            return me < PLAYERS; /* those of nobody have no use for it, only nobody else has it */
         };
         /* the other ends, of its own colour: chosen when there are several */
         const auto goes = [&]( const Is to ) {
@@ -1396,7 +1415,9 @@ namespace h4
                 take( t );
             break;
         case IS_MINE:
-            if ( const bool mine = t.owner == me; claims() ) {
+            if ( me == eye && friends( t.owner, me ) )
+                billets( _at, chosen );
+            else if ( const bool mine = t.owner == me; claims() ) {
                 tells( _beaten[0] ? "defeat" : mine ? "help" : "initial" );
                 put( "%the_creatures", _beaten );
                 put( s.many, s.kind );
@@ -1415,14 +1436,19 @@ namespace h4
             }
             break;
         case IS_GARRISON: /* the pass is open to its owner */
-            if ( friends( t.owner, me ) )
+            if ( friends( t.owner, me ) ) {
                 passes();
+                if ( me == eye && !_beaten[0] )
+                    billets( _at, chosen );
+            }
             else if ( p.guarded )
                 _against = A_PLACE;
             else {
                 t.owner = static_cast<uint8_t>( me );
                 passes();
                 owned( t );
+                if ( me == eye && !_beaten[0] )
+                    billets( _at, chosen );
             }
             break;
         case IS_DWELLING:
@@ -1496,14 +1522,7 @@ namespace h4
         case IS_TEMPLE:
         case IS_ANY_TEMPLE: {
             const int of = std::max( among( p.sort, TEMPLES ), 0 );
-            int most = 0;
-            for ( const Stack & k : a.stack ) {
-                if ( k.what == NONE )
-                    continue;
-                const int is_ = k.what & HERO ? alignmentOf( k.what & ~HERO ) : _creature[k.what].alignment;
-                const int far = ( is_ - of + 5 ) % 5;
-                most = std::max( most, is_ >= 5 ? 0 : !far ? 2 : far == 1 || far == 4 ? 1 : 0 );
-            }
+            const int most = fervour( a, of );
             if ( most )
                 bless( PRAYED + of, 0, most );
             const bool did = say->icons;
@@ -1560,11 +1579,15 @@ namespace h4
                     anew[n++] = who[i];
             s.kind = static_cast<uint8_t>( s.kind | 1 << me );
             tells( n ? "initial" : some ? "empty" : "denied" );
-            namesOf( anew, n, names, sizeof names );
-            if ( n && strlen( names ) < sizeof say->icon[0].words )
-                icon( static_cast<Say::Set>( Say::SPELL + k.school ), k.icon, names );
-            else
-                icon( static_cast<Say::Set>( Say::SPELL + k.school ), k.icon, k.name );
+            icon( static_cast<Say::Set>( Say::SPELL + k.school ), k.icon, k.name, 0, true );
+            for ( int i = 0; i < n; ++i )
+                face( anew[i], nameless( anew[i] ) );
+            if ( !n && !some ) {
+                char name[40];
+                const int is_ = skill::LIFE + k.school;
+                titleOfSkill( is_, k.level, name, sizeof name );
+                icon( static_cast<Say::Set>( Say::SKILL + skill::familyOf( is_ ) ), Store::hash( skill::WORD[is_], static_cast<uint32_t>( strlen( skill::WORD[is_] ) ) ), name, k.level, true );
+            }
             break;
         }
         case IS_SCHOOL:
@@ -1665,6 +1688,69 @@ namespace h4
         settlesDown();
     }
 
+    const char * World::useOf( const Place & p ) const
+    {
+        static const char * const BEEN = "visited.object", * const NONE_ = "no_benefit.object";
+        const Is is = KIND[p.kind].is;
+        if ( is == IS_TENT )
+            return hasKey( p ) ? BEEN : nullptr;
+        if ( chosen < 0 )
+            return nullptr;
+        const Army & a = _army[chosen];
+        const March & m = _march[chosen];
+        uint16_t who[STACKS];
+        const int heroes = heroesOf( a, who ), at = static_cast<int>( &p - _map->place );
+        const auto blessed = [&]( const int slot ) { return m.blessed >> slot & 1 ? NONE_ : nullptr; };
+        switch ( is ) {
+        case IS_ARENA:
+        case IS_TRAINING:
+        case IS_STONE:
+        case IS_SPRING:
+        case IS_TREE:
+            for ( int i = 0; i < heroes; ++i )
+                if ( std::none_of( _visit, _visit + _visits, [&]( const Pair & v ) { return v.a == at && v.b == who[i]; } ) )
+                    return nullptr;
+            return heroes ? BEEN : nullptr;
+        case IS_BOOSTER:
+        case IS_LODGE:
+            return m.left[is == IS_BOOSTER ? std::max( among( p.sort, BOOSTERS ), 0 ) : 4 + std::max( among( p.sort, LODGES ), 0 )] ? NONE_ : nullptr;
+        case IS_LUCKY:
+            for ( int i = 0; i < 8; ++i )
+                if ( !strcmp( LUCKY[i].word, KIND[p.kind].word ) )
+                    return blessed( i );
+            return nullptr;
+        case IS_FOUNTAIN: {
+            const int k = among( p.sort, FOUNTAINS );
+            return k > 3 ? blessed( k == 4 ? FORTUNE : YOUTH ) : nullptr;
+        }
+        case IS_TEMPLE:
+        case IS_ANY_TEMPLE: {
+            const int of = std::max( among( p.sort, TEMPLES ), 0 );
+            return fervour( a, of ) ? blessed( PRAYED + of ) : NONE_;
+        }
+        case IS_MANA: {
+            const int k = among( p.sort, WELLS );
+            for ( int i = 0; i < heroes; ++i )
+                if ( const int most = mostPoints( who[i] ); _deeds[who[i]].points < ( k == 5 ? most * 2 : most * FILLS[std::clamp( k, 0, 4 )] / 100 ) && !( k == 5 && _state[at].left ) )
+                    return nullptr;
+            return NONE_;
+        }
+        default:
+            return nullptr;
+        }
+    }
+    /* how much such an army's morale gains in a temple of that alignment */
+    int World::fervour( const Army & a, const int of ) const
+    {
+        int most = 0;
+        for ( const Stack & k : a.stack ) {
+            if ( k.what == NONE )
+                continue;
+            const int is = k.what & HERO ? alignmentOf( k.what & ~HERO ) : _creature[k.what].alignment, far = ( is - of + 5 ) % 5;
+            most = std::max( most, is >= 5 ? 0 : !far ? 2 : far == 1 || far == 4 ? 1 : 0 );
+        }
+        return most;
+    }
     bool World::hasKey( const Place & p ) const
     {
         const int k = among( p.sort, KEYS );
@@ -1673,6 +1759,8 @@ namespace h4
 
     void World::answer( const int choice )
     {
+        if ( say->kind == Say::RUNS )
+            return shied( choice );
         if ( replies( choice ) )
             return;
         const Say::Kind was = say->kind;

@@ -621,14 +621,20 @@ namespace h4
         m.h.fps = static_cast<uint8_t>( 1000 / std::max<uint32_t>( ms, 10 ) );
         return m.ok() && frames( m, o, num, den ) ? finish( m, hash, nullptr ) : nullptr;
     }
+    /* what a group is called at num/den of its size; the numbers till 6 are as they were, so the files on the cards stay good */
+    static uint32_t smaller( const char * const name, const int num, const int den )
+    {
+        const uint32_t is = Store::hash( ".small", static_cast<uint32_t>( std::min( den, 6 ) ), Store::hash( name, static_cast<uint32_t>( strlen( name ) ) ) );
+        return is + static_cast<uint32_t>( num ) + ( den > 6 ? static_cast<uint32_t>( den ) * 0x9E3779B1u : 0 );
+    }
 
     bool Pack::has( const char * const name, const int num, const int den )
     {
-        return slot( Store::hash( ".small", static_cast<uint32_t>( den ), Store::hash( name, static_cast<uint32_t>( strlen( name ) ) ) ) + num )->hash;
+        return slot( smaller( name, num, den ) )->hash;
     }
     Head * Pack::group( const char * const name, const int num, const int den )
     {
-        const uint32_t hash = Store::hash( ".small", static_cast<uint32_t>( den ), Store::hash( name, static_cast<uint32_t>( strlen( name ) ) ) ) + num;
+        const uint32_t hash = smaller( name, num, den );
         const Slot * const s = slot( hash );
         if ( s->hash )
             return head( *s );

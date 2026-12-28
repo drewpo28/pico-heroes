@@ -66,6 +66,7 @@ namespace h4
         _cell = _other = _mans = nullptr;
         who = NOBODY;
         _map = nullptr;
+        lifted = false; /* the next game has its own */
     }
 
     /* the low two bits are what is, the next two what will be */

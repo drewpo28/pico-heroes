@@ -239,9 +239,8 @@ namespace h4
         }
         bigFree( heights );
         const uint32_t nodes = m.cells() + most;
-        _node = static_cast<Node *>( bigAlloc( nodes * sizeof( Node ) ) );
-        _heap = static_cast<uint16_t *>( bigAlloc( nodes * sizeof( uint16_t ) ) );
-        if ( !_node || !_heap || nodes > 65534 ) {
+        _nodes = nodes;
+        if ( nodes > 65534 || !whole() ) {
             close();
             lastError = "no memory for the ways";
             return false;
@@ -251,6 +250,28 @@ namespace h4
                 for ( int c = 0; c < m.size; ++c )
                     fast( r, c, l );
         return true;
+    }
+
+    void Ways::slim()
+    {
+        bigFree( _node );
+        bigFree( _heap );
+        _node = nullptr;
+        _heap = nullptr;
+    }
+    bool Ways::whole()
+    {
+        if ( _node )
+            return true;
+        _node = static_cast<Node *>( bigAlloc( _nodes * sizeof( Node ) ) );
+        _heap = static_cast<uint16_t *>( bigAlloc( _nodes * sizeof( uint16_t ) ) );
+        if ( _node && _heap ) {
+            memset( static_cast<void *>( _node ), 0, _nodes * sizeof( Node ) );
+            return true;
+        }
+        slim();
+        lastError = "no memory for the ways";
+        return false;
     }
 
     void Ways::close()
@@ -496,7 +517,7 @@ namespace h4
         const int first = node( from ), last = to && to->level == from.level ? node( *to ) : -1;
         looked = 0;
         ++times;
-        if ( first < 0 || ( to && last < 0 ) || first == last )
+        if ( first < 0 || ( to && last < 0 ) || first == last || !whole() )
             return false;
         memset( static_cast<void *>( _node ), 0, ( m.cells() + here ) * sizeof( Node ) );
         int heap = 0;
@@ -615,12 +636,12 @@ namespace h4
     uint32_t Ways::costTo( const Spot & to ) const
     {
         const int n = node( to );
-        return n < 0 || !( _node[n].flags & KNOWN ) ? NEVER : _node[n].cost;
+        return n < 0 || !_node || !( _node[n].flags & KNOWN ) ? NEVER : _node[n].cost;
     }
     int Ways::path( const Spot & from, const Spot & to, Step * const steps, const int room ) const
     {
         const int first = node( from ), last = to.level == from.level ? node( to ) : -1;
-        if ( first < 0 || last < 0 || first == last || !( _node[last].flags & KNOWN ) )
+        if ( first < 0 || last < 0 || first == last || !_node || !( _node[last].flags & KNOWN ) )
             return 0;
         /* back from the end */
         int count = 0;

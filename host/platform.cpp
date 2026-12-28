@@ -101,9 +101,14 @@ namespace h3
     {
         return !fseek( f->f, at, SEEK_SET ) && fread( to, 1, n, f->f ) == n;
     }
+    int spoil = 0; /* for tests: of so many bytes one is another */
     bool fileStream( File * f, const uint32_t at, void * to, const uint32_t n )
     {
-        return fileRead( f, at, to, n );
+        if ( !fileRead( f, at, to, n ) )
+            return false;
+        for ( uint32_t i = spoil ? static_cast<uint32_t>( rand() ) % spoil : n; i < n; i += 1 + static_cast<uint32_t>( rand() ) % spoil )
+            static_cast<uint8_t *>( to )[i] = static_cast<uint8_t>( rand() );
+        return true;
     }
     bool fileWrite( File * f, const uint32_t at, const void * from, const uint32_t n )
     {
@@ -148,6 +153,11 @@ namespace h3
     {
         return std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now().time_since_epoch() ).count();
     }
+    void bigPut( void * const to, const void * const from, const size_t n )
+    {
+        memcpy( to, from, n );
+    }
+    void nextFrame() {}
     void alive() {}
 }
 

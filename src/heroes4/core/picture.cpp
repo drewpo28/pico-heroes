@@ -143,6 +143,29 @@ namespace h4
         return b.ok;
     }
 
+    namespace
+    {
+        inline __attribute__( ( always_inline ) ) void copied( uint16_t * to, const uint16_t * from, int n )
+        {
+            if ( n > 0 && reinterpret_cast<uintptr_t>( from ) & 2 )
+                *to++ = *from++, --n;
+            for ( ; n >= 4; n -= 4, to += 4, from += 4 ) {
+                const uint32_t a = reinterpret_cast<const uint32_t *>( from )[0], b = reinterpret_cast<const uint32_t *>( from )[1];
+                __builtin_memcpy( to, &a, 4 );
+                __builtin_memcpy( to + 2, &b, 4 );
+            }
+            while ( n-- > 0 )
+                *to++ = *from++;
+        }
+        /* the half bytes from "at" on, in the fast memory: they begin with the byte of "at" */
+        inline __attribute__( ( always_inline ) ) const uint8_t * through( uint32_t * const kept, const uint8_t * const alpha, const uint32_t at, const int n )
+        {
+            const uint32_t *from = reinterpret_cast<const uint32_t *>( alpha + ( at / 2 & ~3u ) ), *const end = reinterpret_cast<const uint32_t *>( alpha + ( ( ( at + n + 1 ) / 2 + 3 ) & ~3u ) );
+            for ( uint32_t * to = kept; from < end; )
+                *to++ = *from++;
+            return reinterpret_cast<const uint8_t *>( kept ) + ( at / 2 & 3 );
+        }
+    }
     void H3_FAST( skinDraw )( const Canvas & c, const Box & clip, const Ref & r, const uint8_t * data, const bool direct, const int x, const int y, const int light )
     {
         const Box seen = r.box().moved( x, y ).cut( clip ).cut( c.box() );
@@ -154,6 +177,7 @@ namespace h4
         const uint8_t * const index = rows + h * 8;
         const uint32_t size = whole( rows + h * 8 - 4 ) + half( rows + h * 8 - 6 ) - half( rows + h * 8 - 8 );
         const uint8_t * const alpha = index + ( ( direct ? size * 2 : size ) + 3 ) / 4 * 4;
+        uint32_t kept[SHOW_W / 8 + 3];
         uint16_t brighter[256];
         if ( light != 16 && !direct ) {
             for ( uint32_t i = 0; i < colours && i < 256; ++i )
@@ -170,6 +194,41 @@ namespace h4
             uint16_t *out = c.at( a, j ), *const end = out + e - a;
             if ( direct ) {
                 const uint16_t * p = reinterpret_cast<const uint16_t *>( index ) + at;
+                if ( light == 16 && r.kind != 4 ) {
+                    copied( out, p, end - out );
+                    continue;
+                }
+                if ( light == 16 ) { /* first how much of each is seen, then the colours: from the slow memory one after another is read twice as fast */
+                    const uint8_t * how = through( kept, alpha, at, end - out );
+                    uint32_t k = at & 1;
+                    while ( out < end ) {
+                        const uint32_t two = how[k / 2];
+                        if ( !( k & 1 ) && ( two == 0xFF || !two ) ) { /* as far as it goes on so */
+                            const uint32_t most = static_cast<uint32_t>( end - out ), same = two * 0x01010101u;
+                            uint32_t n = 2;
+                            while ( n < most ) {
+                                uint32_t four;
+                                __builtin_memcpy( &four, how + ( k + n ) / 2, 4 );
+                                if ( n + 8 <= most && four == same )
+                                    n += 8;
+                                else if ( how[( k + n ) / 2] == two )
+                                    n += 2;
+                                else
+                                    break;
+                            }
+                            n = n < most ? n : most;
+                            if ( two )
+                                copied( out, p, static_cast<int>( n ) );
+                            out += n, p += n, k += n;
+                            continue;
+                        }
+                        const uint32_t v = two >> ( k % 2 * 4 ) & 15;
+                        if ( v )
+                            *out = v == 15 ? *p : mix( *out, *p, v );
+                        ++out, ++p, ++k;
+                    }
+                    continue;
+                }
                 for ( ; out < end; ++out, ++p, ++at ) {
                     const uint32_t v = r.kind == 4 ? alpha[at / 2] >> ( at % 2 * 4 ) & 15 : 15;
                     if ( v ) {
@@ -210,14 +269,10 @@ namespace h4
         return ( px[1] >> 11 ) - ( px[0] >> 11 ) < 16;
     }
 
-    void partGrey( Part & p )
+    template <typename F> static void recolour( Part & p, const F & grey )
     {
         if ( !p.data || p.ref.y0 >= p.ref.y1 )
             return;
-        const auto grey = []( uint16_t & c ) {
-            const uint32_t light = ( ( c >> 11 ) * 2u * 5 + ( c >> 5 & 63 ) * 9u + ( c & 31 ) * 2u * 2 ) / 16; /* of 63 */
-            c = static_cast<uint16_t>( light >> 1 << 11 | light << 5 | light >> 1 );
-        };
         const uint32_t colours = whole( p.data ), h = p.ref.y1 - p.ref.y0;
         uint16_t * const colour = reinterpret_cast<uint16_t *>( p.data + 4 );
         for ( uint32_t i = 0; i < colours; ++i )
@@ -228,6 +283,20 @@ namespace h4
         const uint32_t size = whole( last + 4 ) + half( last + 2 ) - half( last );
         for ( uint32_t i = 0; i < size; ++i )
             grey( reinterpret_cast<uint16_t *>( p.data + 4 + h * 8 )[i] );
+    }
+    void partGrey( Part & p )
+    {
+        recolour( p, []( uint16_t & c ) {
+            const uint32_t light = ( ( c >> 11 ) * 2u * 5 + ( c >> 5 & 63 ) * 9u + ( c & 31 ) * 2u * 2 ) / 16; /* of 63 */
+            c = static_cast<uint16_t>( light >> 1 << 11 | light << 5 | light >> 1 );
+        } );
+    }
+    void partFade( Part & p, const uint16_t to )
+    {
+        recolour( p, [to]( uint16_t & c ) {
+            const auto mix = [&c, to]( const int at, const int most ) { return ( ( c >> at & most ) + 3 * ( to >> at & most ) ) / 4 << at; };
+            c = static_cast<uint16_t>( mix( 11, 31 ) | mix( 5, 63 ) | mix( 0, 31 ) );
+        } );
     }
 
     /* ---- letters ---- */

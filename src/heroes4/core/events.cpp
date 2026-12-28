@@ -754,8 +754,8 @@ namespace h4
                 if ( !n )
                     break;
             }
-            char words_[48];
-            snprintf( words_, sizeof words_, "%s%d %s", n > 0 ? "" : "-", std::abs( n ), std::abs( n ) == 1 && _creature[what].one[0] ? _creature[what].one : _creature[what].name );
+            char words_[16];
+            snprintf( words_, sizeof words_, "%d", n );
             icon( Say::CREATURE, Store::hash( _creature[what].word, static_cast<uint32_t>( strlen( _creature[what].word ) ) ), words_ );
             changed( whose );
             break;
@@ -854,7 +854,7 @@ namespace h4
                 char name[48], whose[60];
                 nameOfSkill( k, name, sizeof name );
                 snprintf( whose, sizeof whose, "%.20s: %.32s", heroName( hero ), name );
-                icon( static_cast<Say::Set>( Say::SKILL + skill::familyOf( k ) ), Store::hash( skill::WORD[k], static_cast<uint32_t>( strlen( skill::WORD[k] ) ) ), whose );
+                icon( static_cast<Say::Set>( Say::SKILL + skill::familyOf( k ) ), Store::hash( skill::WORD[k], static_cast<uint32_t>( strlen( skill::WORD[k] ) ) ), whose, well );
             }
             break;
         }
@@ -1250,6 +1250,7 @@ namespace h4
     void World::spare()
     {
         _against = PEACE;
+        _hasty = false;
         if ( _stage )
             _stage->heralded = false;
     }

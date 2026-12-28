@@ -452,6 +452,8 @@ namespace h4
                 owned( t );
                 if ( is == IS_LIGHT )
                     tells( "Initial" );
+                if ( me >= PLAYERS )
+                    return true;
             }
             else if ( is == IS_LIGHT )
                 tells( "Empty" );
@@ -735,6 +737,19 @@ namespace h4
         return true;
     }
 
+    bool World::shares( const int player ) const
+    {
+        return player >= 0 && player < PLAYERS && player != me && plays( player ) && friends( player, me );
+    }
+    bool World::share( const int player, const int material, const int32_t n )
+    {
+        if ( n < 1 || material < 0 || material >= MATERIALS || !shares( player ) || n > funds[me][material] )
+            return false;
+        gain( me, material, -n );
+        gain( player, material, n );
+        return true;
+    }
+
     /* ---- the oracles: who has seen enough of one colour knows where something is buried ---- */
     int World::coloured( const uint32_t place ) const
     {
@@ -923,6 +938,7 @@ namespace h4
             return;
         const Head * const h = _view->headOf( t );
         const Thing was = t;
+        notes( t, 3 );
         _view->wears( t, model );
         if ( h )
             _ways.renew( was, *h, *_view );

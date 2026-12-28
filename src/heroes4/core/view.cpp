@@ -955,9 +955,9 @@ namespace h4
                         if ( all == 64 ) {
                             for ( int y = from; y < to; ++y, p += c.w )
                                 *p = 0;
-                            const int at = x % 400;
+                            const int at = ( x % 400 + 400 ) % 400, begins = from - ( from % 200 + 200 ) % 200; /* the map's edge is before 0 */
                             for ( int n = _star[at]; n < _star[at + 1]; ++n )
-                                for ( int y = from - from % 200 + _star[401 + 2 * n]; y < to; y += 200 )
+                                for ( int y = begins + _star[401 + 2 * n]; y < to; y += 200 )
                                     if ( y >= from )
                                         *c.at( x, y ) = _star[402 + 2 * n];
                             continue;

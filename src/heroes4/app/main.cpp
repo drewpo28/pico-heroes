@@ -35,7 +35,11 @@
 #include "../core/arena.h"
 #include "../core/begin.h"
 #include "../core/front.h"
+#include "../core/curtain.h"
+#include "../core/film.h"
+#include "../core/loading.h"
 #include "../core/book.h"
+#include "../core/hint.h"
 #include "../core/files.h"
 #include "../core/lesson.h"
 #include "../core/muster.h"
@@ -43,6 +47,7 @@
 #include "../core/renown.h"
 #include "../core/trail.h"
 #include "../core/options.h"
+#include "../core/atlas.h"
 #include "../core/smith.h"
 #include "../core/yard.h"
 #include "../core/sheet.h"
@@ -66,8 +71,12 @@ void h2displayHold( const bool on )
     speakerHold( on );
 }
 
+namespace h4
+{
+}
 namespace
 {
+    constexpr const char * FILM_COLOURS = "/pico-heroes/heroes4/films.bin";
     constexpr const char * DATA = "/heroes4/data";
     constexpr const char * MAPS = "/heroes4/maps";
     constexpr const char * OWN = "/pico-heroes";
@@ -83,7 +92,8 @@ namespace
     h4::View view;
     h4::World world;
     h4::Show show;
-    h4::TownScreen town;
+    alignas( h4::TownScreen ) uint8_t townRoom[sizeof( h4::TownScreen )] H3_COLD; /* main() begins it: what it starts with is not all zero */
+    h4::TownScreen & town = reinterpret_cast<h4::TownScreen &>( townRoom );
     bool ready, inTown, figures;
     int mapNumber, row;
     char mapFile[300];
@@ -105,8 +115,10 @@ namespace
     h4::Begin begins H3_COLD; /* before there is one */
     h4::Front front H3_COLD; /* the main menu: before that */
     h4::Pointers pointers H3_COLD;
+    h4::Loading loading H3_COLD; /* what is seen till a game, the maps or a map is there */
     h4::Options options H3_COLD; /* over a battle, or instead of the map */
     h4::Scroll menu H3_COLD; /* over it */
+    h4::Atlas atlas H3_COLD; /* the view of the world: instead of the map */
     h4::Choice choice H3_COLD; /* instead of the map or of a town */
     h4::Lesson lesson H3_COLD; /* the same: where skills are taught, and who would join */
     h4::Sway sway H3_COLD; /* what that is about */
@@ -121,6 +133,8 @@ namespace
     h4::Smith smith H3_COLD; /* a shop: over a town or instead of the map */
     h4::Yard yard H3_COLD;   /* caravans, or who governs: the same */
     int yardOver = -1;       /* the town that gave way to it */
+    h4::Hint hint H3_COLD;   /* over everything: what the pointer is on */
+    uint32_t restsSince H3_COLD;
     h4::Sheet sheet H3_COLD; /* the same: whom a spell heals, and what is known of an army */
     h4::Deal deal H3_COLD; /* over the map: hiring there, the market, the oracles' map */
     bool wasLifted H3_COLD;
@@ -138,6 +152,7 @@ namespace
     uint32_t battleFrames, battleMs, battleWorst; /* what a picture of it takes */
     h4::Font font;
     uint64_t turnFrom H3_COLD; /* the others' turns: what they take, and where the picture was */
+    uint32_t atlasMoved H3_COLD;
     uint32_t turnWorst H3_COLD, turnFought H3_COLD;
     int turnX H3_COLD, turnY H3_COLD, turnLevel H3_COLD;
 
@@ -164,24 +179,51 @@ namespace
         pointerNow = is;
         screenPointerShape( reinterpret_cast<const PointerShape *>( &pointerIs ) );
     }
+    /* the next picture has other colours: what is seen stays till it is painted, or without memory for that it is black */
+    void darkens()
+    {
+        static const uint8_t black[256][3] = {};
+        if ( ( !h4::curtainIs() && frank_psram_free() < 400 * 1024 ) || !h4::curtainFalls( h3screen ) ) /* the pictures need some, too */
+            printf( "h4: black for a while: PSRAM free %u KB\n", static_cast<unsigned>( frank_psram_free() / 1024 ) ), screenPalette( black );
+    }
+    void rises()
+    {
+        if ( !h4::curtainIs() )
+            return screenPalette( h3::palette );
+        h3::nextFrame(); /* so that the new colours come with the next frame and not with this one */
+        screenPalette( h3::palette );
+        h3::nextFrame();
+        h4::curtainRises();
+    }
     void coloursShow()
     {
-        screenPalette( h3::palette );
+        rises();
         pointerNow = -1;
         pointerSet( h4::Pointers::ARROW, 0 );
     }
 
-    /* ---- plain text: while something is loaded, and what was measured ---- */
-    void plain()
+    /* ---- plain text: while something is loaded, and what was measured. What was seen stays till there is text ---- */
+    bool blank;
+    void blanks()
     {
-        screenPointerShape( nullptr );
-        pointerNow = -1;
+        if ( blank )
+            return;
         static uint8_t rgb[256][3] H3_COLD;
         memset( rgb[255], 255, 3 );
-        screenPointer( false );
+        h4::curtainDrops();
         screenClear( 0 );
         screenPalette( rgb );
+        blank = true;
+    }
+    void plain()
+    {
+        if ( loading.is() ) /* it stays till the next picture is ready */
+            return;
+        screenPointerShape( nullptr );
+        pointerNow = -1;
+        screenPointer( false );
         row = 0;
+        blank = false;
     }
 
     __attribute__( ( format( printf, 1, 2 ) ) ) void say( const char * fmt, ... )
@@ -193,12 +235,17 @@ namespace
         va_end( ap );
         printf( "h4: %s\n", s );
         s[53] = 0;
-        if ( row < ROWS )
-            screenText( 0, row++, s, 255 );
+        if ( row < ROWS && !loading.is() )
+            blanks(), screenText( 0, row++, s, 255 );
     }
 
     void bar( const uint32_t done, const uint32_t all )
     {
+        if ( loading.is() ) {
+            loading.step( done, all );
+            return screenAlive();
+        }
+        blanks();
         const int w = static_cast<int>( done * 600 / std::max<uint32_t>( all, 1 ) );
         for ( int y = 440; y < 452; ++y )
             memset( h3screen + y * SCREEN_W + 20, 255, w );
@@ -207,8 +254,39 @@ namespace
 
     void townTold( const int done )
     {
-        say( "The first time only: the towns are unpacked, %d of %d", done + 1, h4::TOWNS );
+        char s[80];
+        snprintf( s, sizeof s, "The first time only: the towns are unpacked, %d of %d", done + 1, h4::TOWNS );
+        say( "%s", s );
+        loading.words( s, "" );
+        loading.part( 60 + done * 40 / h4::TOWNS, 60 + ( done + 1 ) * 40 / h4::TOWNS );
         screenAlive();
+    }
+
+    /* a picture instead of black, with words and a bar; what was seen stays till it is there */
+    void loads( const int which, const char * const title = "" )
+    {
+        const uint64_t t = time_us_64();
+        screenPointerShape( nullptr );
+        screenPointer( false );
+        pointerNow = -1;
+        if ( !h3::paletteBegin() || !loading.open( pack, which, h3screen, canvas ) ) {
+            h3::paletteEnd( true );
+            return plain();
+        }
+        loading.count();
+        h3::paletteEnd( true );
+        darkens();
+        loading.all();
+        loading.words( title, "" );
+        rises();
+        printf( "h4: the picture for the loading %d: %lu ms, %.1f dB\n", which, static_cast<unsigned long>( ( time_us_64() - t ) / 1000 ), h3::palettePsnr() );
+    }
+    /* why it was in vain */
+    void loadFails()
+    {
+        loading.close();
+        plain();
+        say( "%s", h4::lastError );
     }
 
     uint32_t since( const uint64_t t )
@@ -282,14 +360,18 @@ namespace
     }
 
     /* the army's picture is kept away from the sides */
-    void follow( const int far )
+    void follow( const int far, const int army, const int level )
     {
-        const h4::Army & a = world.army( world.chosen );
-        const h4::Box b = world.boxOf( world.chosen );
+        const h4::Army & a = world.army( army );
+        const h4::Box b = world.boxOf( army );
         const int x = b.empty() ? map.x( a.at.row, a.at.column ) : ( b.x0 + b.x1 ) / 2, y = b.empty() ? map.y( a.at.row, a.at.column ) : ( b.y0 + b.y1 ) / 2;
         const h4::Box on = show.window();
         const int w = on.x1 - on.x0, h = on.y1 - on.y0, px = w / 2 - far * w / 4, py = h / 2 - far * h / 4; /* 0: in the middle */
-        show.go( std::clamp( show.x(), x - w + px, x - px ), std::clamp( show.y(), y - h + py, y - py ), a.at.level );
+        show.go( std::clamp( show.x(), x - w + px, x - px ), std::clamp( show.y(), y - h + py, y - py ), level );
+    }
+    void follow( const int far )
+    {
+        follow( far, world.chosen, world.army( world.chosen ).at.level );
     }
 
     void paintOver( const h4::Box & b ) /* of the screen */
@@ -304,11 +386,57 @@ namespace
 
     void beginShow( const char * why = nullptr );
     void frontShow();
+    /* a film over the whole screen; any key or button ends it, then it is false. Without movies.h4r nothing is seen */
+    bool filmPlay( const char * const name, const h4::Cinema::Frame frame )
+    {
+        if ( !h4::Film::there( name ) )
+            return true;
+        plain();
+        screenPointer( false );
+        const uint64_t t = time_us_64();
+        static h4::Cinema cinema H3_COLD;
+        const bool is = h3::paletteBegin() && cinema.open( pack, name, frame, h3screen, canvas );
+        h3::paletteEnd( true );
+        if ( !is ) {
+            printf( "h4: the film %s: %s\n", name, h4::lastError );
+            return true;
+        }
+        h4::musicHold( true );
+        darkens();
+        cinema.all();
+        rises();
+        pointerNow = -1;
+        printf( "h4: the film %s after %lu ms, PSRAM free %u KB\n", name, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+        bool goes = true, all = false;
+        while ( goes && !all ) {
+            h3::alive();
+            screenAlive();
+            h4::soundFeed();
+            if ( receive() )
+                cinema.all();
+            inputPoll( false );
+            goes = !input.click && !input.ask && !input.keyCount;
+            all = !cinema.step( static_cast<uint32_t>( time_us_64() / 1000 ) );
+        }
+        const h4::Film::Took k = cinema.reel().film.took();
+        printf( "h4: %d pictures seen, %lu too late, painting %lu ms; the last: reading %lu, sound %lu, picture %lu us\n", cinema.reel().film.at() + 1, cinema.reel().late, cinema.paintUs / 1000, k.readUs, k.soundUs, k.pictureUs );
+        cinema.close();
+        h4::musicHold( false );
+        input.click = input.ask = false;
+        input.keyCount = 0;
+        return goes;
+    }
+    void gameEnds( const bool won )
+    {
+        view.rest();
+        panel.close();
+        filmPlay( won ? "win_game" : "lose_game", h4::Cinema::NONE );
+    }
     void filesShow( bool saving );
     void pointerShow( int which );
     void battlePaint();
     void optionsLeft();
-    void shut();
+    void shut( bool keeps = false );
     bool mapShow( bool wake );
     void turns( bool first );
     void lessonShow( int where, bool joins );
@@ -319,7 +447,7 @@ namespace
     bool noticeOpen( const h4::Say & s )
     {
         while ( !notice.open( pack, font, s, mapX( 0 ), mapY( 0 ) ) )
-            if ( !view.yield() )
+            if ( !view.yield( 1 ) )
                 return false;
         return true;
     }
@@ -346,7 +474,7 @@ namespace
         else if ( s.kind == h4::Say::NOTE )
             tell( "%s", s.text );
         else if ( s.kind == h4::Say::RISES )
-            show.rise( s.x, s.y, s.text );
+            show.rise( store, s.x, s.y, s.text );
         else if ( s.kind != h4::Say::NOTHING ) {
             const uint64_t t = time_us_64();
             show.step( static_cast<uint32_t>( t / 1000 ), 0 ); /* what was taken is gone */
@@ -416,8 +544,8 @@ namespace
     {
         h4::Habits & h = h4::habits;
         int loud = h.sound * 100 + h.music, fast = h.fight * 100 + h.army * 10 + h.others;
-        int ticks = h.quick | h.places << 1 | h.reminds << 2 | h.path << 3 | h.moves << 4 | h.damage << 5 | h.deaths << 6 | h.words << 7 | h.shade << 8 | h.grid << 9;
-        const h2sharedLine lines[] = { { "h4 loud", &loud, 0, 1010 }, { "h4 fast", &fast, 0, 556 }, { "h4 ticks", &ticks, 0, 1023 } };
+        int ticks = h.quick | h.places << 1 | h.reminds << 2 | h.path << 3 | h.moves << 4 | h.damage << 5 | h.deaths << 6 | h.words << 7 | h.shade << 8 | h.grid << 9 | ( h.roams ? 0 : 1 << 10 ) | h.seen << 11;
+        const h2sharedLine lines[] = { { "h4 loud", &loud, 0, 1010 }, { "h4 fast", &fast, 0, 556 }, { "h4 ticks", &ticks, 0, 4095 } };
         if ( writes ) {
             h2sharedWrite( lines, std::size( lines ) );
             return;
@@ -429,6 +557,15 @@ namespace
         int bit = 0;
         for ( bool * const to : { &h.quick, &h.places, &h.reminds, &h.path, &h.moves, &h.damage, &h.deaths, &h.words, &h.shade, &h.grid } )
             *to = ticks >> bit++ & 1;
+        h.roams = !( ticks >> 10 & 1 );
+        h.seen = ticks >> 11 & 1;
+    }
+    void roamsKeep() /* the next game is offered with the same choice, on another day, too */
+    {
+        if ( h4::habits.roams == world.setup.roams )
+            return;
+        h4::habits.roams = world.setup.roams;
+        habitsKeep( true );
     }
     /* a clock that goes slower or faster than the real one, and never jumps when that is changed */
     struct Paced
@@ -463,8 +600,7 @@ namespace
             h3::paletteEnd( true );
             return optionsLeft();
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         options.all();
         h3::paletteEnd( true );
         options.all();
@@ -515,7 +651,7 @@ namespace
     void menuShow( const bool game = false )
     {
         while ( !( game ? menu.open( pack, world, 591, 47, h4::Scroll::INFORMATION, h4::Scroll::CARAVANS ) : menu.open( pack, world, 591, 17 ) ) )
-            if ( !view.yield() )
+            if ( !view.yield( 1 ) )
                 return tell( "%s", h4::lastError );
         show.menu( &menu );
         paintOver( menu.box() );
@@ -532,9 +668,8 @@ namespace
     /* its colours are counted together with those of the map */
     void dealPaint()
     {
-        static const uint8_t black[256][3] = {};
         const bool counts = h3::paletteBegin();
-        screenPalette( black );
+        darkens();
         if ( counts )
             show.all();
         h3::paletteEnd( true );
@@ -545,7 +680,7 @@ namespace
     {
         const uint64_t t = time_us_64();
         while ( !deal.open( pack, world, town_, k, what, &view ) )
-            if ( !view.yield() ) {
+            if ( !view.yield( 1 ) ) {
                 tell( "%s", h4::lastError );
                 return world.answer( 0 );
             }
@@ -561,7 +696,7 @@ namespace
         const h4::Deal::Kind k = deal.kind();
         if ( what == h4::Deal::SHUT || what == h4::Deal::DEALT )
             press();
-        if ( what == h4::Deal::SHUT || ( what == h4::Deal::DEALT && k != h4::Deal::MARKET ) ) {
+        if ( what == h4::Deal::SHUT || ( what == h4::Deal::DEALT && k != h4::Deal::MARKET && k != h4::Deal::GIVE ) ) {
             show.deal( nullptr );
             deal.close();
             if ( k == h4::Deal::PUZZLE )
@@ -677,6 +812,10 @@ namespace
             return seated();
         if ( asking == LEAVING && choice )
             return frontShow();
+        if ( world.ending != h4::World::GOES_ON ) {
+            notice.close();
+            gameEnds( world.ending == h4::World::WON );
+        }
         if ( world.ending != h4::World::GOES_ON )
             return world.ending != h4::World::WON ? frontShow() : journey.is() ? mapWon() : renownShow( h4::Renown::SCORE );
         const bool asked = world.say->kind >= h4::Say::ASKS;
@@ -740,8 +879,7 @@ namespace
         panel.count( canvas );
         h3::paletteEnd( true );
         screenPointer( false );
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         panelTell();
         show.all();
         coloursShow();
@@ -875,8 +1013,7 @@ namespace
             files.close();
             return goesOn( why );
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         files.all();
         h4::Notice::count( pack, canvas );
         h3::paletteEnd( true );
@@ -934,6 +1071,81 @@ namespace
     }
     void realmShow( h4::Realm::Kind kind, int hero = -1 );
     void yardShow( int town_, h4::Yard::Kind kind );
+    /* the resources an ally may be given */
+    void giveShow()
+    {
+        for ( int p = 0; p < h4::PLAYERS; ++p )
+            if ( world.shares( p ) )
+                return dealShow( h4::Deal::GIVE, 0, 0 );
+        world.phrase( "kingdom_trade_no_allies.misc", question.text, sizeof question.text );
+        tell( "%s", question.text );
+    }
+
+    /* ---- the view of the world ---- */
+    void atlasShow()
+    {
+        const uint64_t t = time_us_64();
+        const h4::Box on = show.window();
+        plain();
+        bool is = h3::paletteBegin() && atlas.open( pack, map, world, view, panel, show.x() + ( on.x0 + on.x1 ) / 2, show.y() + ( on.y0 + on.y1 ) / 2, show.level(), h3screen, canvas );
+        view.rest();
+        panel.close();
+        darkens();
+        is = is && atlas.frame() && view.wake( GROUNDS, RING );
+        if ( !is ) {
+            const char * const why = h4::lastError;
+            printf( "h4: %s\n", why );
+            atlas.close();
+            view.rest();
+            h3::paletteEnd( true );
+            mapShow( true );
+            return tell( "%s", why );
+        }
+        atlas.all();
+        coloursShow();
+        printf( "h4: the view of the world after %lu ms, %d signs, palette %.1f dB, PSRAM free %u KB\n", since( t ), atlas.marks(), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
+    }
+    void atlasDid( const h4::Atlas::Did what )
+    {
+        if ( what == h4::Atlas::STAYS )
+            return;
+        press();
+        atlas.close();
+        plain();
+        view.rest();
+        if ( mapShow( true ) && world.chosen >= 0 )
+            tellArmy();
+    }
+
+    /* ---- the others' last turn once more ---- */
+    void replayShow()
+    {
+        if ( !world.replay() )
+            return tell( "The others were not seen" );
+        turnLevel = show.level(), turnX = show.x(), turnY = show.y();
+        world.phrase( "replay_turn", question.text, sizeof question.text );
+        tell( "%s", question.text );
+        show.say( 0, note );
+        othersClock.at( static_cast<uint32_t>( time_us_64() / 1000 ), 0 );
+    }
+    void replayStep( const uint32_t clock, const bool enough )
+    {
+        const uint32_t paced = othersClock.at( clock, h4::Habits::pace( std::min<int>( h4::habits.others, h4::Habits::OFF - 1 ), 2 ) );
+        if ( enough )
+            world.replayEnd();
+        if ( !enough && world.replay( paced ) ) {
+            if ( world.replayed() >= 0 )
+                follow( 1, world.replayed(), world.poseLevel() );
+            show.step( h4::habits.moves ? clock : 0, 8000 );
+            return;
+        }
+        show.go( turnX, turnY, turnLevel );
+        panelTell();
+        if ( world.chosen >= 0 )
+            tellArmy();
+        else
+            tell( "Day %d", world.day );
+    }
     void menuDid( const h4::Scroll::Item what )
     {
         press();
@@ -944,6 +1156,12 @@ namespace
             puzzleShow();
         else if ( what == h4::Scroll::DIG )
             digs();
+        else if ( what == h4::Scroll::TRADE )
+            giveShow();
+        else if ( what == h4::Scroll::WORLD )
+            atlasShow();
+        else if ( what == h4::Scroll::REPLAY )
+            replayShow();
         else if ( what == h4::Scroll::OVERVIEW || what == h4::Scroll::QUESTS )
             realmShow( what == h4::Scroll::QUESTS ? h4::Realm::LOG : h4::Realm::LAND );
         else if ( what == h4::Scroll::INFORMATION || what == h4::Scroll::THIEVES )
@@ -977,8 +1195,7 @@ namespace
             return choiceDone();
         }
         const uint32_t loaded = since( t );
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         choice.all();
         h4::Notice::count( pack, canvas );
         h3::paletteEnd( true );
@@ -1028,8 +1245,7 @@ namespace
             return tell( "%s", why );
         }
         const uint32_t loaded = since( t );
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         lesson.all();
         h4::Notice::count( pack, canvas );
         h3::paletteEnd( true );
@@ -1077,8 +1293,7 @@ namespace
             mapShow( true );
             return tell( "%s", why );
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         smith.all();
         h3::paletteEnd( true );
         smith.all();
@@ -1136,8 +1351,7 @@ namespace
             mapShow( true );
             return tell( "%s", why );
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         yard.all();
         h4::Notice::count( pack, canvas );
         h3::paletteEnd( true );
@@ -1145,15 +1359,28 @@ namespace
         coloursShow();
         printf( "h4: a window of the caravans, %d: %lu ms, palette %.1f dB, PSRAM free %u KB\n", kind, since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
     }
+    /* who guards a mine or a pass, when the visit has come to that */
+    bool postShow()
+    {
+        const int site = world.inn;
+        world.inn = -1;
+        if ( site < 0 )
+            return false;
+        yardShow( site, h4::Yard::POST );
+        return true;
+    }
     void yardDid( const h4::Yard::Did what )
     {
         if ( what == h4::Yard::STAYS )
             return;
         press();
+        const h4::Yard::Kind of = yard.kind();
         yard.close();
         plain();
         if ( inTown )
             return yardLeft();
+        if ( world.chosen < 0 && of == h4::Yard::POST && world.lodger() >= 0 ) /* it has come out of there */
+            world.choose( world.lodger() );
         if ( mapShow( true ) && world.chosen >= 0 )
             tellArmy();
     }
@@ -1171,6 +1398,8 @@ namespace
         }
         asking = TIDING;
         show.over( &notice );
+        if ( question.tune )
+            h4::musicTune( question.tune );
         paintOver( notice.box() );
         return true;
     }
@@ -1224,12 +1453,13 @@ namespace
     }
 
     /* nothing is left of the game */
-    void shut()
+    void shut( const bool keeps ) /* keeps: the screen, till there is something else */
     {
         begins.close();
         front.close();
         trail.close();
         options.close();
+        atlas.close();
         files.close();
         asking = NO;
         taken = -1;
@@ -1255,24 +1485,36 @@ namespace
         map.close();
         show.over( nullptr );
         ready = inTown = false;
-        plain();
+        if ( !keeps )
+            plain();
     }
     bool mapLoad( const char * const saved )
     {
-        shut();
+        shut( true );
         say( "%s", mapFile + strlen( MAPS ) + 1 );
+        int which = static_cast<int>( time_us_32() / 1024 % h4::Loading::PICTURES );
+        if ( static h4::MapHead head H3_COLD; strchr( mapFile, '*' ) && head.open( mapFile, &mapWords ) ) /* a campaign's map has its own */
+            if ( const int is = h4::Loading::of( mapWords.scene[0].picture ); is >= 0 )
+                which = is;
+        loads( which );
         uint64_t t = time_us_64();
         if ( !map.open( mapFile ) ) {
-            say( "%s", h4::lastError );
+            loadFails();
             return false;
         }
+        char size[40];
+        snprintf( size, sizeof size, "%d x %d%s", map.size, map.size, map.levels > 1 ? ", two levels" : "" );
+        loading.words( map.name, size );
+        loading.part( 0, 15 );
+        loading.step( 1, 1 );
+        loading.part( 25, 85 );
         say( "%s: %dx%d, levels %d, %lu ms", map.name, map.size, map.size, map.levels, since( t ) );
         t = time_us_64();
         pack.made = 0;
         if ( !pack.room( 64u << 20 ) )
             say( "the file of the pictures was full: it is made anew" );
         if ( !h3::paletteBegin() || !world.open( map, store, map.seed, world.setup ) || ( saved && !h4::gameLoad( saved, map, world ) ) || !h4::TownScreen::grounds( pack, world, map ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) {
-            say( "%s", h4::lastError );
+            loadFails();
             return false;
         }
         say( "%lu pictures, %lu of them unpacked now: %lu ms", map.models, pack.made, since( t ) );
@@ -1283,14 +1525,17 @@ namespace
         show.frame( bare ? nullptr : &panel );
         ready = true;
         t = time_us_64();
+        loading.part( 85, 100 );
         view.count();
+        loading.step( 1, 2 );
         h4::Notice::count( pack, canvas );
         h4::Scroll::count( pack, canvas );
         panel.count( canvas );
+        loading.step( 1, 1 );
         h3::paletteEnd( true );
         const uint32_t colours = since( t );
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
+        loading.close();
         t = time_us_64();
         show.go( map.size * 16 - SCREEN_W / 2, map.size * 8 - SCREEN_H / 2, 0 );
         const uint32_t first = since( t );
@@ -1322,7 +1567,7 @@ namespace
         town.close();
         const uint64_t t = time_us_64();
         const char * const name = world.town( which ).name;
-        say( "%s", name );
+        printf( "h4: %s\n", name );
         bool is = h3::paletteBegin() && town.open( pack, world, panel, which, h3screen, canvas );
         if ( !is ) { /* the largest maps, after some weeks */
             world.lean();
@@ -1337,8 +1582,7 @@ namespace
         }
         inTown = true;
         const uint32_t loaded = since( t );
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         town.all();
         h3::paletteEnd( true );
         const uint64_t t2 = time_us_64();
@@ -1387,8 +1631,7 @@ namespace
     /* its colours are counted from what is there now */
     void battlePaint()
     {
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         arena->all();
         h3::paletteEnd( true );
         arena->all();
@@ -1417,7 +1660,7 @@ namespace
             foe[k].walls = h[k].walls;
             foe[k].kind = h[k].kind;
         }
-        say( "The armies come to the field" );
+        printf( "h4: the armies come to the field\n" );
         panel.close(); /* there is no memory for both */
         arena = room ? new ( room ) h4::Arena : nullptr;
         own.made = 0;
@@ -1438,8 +1681,8 @@ namespace
         fightSong = static_cast<uint32_t>( time_us_64() >> 8 );
         battleFrames = battleMs = battleWorst = 0;
         const uint32_t loaded = since( t );
-        if ( h4::habits.quick ) { /* only how it ends */
-            say( "The battle is fought.." );
+        if ( h4::habits.quick || world.hasty() ) { /* only how it ends */
+            printf( "h4: the battle is fought\n" );
             while ( arena->battle().over() == h4::Battle::GOES_ON ) {
                 arena->rush();
                 h3::alive();
@@ -1492,8 +1735,7 @@ namespace
             mapShow( true );
             return tell( "%s", why );
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         sheet.all();
         h3::paletteEnd( true );
         sheet.all();
@@ -1526,6 +1768,7 @@ namespace
         plain();
         view.rest();
         panel.close();
+        world.lean( h4::Muster::WANTS );
         if ( !h3::paletteBegin() || !muster.open( pack, world, army, other, slot, h3screen, canvas ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
@@ -1533,23 +1776,24 @@ namespace
             mapShow( true );
             return tell( "%s", why );
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         muster.all();
         h3::paletteEnd( true );
         muster.all();
         coloursShow();
         printf( "h4: an army's window: %lu ms, palette %.1f dB, PSRAM free %u KB\n", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
     }
-    bool bookShow( int hero );
+    bool bookShow( int hero, const h4::Stack & of = { h4::NONE, 0 } );
     void musterDid( const h4::Muster::Did what )
     {
         if ( what == h4::Muster::STAYS )
             return;
         press();
-        const int hero = what == h4::Muster::READS ? muster.whom() : -1;
+        const bool reads = what == h4::Muster::READS;
+        const int hero = reads ? muster.whom() : -1;
+        const h4::Stack of = muster.who();
         muster.close();
-        if ( hero >= 0 && bookShow( hero ) )
+        if ( reads && bookShow( hero, of ) )
             return;
         plain();
         if ( mapShow( true ) && world.chosen >= 0 ) {
@@ -1571,8 +1815,7 @@ namespace
             mapShow( true );
             return tell( "%s", why );
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         realm.all();
         h3::paletteEnd( true );
         realm.all();
@@ -1673,8 +1916,7 @@ namespace
             mapShow( true );
             return tell( "%s", why );
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         renown.all();
         h3::paletteEnd( true );
         renown.all();
@@ -1727,6 +1969,85 @@ namespace
         else
             mapShow( true );
     }
+    /* what the pointer is on; held: the right button is, and what has a window of its own there tells it itself */
+    bool hintText( const int px, const int py, const bool held, char * const to, const uint32_t room )
+    {
+        to[0] = 0;
+        const bool own = trail.is() || begins.is() || renown.is() || realm.is() || smith.is() || yard.is(); /* they have a right button of their own */
+        if ( held && own )
+            return false;
+        if ( notice.is() || files.is() || choice.is() || lesson.is() || sheet.is() )
+            return false;
+        if ( front.is() || own || options.is() || menu.is() || atlas.is() )
+            return h4::tell( store,
+                             options.is()  ? options.tip( px, py )
+                             : trail.is()  ? trail.tip( px, py )
+                             : begins.is() ? begins.tip( px, py )
+                             : renown.is() ? renown.tip( px, py )
+                             : front.is()  ? front.tip( px, py )
+                             : menu.is()   ? menu.tip( px, py )
+                             : atlas.is()  ? atlas.tip( px, py )
+                             : realm.is()  ? realm.tip( px, py )
+                             : smith.is()  ? smith.tip( px, py )
+                                           : yard.tip( px, py ),
+                             held, to, room );
+        if ( !ready )
+            return false;
+        if ( book.is() )
+            book.hint( px, py, held, to, room );
+        else if ( muster.is() )
+            muster.hint( px, py, held, to, room );
+        else if ( guild.is() )
+            guild.hint( px, py, held, to, room );
+        else if ( deal.is() )
+            deal.hint( px, py, held, to, room );
+        else if ( arena )
+            arena->hint( px, py, held, to, room );
+        else if ( world.turning() || world.replaying() || world.walking() || miring >= 0 )
+            return false;
+        else if ( inTown )
+            town.hint( px, py, held, to, room );
+        else if ( !bare && panel.at( px, py ).hit != h4::Panel::THE_MAP )
+            panel.hint( px, py, held, to, room );
+        else {
+            const int x = mapX( px ), y = mapY( py );
+            int actor = -1;
+            const h4::Thing * const on = view.under( x, y, &actor );
+            const int army = actor >= 0 && view.actor( actor ).about < world.armies() ? view.actor( actor ).about : -1;
+            h4::Spot at;
+            const bool aims = world.aim( x, y, show.level(), at );
+            uint32_t past = 0; /* the row and the column before it, when the player wants them */
+            if ( aims && !held && h4::habits.places && world.fog().at( at.row, at.column, at.level ) != h4::Fog::DARK )
+                past = world.tellSpot( at, to, room );
+            char * const name = to + past;
+            if ( army >= 0 ) {
+                if ( !held )
+                    world.nameOf( world.army( army ), name, room - past );
+                return name[0];
+            }
+            if ( on && held && world.heldAt( *on ) >= 0 )
+                return false;
+            if ( on )
+                world.tellThing( *on, held, name, room - past );
+            if ( !name[0] && aims )
+                world.tellGround( at, held, name, room - past );
+        }
+        return to[0];
+    }
+    void hintTend( const int px, const int py, const uint32_t clock )
+    {
+        const bool acts = input.click || input.held || input.wheel || input.keyCount || input.arrows;
+        if ( hint.is() && ( acts || ( hint.held() ? !input.asks : input.moved || input.ask || input.asks ) ) )
+            hint.close();
+        if ( input.moved || acts || input.asks )
+            restsSince = clock;
+        if ( hint.is() || acts || ( !input.ask && static_cast<int32_t>( clock - restsSince ) < static_cast<int32_t>( h4::Hint::RESTS ) ) )
+            return;
+        restsSince = clock + ( 1u << 30 ); /* once for each rest */
+        char s[1000];
+        if ( hintText( px, py, input.ask, s, sizeof s ) && hint.open( font, s, px, py, h3screen, canvas, input.ask ? &pack : nullptr ) )
+            input.ask = false;
+    }
     /* while an army is looked for; true: the click was for that */
     bool mireAt( const int army, const bool click, const bool ask )
     {
@@ -1737,6 +2058,7 @@ namespace
         char name[40];
         if ( is )
             world.nameOf( world.army( army ), name, sizeof name );
+        pointerSet( is ? h4::Pointers::CASTS : h4::Pointers::ARROW, 0 );
         snprintf( note, sizeof note, "%s: %s", world.spell( casting ).name, is ? name : "choose an army near you, or press the right button" );
         if ( ask || ( click && is ) ) {
             if ( !ask ) {
@@ -1750,7 +2072,7 @@ namespace
     }
 
     /* the book of who acts, or of a hero on the map */
-    bool bookShow( const int hero )
+    bool bookShow( const int hero, const h4::Stack & of )
     {
         reader = hero;
         const uint64_t t = time_us_64();
@@ -1761,15 +2083,14 @@ namespace
             view.rest();
             panel.close();
         }
-        if ( !h3::paletteBegin() || !book.open( pack, world, arena ? &arena->battle() : nullptr, hero, h3screen, canvas ) ) {
+        if ( !h3::paletteBegin() || !book.open( pack, world, arena ? &arena->battle() : nullptr, hero, h3screen, canvas, of ) ) {
             printf( "h4: %s\n", h4::lastError );
             book.close();
             h3::paletteEnd( true );
             return false;
         }
         const uint32_t loaded = since( t );
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         book.all();
         h3::paletteEnd( true );
         const uint64_t t2 = time_us_64();
@@ -1789,7 +2110,7 @@ namespace
             return;
         press();
         const uint64_t t = time_us_64();
-        const int spell = what == h4::Book::CASTS ? book.chosen() : -1;
+        const int spell = what == h4::Book::CASTS ? book.chosen() : -1, how = book.how();
         book.close();
         if ( leafs ) {
             leafs = false;
@@ -1799,6 +2120,7 @@ namespace
             plain();
             if ( spell >= 0 ) {
                 casting = spell;
+                world.with = static_cast<uint8_t>( how == h4::Battle::A_BOTTLE ? 2 : 1 );
                 return castNow( -1 );
             }
             mapShow( true );
@@ -1808,12 +2130,14 @@ namespace
         arena->count();
         battlePaint();
         printf( "h4: the battle again after %lu ms, the spell %d\n", since( t ), spell );
-        arena->choose( spell );
+        arena->choose( spell, how );
     }
 
     /* once in the loop */
     void battleStep( const int px, const int py, const uint32_t clock, const bool click )
     {
+        if ( isOver )
+            arena->film( static_cast<uint32_t>( time_us_64() / 1000 ) );
         const int was = arena->pointer();
         arena->point( px, py );
         if ( click )
@@ -1854,10 +2178,9 @@ namespace
     /* a town in its colours, or the guild's book over it */
     void townPaint()
     {
-        static const uint8_t black[256][3] = {};
         const auto all = []() { guild.is() ? guild.all() : town.all(); };
         const bool counts = h3::paletteBegin();
-        screenPalette( black );
+        darkens();
         if ( counts )
             all();
         h3::paletteEnd( true );
@@ -2004,21 +2327,21 @@ namespace
     }
     void beginShow( const char * const why )
     {
-        shut();
-        say( "Heroes IV" );
-        say( "What maps there are.." );
+        shut( true );
         const uint64_t t = time_us_64();
+        loads( h4::Loading::MENU, "What maps there are.." );
         world.speaks( store );
         if ( !h3::paletteBegin() || !begins.open( pack, world, MAPS, listMaps, strchr( mapFile, '*' ) ? "" : mapFile, world.setup, bar, h3screen, canvas ) ) {
-            say( "%s", h4::lastError );
+            loadFails();
             begins.close();
             return;
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
         begins.count();
         h4::Notice::count( pack, canvas );
+        loading.step( 1, 1 );
         h3::paletteEnd( true );
+        darkens();
+        loading.close(); /* it was seen till now: what is counted is not drawn */
         begins.all();
         coloursShow();
         if ( why )
@@ -2028,21 +2351,22 @@ namespace
     /* the main menu */
     void frontShow()
     {
-        shut();
+        shut( loading.is() );
         journey.clear();
         world.setup = wanted; /* not the tutorial's, nor a loaded game's */
         const uint64_t t = time_us_64();
         world.speaks( store );
         if ( !h3::paletteBegin() || !front.open( pack, world, h3screen, canvas ) ) {
             printf( "h4: %s\n", h4::lastError );
+            loading.close();
             front.close();
             h3::paletteEnd( true );
             return beginShow();
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
         front.count();
         h3::paletteEnd( true );
+        darkens();
+        loading.close();
         front.all();
         coloursShow();
         printf( "h4: the main menu after %lu ms, palette %.1f dB, PSRAM free %u KB\n", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
@@ -2082,8 +2406,7 @@ namespace
             h3::paletteEnd( true );
             return false;
         }
-        static const uint8_t black[256][3] = {};
-        screenPalette( black );
+        darkens();
         trail.all();
         h4::Notice::count( pack, canvas );
         h3::paletteEnd( true );
@@ -2108,7 +2431,7 @@ namespace
         a.tour = journey.told.tour;
         a.map = journey.told.map;
         a.journey = &journey;
-        a.how = world.setup;
+        a.how = a.map ? world.setup : wanted; /* not as the tutorial was */
         a.how.man = 255;
         a.how.persons = 0;
         std::fill( std::begin( a.how.kind ), std::end( a.how.kind ), 255 );
@@ -2213,6 +2536,7 @@ namespace
             if ( what == h4::Trail::LEAVES )
                 return journey.told.map ? frontShow() : toursShow( tour );
             world.setup = wanted = trail.setup();
+            roamsKeep();
             tourFile( tour, journey.told.map );
             lastName[0] = 0;
             mapLoad();
@@ -2250,6 +2574,11 @@ namespace
             filesShow( false );
         else if ( what == h4::Front::SETTINGS )
             optionsShow();
+        else if ( what == h4::Front::FILM ) {
+            front.close();
+            filmPlay( "intro", h4::Cinema::PROLOGUE );
+            frontShow();
+        }
         else if ( what == h4::Front::SCORES )
             renownShow( h4::Renown::TABLE );
         else
@@ -2268,6 +2597,7 @@ namespace
             snprintf( mapFile, sizeof mapFile, "%s", begins.file() );
             journey.clear();
             world.setup = wanted = begins.setup();
+            roamsKeep();
             lastName[0] = 0;
             mapLoad();
         }
@@ -2420,6 +2750,13 @@ namespace
             const h4::Deal::Answer a = deal.key( k == KEY_ENTER, changed );
             return dealDid( a, changed );
         }
+        if ( atlas.is() ) {
+            static const uint8_t KEYS[][2] = { { KEY_UP, '^' }, { KEY_DOWN, 'v' }, { KEY_LEFT, '<' }, { KEY_RIGHT, '>' }, { KEY_1, '1' }, { KEY_1 + 1, '2' }, { KEY_1 + 3, '4' }, { KEY_U, 'u' }, { KEY_ENTER, '\n' }, { KEY_ESC, 27 }, { KEY_V, 27 } };
+            for ( const auto & to : KEYS )
+                if ( to[0] == k )
+                    return atlasDid( atlas.key( to[1] ) );
+            return;
+        }
         if ( options.is() )
             return k == KEY_ENTER || k == KEY_ESC ? optionsDid( options.key( k == KEY_ENTER ? '\n' : 27 ) ) : void();
         const uint8_t letter = k == KEY_LEFT || k == KEY_PAGE_UP ? '<' : k == KEY_RIGHT || k == KEY_PAGE_DOWN ? '>' : k == KEY_ESC || k == KEY_ENTER || k == KEY_C ? 27 : 0;
@@ -2454,6 +2791,8 @@ namespace
                     arena->key( to[1] );
             return;
         }
+        if ( ready && world.replaying() )
+            return k == KEY_ESC || k == KEY_ENTER || k == KEY_SPACE ? replayStep( static_cast<uint32_t>( time_us_64() / 1000 ), true ) : void();
         if ( ready && ( world.turning() || ( !inTown && world.busy() ) ) )
             return;
         else if ( !ready ) {
@@ -2512,7 +2851,11 @@ namespace
             show.all();
         }
         else if ( k == KEY_V && !input.shift )
+            atlasShow();
+        else if ( k == KEY_W )
             yardShow( -1, h4::Yard::VIEW );
+        else if ( k == KEY_T )
+            replayShow();
         else if ( k == KEY_V ) {
             world.lift( !world.fog().lifted );
             world.cheated = true; /* the game is worth nothing now */
@@ -2529,8 +2872,42 @@ namespace
         else if ( k == KEY_F ) {
             figures = !figures;
         }
-        else if ( k == KEY_R )
+        else if ( k == KEY_R && input.shift )
             measure();
+        else if ( k == KEY_R )
+            giveShow();
+    }
+}
+
+namespace
+{
+    /* the windows' pictures; they are there after the first time */
+    bool unpacks()
+    {
+        loads( h4::Loading::MENU, pack.used() < 1u << 20 ? "The first time this takes some minutes.." : "" );
+        static constexpr bool ( *PREPARE[] )( h4::Pack & ) = { h4::Notice::prepare, h4::Panel::prepare, h4::Arena::prepare, h4::Book::prepare, h4::Files::prepare, h4::Begin::prepare, h4::Front::prepare, h4::Pointers::prepare, h4::Options::prepare, h4::Atlas::prepare,
+                                                               h4::Scroll::prepare, h4::Choice::prepare, h4::Lesson::prepare, h4::Sheet::prepare, h4::Muster::prepare, h4::Realm::prepare, h4::Renown::prepare, h4::Trail::prepare, h4::Smith::prepare, h4::Yard::prepare, h4::Cinema::prepare };
+        loading.part( 0, 60 );
+        for ( uint32_t i = 0; i < std::size( PREPARE ); ++i ) {
+            if ( !PREPARE[i]( pack ) && !( loading.lighter() && PREPARE[i]( pack ) ) ) /* the first time some need more than there is beside the picture */
+                return false;
+            loading.step( i + 1, std::size( PREPARE ) );
+            screenAlive();
+        }
+        if ( h4::Film::learn( FILM_COLOURS, canvas, []( const int done, const int all ) {
+                 char s[80];
+                 snprintf( s, sizeof s, "The first time only: the films' colours, %d of %d", done + 1, all );
+                 const h4::Film::Took k = h4::Film::all;
+                 printf( "h4: %s, %lu ms: %lu pictures, reading %lu, sound %lu, pictures %lu ms\n", s, static_cast<unsigned long>( time_us_64() / 1000 ), k.bytes, k.readUs / 1000, k.soundUs / 1000, k.pictureUs / 1000 );
+                 h4::Film::all = {};
+                 loading.words( s, "" );
+                 loading.step( done, all );
+             } ) )
+            printf( "h4: the films are there\n" );
+        else
+            printf( "h4: no films: %s\n", h4::lastError );
+        loading.part( 60, 100 );
+        return pointers.open( pack ) && ( h4::TownScreen::prepare( pack, townTold ) || ( loading.lighter() && h4::TownScreen::prepare( pack, townTold ) ) );
     }
 }
 
@@ -2538,6 +2915,7 @@ int main()
 {
     frank_init( FW_NAME, FW_VERSION );
     h2speedStart(); /* the clocks chosen on the start page; before the picture and the card take theirs */
+    new ( townRoom ) h4::TownScreen;
     screenStart();
     frank_input_init();
     plain();
@@ -2558,6 +2936,7 @@ int main()
         snprintf( file, sizeof file, "%s/heroes4.bin", OWN );
         const bool data = store.open( DATA );
         h4::campaignsAt( &store );
+        h4::Film::from( DATA );
         world.travels( &journey );
         if ( data )
             say( "archives: %lu files, %lu ms", store.count(), since( t ) );
@@ -2576,15 +2955,15 @@ int main()
             say( "%s: %s", OWN, h4::lastError );
         else if ( data && !font.open( store, "font.prose_antique.14" ) )
             say( "%s", h4::lastError );
-        else if ( data && ( say( "The windows are looked through; the first time that takes a minute.." ), !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || !h4::Arena::prepare( pack ) || !h4::Book::prepare( pack ) || !h4::Files::prepare( pack ) || !h4::Begin::prepare( pack ) || !h4::Front::prepare( pack ) || !h4::Pointers::prepare( pack ) || !pointers.open( pack ) || !h4::Options::prepare( pack ) || !h4::Scroll::prepare( pack ) || !h4::Choice::prepare( pack ) || !h4::Lesson::prepare( pack ) || !h4::Sheet::prepare( pack ) || !h4::Muster::prepare( pack ) || !h4::Realm::prepare( pack ) || !h4::Renown::prepare( pack ) || !h4::Trail::prepare( pack ) || !h4::Smith::prepare( pack ) || !h4::Yard::prepare( pack ) || !h4::TownScreen::prepare( pack, townTold ) ) )
-            say( "%s", h4::lastError );
+        else if ( data && !unpacks() )
+            loadFails();
         else if ( data && !nameMap( 0 ) )
-            say( "no maps in %s", MAPS );
+            loading.close(), plain(), say( "no maps in %s", MAPS );
         else if ( data )
-            mapNumber = -1; /* there is one to begin with */
+            mapNumber = -1, h4::figures = &own; /* there is one to begin with */
         if ( mapNumber != -1 ) {
             say( "Copy from the original game to the card:" );
-            say( " Data/*.h4r but movies to %s", DATA );
+            say( " Data/*.h4r to %s", DATA );
             say( " Maps/*.h4c to %s", MAPS );
         }
     }
@@ -2593,7 +2972,17 @@ int main()
     const bool playable = mapNumber == -1;
     if ( playable ) {
         mapNumber = 0;
+        world.setup.roams = h4::habits.roams;
         wanted = world.setup;
+        loading.close();
+        /* as the original does: whoever ends the one does not see the other */
+        if ( filmPlay( "3do_logo", h4::Cinema::LOGO ) )
+            filmPlay( "nwc_logo", h4::Cinema::LOGO );
+        if ( !h4::habits.seen && h4::Film::there( "intro" ) ) {
+            h4::habits.seen = true;
+            habitsKeep( true );
+            filmPlay( "intro", h4::Cinema::PROLOGUE );
+        }
         frontShow();
     }
     else
@@ -2616,6 +3005,8 @@ int main()
                 options.all();
             else if ( renown.is() )
                 renown.all();
+            else if ( atlas.is() )
+                atlas.all();
             else if ( choice.is() )
                 choice.all();
             else if ( lesson.is() )
@@ -2659,8 +3050,13 @@ int main()
         const uint64_t t = time_us_64();
         const uint32_t clock = static_cast<uint32_t>( now / 1000 );
         listen();
-        if ( notice.is() || menu.is() || deal.is() || world.turning() )
+        hintTend( px, py, clock );
+        if ( notice.is() || menu.is() || deal.is() )
             pointerSet( h4::Pointers::ARROW, 0 );
+        else if ( ready && !arena && world.turning() )
+            pointerSet( h4::Pointers::WAITS, 0 );
+        else if ( ready && ( muster.is() || yard.is() || ( inTown && !guild.is() && !choice.is() && !lesson.is() && !book.is() && !smith.is() && !sheet.is() ) ) )
+            pointerSet( input.shift ? h4::Pointers::SPLITS : h4::Pointers::ARROW, 0 ); /* a group is divided */
         if ( front.is() ) {
             front.point( px, py );
             front.step( clock );
@@ -2709,6 +3105,25 @@ int main()
                 options.drag( px, py );
             last = time_us_64();
         }
+        else if ( atlas.is() ) {
+            atlas.point( px, py );
+            if ( input.click )
+                atlasDid( atlas.click( px, py ) );
+            else if ( input.ask )
+                atlasDid( h4::Atlas::CLOSES );
+            else if ( input.held )
+                atlas.drag( px, py );
+            else
+                atlas.drop();
+            if ( atlas.is() && input.arrows && !input.held )
+                for ( const auto & to : { std::make_pair( 1, '<' ), std::make_pair( 2, '>' ), std::make_pair( 4, '^' ), std::make_pair( 8, 'v' ) } )
+                    if ( input.arrows & to.first && clock - atlasMoved >= 60 )
+                        atlas.key( static_cast<uint8_t>( to.second ) );
+            if ( clock - atlasMoved >= 60 )
+                atlasMoved = clock;
+            atlas.step( 30000 );
+            last = time_us_64();
+        }
         else if ( choice.is() ) {
             choice.point( px, py );
             if ( input.ask )
@@ -2727,11 +3142,14 @@ int main()
         }
         else if ( book.is() ) {
             book.point( px, py );
+            if ( input.wheel )
+                book.wheel( input.wheel );
             if ( input.click )
                 bookDid( book.click( px, py ) );
             last = time_us_64();
         }
         else if ( muster.is() ) {
+            muster.step( clock );
             muster.hold( input.held, px, py );
             if ( input.wheel )
                 muster.wheel( input.wheel );
@@ -2798,6 +3216,8 @@ int main()
         }
         else if ( deal.is() ) { /* the map stands meanwhile */
             h4::Box changed;
+            if ( deal.step( clock, changed ) )
+                paintOver( changed );
             if ( deal.point( px, py, changed ) )
                 paintOver( changed );
             if ( input.click ) {
@@ -2843,6 +3263,11 @@ int main()
                 ;
             else if ( world.heralds() )
                 stirs();
+            else if ( world.shies() ) {
+                world.say->x = static_cast<int16_t>( mapX( SCREEN_W / 2 ) );
+                world.say->y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
+                hear();
+            }
             else {
                 turnFought += world.turning();
                 battleShow();
@@ -2856,6 +3281,8 @@ int main()
                 townShow( which );
             last = time_us_64();
         }
+        else if ( world.replaying() )
+            replayStep( clock, input.click || input.ask );
         else if ( world.turning() )
             turnStep( clock );
         else if ( inTown ) {
@@ -2870,7 +3297,11 @@ int main()
         }
         else if ( notice.is() ) { /* the map stands meanwhile */
             h4::Box changed;
+            if ( notice.step( clock, changed ) )
+                paintOver( changed );
             if ( notice.point( px, py, changed ) )
+                paintOver( changed );
+            if ( input.wheel && notice.scroll( input.wheel, changed ) )
                 paintOver( changed );
             if ( input.click ) {
                 const int choice = notice.click( px, py, changed );
@@ -2889,7 +3320,8 @@ int main()
                 if ( ( e == h4::World::ARRIVED || e == h4::World::TIRED ) && world.say->kind == h4::Say::TELLS ) /* it slipped by somebody */
                     hear();
                 const h4::Thing * const t = e == h4::World::ENTERED ? world.thingAt( world.entered ) : nullptr;
-                if ( const int own = ownTown( t ); own >= 0 ) {
+                const int ally = t && world.townOf( *t ) >= 0 && world.guests( world.townOf( *t ) ) ? world.townOf( *t ) : -1;
+                if ( const int own = ally < 0 ? ownTown( t ) : ally; own >= 0 ) {
                     world.comes( *t );
                     taken = own;
                     last = time_us_64();
@@ -2912,6 +3344,10 @@ int main()
                 }
                 else if ( e == h4::World::ENTERED ) {
                     world.visit();
+                    if ( postShow() ) {
+                        last = time_us_64();
+                        continue;
+                    }
                     const int own = ownTown( t );
                     taken = world.say->kind == h4::Say::TELLS ? own : -1;
                     hear();
@@ -2922,8 +3358,14 @@ int main()
                         continue;
                     }
                 }
-                else
+                else {
+                    const h4::Thing * const pass = e == h4::World::ARRIVED && world.chosen >= 0 && !notice.is() ? world.passAt( world.army( world.chosen ).at ) : nullptr;
+                    if ( pass && world.lodges( *pass, world.chosen ) && postShow() ) {
+                        last = time_us_64();
+                        continue;
+                    }
                     tellArmy();
+                }
             }
             const int far = walks ? 0 : ms; /* then the picture goes with the army */
             const int dx = ( input.arrows & 2 || px >= SCREEN_W - 3 ? far : 0 ) - ( input.arrows & 1 || px < 3 ? far : 0 );
@@ -2934,7 +3376,8 @@ int main()
             if ( !bare )
                 panel.point( px, py );
             const bool onMap = bare || panel.at( px, py ).hit == h4::Panel::THE_MAP;
-            pointerTell( px, py, onMap && !walks && !world.walking() && miring < 0 && !notice.is(), dx, dy );
+            if ( miring < 0 || dx || dy || !onMap )
+                pointerTell( px, py, onMap && !walks && !world.walking() && miring < 0 && !notice.is(), dx, dy );
             int about = -1; /* an army that is pointed at */
             if ( onMap && ( miring >= 0 || input.ask ) ) {
                 int actor = -1;
@@ -2976,6 +3419,10 @@ int main()
                     last = time_us_64();
                     continue;
                 }
+                else if ( on && world.chosen < 0 && world.lodges( *on, -1 ) && postShow() ) {
+                    last = time_us_64();
+                    continue;
+                }
                 else if ( world.chosen >= 0 && army != world.chosen && world.army( world.chosen ).at.level == show.level() && world.aim( x, y, show.level(), to ) ) {
                     if ( world.planned( to ) ) {
                         if ( !world.go( paced ) )
@@ -2991,16 +3438,6 @@ int main()
                 }
             }
             panelTell();
-            if ( h4::habits.places && !world.walking() ) {
-                h4::Spot on;
-                if ( onMap && world.aim( mapX( px ), mapY( py ), show.level(), on ) ) {
-                    static int was;
-                    if ( const int here = on.row << 10 | on.column; here != was || static_cast<int32_t>( noteTill - clock ) < 200 ) {
-                        was = here;
-                        tell( "%d, %d", on.row, on.column );
-                    }
-                }
-            }
             show.say( 0, static_cast<int32_t>( noteTill - clock ) > 0 ? note : "" );
             show.say( 1, static_cast<int32_t>( purseTill - clock ) > 0 ? purse : "" );
             for ( int i = 0; i < 2; ++i )

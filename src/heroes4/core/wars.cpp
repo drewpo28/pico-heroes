@@ -20,6 +20,7 @@ namespace h4
     {
         const char * const SIZES[] = { "few", "several", "band", "dozens", "scores", "company", "hundreds", "host", "legion", "thousands" };
         const uint16_t FROM[] = { 0, 5, 10, 20, 50, 100, 250, 500, 1000, 2500 }; /* so many are called so */
+        const char * const OUTLOOK[] = { "severe_loss.outcome", "loss.outcome", "even.outcome", "win.outcom" /* so it is in the table */, "easy_win.outcome" };
         constexpr int WEARY = 310; /* the most an army that fled can still go today */
 
         void none( Stack ( &s )[STACKS] )
@@ -55,7 +56,7 @@ namespace h4
     }
 
     /* "a band of imps, several trolls and Solmyr"; the: "the band of.." */
-    void World::listOf( const Stack ( &s )[STACKS], const bool the, char * const to, const uint32_t room ) const
+    void World::listOf( const Stack ( &s )[STACKS], const bool the, char * const to, const uint32_t room, const bool counted ) const
     {
         uint32_t at = 0;
         int n = 0, all = 0;
@@ -80,6 +81,11 @@ namespace h4
                 if ( size[0] )
                     strcat( size, " " );
                 name = _creature[s[i].what].name;
+                if ( counted ) {
+                    snprintf( size, sizeof size, the && s[i].many == 1 ? "the " : the ? "the %d " : "%d ", s[i].many );
+                    if ( s[i].many == 1 && _creature[s[i].what].one[0] )
+                        name = _creature[s[i].what].one;
+                }
             }
             char last[32] = "";
             if ( n && n + 1 == all )
@@ -96,7 +102,160 @@ namespace h4
         if ( chosen < 0 || met < 0 || !_army[met].there || friends( _army[met].owner, me ) || _army[met].empty() )
             return false;
         _against = AN_ARMY;
+        _stands = _hasty = false;
         return true;
+    }
+
+    /* wild creatures run from an army that is worth five times as much, if it lets them; it learns nothing then */
+    bool World::shies()
+    {
+        constexpr int STRONGER = 5;
+        if ( _against != AN_ARMY || _stands || habits.quick || turning() || chosen < 0 || _army[met].owner != NOBODY || !human( _army[chosen].owner )
+             || strength( _army[chosen].stack ) < static_cast<int64_t>( strength( _army[met].stack ) ) * STRONGER )
+            return false;
+        Say & s = *say;
+        s.kind = Say::RUNS;
+        s.icons = 0;
+        s.rows = 3;
+        s.poor = s.lives = false;
+        s.tune = nullptr;
+        s.title[0] = 0;
+        phrase( "enemy_runs_question.misc", s.text, sizeof s.text );
+        static const char * const WORD[3] = { "enemy_runs_run.misc", "enemy_runs_fight.misc", "enemy_runs_quick_combat.misc" };
+        for ( int i = 0; i < 3; ++i ) {
+            phrase( WORD[i], s.row[i], sizeof s.row[i] );
+            s.of[i] = static_cast<int16_t>( i );
+        }
+        return true;
+    }
+    void World::shied( const int choice )
+    {
+        say->kind = Say::NOTHING;
+        say->rows = 0;
+        _stands = true;
+        _hasty = choice == 3;
+        if ( choice != 1 || _against != AN_ARMY )
+            return;
+        Outcome o = {};
+        o.fled = -1;
+        for ( auto & d : o.drunk )
+            d.hero = NONE;
+        for ( int k = 0; k < 2; ++k ) {
+            const Stack( &s )[STACKS] = k ? defenders() : _army[chosen].stack;
+            for ( int i = 0; i < STACKS; ++i ) {
+                const bool hero = s[i].what != NONE && s[i].what & HERO;
+                o.left[k][i] = s[i].what == NONE ? -1 : hero ? !_deeds[s[i].what & ~HERO].dead : s[i].many;
+                o.hurt[k][i] = hero ? _deeds[s[i].what & ~HERO].hurt : 0;
+                o.points[k][i] = -1;
+                o.angel[k] = static_cast<uint8_t>( o.angel[k] | 1 << i );
+            }
+        }
+        fought( o );
+    }
+
+    void World::numbered( char * const text, const uint32_t room, const Stack ( &s )[STACKS], const bool counted ) const
+    {
+        static const char * const WORD[4] = { "%creatures", "%Creatures", "%the_creatures", "%The_creatures" };
+        char list[200];
+        for ( int i = 0; i < 4; ++i )
+            if ( strstr( text, WORD[i] ) ) {
+                listOf( s, i > 1, list, sizeof list, counted );
+                if ( i & 1 )
+                    list[0] = static_cast<char>( toupper( static_cast<unsigned char>( list[0] ) ) );
+                replaced( text, room, WORD[i], list );
+            }
+    }
+    void World::foretold( char * const text, const uint32_t room, const Force & f )
+    {
+        const int is = outlook( f );
+        const uint32_t n = static_cast<uint32_t>( strlen( text ) );
+        if ( is < 0 || n + 80 > room )
+            return;
+        text[n] = text[n + 1] = ' ';
+        phrase( OUTLOOK[is], text + n + 2, room - n - 2 );
+        char name[40];
+        nameOf( _army[chosen], name, sizeof name );
+        for ( const char * const word : { "%hero_name", "%Hero_name" } )
+            replaced( text, room, word, name );
+    }
+    void World::face( const int hero, const char * const caption )
+    {
+        icon( static_cast<Say::Set>( Say::FACE + schoolOf( hero ) % TOWNS ), _map->hero[hero].face, caption );
+    }
+    void World::faces( const Stack ( &s )[STACKS], const bool counted )
+    {
+        for ( const Stack & k : s ) {
+            if ( k.what == NONE )
+                continue;
+            if ( k.what & HERO ) {
+                face( k.what & ~HERO, nameless( k.what & ~HERO ) );
+                continue;
+            }
+            char words_[24], key[24];
+            if ( counted )
+                snprintf( words_, sizeof words_, "%d", k.many );
+            else {
+                int i = sizeof FROM / sizeof *FROM;
+                while ( --i && k.many < FROM[i] )
+                    ;
+                snprintf( key, sizeof key, "%s.creatures", SIZES[i] );
+                phrase( key, words_, sizeof words_ );
+                words_[0] = static_cast<char>( toupper( static_cast<unsigned char>( words_[0] ) ) );
+            }
+            icon( Say::CREATURE, Store::hash( _creature[k.what].word, static_cast<uint32_t>( strlen( _creature[k.what].word ) ) ), words_ );
+        }
+    }
+    /* what is told of a place by the right button: more, when it is known */
+    void World::useful( const Place & p, char * const to, const uint32_t room )
+    {
+        const Is is = KIND[p.kind].is;
+        const State & s = _state[&p - _map->place];
+        const Thing & t = _map->thing[p.thing];
+        const auto says = [&]( const std::initializer_list<const char *> keys ) {
+            for ( const char * const key : keys )
+                if ( words( p, key, to, room ) )
+                    return;
+            words( p, "help", to, room );
+        };
+        if ( is == IS_SHRINE )
+            return s.kind >> eye & 1 ? says( { "help_visited" } ) : says( {} );
+        if ( is != IS_LAIR && is != IS_OLD_MINE && is != IS_DWELLING )
+            return useOf( p ) ? says( { "help_empty", "help_visited", "help.empty", "help.after" } ) : says( {} );
+        static const Stack NOBODY_[STACKS] = { { NONE, 0 }, { NONE, 0 }, { NONE, 0 }, { NONE, 0 }, { NONE, 0 }, { NONE, 0 }, { NONE, 0 } };
+        const bool held = p.guarded && p.band != NONE;
+        const Force f{ held ? &_map->band[p.band].stack : &NOBODY_, &t, { static_cast<int16_t>( t.row ), static_cast<int16_t>( t.column ), t.level, false }, t.owner, 0, false };
+        const int knows = insight( f );
+        if ( !knows && !( is == IS_LAIR && eye < PLAYERS && s.kind >> eye & 1 ) )
+            return says( {} );
+        if ( is == IS_DWELLING && !held ) {
+            const Creature & c = _creature[s.what[0] < _creatures ? s.what[0] : 0];
+            if ( t.owner != eye && friends( t.owner, eye ) )
+                says( { "help_ally" } );
+            else if ( !s.many )
+                says( { "help_empty" } );
+            else
+                says( { "help_visited" } );
+            char list[64];
+            snprintf( list, sizeof list, "%d %s", s.many, s.many == 1 && c.one[0] ? c.one : c.name );
+            return replaced( to, room, "%creatures", list );
+        }
+        if ( !held )
+            return is == IS_OLD_MINE && t.owner == eye ? says( { "help.after" } ) : says( { "help_empty" } );
+        if ( is == IS_DWELLING ) {
+            const Creature & c = _creature[s.what[0] < _creatures ? s.what[0] : 0];
+            char list[200];
+            says( { "help_guarded" } );
+            snprintf( list, sizeof list, "%d %s", s.many, s.many == 1 && c.one[0] ? c.one : c.name );
+            replaced( to, room, "%creatures", list );
+            listOf( *f.stack, false, list, sizeof list, knows > 1 );
+            replaced( to, room, "%the_guards", list );
+        }
+        else {
+            says( { "help_visited" } );
+            numbered( to, room, *f.stack, knows > 1 );
+        }
+        if ( knows > 2 )
+            foretold( to, room, f );
     }
 
     /* what stands there is guarded: the player is asked, then answer() begins it */
@@ -104,21 +263,18 @@ namespace h4
     {
         const Place & p = _map->place[_at];
         const Band & b = _map->band[p.band];
-        char list[200];
+        /* who scouts well counts them, who is better still knows how it would end; of a mine nobody is told */
+        const Thing & t = _map->thing[p.thing];
+        const Force f{ &b.stack, &t, entered, t.owner, 0, _army[chosen].boat != 255 };
+        const bool mine = KIND[p.kind].is == IS_MINE;
+        const int knows = mine ? 0 : insight( f );
         tells( key );
-        listOf( b.stack, false, list, sizeof list );
-        put( "%creatures", list );
-        list[0] = static_cast<char>( toupper( static_cast<unsigned char>( list[0] ) ) );
-        put( "%Creatures", list );
-        listOf( b.stack, true, list, sizeof list );
-        put( "%the_creatures", list );
-        list[0] = static_cast<char>( toupper( static_cast<unsigned char>( list[0] ) ) );
-        put( "%The_creatures", list );
+        numbered( say->text, sizeof say->text, b.stack, knows > 1 );
+        if ( knows > 2 )
+            foretold( say->text, sizeof say->text, f );
         if ( _state[_at].what[0] != NONE )
             put( "%creature_name", _creature[_state[_at].what[0]].name );
-        for ( const Stack & k : b.stack )
-            if ( k.what != NONE && !( k.what & HERO ) )
-                icon( Say::CREATURE, Store::hash( _creature[k.what].word, static_cast<uint32_t>( strlen( _creature[k.what].word ) ) ), _creature[k.what].name );
+        faces( b.stack, knows > 1 );
         say->kind = Say::ASKS;
     }
 
@@ -309,6 +465,7 @@ namespace h4
         const Thing * const gate_ = was == A_CASTLE ? thingAt( entered ) : nullptr;
         const int at_ = gate_ ? townOf( *gate_ ) : -1;
         _against = PEACE;
+        _hasty = false;
         say->kind = Say::NOTHING;
         jumped = false;
         /* the losses, and what they teach */
@@ -318,7 +475,7 @@ namespace h4
         for ( auto & l : lost )
             none( l );
         if ( was == A_PLACE )
-            listOf( _map->band[_map->place[_at].band].stack, true, _beaten, sizeof _beaten );
+            listOf( _map->band[_map->place[_at].band].stack, true, _beaten, sizeof _beaten, KIND[_map->place[_at].kind].is == IS_MINE );
         for ( int k = 0; k < 2; ++k )
             for ( int i = 0; i < STACKS; ++i ) {
                 Stack & s = ( *side[k] )[i];

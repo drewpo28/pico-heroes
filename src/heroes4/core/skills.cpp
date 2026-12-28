@@ -222,7 +222,13 @@ namespace h4
             if ( n && tells_ )
                 tide( t, eye );
         }
+        const uint8_t was = h.trade;
         h.trade = static_cast<uint8_t>( tradeOf( h.skill, h.trade ) );
+        if ( tells_ && h.trade != was && h.trade < CLASSES ) {
+            Tiding t = { Tiding::CLASSED, 0, 0, static_cast<uint16_t>( hero ), {} };
+            std::fill( t.what, t.what + STACKS, Stack{ NONE, 0 } );
+            tide( t, eye );
+        }
     }
     /* wounds stay the same part of its health */
     void World::levelUp( const int hero, const int k, const bool tells_ )
@@ -365,16 +371,41 @@ namespace h4
         s.kind = Say::TELLS;
         const Hero & h = _map->hero[t.hero];
         const char * const name = h.name[0] ? h.name : "a hero";
-        static const char * const TEXT[] = { "hero_learned_spell.misc", "resurrection.misc", "necromancy.misc", "enemy_charm_result", "enemy_diplomacy_result" };
+        static const char * const TEXT[] = { "hero_learned_spell.misc", "resurrection.misc", "necromancy.misc", "enemy_charm_result", "enemy_diplomacy_result", "hero_new_class_text.misc" };
         phrase( TEXT[t.kind], s.text, sizeof s.text );
+        if ( t.kind == Tiding::CLASSED ) {
+            char key[40], word[40];
+            const size_t n = strlen( s.text );
+            snprintf( key, sizeof key, "description_%s", CLASS[h.trade] );
+            snprintf( s.text + n, sizeof s.text - n, "\n\n" );
+            phrase( key, s.text + n + 2, static_cast<uint32_t>( sizeof s.text - n - 2 ) );
+            if ( !phrase( CLASS[h.trade], word, sizeof word ) )
+                snprintf( word, sizeof word, "%s", CLASS[h.trade] );
+            replaced( s.text, sizeof s.text, "%hero_class", word );
+            snprintf( word, sizeof word, "%d", _deeds[t.hero].level );
+            replaced( s.text, sizeof s.text, "%level", word );
+            s.lives = true;
+            s.of[0] = static_cast<int16_t>( schoolOf( t.hero ) % TOWNS );
+            called( s.row[0], sizeof s.row[0], static_cast<uint16_t>( HERO | t.hero ) );
+            s.tune = "dialogue.new_class";
+        }
         if ( t.kind == Tiding::CHARMED || t.kind == Tiding::BRIBED )
             phrase( t.kind == Tiding::CHARMED ? "enemy_charm_result_title" : "enemy_diplomacy_result_title", s.title, sizeof s.title );
         char list[200] = "", word[40], as[48];
         uint32_t at = 0;
+        if ( t.kind == Tiding::STUDIES ) { /* who, then what */
+            Say::Icon & i = s.icon[s.icons++];
+            i = {};
+            i.set = static_cast<Say::Set>( Say::FACE + schoolOf( t.hero ) % TOWNS );
+            i.name = h.face;
+            snprintf( i.words, sizeof i.words, "%s", name );
+        }
         for ( const Stack & k : t.what ) {
             if ( k.what == NONE || s.icons >= sizeof s.icon / sizeof *s.icon )
                 continue;
             Say::Icon & i = s.icon[s.icons++];
+            i.well = 0;
+            i.framed = false;
             const char * const between = at ? ", " : "";
             if ( t.kind == Tiding::STUDIES ) {
                 const Spell & is = _spell[k.what];
@@ -396,6 +427,7 @@ namespace h4
         replaced( s.text, sizeof s.text, "%creatures", list );
         replaced( s.text, sizeof s.text, "%Hero_name", name );
         replaced( s.text, sizeof s.text, "%hero_name", name );
+        replaced( s.text, sizeof s.text, "%himself", h.man ? "himself" : "herself" );
         phrase( h.man ? "his.hero" : "her.hero", word, sizeof word );
         replaced( s.text, sizeof s.text, "%his", word );
         phrase( h.man ? "him.hero" : "her.accusative.hero", word, sizeof word );
@@ -419,6 +451,19 @@ namespace h4
             to[--n] = 0;
     }
 
+    void World::titleOfSkill( const int k, const int well, char * const to, const uint32_t room ) const
+    {
+        char key[40];
+        snprintf( key, sizeof key, "%s_%s", WORD[k], MASTERY[std::clamp<int>( well, 1, MOST )] );
+        to[0] = 0;
+        Table t( *_store, "table.skills" );
+        while ( t.row() )
+            if ( t.cell( 0 ).is( key ) )
+                copy( to, room, t.cell( 1 ) );
+        if ( !to[0] )
+            nameOfSkill( k, to, room );
+    }
+
     void World::tellSkill( const int hero, const int k, Say & s ) const
     {
         char key[40];
@@ -431,6 +476,8 @@ namespace h4
                 copy( s.text, sizeof s.text, t.cell( 2 ) );
             }
         s.icons = 1;
+        s.icon[0].well = static_cast<uint8_t>( well );
+        s.icon[0].framed = false;
         s.icon[0].set = static_cast<Say::Set>( Say::SKILL + familyOf( k ) );
         s.icon[0].name = Store::hash( WORD[k], static_cast<uint32_t>( strlen( WORD[k] ) ) );
     }

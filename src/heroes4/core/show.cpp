@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "files.h"
+#include "curtain.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -11,23 +12,38 @@
 
 namespace h4
 {
-    void H3_FAST( toPalette )( const Canvas & c, uint8_t * const out, const int stride )
+    void toPaletteFast( const Canvas & c, uint8_t * out, int stride );
+    void H3_FAST( toPaletteFast )( const Canvas & c, uint8_t * const out, const int stride )
     {
-        /* what is between two colours of the palette becomes a pattern of both: a little is added, in 5 bits a channel */
+        /* what is between two colours of the palette becomes a pattern of both: a little is added, in 5 bits a channel. The three channels are added
+           to at once, each in a byte of its own, in halves of the 5 bits so that the mean stays */
         static const uint8_t pattern[4][4] = { { 0, 2, 0, 3 }, { 3, 1, 2, 1 }, { 1, 3, 0, 2 }, { 2, 0, 3, 1 } };
+        const uint8_t * const table = h3::blendTo;
+        const auto one = [table]( const uint32_t v, const uint32_t d ) __attribute__( ( always_inline ) ) -> uint32_t {
+            uint32_t w = ( v & 0xF800 ) << 8 | ( v & 0x07E0 ) << 5 | ( v & 0x1F ) << 3;
+#ifdef __ARM_FEATURE_SIMD32
+            __asm__( "uqadd8 %0, %0, %1" : "+r"( w ) : "r"( d ) );
+#else
+            const auto most = []( const uint32_t is ) { return is > 255 ? 255u : is; };
+            w = most( ( w >> 16 & 255 ) + ( d & 255 ) ) << 16 | most( ( w >> 8 & 255 ) + ( d & 255 ) ) << 8 | most( ( w & 255 ) + ( d & 255 ) );
+#endif
+            const uint32_t is = table[( w >> 19 & 31 ) << 10 | ( w >> 11 & 31 ) << 5 | ( w >> 3 & 31 )];
+            return v ? is : 0;
+        };
         for ( int j = 0; j < c.h; ++j ) {
             const uint16_t * p = c.px + j * c.w;
             const uint8_t * const add = pattern[( c.y + j ) & 3];
-            uint8_t * const to = out + j * stride;
-            for ( int i = 0; i < c.w; ++i ) {
-                const uint32_t v = *p++, d = add[( c.x + i ) & 3];
-                /* in halves of the 5 bits, so that the mean stays */
-                uint32_t r = ( ( v >> 11 ) * 2 + d ) / 2, g = ( ( v >> 5 & 63 ) + d ) / 2, b = ( ( v & 31 ) * 2 + d ) / 2;
-                r = r > 31 ? 31 : r;
-                g = g > 31 ? 31 : g;
-                b = b > 31 ? 31 : b;
-                to[i] = v ? h3::blendTo[r << 10 | g << 5 | b] : 0;
+            uint8_t *to = out + j * stride, *const end = to + c.w;
+            uint32_t d[4];
+            for ( int i = 0; i < 4; ++i )
+                d[i] = add[( c.x + i ) & 3] * 0x040404u;
+            const uint32_t d0 = d[0], d1 = d[1], d2 = d[2], d3 = d[3];
+            for ( ; to + 4 <= end; to += 4, p += 4 ) {
+                const uint32_t v = one( p[0], d0 ) | one( p[1], d1 ) << 8 | one( p[2], d2 ) << 16 | one( p[3], d3 ) << 24;
+                __builtin_memcpy( to, &v, 4 );
             }
+            for ( int i = 0; to < end; ++i )
+                *to++ = static_cast<uint8_t>( one( *p++, d[i] ) );
         }
     }
 
@@ -43,7 +59,8 @@ namespace h4
         _menu = nullptr;
         _deal = nullptr;
         _panel = nullptr;
-        _rise = {};
+        for ( auto & r : _rise )
+            r = {};
     }
 
     /* ---- where the map is on the screen, and what stands around it ---- */
@@ -73,6 +90,12 @@ namespace h4
     {
         if ( all.empty() )
             return;
+        const Box solid = _over ? _over->solid().cut( all ) : Box{};
+        if ( !solid.empty() && ( solid.x0 != all.x0 || solid.y0 != all.y0 || solid.x1 != all.x1 || solid.y1 != all.y1 ) ) { /* what the window hides is a part of its own */
+            for ( const Box & b : { Box{ all.x0, all.y0, all.x1, solid.y0 }, Box{ all.x0, solid.y0, solid.x0, solid.y1 }, solid, Box{ solid.x1, solid.y0, all.x1, solid.y1 }, Box{ all.x0, solid.y1, all.x1, all.y1 } } )
+                part( b, map );
+            return;
+        }
         /* squares, or as near to them as the canvas has room for: a cell is drawn anew in each it touches */
         const int w = all.x1 - all.x0, h = all.y1 - all.y0, dx = _x - window().x0, dy = _y - window().y0;
         const int wide = std::min( w, std::max( 128, CANVAS / h ) ), high = std::min( h, CANVAS / wide );
@@ -81,24 +104,25 @@ namespace h4
                 const Canvas on{ _canvas, x, y, std::min( wide, all.x1 - x ), std::min( high, all.y1 - y ) };
                 const Canvas c{ _canvas, x + dx, y + dy, on.w, on.h };
                 _to = _screen + y * SHOW_W + x;
-                if ( !_over || !_over->covers( on.box() ) ) {
+                if ( solid.empty() ) {
                     if ( map && !_hidden )
                         _view->draw( c );
                     else
                         memset( _canvas, 0, on.w * on.h * sizeof *_canvas );
                 }
-                if ( map && !_hidden ) {
-                    if ( _rise.s[0] )
-                        _font->draw( c, _rise.x, _rise.y - _rise.up, _rise.s, 0xFFFF );
+                if ( map && !_hidden && solid.empty() ) {
+                    for ( const auto & r : _rise )
+                        if ( r.s[0] )
+                            _big.draw( c, r.x - r.up, r.y - r.up, r.s, 0xFFFF );
                     for ( int i = 0; _font && i < LINES; ++i )
                         if ( _line[i][0] )
                             _font->draw( c, _x + 8, _y + 6 + i * _font->height(), _line[i], 0xFFFF );
                 }
-                if ( _panel && !_hidden && ( !map || y >= window().y1 ) )
+                if ( _panel && !_hidden && solid.empty() && ( !map || y >= window().y1 ) )
                     _panel->draw( on );
-                if ( _menu )
+                if ( _menu && solid.empty() )
                     _menu->draw( on );
-                if ( _deal )
+                if ( _deal && solid.empty() )
                     _deal->draw( on );
                 if ( _over )
                     _over->draw( on );
@@ -155,6 +179,7 @@ namespace h4
     }
     void Show::screen( const Box & b )
     {
+        const Change change( _deal ? Box{} : b, _screen ); /* a deal may paint the land over itself */
         for ( int i = 0; i < windows(); ++i )
             part( b.cut( window( i ) ), true );
         for ( int i = 0; _panel && i < static_cast<int>( sizeof AROUND / sizeof *AROUND ); ++i )
@@ -187,23 +212,40 @@ namespace h4
             paint( was.with( wordsAt() ) );
     }
 
-    Box Show::riseAt() const
+    Box Show::riseAt( const int i ) const
     {
-        return _rise.s[0] ? Box{ _rise.x - 2, _rise.y - _rise.up - 2, _rise.x + _font->width( _rise.s ) + 4, _rise.y - _rise.up + _font->height() + 4 } : Box{};
+        const auto & r = _rise[i];
+        return r.s[0] ? Box{ r.x - r.up - 2, r.y - r.up - 2, r.x - r.up + _big.width( r.s ) + 4, r.y - r.up + _big.height() + 4 } : Box{};
     }
-    void Show::rise( const int x, const int y, const char * const s )
+    /* words over the map that drift away; the oldest makes room */
+    void Show::rise( const Store & store, const int x, const int y, const char * const s )
     {
-        if ( !_font )
+        if ( !*s ) { /* all of them are gone */
+            for ( int i = 0; i < RISES; ++i ) {
+                const Box was = riseAt( i );
+                _rise[i].s[0] = 0;
+                if ( !was.empty() )
+                    paint( was );
+            }
             return;
-        const Box was = riseAt();
-        _rise.x = x - _font->width( s ) / 2;
-        _rise.y = y - _font->height();
-        _rise.up = 0;
-        _rise.since = static_cast<uint32_t>( h3::nowUs() / 1000 );
-        snprintf( _rise.s, sizeof _rise.s, "%s", s );
+        }
+        if ( !_big.is() && !_big.open( store, "font.prose_antique.20" ) )
+            return;
+        const uint32_t now = static_cast<uint32_t>( h3::nowUs() / 1000 );
+        int i = 0;
+        for ( int k = 0; k < RISES; ++k )
+            if ( _rise[i].s[0] && ( !_rise[k].s[0] || now - _rise[k].since > now - _rise[i].since ) )
+                i = k;
+        const Box was = riseAt( i );
+        auto & r = _rise[i];
+        r.x = x - _big.width( s ) / 2;
+        r.y = y - _big.height();
+        r.up = 0;
+        r.since = now;
+        snprintf( r.s, sizeof r.s, "%s", s );
         if ( !was.empty() )
             paint( was );
-        paint( riseAt() );
+        paint( riseAt( i ) );
     }
 
     void Show::all()
@@ -242,7 +284,7 @@ namespace h4
             return;
         }
         const int w = W - std::abs( dx ), h = H - std::abs( dy );
-        uint8_t * const corner = _screen + at.y0 * SHOW_W + at.x0;
+        uint8_t * const corner = curtainAt( _screen ) + at.y0 * SHOW_W + at.x0;
         const uint8_t * const from = corner + std::max( dy, 0 ) * SHOW_W + std::max( dx, 0 );
         uint8_t * const to = corner + std::max( -dy, 0 ) * SHOW_W + std::max( -dx, 0 );
         for ( int j = 0; j < h; ++j ) {
@@ -266,14 +308,17 @@ namespace h4
         const uint64_t from = h3::nowUs();
         bool some = false;
         Box b;
-        if ( _rise.s[0] ) {
-            const uint32_t age = static_cast<uint32_t>( from / 1000 ) - _rise.since;
-            if ( const int up = static_cast<int>( age / 50 ) * 2; up != _rise.up || age > 1500 ) {
-                const Box was = riseAt();
-                _rise.up = up;
-                if ( age > 1500 )
-                    _rise.s[0] = 0;
-                paint( was.with( riseAt() ) );
+        for ( int i = 0; i < RISES; ++i ) {
+            auto & r = _rise[i];
+            if ( !r.s[0] )
+                continue;
+            const uint32_t age = static_cast<uint32_t>( from / 1000 ) - r.since;
+            if ( const int up = static_cast<int>( age * 8 / 1000 ); up != r.up || age > 3000 ) {
+                const Box was = riseAt( i );
+                r.up = up;
+                if ( age > 3000 )
+                    r.s[0] = 0;
+                paint( was.with( riseAt( i ) ) );
                 some = true;
             }
         }

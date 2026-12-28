@@ -66,7 +66,10 @@ namespace h4
     /* the places at the other end for that town, one after another: dwellings only send */
     int World::stations( const int town, const bool from, uint32_t * const to, const int most ) const
     {
-        const uint8_t owner = where( _town[town] ).owner;
+        const bool guest = guests( town ); /* they only send, to a town of their own */
+        const int owner = guest ? me : where( _town[town] ).owner;
+        if ( guest && from )
+            return 0;
         int n = 0;
         const auto put = [&]( const uint32_t thing ) {
             if ( n < most )
@@ -125,6 +128,8 @@ namespace h4
     /* ---- who goes ---- */
     bool World::gated( const int town ) const
     {
+        if ( guests( town ) )
+            return false;
         if ( gateOf( town ) >= 0 )
             return true;
         int mine = 0;

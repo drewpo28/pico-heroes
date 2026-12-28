@@ -3,29 +3,40 @@
  * of paper for the text, pictures with words under them, the buttons; all of it 4/5 as large, as the panels are.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-#include "h4.h"
+#include "figure.h"
+#include "sheet.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <iterator>
+#include <new>
 
 namespace h4
 {
     namespace
     {
-        const char *const BOX = "layers.dialog.generic", *const PAPER = "layers.text_background.large", *const TITLE = "layers.dialog.title", *const OK = "layers.button.ok", *const CANCEL = "layers.button.cancel",
-                          *const CHEST = "layers.dialog.treasure_chest";
+        const char *const BOX = "layers.dialog.generic", *const PAPER = "layers.text_background.large", *const SLIP = "layers.text_background.small" /* for a few rows */, *const TITLE = "layers.dialog.title", *const OK = "layers.button.ok", *const CANCEL = "layers.button.cancel",
+                          *const CHEST = "layers.dialog.treasure_chest", *const RUNS = "layers.dialog.enemy_runs";
         /* by Say::Set */
-        const char * const ICON[] = { "layers.icons.materials.64", "layers.icons.stats.82", "layers.icons.morale.82", "layers.icons.artifacts.item", "layers.icons.artifacts.armor", "layers.icons.artifacts.weapon", "layers.icons.creatures.82",
+        const char * const ICON[] = { "layers.icons.materials.64", "layers.icons.stats.82", "layers.icons.morale.82", "layers.icons.artifacts.item", "layers.icons.artifacts.armor", "layers.icons.artifacts.weapon", "layers.icons.creatures.52",
                                       "layers.icons.spells.life.52", "layers.icons.spells.order.52", "layers.icons.spells.death.52", "layers.icons.spells.chaos.52", "layers.icons.spells.nature.52",
-                                      "layers.icons.skills.tactics.82", "layers.icons.skills.combat.82", "layers.icons.skills.scouting.82", "layers.icons.skills.nobility.82", "layers.icons.skills.life.82", "layers.icons.skills.order.82",
-                                      "layers.icons.skills.death.82", "layers.icons.skills.chaos.82", "layers.icons.skills.nature.82", "layers.icons.artifacts.special" };
+                                      "layers.icons.skills.tactics.52", "layers.icons.skills.combat.52", "layers.icons.skills.scouting.52", "layers.icons.skills.nobility.52", "layers.icons.skills.life.52", "layers.icons.skills.order.52",
+                                      "layers.icons.skills.death.52", "layers.icons.skills.chaos.52", "layers.icons.skills.nature.52", "layers.icons.artifacts.special",
+                                      "layers.icons.hero.life.52", "layers.icons.hero.order.52", "layers.icons.hero.death.52", "layers.icons.hero.chaos.52", "layers.icons.hero.nature.52", "layers.icons.hero.might.52" };
+        const char *const RINGS = "layers.icons.creature_rings", *const RIM = "layers.button.frame_52";
+        const char * const MARK[] = { "Advanced", "Expert", "Master", "Grandmaster" };
+        bool isFace( const int set )
+        {
+            return set == Say::CREATURE || set >= Say::FACE;
+        }
         static_assert( sizeof ICON / sizeof *ICON == Say::SETS );
         /* a frame's parts: the corners come last, over the sides */
         enum { FILL, TOP, LEFT, RIGHT, BOTTOM, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT };
         const char * const PART[9] = { "background", "top", "left", "right", "bottom", "top_left", "top_right", "bottom_left", "bottom_right" };
         enum { C_BACK, C_GOLD, C_GOLD_ON, C_LEARN, C_LEARN_ON, C_GOLD_LABEL, C_LEARN_LABEL, C_TEXT };
+        /* the same places: a background, three buttons in turn as they are and lit, where the text is */
+        const char * const RUNS_PART[8] = { "background", "run_released", "run_highlighted", "fight_released", "fight_highlighted", "quick_combat_released", "quick_combat_highlighted", "text" };
         const char * const CHEST_PART[8] = { "background", "gold_released", "gold_highlighted", "experience_released", "experience_highlighted", "gold_label", "experience_label", "dialog_text" };
 
         constexpr int NUM = 4, DEN = 5, SPACE = 8, WIDE = 520, CAPTION = 128, LAP = 1;
@@ -69,10 +80,15 @@ namespace h4
             bigFree( h );
             h3::alive();
         };
-        for ( const char * const g : { BOX, PAPER, TITLE, OK, CANCEL, CHEST } )
+        for ( const char * const g : { BOX, PAPER, SLIP, TITLE, OK, CANCEL, CHEST, RUNS, RINGS, RIM } )
             group( g );
         for ( const char * const g : ICON )
             group( g );
+        for ( const char * const g : SCHOOL ) {
+            char name[48];
+            snprintf( name, sizeof name, "layers.control.creature_model.%s", g );
+            group( name );
+        }
         return p.sync() && ok;
     }
 
@@ -136,6 +152,49 @@ namespace h4
         for ( Part & a : f.part )
             bigFree( a.data );
         f = {};
+    }
+
+    bool Slider::read( Pack & p )
+    {
+        static const char * const NAME[4] = { "background", "up_released", "down_released", "thumb" };
+        Head * const h = p.group( "layers.control.vertical_scroll", NUM, DEN );
+        bool ok = h != nullptr;
+        for ( int i = 0; i < 4 && ok; ++i )
+            ok = part[i].data || partRead( p, part[i], h, hashed( NAME[i] ) );
+        bigFree( h );
+        return ok;
+    }
+    void Slider::drop()
+    {
+        for ( Part & a : part ) {
+            bigFree( a.data );
+            a = {};
+        }
+    }
+    void Slider::draw( const Canvas & c, const Box & t, const int first, const int seen, const int many ) const
+    {
+        if ( many <= seen || t.cut( c.box() ).empty() )
+            return;
+        const auto at = [&]( const Part & p, const int y, const Box & clip ) {
+            if ( p.data )
+                skinDraw( c, clip.cut( c.box() ), p.ref, p.data, true, t.x0, y - p.ref.y0 );
+        };
+        const int top = std::min( high( part[1].ref.box() ), high( t ) / 2 ), low = std::min( high( part[2].ref.box() ), high( t ) / 2 );
+        const Box between{ t.x0, t.y0 + top, t.x1, t.y1 - low };
+        const int by = std::max( 1, high( part[0].ref.box() ) - 2 ), thumb = high( part[3].ref.box() );
+        for ( int y = between.y0 - 1; y < between.y1; y += by )
+            at( part[0], y, between );
+        at( part[1], t.y0, t );
+        at( part[2], between.y1, t );
+        if ( high( between ) > thumb )
+            at( part[3], between.y0 + ( high( between ) - thumb ) * first / ( many - seen ), between );
+    }
+    int Slider::hit( const Box & t, const int x, const int y, const int seen )
+    {
+        if ( !in( t, x, y ) )
+            return 0;
+        const int end = std::min( 40, high( t ) / 3 );
+        return y < t.y0 + end ? -1 : y >= t.y1 - end ? 1 : y < ( t.y0 + t.y1 ) / 2 ? 1 - seen : seen - 1;
     }
 
     int Notice::wrap( const char * const s, const int most, char * const to, const int room ) const
@@ -216,8 +275,15 @@ namespace h4
                         return false;
                 return partRead( *_pack, _p->title, h, hashed( "title" ) );
             } );
+        else if ( s.kind == Say::RUNS )
+            group( RUNS, [&]( const Head * const h ) {
+                for ( int i = 0; i < 8; ++i )
+                    if ( !partRead( *_pack, _p->chest[i], h, hashed( RUNS_PART[i] ) ) )
+                        return false;
+                return true;
+            } );
         else {
-            ok = ok && frameRead( p, _p->box, BOX ) && ( ( !s.text[0] && !s.rows ) || frameRead( p, _p->paper, PAPER ) );
+            ok = ok && frameRead( p, _p->box, BOX ) && ( ( !s.text[0] && !s.rows ) || frameRead( p, _p->paper, !s.rows && wrap( s.text, WIDE, _p->text, sizeof _p->text ) * f.height() < 48 ? SLIP : PAPER ) );
             if ( s.title[0] )
                 group( TITLE, [&]( const Head * const h ) { return partRead( *_pack, _p->banner, h, hashed( "banner" ) ) && partRead( *_pack, _p->title, h, hashed( "text" ) ); } );
             if ( s.kind == Say::ASKS || s.kind == Say::CHOOSES )
@@ -236,10 +302,44 @@ namespace h4
                             to.data = static_cast<uint8_t *>( h3::roomAlloc( r->bytes + 4 ) );
                             if ( !to.data || !p.read( r->at, to.data, r->bytes ) )
                                 return false;
+                            if ( s.icon[i].well > 1 && !partRead( p, _p->mark[i], h, hashed( MARK[std::min<int>( s.icon[i].well, 5 ) - 2] ) ) )
+                                return false;
                         }
                     return true;
                 } );
             }
+            bool rings = false, rims = false;
+            for ( int i = 0; i < s.icons && ok; ++i ) {
+                rings = rings || isFace( s.icon[i].set );
+                rims = rims || s.icon[i].framed;
+                for ( int k = 0; s.icon[i].set >= Say::FACE && !_p->icon[i].data && k < TOWNS && ok; ++k ) /* a map may give a hero the face of another school */
+                    if ( Head * const h = p.group( ICON[Say::FACE + k], NUM, DEN ) ) {
+                        ok = !find( h, s.icon[i].name ) || partRead( p, _p->icon[i], h, s.icon[i].name );
+                        bigFree( h );
+                    }
+            }
+            const auto around_ = [&]( const char * const name, Part & to, const char * const layer, const char * const inside, Box & in_ ) {
+                group( name, [&]( const Head * const h ) {
+                    const Ref * const r = find( h, hashed( inside ) );
+                    if ( !r || !partRead( *_pack, to, h, hashed( layer ) ) )
+                        return false;
+                    in_ = r->box().moved( -to.ref.x0, -to.ref.y0 );
+                    return true;
+                } );
+            };
+            if ( rings )
+                around_( RINGS, _p->ring, "drag_border", "portrait", _p->face );
+            if ( rims )
+                around_( RIM, _p->rim, "released", "icon", _p->frame );
+        }
+        if ( ok && s.lives ) {
+            char name[48];
+            snprintf( name, sizeof name, "layers.control.creature_model.%s", SCHOOL[s.of[0]] );
+            Head * const h = p.group( name, NUM, DEN );
+            ok = h && partRead( p, _p->ground, h, hashed( s.of[0] == 1 ? "Layer 1" : "background" ) );
+            bigFree( h );
+            if ( void * const live = bigAlloc( sizeof( Figures ) ) )
+                _p->live = new ( live ) Figures{};
         }
         if ( !ok ) {
             const char * const why = lastError;
@@ -248,16 +348,31 @@ namespace h4
             return false;
         }
         place();
+        if ( _page < _rows ) {
+            if ( !_p->slider.read( p ) ) {
+                const char * const why = lastError;
+                close();
+                lastError = why;
+                return false;
+            }
+            place(); /* with the slider */
+        }
         /* over what it is about, as far as the screen has room */
         const int w = wide( _box ), h = high( _box );
         const int left = std::clamp( s.x - x - w / 2, 0, std::max( 0, SHOW_W - w ) ), top = std::clamp( s.y - y - h, 0, std::max( 0, SHOW_H - h ) );
-        for ( Box * const b : { &_box, &_text, &_paper, &_yes, &_no, &_list } )
+        for ( Box * const b : { &_box, &_text, &_paper, &_track, &_yes, &_no, &_list, &_show } )
             *b = b->moved( left, top );
         for ( Box & b : _icon )
             b = b.moved( left, top );
         for ( Box & b : _word )
             b = b.moved( left, top );
+        if ( _p->live )
+            _p->live->set( 0, s.row[0], _show, 1 );
         return true;
+    }
+    bool Notice::step( const uint32_t ms, Box & changed )
+    {
+        return _p && _p->live && _p->live->step( ms, changed );
     }
 
     void Notice::close()
@@ -266,19 +381,38 @@ namespace h4
             const auto drop = []( Part & a ) { bigFree( a.data ); };
             for ( Frame * const f : { &_p->box, &_p->paper } )
                 frameDrop( *f );
-            for ( Part * const a : { &_p->banner, &_p->title } )
+            if ( _p->live )
+                _p->live->close();
+            bigFree( _p->live );
+            for ( Part * const a : { &_p->banner, &_p->title, &_p->ground } )
                 drop( *a );
+            _p->slider.drop();
             for ( Part & a : _p->ok )
                 drop( a );
             for ( Part & a : _p->cancel )
                 drop( a );
             for ( Part & a : _p->icon )
                 drop( a );
+            for ( Part & a : _p->mark )
+                drop( a );
+            drop( _p->ring );
+            drop( _p->rim );
             for ( Part & a : _p->chest )
                 drop( a );
             bigFree( _p );
         }
         *this = {};
+    }
+
+    Box Notice::whole( const int i, Box & in ) const
+    {
+        const Say::Icon & k = _say->icon[i];
+        const Box b = _p->icon[i].ref.box();
+        const bool rings = isFace( k.set );
+        if ( !rings && !k.framed )
+            return in = around( 0, 0, wide( b ), high( b ) );
+        in = rings ? _p->face : _p->frame;
+        return around( 0, 0, wide( ( rings ? _p->ring : _p->rim ).ref.box() ), high( ( rings ? _p->ring : _p->rim ).ref.box() ) );
     }
 
     /* where everything is, from 0, 0 on */
@@ -303,6 +437,21 @@ namespace h4
             bigFree( h );
             return;
         }
+        if ( s.kind == Say::RUNS ) {
+            _box = _p->chest[C_BACK].ref.box();
+            _text = _p->chest[C_TEXT].ref.box();
+            _rows = wrap( s.text, wide( _text ), _p->text, sizeof _p->text );
+            Head * const h = _pack->group( RUNS, NUM, DEN );
+            static const char * const LABEL[3] = { "run_text", "fight_text", "quick_combat_text" };
+            for ( int i = 0; i < 3; ++i ) {
+                const Ref * const r = find( h, hashed( LABEL[i] ) );
+                _word[i] = r ? r->box() : Box{};
+                snprintf( _p->words[i], sizeof _p->words[i], "%s", s.row[i] );
+                _icon[i] = _p->chest[C_GOLD + 2 * i].ref.box().with( _p->chest[C_GOLD_ON + 2 * i].ref.box() );
+            }
+            bigFree( h );
+            return;
+        }
         const Frame & f = _p->box;
         const int left = f.inside.x0 - f.all.x0, right = f.all.x1 - f.inside.x1, top = f.inside.y0 - f.all.y0, bottom = f.all.y1 - f.inside.y1;
         const Frame & g = _p->paper;
@@ -311,7 +460,8 @@ namespace h4
         _rows = wrap( s.text, WIDE, _p->text, sizeof _p->text );
         if ( !_page )
             _page = _rows;
-        const int textW = widest( _p->text, _rows ), textH = _page * line;
+        const bool slides = _p->slider.part[0].data != nullptr;
+        const int textW = widest( _p->text, _rows ) + ( slides ? Slider::WIDE + SPACE : 0 ), textH = _page * line;
         int inner = 0;
         const Box banner = _p->banner.ref.box();
         if ( s.title[0] )
@@ -326,7 +476,8 @@ namespace h4
         /* the pictures in one line, or in two */
         int cell[ICONS] = {}, tall = 0, words = 0;
         for ( int i = 0; i < s.icons; ++i ) {
-            const Box b = _p->icon[i].ref.box();
+            Box in_;
+            const Box b = whole( i, in_ );
             _lines[i] = wrap( s.icon[i].words, CAPTION, _p->words[i], sizeof _p->words[i] );
             cell[i] = std::max( wide( b ), widest( _p->words[i], _lines[i] ) );
             tall = std::max( tall, high( b ) );
@@ -359,6 +510,10 @@ namespace h4
         if ( _rows ) {
             _paper = around( middle - ( textW + pl + pr ) / 2, y, textW + pl + pr, textH + pt + pb );
             _text = around( _paper.x0 + pl, y + pt, textW, textH );
+            if ( slides ) {
+                _track = around( _text.x1 - Slider::WIDE, _text.y0, Slider::WIDE, textH );
+                _text.x1 = _track.x0 - SPACE;
+            }
             y = _paper.y1 + SPACE;
         }
         if ( listW ) {
@@ -368,12 +523,18 @@ namespace h4
         for ( int k = 0; k < lines; ++k ) {
             int x = middle - size[k] / 2;
             for ( int i = first[k]; i < first[k + 1]; ++i ) {
-                const Box b = _p->icon[i].ref.box();
+                Box in_;
+                const Box b = whole( i, in_ );
                 _icon[i] = around( x + ( cell[i] - wide( b ) ) / 2, y + tall - high( b ), wide( b ), high( b ) );
                 _word[i] = around( x, y + tall + SPACE / 2, cell[i], _lines[i] * line );
                 x += cell[i] + SPACE;
             }
             y += tall + SPACE / 2 + words * line + SPACE;
+        }
+        if ( s.lives ) {
+            const Box b = _p->ground.ref.box();
+            _show = around( middle - wide( b ) / 2, y, wide( b ), high( b ) );
+            y = _show.y1 + SPACE;
         }
         if ( one )
             _yes = around( two ? middle - bw - SPACE / 2 : middle - bw / 2, y, bw, bh );
@@ -453,6 +614,16 @@ namespace h4
                 rows( c, _p->words[i], _lines[i], _word[i] );
             return button( _p->ok, _yes, _over == 1, false );
         }
+        if ( s.kind == Say::RUNS ) {
+            const auto part = [&]( const int i ) { put( c, _p->chest[i], _box.x0 + _p->chest[i].ref.x0 - _p->chest[C_BACK].ref.x0, _box.y0 + _p->chest[i].ref.y0 - _p->chest[C_BACK].ref.y0 ); };
+            part( C_BACK );
+            rows( c, _p->text, _rows, _text );
+            for ( int i = 0; i < 3; ++i ) {
+                part( C_GOLD + 2 * i + ( _over == 3 + i ) );
+                _font->draw( c, _word[i].x0, ( _word[i].y0 + _word[i].y1 - _font->height() ) / 2, _p->words[i], BLACK, LIGHT );
+            }
+            return;
+        }
         frameDraw( c, _p->box, _box );
         if ( s.title[0] ) {
             put( c, _p->banner, ( _box.x0 + _box.x1 - wide( _p->banner.ref.box() ) ) / 2, _box.y0 );
@@ -463,7 +634,15 @@ namespace h4
             const char * p = _p->text;
             for ( int i = 0; i < _from; ++i )
                 p += strlen( p ) + 1;
-            rows( c, p, std::min( _page, _rows - _from ), _text );
+            if ( _track.empty() )
+                rows( c, p, _rows, _text );
+            else {
+                const int line = _font->height();
+                for ( int i = _from, y = _text.y0; i < std::min( _rows, _from + _page ); ++i, y += line, p += strlen( p ) + 1 )
+                    if ( y < c.y + c.h && y + line > c.y )
+                        _font->draw( c, _text.x0, y, p, BLACK, LIGHT );
+                _p->slider.draw( c, _track, _from, _page, _rows );
+            }
         }
         if ( !_list.empty() ) {
             const Frame & g = _p->paper;
@@ -472,24 +651,43 @@ namespace h4
                 _font->draw( c, ( _list.x0 + _list.x1 - _font->width( s.row[i] ) ) / 2, _list.y0 + i * line + 1, s.row[i], _over == 3 + i ? WHITE : BLACK, _over == 3 + i ? 0 : LIGHT );
         }
         for ( int i = 0; i < s.icons; ++i ) {
-            put( c, _p->icon[i], _icon[i].x0, _icon[i].y0 );
+            Box in_;
+            whole( i, in_ );
+            put( c, _p->icon[i], _icon[i].x0 + in_.x0, _icon[i].y0 + in_.y0 );
+            if ( _p->mark[i].data )
+                put( c, _p->mark[i], _icon[i].x0 + in_.x0 + _p->mark[i].ref.x0 - _p->icon[i].ref.x0, _icon[i].y0 + in_.y0 + _p->mark[i].ref.y0 - _p->icon[i].ref.y0 );
+            if ( isFace( s.icon[i].set ) )
+                put( c, _p->ring, _icon[i].x0, _icon[i].y0 );
+            else if ( s.icon[i].framed )
+                put( c, _p->rim, _icon[i].x0, _icon[i].y0 );
             rows( c, _p->words[i], _lines[i], _word[i] );
+        }
+        if ( s.lives ) {
+            put( c, _p->ground, _show.x0, _show.y0 );
+            if ( _p->live )
+                _p->live->draw( c, 0 );
         }
         button( _p->ok, _yes, _over == 1, s.poor );
         button( _p->cancel, _no, _over == 2, false );
     }
 
-    bool Notice::covers( const Box & b ) const
+    Box Notice::solid() const
     {
         if ( !_say )
-            return false;
+            return {};
         const int by = 24; /* the frame is not everywhere */
-        return b.x0 >= _box.x0 + by && b.x1 <= _box.x1 - by && b.y0 >= _box.y0 + by * 2 && b.y1 <= _box.y1 - by;
+        return { _box.x0 + by, _box.y0 + by * 2, _box.x1 - by, _box.y1 - by };
     }
 
     /* ---- the pointer: 1 OK, 2 cancel, 3 and more a row; of the chest -1 the gold, -2 the experience ---- */
     int Notice::at( const int x, const int y ) const
     {
+        if ( _say->kind == Say::RUNS ) {
+            for ( int i = 0; i < 3; ++i )
+                if ( in( _icon[i], x, y ) || in( _word[i], x, y ) )
+                    return 3 + i;
+            return 0;
+        }
         if ( in( _yes, x, y ) && !_say->poor )
             return 1;
         if ( in( _no, x, y ) )
@@ -508,7 +706,7 @@ namespace h4
         if ( is == was )
             return false;
         _over = is;
-        const auto of = [this]( const int k ) { return k == 1 ? _yes : k == 2 ? _no : k > 2 ? _list : Box{}; };
+        const auto of = [this]( const int k ) { return k == 1 ? _yes : k == 2 ? _no : k > 2 ? _say->kind == Say::RUNS ? _icon[k - 3] : _list : Box{}; };
         changed = of( was ).with( of( is ) );
         return true;
     }
@@ -521,27 +719,26 @@ namespace h4
             changed = _p->chest[C_GOLD].ref.box().with( _p->chest[C_LEARN].ref.box() ).with( _p->chest[C_GOLD_ON].ref.box() ).with( _p->chest[C_LEARN_ON].ref.box() ).moved( _box.x0, _box.y0 );
             return -1;
         }
-        if ( !is && in( _paper, x, y ) )
-            turn( changed );
+        if ( const int by = is ? 0 : Slider::hit( _track, x, y, _page ) )
+            scroll( by, changed );
         return is == 1 ? key( true, changed ) : is == 2 ? 0 : is > 2 ? is - 2 : -1;
     }
-    bool Notice::turn( Box & changed )
+    bool Notice::scroll( const int by, Box & changed )
     {
-        if ( !_page || _from + _page >= _rows )
+        const int to = std::clamp( _from + by, 0, std::max( 0, _rows - _page ) );
+        if ( !is() || to == _from )
             return false;
-        _from += _page;
+        _from = to;
         changed = _paper;
         return true;
     }
     int Notice::key( const bool yes, Box & changed )
     {
         changed = {};
-        if ( yes && turn( changed ) )
-            return -1;
         if ( !yes )
-            return _say->kind == Say::CHEST ? -1 : 0; /* one of the two has to be taken */
+            return _say->kind == Say::CHEST || _say->kind == Say::RUNS ? -1 : 0; /* one of them has to be taken */
         if ( _say->kind == Say::CHEST )
             return _picked;
-        return _say->poor || _say->kind == Say::CHOOSES ? -1 : 1;
+        return _say->poor || _say->kind == Say::CHOOSES || _say->kind == Say::RUNS ? -1 : 1;
     }
 }

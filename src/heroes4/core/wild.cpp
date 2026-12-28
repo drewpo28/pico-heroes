@@ -2,7 +2,7 @@
  * pico-heroes - see h4.h: the armies that belong to nobody have a turn, too, after all the players. A map says of each whether it guards its
  * place or wanders, and how far. Those that wander go a little every day, and attack who is near and less than twice as strong; those that
  * guard do so only when the game was begun that way (Setup::roams), and then go back to their place.
- * Not here: neutral heroes who take mines and towns.
+ * With a hero among them they take from the players what is near and not too well guarded, too: mines, dwellings, towns.
  *
  * The rules were learned from the reconstructed source of homm4-decomp; no code is taken from there.
  * SPDX-License-Identifier: GPL-2.0-or-later
@@ -18,6 +18,10 @@ namespace h4
     {
         constexpr int STEP = 6; /* so far a wanderer looks for its next place */
         constexpr int BEATS = 2;
+        bool ownable( const Is is ) /* it belongs to somebody, and is taken by walking in */
+        {
+            return is == IS_MINE || is == IS_OLD_MINE || is == IS_DWELLING || is == IS_ANY_DWELLING || is == IS_WINDMILL || is == IS_WEEKLY || is == IS_ANY_WEEKLY || is == IS_GARRISON || is == IS_LIGHT || is == IS_YARD;
+        }
         int directionTo( const int r, const int c ) /* the nearest of the eight */
         {
             int best = 0;
@@ -60,6 +64,7 @@ namespace h4
         const int32_t mine = strength( a.stack );
         const int sharp = spies( a.stack );
         int prey = -1;
+        Spot to_{};
         uint32_t least = Ways::NEVER;
         for ( int i = 0; i < _armies && !( guard && again ); ++i ) {
             const Army & b = _army[i];
@@ -67,11 +72,28 @@ namespace h4
                 continue;
             const uint32_t cost = _ways.costTo( b.at );
             if ( cost < least && mine * BEATS > strength( b.stack ) && hides( b.stack ) <= sharp )
-                least = cost, prey = i;
+                least = cost, prey = i, to_ = b.at;
         }
+        /* or something to take */
+        uint16_t who[STACKS];
+        const bool takes = !afloat && !( guard && again ) && heroesOf( a, who );
+        const auto takes_ = [&]( const Thing & t, const Stack ( *const in )[STACKS], const int is ) {
+            Spot s{};
+            if ( t.owner >= PLAYERS || t.kind == GONE || t.level != a.at.level )
+                return;
+            const uint32_t cost = entryOf( t, s );
+            if ( cost < least && ( guard ? _ways.guarded( s ) < 0 : near( s ) && within( s ) ) && ( !in || mine * BEATS > strength( *in ) ) )
+                least = cost, prey = is, to_ = s;
+        };
+        for ( uint32_t i = 0; takes && i < _map->places; ++i )
+            if ( const Place & p = _map->place[i]; ownable( KIND[p.kind].is ) )
+                takes_( _map->thing[p.thing], p.guarded && p.band != NONE ? &_map->band[p.band].stack : nullptr, _armies );
+        for ( int i = 0; takes && i < _towns; ++i )
+            takes_( where( _town[i] ), &_town[i].stack, _armies );
         if ( prey >= 0 ) {
-            _steps = _ways.path( a.at, _army[prey].at, _way, WAY );
-            tale.hunts += _steps > 0;
+            _steps = _ways.path( a.at, to_, _way, WAY );
+            tale.hunts += _steps > 0 && prey < _armies;
+            tale.seizes += _steps > 0 && prey == _armies;
             return _steps > 0;
         }
         if ( guard ) {

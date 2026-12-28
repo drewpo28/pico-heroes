@@ -11,6 +11,9 @@
 #include "frank/platform.h"
 #include "frank/psram.h"
 #include "frank/storage.h"
+#include "frank/video.h"
+#include "hardware/regs/addressmap.h"
+#include "hardware/sync.h"
 #include "pico/stdlib.h"
 #include "screen.h"
 
@@ -156,6 +159,40 @@ namespace h3
     uint64_t nowUs()
     {
         return time_us_64();
+    }
+    void bigPut( void * const to_, const void * const from_, size_t n )
+    {
+        uint8_t * to = static_cast<uint8_t *>( to_ );
+        const uint8_t * from = static_cast<const uint8_t *>( from_ );
+        /* a line of the cache is 8 bytes: only whole ones go past it */
+        const size_t before = -reinterpret_cast<uintptr_t>( to ) & 7;
+        if ( n < 32 || reinterpret_cast<uintptr_t>( to ) >> 24 != 0x11 || ( reinterpret_cast<uintptr_t>( from ) + before ) & 3 ) {
+            memcpy( to, from, n );
+            return;
+        }
+        memcpy( to, from, before );
+        to += before, from += before, n -= before;
+        /* what the cache has of it is forgotten first, or it would be seen, or written over the new */
+        for ( volatile uint8_t *drop = to + ( XIP_MAINTENANCE_BASE - XIP_BASE ) + 2, *const end = drop + ( n & ~7u ); drop < end; drop += 8 )
+            *drop = 0;
+        __dmb();
+        volatile uint32_t * out = reinterpret_cast<volatile uint32_t *>( to + ( XIP_NOCACHE_NOALLOC_BASE - XIP_BASE ) );
+        const uint32_t * in = reinterpret_cast<const uint32_t *>( from );
+        size_t k = n / 8;
+        for ( ; k >= 4; k -= 4, out += 8, in += 8 ) {
+            const uint32_t a = in[0], b = in[1], c = in[2], d = in[3], e = in[4], f = in[5], g = in[6], h = in[7];
+            out[0] = a, out[1] = b, out[2] = c, out[3] = d, out[4] = e, out[5] = f, out[6] = g, out[7] = h;
+        }
+        for ( ; k; --k, out += 2, in += 2 )
+            out[0] = in[0], out[1] = in[1];
+        __dmb();
+        memcpy( to + ( n & ~7u ), from + ( n & ~7u ), n & 7 );
+    }
+    void nextFrame()
+    {
+        const uint32_t was = frank_video_frame_count(), from = time_us_32();
+        while ( frank_video_frame_count() == was && time_us_32() - from < 40000 ) /* never for ever: some outputs may not count */
+            tight_loop_contents();
     }
     void alive()
     {

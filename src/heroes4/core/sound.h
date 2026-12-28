@@ -46,6 +46,10 @@ namespace h4
     void musicGround( int ground );
     void musicBattle( uint32_t chance );
 
+    /* a film's sound, as loud as the music, which stands still meanwhile */
+    void soundFilm( bool begins );
+    void soundFilmPut( const int16_t * frames, int n ); /* left and right by turns; what there is no room for is lost */
+
     void soundFeed(); /* the first core, often: brings the music */
     void soundMix( int16_t * frames ); /* the second core: SOUND_BLOCK frames, left and right by turns */
 

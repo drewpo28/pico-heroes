@@ -118,6 +118,7 @@ namespace h4
         int32_t n, dead, left; /* HURT, MENDED: the harm, who fell by it, who is left; GATE: the harm and what is left of it, dead: 1 it opens, 2 it shuts */
         const char * word;   /* of the game's words: what is told */
         int16_t spell;       /* CASTS, GLOWS */
+        int8_t luck;         /* HURT: 1 good, -1 bad */
     };
 
     struct Fort /* the walls of a town or of a garrison, as they stand in the field (siege.cpp) */
@@ -269,6 +270,10 @@ namespace h4
         int costOf( int who, int spell ) const;
         bool canCast( int spell ) const; /* the acting one: it knows it, has the points for it, and there is somebody for it */
         int32_t powerOf( int who, int spell ) const;
+        enum Pays : uint8_t { OWN_POINTS, A_WAND, A_BOTTLE };
+        bool pays( int who, int spell, Pays with ) const; /* it has that way */
+        int bottles( int who, int spell ) const;          /* so many potions of that are left */
+        mutable int8_t uses = -1; /* which way the person has chosen in the book for the next spell: Pays; -1: as it comes */
         bool suits( int spell, int whom ) const; /* one it may be cast on; the second of two: see seconds() */
         bool seconds( int spell, int first, int whom ) const;
         bool places( int spell, int whom, int row, int column ) const; /* where the target may be put */
@@ -323,6 +328,8 @@ namespace h4
             return _cell[row * SIZE + column];
         }
         int at( int row, int column ) const; /* who stands there, -1 */
+        static int32_t powerOf( const World & w, const Stack & s, int spell ); /* of creatures */
+        static bool taught( const World & w, int creature, uint8_t ( &spells )[26] ); /* a bit for each spell that it can cast */
         static bool covers( int foot, int row, int column );
         static float overcomes( const Fighter & by, float skin, bool shot ); /* so many times more it does to such a skin */
         static float away( const Fighter & a, const Fighter & b ); /* between their sides, in cells */
@@ -438,7 +445,6 @@ namespace h4
         bool _sacred = false; /* nobody is raised */
         uint8_t _drunk = 0;
         decltype( World::Outcome::drunk ) _drink = {};
-        enum Pays : uint8_t { OWN_POINTS, A_WAND, A_BOTTLE };
         Pays pays( int who, int spell ) const; /* with what it casts that now */
         void equips( const World & w, int side ); /* what the heroes of the side wear, for all */
         void hexes( const World & w );            /* and for the others */
