@@ -11,8 +11,10 @@
 #include "../src/heroes3/core/battle.h"
 #include "../src/heroes3/core/book.h"
 #include "../src/heroes3/core/guild.h"
+#include "../src/heroes3/core/dialog.h"
 #include "../src/heroes3/core/hero.h"
 #include "../src/heroes3/core/kingdom.h"
+#include "../src/heroes3/core/options.h"
 #include "../src/heroes3/core/save.h"
 #include "../src/heroes3/core/ask.h"
 #include "../src/heroes3/core/scene.h"
@@ -135,6 +137,30 @@ int main( int argc, char ** argv )
     show();
     tell( "the days" );
     const World & w = world();
+    if ( check( optionsOpen( a, "Month 1, Week 1, Day 1" ), "the settings" ) ) { /* and the board's own over them, as large as app/board.cpp has them */
+        show();
+        DialogLook board;
+        board.title = "Board settings";
+        board.rows = board.visible = 10;
+        board.row = []( const int i, DialogRow & to ) { snprintf( to.name, sizeof to.name, "Row %d", i ); };
+        board.help = "What the row is for.";
+        board.helpLines = 4;
+        board.buttons[0] = "Okay";
+        Dialog d;
+        if ( check( d.open( board, out ), "the settings of the board" ) ) {
+            tell( " the settings of the board" );
+            DialogLook more;
+            more.text = "Restart the board now?";
+            more.buttons[0] = "Yes";
+            more.buttons[1] = "No";
+            Dialog q;
+            if ( check( q.open( more, out ), "a question over them" ) )
+                q.close( out );
+            d.close( out );
+        }
+        optionsClose();
+        show();
+    }
     int own = 0;
     for ( int i = 0; i < worldTowns(); ++i )
         if ( worldTown( i ).owner == w.player )

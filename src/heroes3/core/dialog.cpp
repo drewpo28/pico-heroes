@@ -165,9 +165,9 @@ namespace h3
         _x = ( W - _w ) / 2;
         _y = std::max( 0, ( H - _h ) / 2 );
         const int cw = _cw = _w + ( _own ? 0 : SHADE ), ch = _ch = std::min( _h + ( _own ? 0 : SHADE ), H - _y );
-        _base = static_cast<uint8_t *>( bigAlloc( cw * ch * 3 ) );
-        _under = static_cast<uint8_t *>( bigAlloc( cw * ch ) );
-        _strip = static_cast<uint8_t *>( bigAlloc( cw * std::max( { _textH, _helpH, _rowH, _buttonH } ) * 3 ) );
+        _base = static_cast<uint8_t *>( roomAlloc( cw * ch * 3 ) );
+        _under = static_cast<uint8_t *>( roomAlloc( cw * ch ) );
+        _strip = static_cast<uint8_t *>( roomAlloc( cw * std::max( { _textH, _helpH, _rowH, _buttonH } ) * 3 ) );
         if ( !_base || !_under || !_strip ) {
             close( nullptr );
             lastError = "no memory for a window";
