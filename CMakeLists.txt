@@ -4,7 +4,7 @@
 # ./build.sh BOARD   (MURR_SDK may point at another murr-sdk)
 cmake_minimum_required(VERSION 3.19)
 
-set(PORT_VERSION "0.0.1")   # the firmware's version; HoMM2's own is in src/heroes2/CMakeLists.txt
+set(PORT_VERSION "0.0.2")   # the firmware's version; HoMM2's own is in src/heroes2/CMakeLists.txt
 
 set(FRANK_BOARD "DV" CACHE STRING "Board: DV M1 M2 Z0 OL")
 if(NOT MURR_SDK)
