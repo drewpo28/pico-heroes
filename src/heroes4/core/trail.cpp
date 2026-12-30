@@ -623,9 +623,9 @@ namespace h4
             for ( uint32_t i = 0; i < waits.heroes && !*name; ++i )
                 if ( waits.hero[i].mans && waits.hero[i].owner == p && waits.hero[i].hero.named )
                     name = waits.hero[i].hero.name;
-            static const char * const COLOUR[PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
+            char dye[32];
             _men[s.rows] = static_cast<int8_t>( p );
-            snprintf( s.row[s.rows++], sizeof s.row[0], "%s", *name ? name : COLOUR[p] );
+            snprintf( s.row[s.rows++], sizeof s.row[0], "%s", *name ? name : _world->colour( p, dye, sizeof dye ) );
         }
         if ( s.rows < 2 || !_r->notice.open( *_pack, _font, s, 0, 0 ) )
             return GOES;

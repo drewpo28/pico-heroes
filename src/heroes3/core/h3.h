@@ -33,6 +33,7 @@ namespace h3
     void * bigAlloc( size_t n ); /* PSRAM; nullptr when there is none left */
     void bigFree( void * p );
     void bigPut( void * to, const void * from, size_t n ); /* memcpy() into it, almost four times as fast: past the cache */
+    void * bigPast( void * p, size_t n ); /* the same memory past the cache, which forgets it: from now on only so */
     void * scratch( size_t n ); /* fast memory, good until the next fileRead() */
     uint64_t nowUs();
     void nextFrame(); /* the last row of the picture is out just now: colours that were set before are there */

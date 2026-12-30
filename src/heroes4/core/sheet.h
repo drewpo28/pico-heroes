@@ -22,10 +22,13 @@ namespace h4
                  { NEVER_SECOND, "First_Strike_Immunity" }, { TWO_BLOWS, "Strikes_Twice" }, { NO_ANSWER, "No_Retaliation" }, { ALWAYS_ANSWERS, "Unlimited_Retaliation" }, { LONG_WEAPON, "Long_Weapon" }, { THREE_HEADS, "3_Headed_Attack" }, { ALL_AROUND, "Hydra_Strike" },
                  { BREATH, "Breath_Attack" },  { WIDE_BREATH, "arc_breath_attack" }, { GHOSTLY, "Insubstantial" }, { BONES, "Skeletal" },         { UNDEAD, "Undead" },            { MACHINE, "Mechanical" },         { ELEMENTAL, "Elemental" },
                  { STONE_SKIN, "Stone_skin" }, { BLOCKS, "Block" },             { MENDS, "Regeneration" },       { DRINKS, "Vampire" },          { AT_SEA, "Sea_Bonus" },         { AGES, "Aging" },                 { CURSES, "Curse" },
-                 { WEAKENS, "Weakness" },      { POISONS, "Poison" },           { FREEZES, "Freezing_Attack" },  { STUNS, "Stunning" },          { BLINDS, "Blinding" },          { STONES, "Stone_Gaze" },          { BINDS, "Binding" },
+                 { WEAKENS, "Weakness" },      { POISONS, "Poison" },           { FREEZES, "Freeze" },  { STUNS, "Stunning" },          { BLINDS, "Blinding" },          { STONES, "Stone_Gaze" },          { BINDS, "Binding" },
                  { FRIGHTENS, "Terror" },      { DEVOURS, "Devouring" },        { LIGHTNING, "Lightning" },      { FIRE_SHIELD, "Fire_Shield" }, { SLAYS_GIANTS, "Giantslayer" }, { HYPNOTIZES, "Hypnotize" },       { RAGES, "Berserk" },
                  { FIRE, "Fire_Attack" },      { COLD, "Cold_Attack" },         { NO_FIRE, "Fire_Resistance" },  { NO_COLD, "Cold_Resistance" }, { LIFE_WARD, "Life_Protection" }, { DEATH_WARD, "Death_Protection" }, { CHAOS_WARD, "Chaos_Protection" },
-                 { NO_MAGIC, "Magic_Immunity" }, { HALF_MAGIC, "Magic_Resistance" }, { MOST_MAGIC, "Magic_Resistance" }, { REBORN, "Rebirth" } };
+                 { NO_MAGIC, "Magic_Immunity" }, { HALF_MAGIC, "Magic_Resistance" }, { MOST_MAGIC, "Magic_Resistance" }, { REBORN, "Rebirth" }, { SEES_NOT, "Blind" },
+                 { OVER_ALL, "no_ranged_penalties" } };
+    /* the hashes of the pictures of all that is peculiar to a creature, in every language the same; how many */
+    int giftsOf( const Creature & c, uint32_t * to, int room );
     class Sheet
     {
     public:
@@ -48,6 +51,8 @@ namespace h4
         {
             return _army;
         }
+        void hint( int x, int y, bool held, char * to, uint32_t room ) const; /* World::advice() */
+        bool holds( int x, int y ) const;                                     /* it stands there */
         static bool prepare( Pack & p );
         static const char * sizeOf( int many ); /* what is told of them from far: a few, some */
         const char * wrong() const; /* for tests */
@@ -74,6 +79,8 @@ namespace h4
                 const Part *ring, *lit, *face;
             } place[STACKS];
             const Part *back, *okay, *no, *open_, *sign[2], *skills[SKILLS_][2];
+            uint32_t gift[SKILLS_];                  /* the hash of what a creature can do */
+            uint8_t skillOf[SKILLS_], well[SKILLS_]; /* a hero's */
             uint16_t who[STACKS]; /* heroes, or what there is in the army */
             char head[96], label[STACKS][40], state_[STACKS][48], many[STACKS][16], outlook_[96], level_[64], side_[24], number_[NUMBERS][16];
             Battle::Sum sum[STACKS];

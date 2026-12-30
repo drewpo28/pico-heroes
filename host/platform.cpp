@@ -133,6 +133,10 @@ namespace h3
             memoryPeak = memoryNow;
         return p + 2;
     }
+    void * bigPast( void * const p, size_t )
+    {
+        return p;
+    }
     void * scratch( const size_t n )
     {
         static uint64_t memory[1024];

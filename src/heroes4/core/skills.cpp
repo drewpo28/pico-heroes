@@ -391,7 +391,7 @@ namespace h4
         }
         if ( t.kind == Tiding::CHARMED || t.kind == Tiding::BRIBED )
             phrase( t.kind == Tiding::CHARMED ? "enemy_charm_result_title" : "enemy_diplomacy_result_title", s.title, sizeof s.title );
-        char list[200] = "", word[40], as[48];
+        char list[200] = "", as[48];
         uint32_t at = 0;
         if ( t.kind == Tiding::STUDIES ) { /* who, then what */
             Say::Icon & i = s.icon[s.icons++];
@@ -427,11 +427,7 @@ namespace h4
         replaced( s.text, sizeof s.text, "%creatures", list );
         replaced( s.text, sizeof s.text, "%Hero_name", name );
         replaced( s.text, sizeof s.text, "%hero_name", name );
-        replaced( s.text, sizeof s.text, "%himself", h.man ? "himself" : "herself" );
-        phrase( h.man ? "his.hero" : "her.hero", word, sizeof word );
-        replaced( s.text, sizeof s.text, "%his", word );
-        phrase( h.man ? "him.hero" : "her.accusative.hero", word, sizeof word );
-        replaced( s.text, sizeof s.text, "%him", word[0] ? word : "her" );
+        speaks( s.text, sizeof s.text, h.man );
         if ( t.kind == Tiding::STUDIES ) {
             nameOfSkill( t.skill, as, sizeof as );
             replaced( s.text, sizeof s.text, "%skill_name", as );

@@ -48,6 +48,7 @@ namespace h4
 
     /* a film's sound, as loud as the music, which stands still meanwhile */
     void soundFilm( bool begins );
+    uint32_t soundFilmLeft(); /* frames that are still to be heard */
     void soundFilmPut( const int16_t * frames, int n ); /* left and right by turns; what there is no room for is lost */
 
     void soundFeed(); /* the first core, often: brings the music */

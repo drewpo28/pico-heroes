@@ -88,6 +88,7 @@ namespace h4
             Box title_, ok, tab[3], track, owned[MATERIALS], earned[MATERIALS], money[MATERIALS], at[24], lineAt[ROWS], number[NUMBERS], press[2], skill[PRIMARY][COLUMNS], text;
             char head[48], words[2][40], owned_[MATERIALS][16], earned_[MATERIALS][24], number_[NUMBERS][16];
             int32_t from[4][MATERIALS];
+            uint8_t skillOf[PRIMARY][COLUMNS], well[PRIMARY][COLUMNS];
             Say say;
             Notice notice;
         };

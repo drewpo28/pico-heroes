@@ -452,6 +452,7 @@ namespace h4
         const int hero = static_cast<int>( r.of );
         const Hero & is = w.hero( hero );
         memset( _r->skills, 0, sizeof _r->skills );
+        memset( _r->well, 0, sizeof _r->well );
         char name[48];
         for ( int f = 0, at = 0; f < FAMILIES && at < PRIMARY; ++f ) {
             if ( !is.skill[f] )
@@ -460,6 +461,8 @@ namespace h4
             for ( int k = 0, i = 0; k < SKILLS && i < COLUMNS; ++k )
                 if ( const int well = familyOf( k ) == f ? is.skill[k] : 0 ) {
                     _r->skills[at][i][0] = part( name, WORD[k] );
+                    _r->skillOf[at][i] = static_cast<uint8_t>( k );
+                    _r->well[at][i] = static_cast<uint8_t>( well );
                     _r->skills[at][i++][1] = well > 1 ? part( name, WELL[well - 2] ) : nullptr;
                 }
             ++at;

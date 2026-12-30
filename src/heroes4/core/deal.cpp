@@ -5,6 +5,9 @@
  */
 #include "figure.h"
 #include "table.h"
+#include "battle.h"
+#include "sheet.h"
+#include "skills.h"
 
 #include <algorithm>
 #include <cstdarg>
@@ -24,6 +27,13 @@ namespace h4
         const char * const TYPES[TOWNS] = { "life", "order", "death", "chaos", "nature", "might" };
         const char * const MATERIAL_[MATERIALS] = { "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems" };
         const char * const TRADE[World::TRADES_] = { "knight", "priest", "lord", "mage", "death_knight", "necromancer", "thief", "sorcerer", "archer", "druid", "barbarian" };
+        const char * const AVAILABLE[MATERIALS] = { "available_gold", "available_wood", "available_ore", "available_crystal", "available_sulfur", "available_mercury", "available_gems" };
+        const struct
+        {
+            const char *layer, *window, *item;
+        } VALUE[] = { { "damage", "shared", "damage" },           { "hit_points", "shared", "hit_points" },         { "melee_attack", "army_screen", "melee_attack" },
+                      { "melee_defense", "army_screen", "melee_defense" }, { "ranged_attack", "army_screen", "ranged_attack" }, { "ranged_defense", "army_screen", "ranged_defense" },
+                      { "shots", "shared", "shots" },             { "speed", "shared", "speed" },                   { "movement", "shared", "movement" } };
         /* what heroes of the tavern know: the pictures' files and names */
         const char * const KNOWS[World::TRADES_][3] = { { "tactics|Tactics", "tactics|Defense", nullptr }, { "life|Life", "life|Healing", nullptr },         { "nobility|Nobility", "nobility|Estates", nullptr },
                                                         { "order|Order", "order|Enchantment", nullptr },   { "tactics|Tactics", "tactics|Offense", nullptr }, { "death|Death", "death|Black", nullptr },
@@ -130,6 +140,7 @@ namespace h4
         _town = town;
         _what = what;
         _from = k;
+        _all = true;
         _r = static_cast<Room *>( h3::roomAlloc( sizeof( Room ) ) );
         if ( !_r ) {
             lastError = "no memory for a window";
@@ -199,7 +210,7 @@ namespace h4
         _world = nullptr;
         _kind = NONE_;
         _group = nullptr;
-        _n = _most = _over = _parts = _items = _spots = _letters = 0;
+        _n = _most = _over = _parts = _items = _spots = _letters = _told = 0;
         _man = 1;
         _trade = _for = -1;
         _box = _bar = {};
@@ -339,6 +350,16 @@ namespace h4
         s.id = static_cast<uint8_t>( id );
         s.dead = dead;
     }
+    void Deal::tells( const Box & b, const char * const window, const char * const item, const int material )
+    {
+        if ( _told < TOLD && !b.empty() )
+            _r->told_[_told++] = { b, window, item, 0, static_cast<uint16_t>( material ), 0 };
+    }
+    void Deal::gives( const Box & b, const uint32_t gift, const uint16_t what, const uint8_t well )
+    {
+        if ( _told < TOLD && !b.empty() )
+            _r->told_[_told++] = { b, nullptr, nullptr, gift, what, well };
+    }
     /* the picture of a number between its arrows */
     void Deal::bar( const char * const layer )
     {
@@ -370,8 +391,11 @@ namespace h4
     }
     void Deal::purse( const char * const ( &names )[7] )
     {
-        for ( int k = 0; k < MATERIALS; ++k )
+        for ( int k = 0; k < MATERIALS; ++k ) {
             number( names[k], _world->funds[_world->me][k] );
+            const Box b = at( names[k] ), icon = at( MATERIAL_[k] );
+            tells( icon.empty() ? Box{ b.x0, b.y0 - 26, b.x1, b.y1 } : b.with( icon ), "shared", MATERIAL_[k] );
+        }
     }
     /* the materials it costs in so many places, whose layers are icon and text with a number */
     void Deal::cost( const uint16_t * const cost, const int n, const char * const icon, const char * const text, const int places )
@@ -387,7 +411,12 @@ namespace h4
             ++i;
             snprintf( where, sizeof where, icon, i );
             middle( part( COINS, MATERIAL_[k] ), at( where ) );
+            const Box icon_ = at( where );
             snprintf( where, sizeof where, text, i );
+            if ( _kind == HIRE )
+                tells( icon_.with( at( where ) ), "creature_purchase", *icon == 'i' ? "unit_cost" : "total_cost", k );
+            else
+                tells( icon_.with( at( where ) ), "material_display", MATERIAL_[k] );
             snprintf( number_, sizeof number_, "%ld", static_cast<long>( cost[k] ) * n );
             words( at( where ), number_, _world->funds[_world->me][k] < static_cast<int32_t>( cost[k] ) * std::max( n, 1 ) ? 0xA800 : BLACK );
         }
@@ -397,7 +426,7 @@ namespace h4
     void Deal::lay()
     {
         const char * const group = _kind == HALL ? LIST : _kind == STRUCTURE ? ONE : _kind == WALLS ? ALL : _kind == HERO_ ? TAVERN_ : _kind == SPLIT ? HALVES : _kind == MARKET ? TRADING : _kind == GIVE ? SHARE : _kind == PUZZLE ? RIDDLE : _what == SUMMONED ? CALLS : RECRUIT;
-        _items = _spots = _letters = 0; /* nothing of it stays when the memory ends */
+        _items = _spots = _letters = _told = 0; /* nothing of it stays when the memory ends */
         _bar = {};
         if ( group != _group || _parts > PARTS - 40 ) {
             for ( int i = 0; i < _parts; ++i )
@@ -535,31 +564,60 @@ namespace h4
         button( NO, CANCEL, "cancel_button", false );
     }
 
+    /* what is peculiar to creatures: the hashes of its pictures. The words of the game's table say it in another way in each language */
+    void Deal::gifts( const uint16_t * const who, const int n, uint32_t ( *const gift )[4] ) const
+    {
+        memset( gift, 0, n * sizeof *gift );
+        for ( int i = 0; i < n; ++i )
+            giftsOf( _world->creature( who[i] ), gift[i], 4 );
+    }
+
     void Deal::walls()
     {
         own( "background" );
         own( "resource_layer" );
-        int home[DWELLINGS + 1], n = 0;
-        for ( int d = 0; d <= DWELLINGS && n < 6; ++d )
-            if ( _world->livesIn( _town, d ) >= 0 )
-                home[n++] = d;
+        /* those that are built one after the other, grey places up to five, and the portal's in the sixth */
+        constexpr int PLACES = 5;
+        const bool calls = _world->livesIn( _town, SUMMONED ) >= 0;
+        const int places = PLACES + calls;
+        int home[PLACES + 1], n = 0;
+        uint16_t who[PLACES + 1];
+        for ( int d = 0; d < DWELLINGS && n < PLACES; ++d )
+            if ( const int c = _world->livesIn( _town, d ); c >= 0 )
+                who[n] = static_cast<uint16_t>( c ), home[n++] = d;
+        const int own_ = n;
+        if ( calls )
+            who[n] = static_cast<uint16_t>( _world->livesIn( _town, SUMMONED ) ), home[n++] = SUMMONED;
+        uint32_t gift[PLACES + 1][4];
+        gifts( who, n, gift );
         const Box first = at( "monster_1" );
         char s[48];
-        for ( int i = 0; i < n; ++i ) {
-            snprintf( s, sizeof s, i < 3 ? "monster_%d" : "monster_%d_of_%d", i + 1, n > 5 ? 6 : 5 );
+        for ( int place = 0; place < places; ++place ) {
+            snprintf( s, sizeof s, place < 3 ? "monster_%d" : "monster_%d_of_%d", place + 1, places );
             const Box pane = at( s );
-            const int dx = pane.x0 - first.x0, dy = pane.y0 - first.y0;
-            const Creature & c = _world->creature( _world->livesIn( _town, home[i] ) );
+            const int dx = pane.x0 - first.x0, dy = pane.y0 - first.y0, i = place < PLACES ? place : own_;
+            if ( place >= own_ && place < PLACES ) {
+                own( "blank_background", dx, dy );
+                continue;
+            }
+            const Creature & c = _world->creature( who[i] );
             own( "creature_background", dx, dy );
             for ( const char * const l : { "damage", "hit_points", "melee_attack", "melee_defense", "ranged_attack", "ranged_defense", "shots", "speed", "movement" } )
                 own( l, dx, dy );
-            lives( i, static_cast<uint16_t>( _world->livesIn( _town, home[i] ) ), at( "animation" ).moved( dx, dy ) );
+            lives( i, who[i], at( "animation" ).moved( dx, dy ) );
+            gives( at( "animation" ).with( at( "creature_name" ) ).moved( dx, dy ), 0, who[i] );
+            for ( const auto & l : VALUE ) {
+                snprintf( s, sizeof s, "%s_text", l.layer );
+                tells( at( l.layer ).with( at( s ) ).moved( dx, dy ), l.window, l.item );
+            }
             const auto text = [&]( const char * const where, const char * const what ) { words( at( where ).moved( dx, dy ), what ); };
             const auto value = [&]( const char * const where, const int v ) {
                 snprintf( s, sizeof s, "%d", v );
                 text( where, s );
             };
-            text( "creature_name", c.name );
+            const int waits = _world->waiting( _town, home[i] );
+            snprintf( s, sizeof s, "%d %s", waits, waits == 1 && c.one[0] ? c.one : c.name );
+            text( "creature_name", s );
             char g[32], v[12];
             snprintf( g, sizeof g, "%s", _r->growth );
             snprintf( v, sizeof v, "%d", _world->growth( _town, home[i] ) );
@@ -568,11 +626,18 @@ namespace h4
             snprintf( s, sizeof s, c.least == c.most ? "%d" : "%d-%d", c.least, c.most );
             text( "damage_text", s );
             value( "hit_points_text", c.health );
-            value( "melee_attack_text", c.attack );
-            value( "ranged_attack_text", c.shots ? c.attack : 0 );
+            const uint64_t can = abilities( c.word );
+            value( "melee_attack_text", can >> SHOOTS & 1 && !( can >> HAND_TO_HAND & 1 ) ? c.attack / 2 : c.attack );
+            value( "ranged_attack_text", c.attack );
             value( "melee_defense_text", c.defence );
             value( "ranged_defense_text", c.defence );
-            value( "shots_text", c.shots );
+            if ( can >> SHOOTS & 1 && !( can >> ENDLESS & 1 ) )
+                value( "shots_text", c.shots );
+            else {
+                char none[16];
+                _world->phrase( can >> SHOOTS & 1 ? "infinity_abbreviation.misc" : "not_applicable.dialog", none, sizeof none );
+                text( "shots_text", none );
+            }
             value( "speed_text", c.speed );
             value( "movement_text", c.move );
             uint16_t price[MATERIALS];
@@ -585,12 +650,16 @@ namespace h4
                     middle( coin, at( s ).moved( dx, dy ) );
                     snprintf( s, sizeof s, "resource_%d_text", m );
                     const Box b = at( s );
+                    tells( b.with( { b.x0, b.y0 - 24, b.x1, b.y0 } ).moved( dx, dy ), "material_display", MATERIAL_[k] );
                     snprintf( s, sizeof s, "%d", price[k] );
                     words( b.moved( dx, dy ), s );
                 }
-            /* how many wait: over the place for the abilities */
-            snprintf( s, sizeof s, "%s: %d", _r->available, _world->waiting( _town, home[i] ) );
-            words( at( "abilities_frame" ).moved( dx, dy ), s, BLACK, 1 );
+            own( "abilities_frame", dx, dy );
+            for ( int k = 0; k < 4 && gift[i][k]; ++k ) {
+                snprintf( s, sizeof s, "ability_%d", k + 1 );
+                middle( part( GIFTS, gift[i][k] ), at( s ).moved( dx, dy ) );
+                gives( at( s ).moved( dx, dy ), gift[i][k] );
+            }
             if ( _spots < SPOTS ) {
                 Spot_ & spot_ = _r->spot[_spots++];
                 spot_ = {};
@@ -603,7 +672,7 @@ namespace h4
         for ( int d = 0; d <= DWELLINGS; ++d )
             some = some || _world->payable( _town, d );
         button( YES, EVERY, "purchase_all_button", !some );
-        button( NO, CLOSE, "close_button", false );
+        button( NO, OK, "close_button", false );
     }
 
     void Deal::hire()
@@ -614,40 +683,11 @@ namespace h4
             return button( NO, CANCEL, "cancel_button", false );
         const Creature & c = _world->creature( who );
         _most = _world->payable( _town, _what );
-        _n = std::min( _n, _most );
-        /* what is peculiar to it, in the game's words: from its table, read while there is room for one. Its picture has the key of the other table */
-        char gifts[160] = "";
-        uint32_t gift[4] = {};
-        {
-            Table list( _pack->store(), "table.creatures" );
-            while ( list.row() )
-                if ( list.cell( 0 ).is( c.word ) && list.number( 5 ) )
-                    copy( gifts, sizeof gifts, list.last() );
-        }
-        {
-            Table list( _pack->store(), "table.creature_abilities" );
-            int n = 0;
-            for ( char * g = gifts; *g && n < 4; ) {
-                char * const comma = strchr( g, ',' );
-                if ( comma )
-                    *comma = 0;
-                if ( const char * const p = strstr( g, "% " ) ) /* of the resistance */
-                    g += p + 2 - g;
-                uint32_t name = 0;
-                for ( list.again(); !name && list.row(); )
-                    if ( list.cell( 1 ).is( g ) )
-                        name = Store::hash( list.cell( 0 ).s, list.cell( 0 ).n );
-                if ( !name ) { /* the table has a slip of the pen in one of them */
-                    for ( char * p = g; *p; ++p )
-                        *p = *p == ' ' ? '_' : *p;
-                    name = hashed( g );
-                }
-                gift[n++] = name;
-                g = comma ? comma + 1 : g + strlen( g );
-                while ( *g == ' ' )
-                    ++g;
-            }
-        }
+        _n = _all ? _most : std::min( _n, _most ); /* all of them, till another number is chosen */
+        _all = false;
+        uint32_t gift[1][4];
+        const uint16_t what = static_cast<uint16_t>( who );
+        gifts( &what, 1, gift );
         for ( const char * const l : { "abilities_frame", "damage", "hit_points", "melee_attack", "melee_defense", "movement", "speed", "total_cost_text", "available_number", "recruit_number", "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems" } )
             own( l );
         char s[96];
@@ -655,10 +695,18 @@ namespace h4
         change( s, sizeof s, "%creatures", c.name );
         words( at( "title" ), s, BLACK, 1 );
         lives( 0, static_cast<uint16_t>( who ), at( "creature_box" ) );
+        gives( at( "creature_box" ), 0, what );
+        for ( const auto & l : VALUE ) {
+            snprintf( s, sizeof s, "%s_text", l.layer );
+            tells( at( l.layer ).with( at( s ) ), l.window, l.item );
+        }
+        tells( at( "available_number" ), "creature_purchase", "available" );
+        tells( at( "recruit_number" ), "creature_purchase", "recruit" );
         own( "animation_frame" );
-        for ( int i = 0; i < 4 && gift[i]; ++i ) {
+        for ( int i = 0; i < 4 && gift[0][i]; ++i ) {
             snprintf( s, sizeof s, "ability_%d", i + 1 );
-            middle( part( GIFTS, gift[i] ), at( s ) );
+            middle( part( GIFTS, gift[0][i] ), at( s ) );
+            gives( at( s ), gift[0][i] );
         }
         const auto value = [&]( const char * const where, const int v ) { number( where, v ); };
         snprintf( s, sizeof s, c.least == c.most ? "%d" : "%d-%d", c.least, c.most );
@@ -743,6 +791,7 @@ namespace h4
                 spot_ = {};
                 spot_.box = b.with( label );
                 spot_.id = static_cast<uint8_t>( man ? MAN : WOMAN );
+                tells( spot_.box, "tavern", "gender" );
             }
         }
         bool can = false;
@@ -760,10 +809,17 @@ namespace h4
                     snprintf( group, sizeof group, "layers.icons.skills.%.*s.52", static_cast<int>( name - know ), know );
                     snprintf( s, sizeof s, "skill_%d", k + 1 );
                     middle( part( group, name + 1 ), at( s ) );
+                    for ( int k_ = 0; k_ < skill::SKILLS; ++k_ )
+                        if ( hashed( skill::WORD[k_] ) == hashed( name + 1 ) )
+                            gives( at( s ), 0, static_cast<uint16_t>( k_ ), 1 );
                 }
             own( "gold" );
             number( "gold_number", o.cost );
             lines( at( "biography" ), o.life );
+            tells( at( "biography" ), "tavern", "biography" );
+            tells( at( "selected_portrait" ), "tavern", "portrait" );
+            tells( at( "hero_name" ), "tavern", "name" );
+            tells( at( "gold" ).with( at( "gold_number" ) ), "material_display", "gold" );
             can = _world->funds[_world->me][GOLD] >= o.cost && _world->roomFor( _town, HERO );
         }
         button( YES, BUY, "buy_button", !can );
@@ -784,6 +840,8 @@ namespace h4
         words( at( "title" ), c.name, BLACK, 1 );
         lives( 0, from.what, at( "left_box" ) );
         lives( 1, from.what, at( "right_box" ) );
+        gives( at( "left_box" ), 0, from.what );
+        gives( at( "right_box" ), 0, from.what );
         number( "source_number", from.many - _n );
         number( "dest_number", ( to.what == from.what ? to.many : 0 ) + _n );
         bar( "scrollbar" );
@@ -811,6 +869,7 @@ namespace h4
                 snprintf( s, sizeof s, side ? "%s_icon_2" : "%s_icon", KEY[k] );
                 const Box b = at( s );
                 middle( part( HEAPS, MATERIAL_[k] ), b );
+                tells( b, "marketplace", KEY[k] );
                 if ( k == ( side ? _for : _trade ) )
                     own( "frame", b.x0 - first.x0, b.y0 - first.y0 );
                 if ( _spots < SPOTS ) {
@@ -820,8 +879,10 @@ namespace h4
                     spot_.id = static_cast<uint8_t>( ( side ? THEIRS : OURS ) + k );
                 }
                 snprintf( s, sizeof s, side ? "%s_exchange" : "kingdom_%s", KEY[k] );
-                if ( !side )
+                if ( !side ) {
+                    tells( at( s ), "marketplace", AVAILABLE[k] );
                     number( s, has[k] - ( k == _trade && both ? _n * gives : 0 ) + ( k == _for && both ? _n * gets : 0 ) );
+                }
                 else if ( _trade >= 0 ) {
                     const Box to = at( s );
                     int a = 1, c = 0;
@@ -887,10 +948,12 @@ namespace h4
             if ( k == _trade )
                 own( "frame", b.x0 - heap.x0, b.y0 - heap.y0 );
             spot( b, OURS + k );
+            tells( b, "kingdom_trade", KEY[k] );
             snprintf( s, sizeof s, "%s_text", KEY[k] );
             number( s, _world->funds[me][k] );
         }
         middle( part( HEAPS, MATERIAL_[_trade] ), at( "give_icon" ) );
+        tells( at( "give_icon" ), "kingdom_trade", MATERIAL_[_trade] );
         number( "give_text", _n );
         bar( "scrollbar" );
         button( UTMOST, EVERY, "max_button", !_most );
@@ -940,6 +1003,7 @@ namespace h4
                 spot_ = {};
                 spot_.box = at( s );
                 spot_.id = static_cast<uint8_t>( ORACLE + c );
+                tells( spot_.box, "puzzle_map", NAME[c] );
             }
         }
         button( NO, OK, "close_button", false );
@@ -1056,12 +1120,12 @@ namespace h4
                 const uint16_t * const call = _world->summoned( n );
                 if ( id - CALLED < n )
                     _world->summon( _town, call[id - CALLED] );
-                _n = 0;
+                _all = true;
             }
             else if ( id >= PANE ) {
                 _kind = HIRE;
                 _what = id - PANE;
-                _n = 0;
+                _all = true;
             }
             else if ( id >= PORTRAIT )
                 _trade = id - PORTRAIT;
@@ -1154,7 +1218,10 @@ namespace h4
         to_[0] = 0;
         if ( !_r )
             return;
-        const int id = spot( x, y );
+        int id = 0;
+        for ( int n = _spots; !id && n--; ) /* a dead button, too */
+            if ( in( _r->spot[n].box, x, y ) )
+                id = _r->spot[n].id;
         if ( _kind == HALL && id >= CELL && id < CELL + 20 ) {
             const Town & t = _world->town( _town );
             const int i = id - CELL, first = i < 12 ? COMMON[i] : OWN[t.type][i - 12];
@@ -1168,11 +1235,62 @@ namespace h4
             else
                 _world->advice( "town_hall", may == MAY ? "green_bar" : may == BUILT ? "gold_bar" : may == NEVER ? "gray_bar" : may == POOR ? "red_bar_$" : may == FOREIGN ? "red_bar_owner" : "red_bar_x", false, to_, room );
         }
-        else if ( id == YES )
-            _world->advice( _kind == HIRE ? "creature_purchase" : "shared", _kind == HIRE ? "pay" : _kind == STRUCTURE ? "buy" : "ok", held, to_, room );
-        else if ( id == NO )
-            _world->advice( "shared", _kind == HALL ? "ok" : "cancel", held, to_, room );
-        else if ( id == UTMOST )
-            _world->advice( "creature_purchase", "hire_all", held, to_, room );
+        else if ( id == YES || id == NO || id == UTMOST ) {
+            /* the windows' own words for the button that does it, for the one that closes them, and for all there is */
+            static const char * const PRESS[][3][2] = { {},
+                                                        { {}, { "town_hall", "ok" }, {} },
+                                                        { { "shared", "buy" }, { "shared", "cancel" }, {} },
+                                                        { { "castle", "maximum" }, { "castle", "ok" }, {} },
+                                                        { { "creature_purchase", "pay" }, { "creature_purchase", "cancel" }, { "creature_purchase", "hire_all" } },
+                                                        { { "tavern", "purchase" }, { "tavern", "ok" }, {} },
+                                                        { { "shared", "ok" }, { "shared", "cancel" }, {} },
+                                                        { { "marketplace", "purchase" }, { "marketplace", "ok" }, { "marketplace", "maximum" } },
+                                                        { {}, { "puzzle_map", "ok" }, {} },
+                                                        { { "kingdom_trade", "trade" }, { "kingdom_trade", "ok" }, { "marketplace", "maximum" } } };
+            if ( const auto & p = PRESS[_kind][id == YES ? 0 : id == NO ? 1 : 2]; p[0] )
+                _world->advice( p[0], p[1], held, to_, room );
+        }
+        else if ( _kind == HERO_ && id >= PORTRAIT && id < PORTRAIT + World::TRADES_ )
+            snprintf( to_, room, "%s", _r->trade[id - PORTRAIT] );
+        else if ( id >= CALLED && id < CALLED + 10 && _kind == HIRE ) {
+            int n = 0;
+            const uint16_t * const call = _world->summoned( n );
+            if ( id - CALLED < n )
+                _world->tellCreature( call[id - CALLED], held, to_, room );
+        }
+        else
+            for ( int n = _told; n--; )
+                if ( in( _r->told_[n].at, x, y ) )
+                    return said( n, held, to_, room );
+    }
+    void Deal::said( const int n, const bool held, char * const to_, const uint32_t room ) const
+    {
+        const Room::Told & t = _r->told_[n];
+        if ( t.window ) {
+            _world->advice( t.window, t.item, held, to_, room );
+            replaced( to_, room, "%material", _world->nameOf( static_cast<Material>( t.what ) ) );
+        }
+        else if ( t.gift )
+            _world->tellGift( t.gift, held, to_, room );
+        else if ( t.well )
+            _world->tellMastery( t.what, t.well, held, to_, room );
+        else
+            _world->tellCreature( t.what, held, to_, room );
+    }
+    const char * Deal::silent() const
+    {
+        static char s[160] H3_COLD;
+        if ( _told == TOLD )
+            return "too many hints";
+        for ( int n = 0; n < 2 * _told; ++n ) {
+            char text[700];
+            const Room::Told & t = _r->told_[n / 2];
+            said( n / 2, n & 1, text, sizeof text );
+            if ( text[0] )
+                continue;
+            snprintf( s, sizeof s, "no words of a hint: %s %s %x %d %d", t.window ? t.window : "", t.item ? t.item : "", static_cast<unsigned>( t.gift ), t.what, t.well );
+            return s;
+        }
+        return nullptr;
     }
 }

@@ -87,6 +87,7 @@ namespace h4
             _r->size[0] = place( "resolution_text" );
             _r->size[1] = place( "Options" );
             _r->size[2] = place( "800_text" );
+            _r->board = place( "1280_checkbox" ).with( place( "1280_text" ) );
         }
         from( BAR );
         read( _r->arrow[0], "Up_Released" );
@@ -104,6 +105,10 @@ namespace h4
         read( _r->button[0], "Released" );
         read( _r->button[1], "Disabled" );
         _r->words = box( "released_text" ).moved( -_r->button[0].ref.x0, -_r->button[0].ref.y0 );
+        if ( !battle ) { /* in the middle of its column */
+            const Box one = _r->button[0].ref.box().moved( -_r->button[0].ref.x0, -_r->button[0].ref.y0 );
+            _r->board = one.moved( ( _r->size[0].x0 + _r->size[0].x1 - one.x1 ) / 2, _r->board.y0 );
+        }
         bigFree( h );
         for ( Table t( p.store(), "strings.text" ); t.row(); )
             for ( int i = 0; i < 18; ++i )
@@ -205,6 +210,14 @@ namespace h4
             if ( i >= B_NEW )
                 words( c, _font, _r->words.moved( b.x0, b.y0 ), _r->word[W_NEW + i - B_NEW], true, INK, GLINT );
         }
+        if ( const Box & b = _r->board; !b.empty() ) {
+            put( c, all_, _r->button[0], b.x0 - _r->button[0].ref.x0, b.y0 - _r->button[0].ref.y0 );
+            words( c, _font, _r->words.moved( b.x0, b.y0 ), board(), true, INK, GLINT );
+        }
+    }
+    const char * Options::board() const /* the game has no word for it */
+    {
+        return static_cast<uint8_t>( _r->word[W_TITLE][0] ) >= 0xC0 ? "\xCF\xEB\xE0\xF2\xE0" : "Board";
     }
     void Options::paint( const Box & b )
     {
@@ -234,6 +247,10 @@ namespace h4
     Options::Did Options::click( const int x, const int y )
     {
         _slides = -1;
+        if ( in( _r->board, x, y ) ) {
+            leaves( true );
+            return BOARD;
+        }
         for ( int i = 0; i < BUTTONS; ++i )
             if ( const Box & b = _r->place[i]; !b.empty() && i != B_SAVE ) {
                 const Part & p = i == B_OK ? _r->ok : i == B_CANCEL ? _r->cancel : _r->button[0];

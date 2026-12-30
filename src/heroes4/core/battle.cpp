@@ -435,15 +435,18 @@ namespace h4
         if ( !open( w, s, none, static_cast<Ground>( sizeof HARD ), sea, 1, nullptr, false ) ) /* on no ground anybody is at home on */
             return false;
         led();
-        const auto tens = []( const float v ) { return static_cast<int16_t>( v * 10 + 0.5f ); };
         for ( int i = 0; i < _n; ++i ) {
-            Fighter & f = _f[i];
-            f.roll = 100; /* neither glad nor sad */
-            to[f.slot] = { f.least, f.most, f.health, f.hurt, { tens( offenceOf( f, false ) ), tens( offenceOf( f, true ) ) }, { tens( defenceOf( f, false ) ), tens( defenceOf( f, true ) ) }, static_cast<int16_t>( speedOf( f ) % 1000 ),
-                           static_cast<int16_t>( !f.is( SHOOTS ) ? -1 : f.is( ENDLESS ) ? 0 : f.shots ), f.points, static_cast<int16_t>( std::clamp( luckOf( f ), -10, 10 ) ), static_cast<int16_t>( std::clamp( moraleOf( f ), -10, 10 ) ) };
+            _f[i].roll = 100; /* neither glad nor sad */
+            to[_f[i].slot] = sum( _f[i] );
         }
         close();
         return true;
+    }
+    Battle::Sum Battle::sum( const Fighter & f ) const
+    {
+        const auto tens = []( const float v ) { return static_cast<int16_t>( v * 10 + 0.5f ); };
+        return { f.least, f.most, f.health, f.hurt, { tens( offenceOf( f, false ) ), tens( offenceOf( f, true ) ) }, { tens( defenceOf( f, false ) ), tens( defenceOf( f, true ) ) }, static_cast<int16_t>( std::abs( speedOf( f ) ) % 1000 ),
+                 static_cast<int16_t>( !f.is( SHOOTS ) ? -1 : f.is( ENDLESS ) ? 0 : f.shots ), f.points, static_cast<int16_t>( std::clamp( luckOf( f ), -10, 10 ) ), static_cast<int16_t>( std::clamp( moraleOf( f ), -10, 10 ) ) };
     }
     bool Battle::add( const World & w, const Side & s, const int side )
     {

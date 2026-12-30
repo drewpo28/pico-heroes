@@ -51,6 +51,7 @@ namespace h4
         bool click( int x, int y ); /* true: it is decided, and chosen() is to be learned */
         bool key( uint8_t k );      /* '1', '2', '3'; '<', '>'; '\n'; 27 closes what ask() told */
         void ask( int x, int y );   /* what the skill there does */
+        Tip tip( int x, int y ) const; /* tips.cpp */
         int chosen() const /* -1: there was nothing to choose from */
         {
             return _many ? _offer[_on] : -1;

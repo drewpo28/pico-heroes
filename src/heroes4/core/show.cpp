@@ -47,6 +47,31 @@ namespace h4
         }
     }
 
+    Strip strip H3_COLD;
+    void Strip::draw( const Canvas & c ) const
+    {
+        if ( !font || c.y >= HIGH || h3::paletteCounting() )
+            return;
+        static const int16_t AT[CELLS + 1] = { 0, 78, 200, 312, 436, 560, SHOW_W };
+        for ( int y = c.y; y < std::min( c.y + c.h, HIGH ); ++y )
+            for ( int x = c.x; x < c.x + c.w; ++x )
+                *c.at( x, y ) = y == HIGH - 1 ? 0x6A84 : 0x1061;
+        for ( int i = 0; i < CELLS; ++i ) {
+            if ( AT[i] >= c.x + c.w || AT[i + 1] <= c.x )
+                continue;
+            const int wide = name[i] && *name[i] ? font->width( name[i] ) + 5 : 0, y = ( HIGH - 1 - font->height() ) / 2;
+            const int x = std::max<int>( AT[i] + 2, ( AT[i] + AT[i + 1] - wide - font->width( value[i] ) ) / 2 );
+            if ( wide )
+                font->draw( c, x, y, name[i], 0xE5AD );
+            font->draw( c, x + wide, y, value[i], 0xFFFF );
+        }
+    }
+    void Show::strip()
+    {
+        if ( _drawn )
+            screen( { 0, 0, SHOW_W, Strip::HIGH } );
+    }
+
     void Show::open( View & v, const Map & m, uint8_t * const screen, uint16_t * const canvas )
     {
         _view = &v;
@@ -126,6 +151,8 @@ namespace h4
                     _deal->draw( on );
                 if ( _over )
                     _over->draw( on );
+                if ( !_hidden )
+                    h4::strip.draw( on );
                 given( map ? c : on );
                 h3::alive();
             }
@@ -264,7 +291,8 @@ namespace h4
         if ( level != _level )
             for ( Box none; _view->veiled( {}, none ); ) /* all of it is drawn anew */
                 ;
-        const bool anew = !_drawn || level != _level || std::abs( dx ) >= W || std::abs( dy ) >= H;
+        /* what is mostly new is painted as a whole: then it is seen at once */
+        const bool anew = !_drawn || level != _level || std::abs( dx ) >= W || std::abs( dy ) >= H || ( W - std::abs( dx ) ) * ( H - std::abs( dy ) ) * 3 < W * H * 2;
         if ( !anew && !dx && !dy )
             return;
         const Box was = wordsAt(); /* where they are in the map's picture */
@@ -280,6 +308,7 @@ namespace h4
         if ( !_drawn )
             return all();
         if ( anew || other ) {
+            const Change change( WHOLE, _screen );
             paint( now );
             return;
         }
@@ -298,6 +327,8 @@ namespace h4
             part( Box{ dx > 0 ? at.x1 - dx : at.x0, y0, dx > 0 ? at.x1 : at.x0 - dx, y1 }, true );
         for ( int i = 1; i < windows(); ++i ) /* the panel lies over a part of these */
             part( window( i ), true );
+        if ( h4::strip.font && at.y0 < Strip::HIGH ) /* it was moved with the picture, too */
+            paint( Box{ _x, _y + std::min( -dy, 0 ), _x + W, _y + std::max( -dy, 0 ) + Strip::HIGH } );
         /* the words were moved with the picture */
         if ( !was.empty() )
             paint( was.with( wordsAt() ) );

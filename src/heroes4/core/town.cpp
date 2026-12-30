@@ -3,6 +3,7 @@
  * and the panel 4/5.
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
+#include "hint.h"
 #include "table.h"
 #include "curtain.h"
 #include "sound.h"
@@ -334,7 +335,7 @@ namespace h4
                 to = {};
                 _x->faceIs[row][i] = name;
                 if ( hero )
-                    snprintf( group, sizeof group, "layers.icons.hero.%s.52", TYPES[_world->schoolOf( s.what & ~HERO )] );
+                    snprintf( group, sizeof group, "layers.icons.hero.%s.52", TYPES[faceIn( *_pack, *_world, s.what & ~HERO )] );
                 else
                     snprintf( group, sizeof group, "layers.icons.creatures.52" );
                 if ( name )
@@ -345,7 +346,7 @@ namespace h4
             bigFree( _x->lord.data );
             _x->lord = {};
             _x->lordIs = name;
-            snprintf( group, sizeof group, "layers.icons.hero.%s.52", TYPES[lord >= 0 ? _world->schoolOf( lord ) : 0] );
+            snprintf( group, sizeof group, "layers.icons.hero.%s.52", TYPES[lord >= 0 ? faceIn( *_pack, *_world, lord ) : 0] );
             if ( name )
                 read( _x->lord, name );
         }
@@ -436,6 +437,28 @@ namespace h4
         return b.moved( 0, -UP );
     }
 
+    Box TownScreen::freshAt() const
+    {
+        const House & h = _house[_fresh];
+        return ( h.shadow ? boxOf( h ).with( h.shadow->box().moved( 0, -UP ) ) : boxOf( h ) ).cut( { 0, 0, SHOW_W, SEEN_H } );
+    }
+    /* what stands there now, and what of it is new */
+    bool TownScreen::grows()
+    {
+        uint64_t was = 0;
+        for ( int i = 0; i < _houses; ++i )
+            if ( _house[i].building < BUILDINGS )
+                was |= uint64_t{ 1 } << _house[i].building;
+        const bool ok = houses();
+        _fresh = -1;
+        for ( int i = 0; i < _houses; ++i )
+            if ( _house[i].building < BUILDINGS && !( was >> _house[i].building & 1 ) && _house[i].body )
+                _fresh = static_cast<int8_t>( i );
+        _freshness = 0;
+        _freshSince = 0;
+        return ok;
+    }
+
     void TownScreen::draw( const Canvas & c )
     {
         memset( c.px, 0, c.w * c.h * sizeof *c.px );
@@ -450,10 +473,32 @@ namespace h4
         if ( c.y < SEEN_H ) {
             const Group &back = _group[BACK], &art = _group[ART];
             put( back, back.head->ref(), -UP );
+            /* one that was built just now comes out of the air: what is behind it stands in the canvas' other half meanwhile */
+            const Box fresh = _fresh < 0 ? Box{} : freshAt().cut( c.box() );
+            uint16_t * const behind = c.px + c.w * c.h;
+            const auto comes = [&]( const auto & draws ) {
+                if ( fresh.empty() || 2 * c.w * c.h > CANVAS )
+                    return draws();
+                memcpy( behind, c.px, c.w * c.h * sizeof *behind );
+                draws();
+                for ( int y = fresh.y0; y < fresh.y1; ++y ) {
+                    uint16_t * const p = c.at( fresh.x0, y );
+                    const uint16_t * const b = behind + ( p - c.px );
+                    for ( int x = 0; x < fresh.x1 - fresh.x0; ++x )
+                        if ( p[x] != b[x] )
+                            p[x] = mix( b[x], p[x], static_cast<uint32_t>( _freshness ) );
+                }
+            };
             for ( int i = 0; i < _houses; ++i )
-                put( art, _house[i].shadow, -UP );
+                if ( i == _fresh )
+                    comes( [&] { put( art, _house[i].shadow, -UP ); } );
+                else
+                    put( art, _house[i].shadow, -UP );
             for ( int i = 0; i < _houses; ++i )
-                house( c, _house[i], i == _under ? 24 : 16 );
+                if ( i == _fresh )
+                    comes( [&] { house( c, _house[i], i == _under ? 24 : 16 ); } );
+                else
+                    house( c, _house[i], i == _under ? 24 : 16 );
             for ( int i = 1; i < back.head->refs; ++i ) /* what grows before the buildings */
                 put( back, back.head->ref() + i, -UP );
         }
@@ -514,11 +559,12 @@ namespace h4
     {
         b = b.cut( { 0, 0, SHOW_W, SHOW_H } );
         const Change change( b, _screen, 60000 ); /* not for what moves: each would wait for the beam */
-        const int wide = 160, high = CANVAS / wide;
+        const int wide = 160, high = CANVAS / wide / ( _fresh >= 0 ? 2 : 1 );
         for ( int y = b.y0; y < b.y1; y += high )
             for ( int x = b.x0; x < b.x1; x += wide ) {
                 const Canvas c{ _canvas, x, y, std::min( wide, b.x1 - x ), std::min( high, b.y1 - y ) };
                 draw( c );
+                h4::strip.draw( c );
                 if ( h3::paletteCounting() )
                     for ( int i = 0; i < c.w * c.h; ++i )
                         h3::paletteCount( ( c.px[i] >> 11 ) << 3, ( c.px[i] >> 5 & 63 ) << 2, ( c.px[i] & 31 ) << 3, 1 );
@@ -528,6 +574,10 @@ namespace h4
             }
     }
 
+    void TownScreen::strip()
+    {
+        paint( { 0, 0, SHOW_W, Strip::HIGH } );
+    }
     void TownScreen::all()
     {
         if ( _x && h3::paletteCounting() ) {
@@ -546,10 +596,24 @@ namespace h4
             paint( b );
             some = true;
         }
+        if ( _fresh >= 0 && !window ) {
+            constexpr uint32_t LASTS = 900;
+            if ( !_freshSince )
+                _freshSince = ms | 1;
+            const int is = static_cast<int>( std::min<uint32_t>( ( ms - _freshSince ) * 15 / LASTS, 15 ) );
+            if ( is != _freshness ) {
+                _freshness = static_cast<int8_t>( is );
+                const Box b = freshAt();
+                if ( is == 15 )
+                    _fresh = -1; /* it stands there like the others */
+                paint( b );
+                some = true;
+            }
+        }
         for ( int n = 0; n < _houses && !window && h3::nowUs() - from < us; ++n ) {
             _turn = ( _turn + 1 ) % _houses;
             House & h = _house[_turn];
-            if ( h.group < 0 )
+            if ( h.group < 0 || _turn == _fresh )
                 continue;
             const Head & g = *_group[h.group].head;
             const int frame = g.frames ? static_cast<int>( ms * g.fps / 1000 % g.frames ) : 0;
@@ -876,7 +940,7 @@ namespace h4
             visit( of );
         else if ( asked == GRAIL && choice ) {
             _world->houses( _town );
-            houses();
+            grows();
             all();
         }
         else if ( asked == SHIPYARD && choice ) {
@@ -934,7 +998,7 @@ namespace h4
             _x->deal.close();
         if ( a == Deal::DEALT ) {
             if ( kind == Deal::STRUCTURE )
-                houses();
+                grows();
             _world->arrive( _town );
             moved();
             all();
@@ -1058,8 +1122,10 @@ namespace h4
     void TownScreen::hint( const int x, const int y, const bool held, char * const text, const uint32_t room ) const
     {
         text[0] = 0;
-        if ( !_x || _x->notice.is() )
+        if ( !_x )
             return;
+        if ( _x->notice.is() )
+            return static_cast<void>( h4::tell( _pack->store(), _x->notice.tip( x, y ), held, text, room ) );
         if ( _x->deal.is() )
             return _x->deal.hint( x, y, held, text, room );
         const auto tell = [&]( const char * const item, const char * const of = "town_screen" ) { _world->advice( of, item, held, text, room ); };

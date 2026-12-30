@@ -17,7 +17,7 @@
  *   then the game is saved by itself, that of the day before is kept too
  *   M: the market, O: the oracles' map, D: dig; the panel's second button has them, too
  *   it begins with the list of the maps: arrows, Enter, Esc, L: a saved game; then who plays and how hard it is: left and right, G: whether guards move
- *   N, P the next map and the one before, U the level under, F figures, R measure
+ *   N, P the next map and the one before, U the level under, F or F12 figures, R measure
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <algorithm>
@@ -34,6 +34,7 @@
 #include "../../heroes3/two/two.h"
 #include "../core/arena.h"
 #include "../core/begin.h"
+#include "../core/first.h"
 #include "../core/front.h"
 #include "../core/curtain.h"
 #include "../core/film.h"
@@ -60,7 +61,9 @@
 #include "frank/psram.h"
 #include "frank/storage.h"
 #include "frank/video.h"
+#include "h2clock.h"
 #include "h2shared.h"
+#include "board.h"
 #include "h2speed.h"
 #include "hardware/clocks.h"
 #include "pico/stdlib.h"
@@ -71,9 +74,7 @@ void h2displayHold( const bool on )
     speakerHold( on );
 }
 
-namespace h4
-{
-}
+extern "C" volatile uint32_t psxv_irq_us __attribute__( ( weak ) ); /* murr-sdk's: what the picture takes of core 1 */
 namespace
 {
     constexpr const char * FILM_COLOURS = "/pico-heroes/heroes4/films.bin";
@@ -97,7 +98,7 @@ namespace
     bool ready, inTown, figures;
     int mapNumber, row;
     char mapFile[300];
-    char figure[2][54];
+    bool figuresNew; /* there are others, or they are to go */
     char note[100], purse[100]; /* lines for some seconds: who is chosen, what day it is; what the player has */
     uint32_t noteTill, purseTill;
     h4::Notice notice;
@@ -408,6 +409,8 @@ namespace
         pointerNow = -1;
         printf( "h4: the film %s after %lu ms, PSRAM free %u KB\n", name, since( t ), static_cast<unsigned>( frank_psram_free() / 1024 ) );
         bool goes = true, all = false;
+        const h4::Film::Took was = h4::Film::all;
+        const uint64_t from = time_us_64();
         while ( goes && !all ) {
             h3::alive();
             screenAlive();
@@ -418,8 +421,8 @@ namespace
             goes = !input.click && !input.ask && !input.keyCount;
             all = !cinema.step( static_cast<uint32_t>( time_us_64() / 1000 ) );
         }
-        const h4::Film::Took k = cinema.reel().film.took();
-        printf( "h4: %d pictures seen, %lu too late, painting %lu ms; the last: reading %lu, sound %lu, picture %lu us\n", cinema.reel().film.at() + 1, cinema.reel().late, cinema.paintUs / 1000, k.readUs, k.soundUs, k.pictureUs );
+        const h4::Film::Took & k = h4::Film::all;
+        printf( "h4: %d pictures in %lu ms, %lu too late; reading %lu, sound %lu, pictures %lu, painting %lu ms\n", cinema.reel().film.at() + 1, since( from ), cinema.reel().late, ( k.readUs - was.readUs ) / 1000, ( k.soundUs - was.soundUs ) / 1000, ( k.pictureUs - was.pictureUs ) / 1000, cinema.paintUs / 1000 );
         cinema.close();
         h4::musicHold( false );
         input.click = input.ask = false;
@@ -472,9 +475,9 @@ namespace
         else if ( s.kind == h4::Say::TRADES )
             dealShow( h4::Deal::MARKET, 0, s.of[0] );
         else if ( s.kind == h4::Say::NOTE )
-            tell( "%s", s.text );
+            tell( "%s", s.text ), world.say->kind = h4::Say::NOTHING;
         else if ( s.kind == h4::Say::RISES )
-            show.rise( store, s.x, s.y, s.text );
+            show.rise( store, s.x, s.y, s.text ), world.say->kind = h4::Say::NOTHING;
         else if ( s.kind != h4::Say::NOTHING ) {
             const uint64_t t = time_us_64();
             show.step( static_cast<uint32_t>( t / 1000 ), 0 ); /* what was taken is gone */
@@ -538,6 +541,32 @@ namespace
         paintOver( notice.box() );
     }
 
+    void figuresSwitch( const bool is )
+    {
+        figures = is;
+        figuresNew = true;
+        h4::strip.font = is ? &font : nullptr;
+    }
+    /* each second. frames: so many; slept, span: us */
+    void figuresCount( const uint32_t frames, const uint32_t slept, const uint32_t span )
+    {
+        static uint32_t irq, bytes;
+        static const char * const NAME[h4::Strip::CELLS] = { "FPS", "Processor", "Picture", "Memory", "Card", "" };
+        const uint32_t irqUs = &psxv_irq_us ? psxv_irq_us : 0, read = h3::cardBytes;
+        const tm t = h2clockGet();
+        const auto put = [&]( const int i, const char * const format, const auto... v ) { snprintf( h4::strip.value[i], sizeof h4::strip.value[i], format, v... ); };
+        std::copy( NAME, NAME + h4::Strip::CELLS, h4::strip.name );
+        put( 0, "%lu", static_cast<uint32_t>( ( frames * 1000000ull + span / 2 ) / span ) );
+        put( 1, "%lu%%", 100 - static_cast<uint32_t>( std::min( slept, span ) * 100ull / span ) );
+        put( 2, "%lu%%", static_cast<uint32_t>( ( irqUs - irq ) * 100ull / span ) );
+        put( 3, "%.1f MB", ( frank_psram_size() - frank_psram_free() ) / 1048576.0 );
+        put( 4, "%lu KB", ( read - bytes ) / 1024 );
+        put( 5, "%02d:%02d", t.tm_hour, t.tm_min );
+        irq = irqUs;
+        bytes = read;
+        figuresNew = true;
+    }
+
     /* the panel's first button, or the second */
     /* ---- the settings: over a battle, or instead of the map ---- */
     void habitsKeep( const bool writes )
@@ -572,9 +601,9 @@ namespace
     {
         uint32_t last, is; /* is: by 256 */
         uint32_t whole;
-        uint32_t at( const uint32_t now, const int by )
+        uint32_t at( const uint32_t now, const int by, const uint32_t most = 1000 ) /* most: longer it does not go on at once */
         {
-            is += std::min<uint32_t>( now - last, 1000 ) * by;
+            is += std::min<uint32_t>( now - last, most ) * by;
             last = now;
             whole += is >> 8;
             is &= 255;
@@ -583,6 +612,7 @@ namespace
     };
     Paced fightClock H3_COLD, armyClock H3_COLD, othersClock H3_COLD;
 
+    bool russian();
     void optionsShow()
     {
         const uint64_t t = time_us_64();
@@ -632,6 +662,12 @@ namespace
         habitsKeep( true );
         if ( what == h4::Options::LEAVES )
             return optionsLeft();
+        if ( what == h4::Options::BOARD ) {
+            if ( !boardShow( pack, canvas, russian(), darkens, coloursShow ) )
+                printf( "h4: %s\n", h4::lastError );
+            figuresSwitch( boardIs.figures );
+            return optionsShow();
+        }
         if ( arena ) { /* the game is left in the middle of a battle */
             arena->close();
             arena->~Arena();
@@ -767,7 +803,8 @@ namespace
         question.x = static_cast<int16_t>( mapX( SCREEN_W / 2 ) );
         question.y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
         world.phrase( "player_turn.adventure_frame", question.text, sizeof question.text );
-        h4::replaced( question.text, sizeof question.text, "%player_name", h4::World::colour( world.eye ) );
+        char who[32];
+        h4::replaced( question.text, sizeof question.text, "%player_name", world.colour( world.eye, who, sizeof who ) );
         show.hide( true );
         if ( !noticeOpen( question ) ) {
             show.hide( false );
@@ -826,6 +863,8 @@ namespace
         paintOver( b );
         if ( const Asking what = asking; what != NO || !asked ) {
             asking = NO;
+            if ( !asked ) /* it was told: the next place the army comes to is not to tell it again */
+                world.say->kind = h4::Say::NOTHING;
             if ( what == ENDING && choice )
                 return turns( false );
             if ( what == RESTARTING && choice ) {
@@ -887,9 +926,18 @@ namespace
     }
 
     /* ---- saved games ---- */
+    constexpr size_t PATH = 144; /* of a saved game: a Russian letter takes two bytes */
+    /* the game's words tell its language */
+    bool russian()
+    {
+        char word[24];
+        return world.phrase( "red.color", word, sizeof word ) && static_cast<uint8_t>( word[0] ) >= 0xC0;
+    }
     void savePath( const char * const name, char * const to, const size_t room )
     {
-        snprintf( to, room, "%s/%s.h4s", FILES, name );
+        char file[2 * h4::SaveCard::NAME + 2];
+        h4::fileName( name, russian(), file, sizeof file );
+        snprintf( to, room, "%s/%s.h4s", FILES, file );
     }
     void listSaves()
     {
@@ -901,13 +949,13 @@ namespace
             return;
         while ( cards < MOST_SAVES && f_readdir( &d, &i ) == FR_OK && i.fname[0] ) {
             const size_t len = strlen( i.fname );
-            if ( len > 4 && len - 4 < h4::SaveCard::NAME && !strcasecmp( i.fname + len - 4, ".h4s" ) )
-                snprintf( card[cards++].name, h4::SaveCard::NAME, "%.*s", static_cast<int>( len - 4 ), i.fname );
+            if ( len > 4 && !strcasecmp( i.fname + len - 4, ".h4s" ) )
+                cards += h4::nameOfFile( i.fname, len - 4, russian(), card[cards].name, h4::SaveCard::NAME );
         }
         f_closedir( &d );
         int n = 0;
         for ( int k = 0; k < cards; ++k ) {
-            char path[80];
+            char path[PATH];
             h4::SaveHead h;
             savePath( card[k].name, path, sizeof path );
             if ( h4::saveHead( path, h ) ) {
@@ -930,7 +978,7 @@ namespace
         const uint64_t t = time_us_64();
         if ( !newest )
             listSaves();
-        char part[80], path[80];
+        char part[80], path[PATH];
         snprintf( part, sizeof part, "%s/file.new", FILES );
         savePath( name, path, sizeof path );
         f_mkdir( OWN );
@@ -971,7 +1019,7 @@ namespace
     /* each morning; the one before it is kept */
     void autosave()
     {
-        char now[80], before[80], name[h4::SaveCard::NAME], last[h4::SaveCard::NAME];
+        char now[PATH], before[PATH], name[h4::SaveCard::NAME], last[h4::SaveCard::NAME];
         autoName( false, name );
         autoName( true, last );
         savePath( name, now, sizeof now );
@@ -998,12 +1046,12 @@ namespace
     void filesShow( const bool saving )
     {
         const uint64_t t = time_us_64();
+        world.speaks( store ); /* the names on the card are read by its language */
         listSaves();
         const uint32_t listed = since( t );
         plain();
         begins.close();
         front.close();
-        world.speaks( store );
         if ( ready ) {
             view.rest();
             panel.close(); /* there is no memory for both */
@@ -1025,7 +1073,7 @@ namespace
     /* false: lastError, and the map that was there still is */
     bool gameOpen( const char * const name )
     {
-        char path[80];
+        char path[PATH];
         static char file[sizeof mapFile] H3_COLD;
         h4::SaveHead h;
         savePath( name, path, sizeof path );
@@ -1973,14 +2021,14 @@ namespace
     bool hintText( const int px, const int py, const bool held, char * const to, const uint32_t room )
     {
         to[0] = 0;
-        const bool own = trail.is() || begins.is() || renown.is() || realm.is() || smith.is() || yard.is(); /* they have a right button of their own */
-        if ( held && own )
-            return false;
-        if ( notice.is() || files.is() || choice.is() || lesson.is() || sheet.is() )
-            return false;
+        const bool own = trail.is() || begins.is() || renown.is() || realm.is() || smith.is() || yard.is() || files.is() || choice.is() || lesson.is() || notice.is();
         if ( front.is() || own || options.is() || menu.is() || atlas.is() )
             return h4::tell( store,
-                             options.is()  ? options.tip( px, py )
+                             notice.is()   ? notice.tip( px, py )
+                             : files.is()  ? files.tip( px, py )
+                             : options.is() ? options.tip( px, py )
+                             : choice.is() ? choice.tip( px, py )
+                             : lesson.is() ? lesson.tip( px, py )
                              : trail.is()  ? trail.tip( px, py )
                              : begins.is() ? begins.tip( px, py )
                              : renown.is() ? renown.tip( px, py )
@@ -1993,7 +2041,9 @@ namespace
                              held, to, room );
         if ( !ready )
             return false;
-        if ( book.is() )
+        if ( sheet.is() )
+            sheet.hint( px, py, held, to, room );
+        else if ( book.is() )
             book.hint( px, py, held, to, room );
         else if ( muster.is() )
             muster.hint( px, py, held, to, room );
@@ -2045,7 +2095,12 @@ namespace
             return;
         restsSince = clock + ( 1u << 30 ); /* once for each rest */
         char s[1000];
-        if ( hintText( px, py, input.ask, s, sizeof s ) && hint.open( font, s, px, py, h3screen, canvas, input.ask ? &pack : nullptr ) )
+        if ( !hintText( px, py, input.ask, s, sizeof s ) )
+            return;
+        bool is;
+        while ( !( is = hint.open( font, s, px, py, h3screen, canvas, input.ask ? &pack : nullptr ) ) && ( notice.is() || deal.is() ) && view.yield( 1 ) ) /* it gets it back with that window */
+            ;
+        if ( is )
             input.ask = false;
     }
     /* while an army is looked for; true: the click was for that */
@@ -2134,7 +2189,7 @@ namespace
     }
 
     /* once in the loop */
-    void battleStep( const int px, const int py, const uint32_t clock, const bool click )
+    void battleStep( const int px, const int py, const uint32_t clock, const bool click, const bool ask, const int wheel )
     {
         if ( isOver )
             arena->film( static_cast<uint32_t>( time_us_64() / 1000 ) );
@@ -2142,8 +2197,12 @@ namespace
         arena->point( px, py );
         if ( click )
             arena->click( px, py );
+        else if ( ask )
+            arena->ask( px, py );
+        if ( wheel )
+            arena->wheel( wheel );
         const uint64_t t = time_us_64();
-        const bool goes = isOver || arena->step( fightClock.at( clock, h4::Habits::pace( h4::habits.fight, 1 ) ) );
+        const bool goes = isOver || arena->step( fightClock.at( clock, h4::Habits::pace( h4::habits.fight, 1 ), 60 ) );
         const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
         battleMs += us / 1000;
         battleWorst = std::max( battleWorst, us / 1000 );
@@ -2694,6 +2753,8 @@ namespace
 
     void key( const uint8_t k )
     {
+        if ( k == KEY_F12 )
+            return figuresSwitch( !figures );
         if ( notice.is() ) {
             if ( k != KEY_ENTER && k != KEY_ESC && k != KEY_SPACE )
                 return;
@@ -2869,9 +2930,8 @@ namespace
             choose( -1 );
         else if ( k == KEY_U )
             otherLevel();
-        else if ( k == KEY_F ) {
-            figures = !figures;
-        }
+        else if ( k == KEY_F )
+            figuresSwitch( !figures );
         else if ( k == KEY_R && input.shift )
             measure();
         else if ( k == KEY_R )
@@ -2885,12 +2945,13 @@ namespace
     bool unpacks()
     {
         loads( h4::Loading::MENU, pack.used() < 1u << 20 ? "The first time this takes some minutes.." : "" );
-        static constexpr bool ( *PREPARE[] )( h4::Pack & ) = { h4::Notice::prepare, h4::Panel::prepare, h4::Arena::prepare, h4::Book::prepare, h4::Files::prepare, h4::Begin::prepare, h4::Front::prepare, h4::Pointers::prepare, h4::Options::prepare, h4::Atlas::prepare,
-                                                               h4::Scroll::prepare, h4::Choice::prepare, h4::Lesson::prepare, h4::Sheet::prepare, h4::Muster::prepare, h4::Realm::prepare, h4::Renown::prepare, h4::Trail::prepare, h4::Smith::prepare, h4::Yard::prepare, h4::Cinema::prepare };
+        using h4::PREPARE;
         loading.part( 0, 60 );
         for ( uint32_t i = 0; i < std::size( PREPARE ); ++i ) {
-            if ( !PREPARE[i]( pack ) && !( loading.lighter() && PREPARE[i]( pack ) ) ) /* the first time some need more than there is beside the picture */
+            if ( !PREPARE[i]( pack ) && !( loading.lighter() && PREPARE[i]( pack ) ) ) { /* the first time some need more than there is beside the picture */
+                printf( "h4: the windows' pictures, %lu of %u: %s; PSRAM free %u KB\n", i, std::size( PREPARE ), h4::lastError, static_cast<unsigned>( frank_psram_free() / 1024 ) );
                 return false;
+            }
             loading.step( i + 1, std::size( PREPARE ) );
             screenAlive();
         }
@@ -2925,12 +2986,7 @@ int main()
         say( "no card" );
     else {
         f_mkdir( OWN );
-        int icon = 1, brightness = 5, mouse = 5, hdmi = 0; /* as they are set on the start page */
-        const h2sharedLine options[] = { { "card icon", &icon, 0, 1 }, { "brightness", &brightness, 1, 9 }, { "mouse speed", &mouse, 1, 9 }, { "hdmi sound", &hdmi, 0, 1 } };
-        h2sharedRead( options, std::size( options ) );
-        screenIcon( icon );
-        screenBrightness( brightness );
-        inputMouseSpeed( mouse );
+        boardLoad(); /* as they are set on the start page */
         const uint64_t t = time_us_64();
         char file[40];
         snprintf( file, sizeof file, "%s/heroes4.bin", OWN );
@@ -2947,7 +3003,7 @@ int main()
         else if ( data ) {
             habitsKeep( false );
             h4::soundLevel( h4::habits.sound, h4::habits.music );
-            speakerStart( hdmi, h4::soundMix );
+            speakerStart( boardIs.hdmi, h4::soundMix );
         }
         char figures_[40];
         snprintf( figures_, sizeof figures_, "%s/heroes4b.bin", OWN );
@@ -2972,6 +3028,7 @@ int main()
     const bool playable = mapNumber == -1;
     if ( playable ) {
         mapNumber = 0;
+        figuresSwitch( boardIs.figures );
         world.setup.roams = h4::habits.roams;
         wanted = world.setup;
         loading.close();
@@ -2989,7 +3046,7 @@ int main()
         mapNumber = -1;
 
     uint64_t last = time_us_64(), second = last;
-    uint32_t frames = 0, busy = 0, worst = 0, reads = 0;
+    uint32_t frames = 0, slept = 0;
     for ( ;; ) {
         frank_crumb( 100, 0 );
         h3::alive();
@@ -3189,7 +3246,7 @@ int main()
             last = time_us_64();
         }
         else if ( sheet.is() ) {
-            if ( input.click || input.ask )
+            if ( input.click || ( input.ask && !sheet.holds( px, py ) ) )
                 sheetDid( input.click ? sheet.click( px, py ) : sheet.key( 27 ) );
             last = time_us_64();
         }
@@ -3235,7 +3292,7 @@ int main()
             last = time_us_64();
         }
         else if ( arena ) {
-            battleStep( px, py, clock, input.click );
+            battleStep( px, py, clock, input.click, input.ask, input.wheel );
             last = time_us_64();
         }
         else if ( const int hero = notice.is() || world.walking() || world.against() != h4::World::PEACE ? -1 : world.ripe(); hero >= 0 ) {
@@ -3288,6 +3345,9 @@ int main()
         else if ( inTown ) {
             town.point( px, py );
             town.step( clock, 10000 );
+            if ( figuresNew )
+                town.strip();
+            figuresNew = false;
             if ( input.click ) {
                 townDid( town.click( px, py, input.shift ) );
                 last = time_us_64();
@@ -3410,7 +3470,10 @@ int main()
                 const h4::Thing * const on = view.under( x, y, &actor );
                 const int army = actor >= 0 ? view.actor( actor ).about : h4::NONE;
                 h4::Spot to;
-                if ( army < world.armies() && army != world.chosen && world.army( army ).owner == world.me && !world.army( army ).empty() )
+                int days = 0;
+                /* with an army chosen it goes to the other one, to exchange; when there is no way, the other is chosen */
+                if ( army < world.armies() && army != world.chosen && world.army( army ).owner == world.me && !world.army( army ).empty()
+                     && ( world.chosen < 0 || world.points( x, y, show.level(), days ) != h4::World::P_MEETS ) )
                     choose( army );
                 else if ( on && world.knocks( *on ) )
                     hear();
@@ -3440,23 +3503,21 @@ int main()
             panelTell();
             show.say( 0, static_cast<int32_t>( noteTill - clock ) > 0 ? note : "" );
             show.say( 1, static_cast<int32_t>( purseTill - clock ) > 0 ? purse : "" );
-            for ( int i = 0; i < 2; ++i )
-                show.say( 2 + i, figures ? figure[i] : "" );
+            if ( figuresNew )
+                show.strip();
+            figuresNew = false;
         }
         const uint32_t us = static_cast<uint32_t>( time_us_64() - t );
-        busy += us;
-        worst = std::max( worst, us );
         ++frames;
         if ( now - second > 1000000 ) {
-            const uint32_t all = view.ring().reads + view.loads;
-            snprintf( figure[0], sizeof figure[0], "%lu fps, %.1f ms, worst %.0f", static_cast<uint32_t>( frames * 1000000ull / ( now - second ) ), busy / 1000.0 / frames,
-                      worst / 1000.0 );
-            snprintf( figure[1], sizeof figure[1], "%lu reads, %lu objects, %u KB free", all - reads, view.seen(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
-            reads = all;
-            frames = busy = worst = 0;
+            if ( figures )
+                figuresCount( frames, slept, static_cast<uint32_t>( now - second ) );
+            frames = slept = 0;
             second = now;
         }
-        if ( us < 8000 )
+        if ( us < 8000 ) {
             sleep_us( 8000 - us );
+            slept += 8000 - us;
+        }
     }
 }

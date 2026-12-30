@@ -215,7 +215,7 @@ namespace h4
         replaced( text, room, "%creature_name", s.summons >= 0 ? _creature[s.summons].name : "" );
         replaced( text, room, "%power", n );
         replaced( text, room, "%lives", lives );
-        replaced( text, room, "%he", man ? "he" : "she" );
+        speaks( text, room, man );
     }
     bool World::knows( const int hero, const int spell ) const
     {

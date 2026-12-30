@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include "muster.h"
+#include "hint.h"
 #include "sheet.h"
 #include "table.h"
 #include "window.h"
@@ -338,13 +339,8 @@ namespace h4
             _r->body = part( name, hashed( c.alignment == 1 ? "Layer 1" : "background" ) /* so the order's file has it */, groundNum( _r->creature ) );
             w.called( name, sizeof name, s.what );
             _r->figures.set( 0, name, _r->creature );
-            const uint64_t can = abilities( c.word );
-            int n = 0;
-            for ( const auto & g : GIFT )
-                if ( can >> g.can & 1 && n < IN_ROW )
-                    _r->gifts[n++] = part( GIFTS, g.layer );
-            if ( n < IN_ROW && c.points )
-                _r->gifts[n++] = part( GIFTS, "Spellcaster" );
+            for ( int i = giftsOf( c, _r->giftOf, IN_ROW ); i--; )
+                _r->gifts[i] = part( GIFTS, _r->giftOf[i] );
             Table list( _pack->store(), "table.creatures" );
             while ( list.row() )
                 if ( list.cell( 0 ).is( c.word ) && list.number( 5 ) )
@@ -993,7 +989,11 @@ namespace h4
     void Muster::hint( const int x, const int y, const bool held, char * const text, const uint32_t room ) const
     {
         text[0] = 0;
-        if ( !_r || _r->notice.is() || _r->deal.is() || _hand >= 0 )
+        if ( _r && _r->notice.is() )
+            return static_cast<void>( h4::tell( _pack->store(), _r->notice.tip( x, y ), held, text, room ) );
+        if ( _r && _r->deal.is() )
+            return _r->deal.hint( x, y, held, text, room );
+        if ( !_r || _hand >= 0 )
             return;
         const auto tell = [&]( const char * const item, const char * const of = "shared" ) { _world->advice( of, item, held, text, room ); };
         static const char * const BUTTON_[BUTTONS] = { nullptr, "ok", "spellbook", "spread", "tight", "square", "split", "dismiss", "move_army_up", "move_army_down", "click_army_up", "click_army_down", "backpack_scroll", "backpack_scroll", nullptr };
@@ -1006,7 +1006,15 @@ namespace h4
             if ( Box b = _r->number[i]; b.x0 -= i == MORALE_ || i == LUCK_ ? 26 : 22, in( b, x, y ) )
                 return tell( NUMBER_[i], i == STRIKES || i == STANDS_ || i == SHOTS_HIT || i == SHOTS_STAND ? "army_screen" : "shared" );
         if ( const int i = seatAt( x, y ); i >= 0 )
-            return _world->tellStack( _world->stackOf( World::PAIR, i / STACKS, i % STACKS ), text, room );
+        {
+            const Stack & s = _world->stackOf( World::PAIR, i / STACKS, i % STACKS );
+            if ( held && s.what != NONE && !( s.what & HERO ) )
+                return _world->tellCreature( s.what, true, text, room );
+            return _world->tellStack( s, text, room );
+        }
+        for ( int i = 0; i < IN_ROW; ++i )
+            if ( _r->gifts[i] && in( _r->gift[i], x, y ) )
+                return _world->tellGift( _r->giftOf[i], held, text, room );
         if ( whom() < 0 )
             return;
         for ( int k = 0; k < SKILLED; ++k )

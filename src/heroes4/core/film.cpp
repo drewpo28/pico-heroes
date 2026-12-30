@@ -141,6 +141,34 @@ namespace h4
                 memcpy( to, v, 8 );
             }
         }
+        /* whole words from the frame and to it: it is past the cache, where each access smaller than that costs as much */
+        inline void fetch( uint8_t * const to_, const uint8_t * const from_, const int words )
+        {
+            const uint32_t off = ( reinterpret_cast<uintptr_t>( from_ ) & 3 ) * 8;
+            const uint32_t * from = reinterpret_cast<const uint32_t *>( from_ - off / 8 );
+            uint32_t *to = reinterpret_cast<uint32_t *>( to_ ), *const end = to + words;
+            if ( !off ) {
+                for ( ; to < end; to += 2, from += 2 ) {
+                    const uint32_t a = from[0], b = from[1];
+                    to[0] = a, to[1] = b;
+                }
+                return;
+            }
+            for ( uint32_t last = *from++; to < end; to += 2, from += 2 ) {
+                const uint32_t a = from[0], b = from[1];
+                to[0] = last >> off | a << ( 32 - off );
+                to[1] = a >> off | b << ( 32 - off );
+                last = b;
+            }
+        }
+        inline void store( uint8_t * const to_, const uint8_t * const from_, const int words )
+        {
+            const uint32_t * from = reinterpret_cast<const uint32_t *>( from_ );
+            for ( uint32_t *to = reinterpret_cast<uint32_t *>( to_ ), *const end = to + words; to < end; to += 2, from += 2 ) {
+                const uint32_t a = from[0], b = from[1];
+                to[0] = a, to[1] = b;
+            }
+        }
         inline void fill( uint8_t * to, const int stride, const int n, const uint8_t v )
         {
             for ( int j = 0; j < n; ++j, to += stride )
@@ -252,17 +280,24 @@ namespace h4
         }
     }
 
+    constexpr int QUEUE = 64;
+    constexpr uint32_t HELD = 512 * 1024; /* more than a second of the logos */
     struct Film::Rest /* its long functions are in one section with plane() */
     {
         h3::File * file;
         uint32_t base, size, most; /* of the film in the archive; its biggest picture */
         uint32_t * index;          /* where each picture begins, and the end */
-        uint8_t * packed;
-        uint8_t * frame[2]; /* luma, then the two others */
-        int now;            /* which one is seen */
-        /* blocks that are other than in the picture before: a bit each, for that picture and for the one before it. What stood still in both is there
-           already, in either frame */
-        uint32_t fresh[2][3][600 / 8][( WIDEST / 8 + 31 ) / 32];
+        uint8_t * packed; /* pictures as they are in the file, one after another and round again */
+        uint32_t held;    /* room there */
+        struct
+        {
+            uint32_t at, n, sound; /* sound: what of it is before the picture */
+        } queue[QUEUE];
+        int had; /* pictures that were read */
+        uint64_t news[600 / 16 + 1]; /* what paintNew() has to do: blocks of sixteen, a bit each */
+        uint8_t *frame, *frameAt; /* luma, then the two others; past the cache, and as it was given */
+        /* blocks that are other than in the picture before: a bit each */
+        uint32_t fresh[3][600 / 8][( WIDEST / 8 + 31 ) / 32];
         int wide[3], high[3], at[3]; /* of a plane, in whole blocks */
         uint16_t * canvas;
         Bits bits;
@@ -574,21 +609,24 @@ namespace h4
             p += 12;
         }
         r.index = static_cast<uint32_t *>( bigAlloc( ( _n + 1 ) * 4 ) );
-        r.packed = static_cast<uint8_t *>( bigAlloc( r.most + 8 ) );
+        r.held = std::max( r.most + 16, std::min( size, HELD ) );
+        r.packed = static_cast<uint8_t *>( bigAlloc( r.held ) );
+        if ( !r.packed )
+            r.packed = static_cast<uint8_t *>( bigAlloc( r.held = r.most + 16 ) );
         for ( int k = 0; k < 3; ++k ) {
             r.wide[k] = k ? ( _w + 15 ) / 16 * 8 : ( _w + 7 ) / 8 * 8;
             r.high[k] = k ? ( _h + 15 ) / 16 * 8 : ( _h + 7 ) / 8 * 8;
             r.at[k] = k ? r.at[k - 1] + r.wide[k - 1] * r.high[k - 1] : 0;
         }
         const uint32_t all = r.at[2] + r.wide[2] * r.high[2];
-        for ( auto & x : r.frame )
-            if ( ( x = static_cast<uint8_t *>( bigAlloc( all ) ) ) ) {
-                memset( x, 0, r.at[1] );
-                memset( x + r.at[1], 128, all - r.at[1] );
-            }
+        if ( ( r.frameAt = static_cast<uint8_t *>( bigAlloc( all + 8 ) ) ) ) { /* the last row is read in whole words, a little too far */
+            r.frame = static_cast<uint8_t *>( h3::bigPast( r.frameAt, all + 8 ) );
+            memset( r.frame, 0, r.at[1] );
+            memset( r.frame + r.at[1], 128, all - r.at[1] );
+        }
         const int across = r.wide[0] / 8;
         const auto deep = []( const int v ) { return 32 - __builtin_clz( static_cast<unsigned>( v + 511 ) ); };
-        bool memory = r.index && r.packed && r.frame[0] && r.frame[1];
+        bool memory = r.index && r.packed && r.frameAt;
         for ( int k = 0; k < LISTS; ++k ) {
             List & l = r.list[k];
             l.size = ( 1u << deep( k == TONES ? across * 64 : k == PATTERN ? across * 8 : k == RUNS ? across * 48 : across ) ) * ( k == WHOLE_FIRST || k == CHANGE_FIRST ? 2 : 1 );
@@ -647,7 +685,7 @@ namespace h4
             h3::fileClose( _r->file );
             for ( List & l : _r->list )
                 bigFree( l.room );
-            for ( void * const p : { static_cast<void *>( _r->index ), static_cast<void *>( _r->packed ), static_cast<void *>( _r->frame[0] ), static_cast<void *>( _r->frame[1] ), static_cast<void *>( _r->turns ), static_cast<void *>( _r->pcm ), static_cast<void *>( _r ) } )
+            for ( void * const p : { static_cast<void *>( _r->index ), static_cast<void *>( _r->packed ), static_cast<void *>( _r->frameAt ), static_cast<void *>( _r->turns ), static_cast<void *>( _r->pcm ), static_cast<void *>( _r ) } )
                 bigFree( p );
         }
         _r = nullptr;
@@ -656,49 +694,92 @@ namespace h4
     void Film::again()
     {
         _at = -1;
+        _r->had = 0;
+        memset( _r->news, 255, sizeof _r->news );
         memset( _r->fresh, 255, sizeof _r->fresh ); /* nothing is known of the frames */
         _r->first = true;
     }
 
     /* ---- a picture ---- */
     Film::Took Film::all H3_COLD;
-    bool Film::next()
+    int Film::read() const
+    {
+        return _r ? _r->had : 0;
+    }
+    bool Film::ahead()
     {
         lastError = nullptr;
-        if ( !_r || _at + 1 >= _n )
+        if ( !_r || _r->had >= _n )
             return false;
         Rest & r = *_r;
-        const uint32_t from = r.index[_at + 1], n = r.index[_at + 2] - from;
+        const int waits = r.had - ( _at + 1 );
+        const uint32_t from = r.index[r.had], n = r.index[r.had + 1] - from, wants = ( n + 8 + 7 ) & ~7u;
+        uint32_t to = 0;
+        if ( waits >= QUEUE )
+            return false;
+        if ( waits ) {
+            const auto & last = r.queue[( r.had - 1 ) % QUEUE];
+            const uint32_t begins = r.queue[( _at + 1 ) % QUEUE].at;
+            to = ( last.at + last.n + 8 + 7 ) & ~7u;
+            if ( last.at >= begins ) {
+                if ( to + wants > r.held && ( to = 0, wants > begins ) )
+                    return false;
+            }
+            else if ( to + wants > begins )
+                return false;
+        }
         const uint64_t t0 = h3::nowUs();
-        if ( from + n > r.size || !h3::fileStream( r.file, r.base + from, r.packed, n ) ) {
+        if ( from + n > r.size || !h3::fileStream( r.file, r.base + from, r.packed + to, n ) ) {
             lastError = "a film is broken";
             return false;
         }
-        memset( r.packed + n, 0, 8 );
+        const uint8_t * const packed = r.packed + to;
+        memset( r.packed + to + n, 0, 8 );
         const uint64_t t1 = h3::nowUs();
         uint32_t at = 0;
         r.heard = 0;
         if ( r.rate ) {
-            const uint32_t size = n >= 4 ? four( r.packed ) : n;
+            const uint32_t size = n >= 4 ? four( packed ) : n;
             if ( size > n - 4 ) {
                 lastError = "a film is broken";
                 return false;
             }
             if ( size > 4 )
-                hear( r.packed + 4, size );
+                hear( packed + 4, size );
             at = 4 + size;
         }
+        r.queue[r.had++ % QUEUE] = { to, n, at };
+        r.took.readUs = static_cast<uint32_t>( t1 - t0 );
+        r.took.soundUs = static_cast<uint32_t>( h3::nowUs() - t1 );
+        all.readUs += r.took.readUs;
+        all.soundUs += r.took.soundUs;
+        return true;
+    }
+    bool Film::next()
+    {
+        lastError = nullptr;
+        if ( !_r || _at + 1 >= _n || ( _r->had == _at + 1 && !ahead() ) )
+            return false;
+        Rest & r = *_r;
+        const auto & q = r.queue[( _at + 1 ) % QUEUE];
         const uint64_t t2 = h3::nowUs();
-        r.bits = { r.packed + at, 32, ( n - at ) * 8 };
-        r.now ^= 1;
+        r.bits = { r.packed + q.at + q.sound, 32, ( q.n - q.sound ) * 8 };
         for ( int k = 0; k < 3; ++k )
             if ( r.bits.at < r.bits.end && !plane( k ? 3 - k : 0 ) ) { /* the second colour comes first */
                 lastError = "a film is broken";
                 return false;
             }
         ++_at;
-        all = { all.readUs + static_cast<uint32_t>( t1 - t0 ), all.soundUs + static_cast<uint32_t>( t2 - t1 ), all.pictureUs + static_cast<uint32_t>( h3::nowUs() - t2 ), all.bytes + 1 };
-        r.took = { static_cast<uint32_t>( t1 - t0 ), static_cast<uint32_t>( t2 - t1 ), static_cast<uint32_t>( h3::nowUs() - t2 ), n };
+        for ( int k = 0; k < 3; ++k )
+            for ( int j = 0; j < r.high[k] / 8; ++j )
+                for ( int w = 0; w < ( WIDEST / 8 + 31 ) / 32; ++w )
+                    for ( uint32_t v = r.fresh[k][j][w]; v; v &= v - 1 )
+                        if ( const int n = ( w * 32 + __builtin_ctz( v ) ) >> ( k ? 0 : 1 ); n < 64 ) /* a broken film may name one beside the picture */
+                            r.news[k ? j : j / 2] |= 1ull << n;
+        r.took.pictureUs = static_cast<uint32_t>( h3::nowUs() - t2 );
+        r.took.bytes = q.n;
+        all.pictureUs += r.took.pictureUs;
+        ++all.bytes;
         return true;
     }
 
@@ -706,13 +787,30 @@ namespace h4
     {
         Rest & r = *_r;
         const int wide = r.wide[which], high = r.high[which], across = wide / 8, down = high / 8;
-        uint8_t * const out = r.frame[r.now] + r.at[which];
-        const uint8_t * const last = r.frame[!r.now] + r.at[which];
-        /* made in the fast memory, two rows of blocks at a time */
-        uint8_t * const two = reinterpret_cast<uint8_t *>( r.canvas );
-        auto &is_ = r.fresh[r.now][which], &was_ = r.fresh[!r.now][which];
+        uint8_t * const frame = r.frame + r.at[which];
+        /* there is one frame. What is new is made in the fast memory and goes there when nothing can be moved from below it any more: four rows of blocks
+           by turns, the last of them where nothing is read meanwhile */
+        static_assert( CANVAS * sizeof( uint16_t ) >= 3 * 8 * WIDEST );
+        uint8_t * const spare = static_cast<uint8_t *>( h3::scratch( 8 * WIDEST ) );
+        const auto ring = [&]( const int k ) { return ( k & 3 ) == 3 ? spare : reinterpret_cast<uint8_t *>( r.canvas ) + ( k & 3 ) * 8 * wide; };
+        auto & is_ = r.fresh[which];
         const auto marks = []( uint32_t * const row, const int x ) { row[x >> 5] |= 1u << ( x & 31 ); };
-        uint32_t put[2][( WIDEST / 8 + 31 ) / 32] = {}; /* what the two rows have */
+        uint32_t put[4][( WIDEST / 8 + 31 ) / 32] = {}; /* what the rows have */
+        const auto gives = [&]( const int k ) {
+            uint32_t * const have = put[k & 3];
+            const auto has = [have]( const int x ) { return have[x >> 5] >> ( x & 31 ) & 1; };
+            const uint8_t * const from = ring( k );
+            for ( int x = 0; x < across; ++x ) {
+                if ( !has( x ) )
+                    continue;
+                const int first = x;
+                while ( x < across && has( x ) )
+                    ++x;
+                for ( int j = 0; j < 8; ++j )
+                    store( frame + ( k * 8 + j ) * wide + first * 8, from + j * wide + first * 8, ( x - first ) * 2 );
+            }
+            memset( have, 0, sizeof put[0] );
+        };
         for ( auto & row : is_ )
             memset( row, 0, sizeof row );
         for ( int k = 0; k < LISTS; ++k ) {
@@ -741,26 +839,39 @@ namespace h4
             for ( const List & l : r.list )
                 if ( l.got > l.room + l.size )
                     return false;
-            uint8_t * const row = two + ( by & 1 ) * 8 * wide;
-            const auto moved = [&]( const int x, uint8_t * const to ) {
-                const int dx = static_cast<int8_t>( r.next( ACROSS ) ), dy = static_cast<int8_t>( r.next( DOWN ) );
-                const int at = ( by * 8 + dy ) * wide + x + dx;
-                if ( at < 0 || at > ( ( down - 1 ) * wide + across - 1 ) * 8 || at + 7 * wide + 8 > wide * high )
+            uint8_t *const row = ring( by ), *const under = ring( by + 1 );
+            /* what was moved. Blocks that went the same way go together, a row of them at a time: each new place in the PSRAM costs as much as sixteen
+               bytes, and what follows is nearly free. There: how far of this row it is done */
+            int there = 0;
+            const auto moved = [&]( const int bx ) {
+                const uint8_t *way = r.list[ACROSS].got++, *tall = r.list[DOWN].got++;
+                if ( bx < there )
+                    return true;
+                const uint8_t dx = *way++, dy = *tall++;
+                const int most = ( ( down - 1 ) * wide + across - 1 ) * 8, at = ( by * 8 + static_cast<int8_t>( dy ) ) * wide + bx * 8 + static_cast<int8_t>( dx );
+                const auto fits = [&]( const int i ) { return i >= 0 && i <= most && i + 7 * wide + 8 <= wide * high; };
+                if ( !fits( at ) )
                     return false;
-                copy8( to, wide, last + at, wide );
+                int n = 1;
+                for ( const uint8_t * next = r.list[KINDS].got; bx + n < across && ( *next == MOVED || *next == REST || *next == MOVED_COSINES ) && *way == dx && *tall == dy && fits( at + n * 8 ); ++n )
+                    ++next, ++way, ++tall;
+                there = bx + n;
+                const uint8_t * from = frame + at;
+                uint8_t * to = row + bx * 8;
+                for ( int j = 0; j < 8; ++j, from += wide, to += wide )
+                    fetch( to, from, n * 2 );
                 return true;
             };
             for ( int bx = 0; bx < across; ++bx ) {
                 uint8_t * const to = row + bx * 8;
                 const int kind = r.next( KINDS );
-                if ( kind == SAME && !( was_[by][bx >> 5] >> ( bx & 31 ) & 1 ) )
+                if ( kind == SAME )
                     continue;
                 if ( kind != BIG || !( ( by | bx ) & 1 ) ) {
                     for ( int j = 0; j < ( kind == BIG ? 2 : 1 ) && by + j < down; ++j )
                         for ( int i = 0; i < ( kind == BIG ? 2 : 1 ); ++i ) {
-                            marks( put[( by + j ) & 1], bx + i );
-                            if ( kind != SAME )
-                                marks( is_[by + j], bx + i );
+                            marks( put[( by + j ) & 3], bx + i );
+                            marks( is_[by + j], bx + i );
                         }
                 }
                 if ( kind == BIG && ( ( by | bx ) & 1 ) ) { /* it was painted with the row above */
@@ -769,16 +880,17 @@ namespace h4
                 }
                 bool good = true;
                 switch ( kind ) {
-                case SAME:
-                    copy8( to, wide, last + by * 8 * wide + bx * 8, wide );
-                    break;
                 case BIG: {
                     uint8_t small[64];
                     const int is = r.next( BIG_KINDS );
                     if ( bx + 1 >= across )
                         return false;
-                    if ( is == FILLED )
-                        fill( to, wide, 16, r.next( TONES ) );
+                    uint8_t * const low = under + bx * 8;
+                    if ( is == FILLED ) {
+                        const uint8_t v = r.next( TONES );
+                        for ( int j = 0; j < 8; ++j )
+                            memset( to + j * wide, v, 16 ), memset( low + j * wide, v, 16 );
+                    }
                     else {
                         if ( is == RUN )
                             good = r.runs( small, 8 );
@@ -793,7 +905,7 @@ namespace h4
                             return false;
                         for ( int j = 0; j < 8; ++j )
                             for ( int i = 0; i < 8; ++i ) {
-                                uint8_t * const p = to + j * 2 * wide + i * 2;
+                                uint8_t * const p = ( j < 4 ? to : low ) + ( j & 3 ) * 2 * wide + i * 2;
                                 p[0] = p[1] = p[wide] = p[wide + 1] = small[j * 8 + i];
                             }
                     }
@@ -801,13 +913,13 @@ namespace h4
                     break;
                 }
                 case MOVED:
-                    good = moved( bx * 8, to );
+                    good = moved( bx );
                     break;
                 case RUN:
                     good = r.runs( to, wide );
                     break;
                 case REST:
-                    if ( ( good = moved( bx * 8, to ) ) )
+                    if ( ( good = moved( bx ) ) )
                         rest( r.bits, to, wide );
                     break;
                 case COSINES:
@@ -817,7 +929,7 @@ namespace h4
                     fill( to, wide, 8, r.next( TONES ) );
                     break;
                 case MOVED_COSINES:
-                    if ( ( good = moved( bx * 8, to ) ) )
+                    if ( ( good = moved( bx ) ) )
                         r.whole( to, wide, CHANGE_FIRST, CHANGE, true );
                     break;
                 case TWO:
@@ -833,20 +945,12 @@ namespace h4
                 if ( !good )
                     return false;
             }
-            if ( by & 1 || by + 1 == down )
-                for ( int k = 0; k <= ( by & 1 ); ++k ) {
-                    const auto has = [&]( const int x ) { return put[k][x >> 5] >> ( x & 31 ) & 1; };
-                    for ( int x = 0; x < across; ++x ) {
-                        if ( !has( x ) )
-                            continue;
-                        const int from = x;
-                        while ( x < across && has( x ) )
-                            ++x;
-                        for ( int j = k * 8; j < k * 8 + 8; ++j )
-                            h3::bigPut( out + ( ( by & ~1 ) * 8 + j ) * wide + from * 8, two + j * wide + from * 8, ( x - from ) * 8 );
-                    }
-                    memset( put[k], 0, sizeof put[k] );
-                }
+            /* nobody looks further up than fifteen rows */
+            for ( int k = by - 2; k >= 0 && k <= ( by + 1 == down ? by : by - 2 ); ++k )
+                gives( k );
+            if ( by + 1 == down && by < 2 )
+                for ( int k = 0; k <= by; ++k )
+                    gives( k );
         }
         r.bits.word();
         h3::alive();
@@ -925,11 +1029,9 @@ namespace h4
                     return;
                 _hue = is;
                 const int k0 = _first * 5 / 2, n = std::min( _last * 5 / 2 + 1, _wide2 ) - k0;
-                uint8_t * const v = _fetched + ( WIDEST_ / 2 + 8 );
-                memcpy( _fetched, _blue + is * _wide2 + k0, n );
-                memcpy( v, _red + is * _wide2 + k0, n );
+                const uint8_t *const u = whole( _fetched, _blue + is * _wide2 + k0, n ), *const v = whole( _fetched + ( WIDEST_ / 2 + 8 ), _red + is * _wide2 + k0, n );
                 for ( int k = 0; k < n; ++k )
-                    hue[k0 + k] = Hue( _fetched[k], v[k] );
+                    hue[k0 + k] = Hue( u[k], v[k] );
             }
             static int hueOf( const int i )
             {
@@ -945,14 +1047,20 @@ namespace h4
 
         private:
             static constexpr int WIDEST_ = Film::WIDEST;
+            /* from there to fast memory, where it is told; in whole words, as fetch() */
+            static const uint8_t * whole( uint8_t * const to, const uint8_t * const from, const int n )
+            {
+                const int off = static_cast<int>( reinterpret_cast<uintptr_t>( from ) & 3 );
+                fetch( to, from - off, ( ( n + off + 7 ) >> 3 ) * 2 );
+                return to + off;
+            }
             const uint16_t * narrow( const int row )
             {
                 uint16_t * const out = _light[row & 1];
                 if ( _has[row & 1] == row )
                     return out;
                 _has[row & 1] = row;
-                memcpy( _fetched, _grey + row * _wide + _first * 5, std::min( _last * 5, _wide ) - _first * 5 );
-                const uint8_t * p = _fetched;
+                const uint8_t * p = whole( _fetched, _grey + row * _wide + _first * 5, std::min( _last * 5, _wide ) - _first * 5 );
                 for ( uint16_t *to = out + _first * 4, *const end = out + std::min( _last * 4, WIDEST_ * 4 / 5 ); to < end; to += 4, p += 5 ) {
                     const uint32_t p1 = p[1], p2 = p[2], p3 = p[3], p4 = p[4];
                     to[0] = static_cast<uint16_t>( ( p[0] * 4u + p1 ) * 16 );
@@ -964,7 +1072,7 @@ namespace h4
             }
             const uint8_t *_grey, *_blue, *_red;
             int _wide, _wide2, _first, _last, _hue = -1, _has[2] = { -1, -1 };
-            uint8_t _fetched[WIDEST_ + 16];
+            alignas( 4 ) uint8_t _fetched[WIDEST_ + 24];
             uint16_t _light[2][WIDEST_ * 4 / 5];
         };
     }
@@ -975,7 +1083,7 @@ namespace h4
         for ( int k = 0; k < 3; ++k )
             for ( int j = 0; j < r.high[k] / 8; ++j )
                 for ( int w = 0; w < ( WIDEST / 8 + 31 ) / 32; ++w )
-                    if ( const uint32_t v = r.fresh[r.now][k][j][w] ) {
+                    if ( const uint32_t v = r.fresh[k][j][w] ) {
                         const int from = w * 32 + __builtin_ctz( v ), to = w * 32 + 31 - __builtin_clz( v ), by = k ? 0 : 1;
                         b = { std::min( b.x0, from >> by ), std::min( b.y0, j >> by ), std::max( b.x1, ( to >> by ) + 1 ), std::max( b.y1, ( j >> by ) + 1 ) };
                     }
@@ -989,7 +1097,7 @@ namespace h4
         if ( !_r || _at < 0 || b.empty() )
             return;
         const Rest & r = *_r;
-        const uint8_t * const f = r.frame[r.now];
+        const uint8_t * const f = r.frame;
         Rows rows( f, f + r.at[1], f + r.at[2], r.wide[0], r.wide[1], b.x0 - x, b.x1 - x );
         for ( int j = b.y0; j < b.y1; ++j ) {
             rows.at( j - y );
@@ -1007,7 +1115,7 @@ namespace h4
             return;
         static const uint8_t PATTERN_[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
         const Rest & r = *_r;
-        const uint8_t *const f = r.frame[r.now], *const table = h3::blendTo;
+        const uint8_t *const f = r.frame, *const table = h3::blendTo;
         const int from = b.x0 - x, till = b.x1 - x;
         Rows rows( f, f + r.at[1], f + r.at[2], r.wide[0], r.wide[1], from, till );
         for ( int j = b.y0; j < b.y1; ++j ) {
@@ -1062,12 +1170,17 @@ namespace h4
     void Film::colours() const /* some of each picture */
     {
         const Rest & r = *_r;
-        const uint8_t * const f = r.frame[r.now];
-        for ( int j = 0; j < _h / 2; j += 2 )
+        const uint8_t * const f = r.frame;
+        alignas( 4 ) uint8_t row[3][WIDEST];
+        for ( int j = 0; j < _h / 2; j += 2 ) {
+            fetch( row[0], f + j * 2 * r.wide[0], r.wide[0] / 4 );
+            for ( int k = 1; k < 3; ++k )
+                fetch( row[k], f + r.at[k] + j * r.wide[k], r.wide[k] / 4 );
             for ( int i = j >> 1 & 1; i < _w / 2; i += 2 ) {
-                const Three t = mixed( lit( f[j * 2 * r.wide[0] + i * 2] * 25 ), Hue( f[r.at[1] + j * r.wide[1] + i], f[r.at[2] + j * r.wide[2] + i] ) );
+                const Three t = mixed( lit( row[0][i * 2] * 25 ), Hue( row[1][i], row[2][i] ) );
                 h3::paletteCount( t.both >> 21, t.green >> 5, t.both >> 5 & 255, 1 );
             }
+        }
     }
     bool Film::learn( const char * const file, uint16_t * const canvas, void ( *const told )( int done, int all ) )
     {
@@ -1136,6 +1249,28 @@ namespace h4
         return false;
     }
 
+    void Film::paintNew( uint8_t * const screen, const Box & where, const int x, const int y )
+    {
+        if ( !_r )
+            return;
+        const int rows = ( _h + 15 ) / 16;
+        for ( int j = 0; j < rows; ++j ) {
+            int high = 1; /* rows that are alike go together */
+            while ( j + high < rows && _r->news[j + high] == _r->news[j] )
+                ++high;
+            for ( uint64_t v = _r->news[j]; v; ) {
+                const int from = __builtin_ctzll( v );
+                int to = from + 1;
+                while ( to < 64 && v >> to & 15 ) /* a small gap is painted, too */
+                    ++to;
+                v = to < 64 ? v >> to << to : 0;
+                paint( screen, Box{ x + from * 64 / 5 - 1, y + j * 64 / 5 - 1, x + ( to * 64 + 4 ) / 5, y + ( ( j + high ) * 64 + 4 ) / 5 }.cut( where ), x, y );
+            }
+            j += high - 1;
+        }
+        memset( _r->news, 0, sizeof _r->news );
+    }
+
     /* ---- in time ---- */
     bool Reel::open( const char * const first, const char * const round, uint16_t * const canvas )
     {
@@ -1154,8 +1289,20 @@ namespace h4
             soundFilm( false );
         film.close();
         _began = _over = false;
+        _heard = 0;
         late = worst = 0;
     }
+    bool Reel::hears()
+    {
+        if ( !film.ahead() )
+            return false;
+        int frames;
+        const int16_t * const s = film.sound( frames );
+        soundFilmPut( s, frames );
+        _heard += frames;
+        return true;
+    }
+    constexpr uint32_t AHEAD = 1000; /* ms */
     bool Reel::step( const uint32_t ms )
     {
         if ( !film.is() || _over )
@@ -1163,10 +1310,18 @@ namespace h4
         if ( !_began ) {
             _began = true;
             _from = ms;
+            _heard = 0;
         }
+        /* the sound is far ahead of the pictures: these may be late, it may not. A little at a time, unless it is needed at once */
+        const uint32_t before = soundFilmLeft();
+        for ( int n = 0; n < 12 && film.read() < film.pictures() && film.whenUs( film.read() ) / 1000 < ms - _from + AHEAD; ++n )
+            if ( !hears() || ( n >= 2 && soundFilmLeft() > 22050 / 2 ) )
+                break;
+        if ( const uint32_t told = static_cast<uint32_t>( _heard * 1000 / 22050 ), left = soundFilmLeft(); !before && left && ms - _from > told - left / 22 + 40 )
+            _from = ms - ( told - left / 22 ); /* there was silence for a while: the pictures go with what is heard */
         bool other = false;
         _changed = {};
-        for ( int n = 0; n < 3; ++n ) { /* what comes too late is only read */
+        for ( int n = 0; n < 6; ++n ) { /* what comes too late is only read */
             if ( film.at() + 1 >= film.pictures() ) {
                 const uint32_t whole = film.whenUs( film.pictures() ) / 1000;
                 if ( ms - _from < whole )
@@ -1186,25 +1341,23 @@ namespace h4
                 else
                     film.again();
                 _from = ms;
+                _heard = 0;
             }
             if ( ms - _from < film.whenUs( film.at() + 1 ) / 1000 )
                 break;
             const uint64_t t = h3::nowUs();
-            if ( !film.next() ) {
+            if ( ( film.read() == film.at() + 1 && !hears() ) || !film.next() ) {
                 _over = true;
                 break;
             }
             const Box is = film.at() ? film.changed( 0, 0 ) : film.box( 0, 0 );
             _changed = _changed.empty() ? is : is.empty() ? _changed : _changed.with( is );
             worst = std::max( worst, static_cast<uint32_t>( h3::nowUs() - t ) );
-            int frames;
-            const int16_t * const s = film.sound( frames );
-            soundFilmPut( s, frames );
             late += other;
             other = true;
         }
         /* much too late: it goes on from here, slower than it should */
-        if ( const uint32_t is = film.whenUs( film.at() + 1 ) / 1000; other && film.at() + 1 < film.pictures() && ms - _from > is + 200 )
+        if ( const uint32_t is = film.whenUs( film.at() + 1 ) / 1000; other && film.at() + 1 < film.pictures() && ms - _from > is + ( _heard ? 4000 : 200 ) )
             _from = ms - is;
         return other;
     }
@@ -1219,7 +1372,7 @@ namespace h4
     {
         wide = _r->wide[plane];
         high = _r->high[plane];
-        return _r->frame[_r->now] + _r->at[plane];
+        return _r->frame + _r->at[plane];
     }
     Film::Took Film::took() const
     {
@@ -1433,7 +1586,7 @@ namespace h4
             framed( b );
         else {
             framed( { b.x0, b.y0, b.x1, in.y0 } );
-            _reel.film.paint( _screen, in, _at.x0, _at.y0 );
+            _reel.film.paintNew( _screen, in, _at.x0, _at.y0 );
             framed( { b.x0, in.y0, in.x0, in.y1 } );
             framed( { in.x1, in.y0, b.x1, in.y1 } );
             framed( { b.x0, in.y1, b.x1, b.y1 } );

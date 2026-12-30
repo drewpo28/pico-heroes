@@ -429,6 +429,50 @@ namespace h4
         return false;
     }
 
+    const char * World::spoken( const char * const word, const bool man, char * const to, const uint32_t room ) const
+    {
+        static const struct
+        {
+            const char *word, *his, *her, *hers; /* her key in the game's list: "her" is there twice */
+        } SAID[] = { { "%he", "he", "she", "she" }, { "%his", "his", "her", "her" }, { "%him", "him", "her", "her.accusative" }, { "%himself", "himself", "herself", "herself" } };
+        to[0] = 0;
+        for ( const auto & k : SAID )
+            if ( !strcasecmp( word, k.word ) ) {
+                char key[24];
+                snprintf( key, sizeof key, "%s.hero", man ? k.his : k.hers );
+                if ( !phrase( key, to, room ) || !to[0] )
+                    snprintf( to, room, "%s", man ? k.his : k.her );
+                const uint8_t c = static_cast<uint8_t>( to[0] );
+                if ( word[1] == 'H' && ( ( c >= 'a' && c <= 'z' ) || c >= 0xE0 ) ) /* the same distance in Latin and in Windows-1251 */
+                    to[0] = static_cast<char>( c - 32 );
+            }
+        return to;
+    }
+    void World::speaks( char * const text, const uint32_t room, const bool man ) const
+    {
+        char s[24];
+        for ( const char * const word : { "%himself", "%Himself", "%he", "%his", "%him", "%He", "%His", "%Him" } )
+            if ( strstr( text, word ) )
+                replaced( text, room, word, spoken( word, man, s, sizeof s ) );
+    }
+    const char * World::colour( const int player, char * const to, const uint32_t room ) const
+    {
+        char key[16];
+        snprintf( key, sizeof key, "%s.color", colour( player ) );
+        key[0] = static_cast<char>( key[0] + 32 );
+        if ( !phrase( key, to, room ) )
+            snprintf( to, room, "%s", colour( player ) );
+        return to;
+    }
+    const char * World::side( const int alignment, char * const to, const uint32_t room ) const
+    {
+        static const char * const KEY[TOWNS] = { "life.town", "order.town", "death.town", "chaos.town", "nature.town", "might.town" };
+        to[0] = 0;
+        if ( alignment >= 0 && alignment < TOWNS )
+            phrase( KEY[alignment], to, room );
+        return to;
+    }
+
     void World::titleOf( const int type, const int b, char * const to, const uint32_t room, char * const help, const uint32_t helpRoom ) const
     {
         to[0] = 0;

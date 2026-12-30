@@ -73,6 +73,10 @@ namespace h4
         }
     };
 
+    /* a game's name as the card has it, in UTF-8, and back: its texts have a byte for each letter, of Windows' table 1251 or 1252. What a file cannot be
+       called becomes _ ; false: it is too long, or has letters the game does not know */
+    bool fileName( const char * name, bool russian, char * to, size_t room );
+    bool nameOfFile( const char * file, size_t n, bool russian, char * to, size_t room );
     /* when the turn is the person's, nobody walks and nothing is asked; the head goes out last. 0: lastError, else how long it is */
     uint32_t gameSave( Ark::Put to, const char * mapFile, uint32_t when, Map & m, World & w );
     bool saveHead( const char * file, SaveHead & h ); /* false: it is none of ours */

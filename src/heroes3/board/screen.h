@@ -23,4 +23,8 @@ void screenPointerShape( const PointerShape * s ); /* nullptr: the arrow */
 void screenIcon( bool on );
 void screenCard( bool write );
 void screenAlive();
+namespace h3
+{
+    extern uint32_t cardBytes; /* read since the start (platform.cpp) */
+}
 void screenBrightness( int level ); /* 1..9, 5: as it is */

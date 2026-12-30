@@ -10,6 +10,7 @@
 #include "arena.h"
 #include "curtain.h"
 #include "front.h"
+#include "hint.h"
 #include "sound.h"
 #include "table.h"
 #include "window.h"
@@ -87,6 +88,7 @@ namespace h4
             bigFree( h );
             h3::alive();
         };
+        ok = Detail::prepare( p );
         for ( const char * const g : { BAR, HEALTH, TOLD, FACES, "layers.dialog.combat_results", "layers.icons.creatures.82", "layers.button.ok", "layers.icons.creature_rings" } )
             group( g );
         for ( const char * const c : COLOUR ) {
@@ -252,6 +254,45 @@ namespace h4
         return h ? std::max<uint32_t>( h->frames, 1 ) * 1000 / m.fps[doing] * 2 / 3 : 0;
     }
 
+    void Arena::ready( Model & m, const int doing, const int facing, uint32_t & room )
+    {
+        Head * const h = head( m, doing, facing );
+        for ( int i = 0; h && i < h->refs; ++i )
+            if ( Ref & r = h->ref()[i]; !r.cached && r.bytes ) {
+                if ( r.bytes > room )
+                    return;
+                room -= r.bytes;
+                _ring.get( *_own, r );
+                h3::alive();
+            }
+    }
+    /* what those who stand there may do next lies in the file already when it is asked for. Nothing of it stays in the memory */
+    void Arena::readies()
+    {
+        static const struct
+        {
+            uint8_t doing;
+            int8_t turned;
+        } NEXT[] = { { SETS_OFF, 1 }, { SETS_OFF, 7 }, { WALKS, 1 }, { WALKS, 7 }, { STOPS, 1 }, { STOPS, 7 }, { MELEE, 0 }, { RANGED, 0 }, { FLINCH, 0 } };
+        constexpr int MANY = sizeof NEXT / sizeof *NEXT;
+        if ( _readied >= _battle.fighters() * MANY )
+            return;
+        void * const room = bigAlloc( 400 * 1024 ); /* the unpacking takes it; without it nothing else has to give way */
+        bigFree( room );
+        if ( !room ) {
+            _readied = FIELD * MANY;
+            return;
+        }
+        const auto & next = NEXT[_readied % MANY];
+        const Look & l = _r->look[_readied++ / MANY];
+        if ( !l.there || l.dead )
+            return;
+        const Model & m = _r->model[l.model];
+        const int d = ( l.facing + next.turned ) % DIRECTIONS;
+        if ( m.sequence[next.doing][d] && !m.head[next.doing][d] )
+            bigFree( _own->sequence( m.sequence[next.doing][d], NUM, DEN ) );
+    }
+
     /* the cell's upper corner on the screen */
     void Arena::place( const float row, const float column, const float up, int & x, int & y ) const
     {
@@ -304,6 +345,8 @@ namespace h4
             l.there = true;
             if ( !head( _r->model[is], IDLE, f.facing ) && !head( _r->model[is], STAND, f.facing ) )
                 return false;
+            for ( const int k : { SETS_OFF, WALKS, STOPS } )
+                head( _r->model[is], k, f.facing );
             h3::alive();
         }
         char name[64];
@@ -768,6 +811,7 @@ namespace h4
             for ( Part & p : _r->part )
                 bigFree( p.data );
             _r->notice.close();
+            _r->detail.close();
             _r->reel.close();
             _r->~Room();
             bigFree( _r );
@@ -901,7 +945,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         const Fighter & f = _battle.fighter( who );
         const int x = fifths( 719 ), y = fifths( 455 ); /* in the middle of the ring */
         if ( f.hero() ) {
-            snprintf( group, sizeof group, "layers.icons.hero.%s.52", SCHOOL[f.alignment % TOWNS] );
+            snprintf( group, sizeof group, "layers.icons.hero.%s.52", SCHOOL[faceIn( *_pack, *_world, f.what & ~HERO )] );
             put( c, part( group, _world->hero( f.what & ~HERO ).face ), x, y );
         }
         else
@@ -1031,6 +1075,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         if ( c.x + c.w > PANEL_X )
             panel( c );
         _r->notice.draw( c );
+        _r->detail.draw( c );
     }
 
     void Arena::paint( Box b )
@@ -1079,6 +1124,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                     if ( h )
                         tint( h->tint, 6 );
         Notice::count( *_pack, _canvas );
+        Detail::count( *_pack, _canvas );
     }
     void Arena::all()
     {
@@ -1099,6 +1145,8 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         l.doing = d;
         l.since = ms;
         l.till = once ? ms + lasts( _r->model[l.model], d, l.facing ) : 0;
+        if ( uint32_t room = _ring.size() / 2; once && d != FIDGET )
+            ready( _r->model[l.model], d, l.facing, room );
         static const char * const DOES[DOINGS] = { nullptr, nullptr, "fidget", "prewalk", "walk", "postwalk", "melee", "ranged", "flinch", "die", "block", "cast_spell" };
         if ( once && DOES[d] )
             voice( who, DOES[d] );
@@ -1447,9 +1495,16 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             for ( int d = 0; d < DIRECTIONS; ++d )
                 if ( ROW_BY[d] == _battle.step( a.from + 1 ).row - _battle.step( a.from ).row && COLUMN_BY[d] == _battle.step( a.from + 1 ).column - _battle.step( a.from ).column )
                     l.facing = static_cast<uint8_t>( d );
-            uint32_t time[3];
+            uint32_t time[3], room = _ring.size() / 2;
             for ( int k = 0; k < 3; ++k )
                 time[k] = lasts( m, SETS_OFF + k, l.facing );
+            /* the clock waits while they are read: then it goes without a stop, the turns on its way too */
+            for ( int k = 0; k < 2; ++k )
+                ready( m, SETS_OFF + k, l.facing, room );
+            for ( int i = a.from; i + 1 < a.from + a.steps; ++i )
+                for ( int d = 0; d < DIRECTIONS; ++d )
+                    if ( ROW_BY[d] == _battle.step( i + 1 ).row - _battle.step( i ).row && COLUMN_BY[d] == _battle.step( i + 1 ).column - _battle.step( i ).column )
+                        ready( m, WALKS, d, room );
             const float ends = static_cast<float>( ( time[0] ? m.length[0] : 0 ) + ( time[2] ? m.length[2] : 0 ) ), round = static_cast<float>( std::max<int>( m.length[1], 16 ) );
             int rounds = time[1] ? static_cast<int>( ( l.length - ends ) / round + 0.5f ) : 0;
             if ( rounds < 1 && ( l.length > ends * 2 || ends <= 0 ) )
@@ -1668,8 +1723,21 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
                     _r->reach[at >> 3] = static_cast<uint8_t>( is ? _r->reach[at >> 3] | 1 << ( at & 7 ) : _r->reach[at >> 3] & ~( 1 << ( at & 7 ) ) );
     }
 
-    bool Arena::step( const uint32_t ms )
+    void Arena::paintMarks()
     {
+        const int marks = _marks;
+        _marks = 0;
+        for ( int i = 0; i < marks; ++i )
+            paint( _mark[i] );
+    }
+    bool Arena::step( const uint32_t now )
+    {
+        if ( _r->detail.is() ) {
+            _late = now - _now;
+            paintMarks();
+            return true;
+        }
+        const uint32_t ms = now - _late;
         _now = ms;
         if ( _ends )
             return true;
@@ -1814,10 +1882,11 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             _state = is;
             mark( { 0, 0, SHOW_W, SHOW_H } );
         }
-        const int marks = _marks;
-        _marks = 0;
-        for ( int i = 0; i < marks; ++i )
-            paint( _mark[i] );
+        paintMarks();
+        if ( !plays() && ours() && !_r->notice.is() && ms - _rests > 400 ) {
+            readies();
+            _rests = ms - 250; /* not one right after the other: those who stand there move */
+        }
         if ( _battle.over() == Battle::GOES_ON || plays() )
             return true;
         for ( const Float & f : _r->rise )
@@ -1874,7 +1943,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         _target = -1;
         _do = 0;
         _pointer = P_NORMAL;
-        if ( ours() && !plays() && _x < PANEL_X && !_r->notice.is() ) {
+        if ( ours() && !plays() && _x < PANEL_X && !asks() ) {
             const int who = _battle.acting();
             const Fighter & f = _battle.fighter( who );
             const int on = under( _x, _y );
@@ -1952,8 +2021,14 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     }
     void Arena::point( const int x, const int y )
     {
+        if ( x != _x || y != _y )
+            _rests = _now;
         _x = x;
         _y = y;
+        if ( _r->detail.is() ) {
+            _pointer = P_NORMAL;
+            return;
+        }
         if ( _r->notice.is() ) {
             Box changed;
             _pointer = P_NORMAL;
@@ -2002,7 +2077,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     void Arena::choose( const int spell, const int how )
     {
         _battle.uses = static_cast<int8_t>( how );
-        if ( spell < 0 || _r->notice.is() || !ours() || plays() || !_battle.canCast( spell ) )
+        if ( spell < 0 || asks() || !ours() || plays() || !_battle.canCast( spell ) )
             return;
         if ( _world->spell( spell ).aims() )
             return mind( spell );
@@ -2045,6 +2120,14 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     void Arena::click( const int x, const int y )
     {
         point( x, y );
+        if ( _r->detail.is() ) {
+            Box changed;
+            if ( _r->detail.click( x, y, changed ) )
+                tellsNoMore();
+            else if ( !changed.empty() )
+                paint( changed );
+            return;
+        }
         if ( _r->notice.is() ) {
             Box changed;
             const int choice = _r->notice.click( x, y, changed );
@@ -2062,8 +2145,57 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         sound( "miscellaneous.button" );
         key( LETTER[_button] );
     }
+    void Arena::tellsNoMore()
+    {
+        const Box b = _r->detail.box();
+        _r->detail.close();
+        paint( b );
+        point( _x, _y );
+    }
+    bool Arena::ask( const int x, const int y )
+    {
+        if ( _ends || _r->notice.is() )
+            return false;
+        if ( _r->detail.is() )
+            return tellsNoMore(), true;
+        const int on = x < PANEL_X ? under( x, y ) : -1;
+        if ( on < 0 )
+            return false;
+        const auto opens = [&]() { return _r->detail.open( *_pack, *_world, _battle, on, PANEL_X ); };
+        bool is = opens();
+        if ( !is && _ring.size() ) { /* no room for it: that of the pictures, which are read again, or of the sounds */
+            _ring.close();
+            if ( !( is = opens() ) ) {
+                soundLend( _lent = true );
+                is = opens();
+                soundLend( false );
+            }
+            ringOpen();
+        }
+        if ( void * const left = is ? bigAlloc( 192 * 1024 ) : nullptr ) /* for a hint over it */
+            bigFree( left );
+        else if ( is && _ring.size() )
+            _ring.close(), ringOpen();
+        if ( is )
+            point( x, y ), paint( _r->detail.box() );
+        return is;
+    }
+    void Arena::wheel( const int by )
+    {
+        Box changed;
+        if ( !_r->detail.is() )
+            return;
+        _r->detail.wheel( by, changed );
+        if ( !changed.empty() )
+            paint( changed );
+    }
     bool Arena::key( const uint8_t letter )
     {
+        if ( _r->detail.is() ) {
+            if ( letter == '\n' || letter == 27 )
+                tellsNoMore();
+            return true;
+        }
         if ( _r->notice.is() ) {
             if ( letter != '\n' && letter != 27 )
                 return true;
@@ -2309,6 +2441,9 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     {
         if ( missing )
             return "a picture is missing";
+        if ( _r->detail.is() )
+            if ( const char * const w = _r->detail.wrong() )
+                return w;
         for ( int i = 0; i < _battle.fighters() && !plays(); ++i ) {
             const Fighter & f = _battle.fighter( i );
             const Look & l = _r->look[i];
@@ -2324,7 +2459,11 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     void Arena::hint( const int x, const int y, const bool held, char * const text, const uint32_t room )
     {
         text[0] = 0;
-        if ( _ends || _r->notice.is() )
+        if ( _r->detail.is() )
+            return _r->detail.hint( x, y, held, text, room );
+        if ( _r->notice.is() )
+            return static_cast<void>( h4::tell( _pack->store(), _r->notice.tip( x, y ), held, text, room ) );
+        if ( _ends )
             return;
         static const char * const NAME[BUTTONS] = { "cast_spell", "defend", "wait", "melee_mode", "auto_combat", "options", "retreat", "surrender" };
         for ( int i = 0; i < BUTTONS; ++i )

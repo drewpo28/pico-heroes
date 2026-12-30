@@ -115,6 +115,32 @@ namespace h4
         }
     }
 
+    int faceIn( Pack & p, const World & w, const int hero )
+    {
+        static struct
+        {
+            uint32_t face;
+            uint8_t from, is;
+        } known[64] H3_COLD; /* asked for each piece of a picture */
+        const int own = w.schoolOf( hero ) % TOWNS;
+        const uint32_t face = w.hero( hero ).face;
+        auto & k = known[face % 64];
+        if ( k.face == face && k.from == own + 1 )
+            return k.is;
+        for ( int i = 0; face && i < TOWNS; ++i ) {
+            char name[48];
+            snprintf( name, sizeof name, "%s", ICON[Say::FACE + ( own + i ) % TOWNS] );
+            Head * const h = p.group( name, NUM, DEN );
+            const bool has = h && find( h, face );
+            bigFree( h );
+            if ( has ) {
+                k = { face, static_cast<uint8_t>( own + 1 ), static_cast<uint8_t>( ( own + i ) % TOWNS ) };
+                return k.is;
+            }
+        }
+        return own;
+    }
+
     bool partRead( const Pack & p, Part & to, const Head * const h, const uint32_t name )
     {
         const Ref * const r = find( h, name );

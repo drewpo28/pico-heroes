@@ -25,6 +25,7 @@ namespace h4
         Did click( int x, int y );
         Did key( uint8_t k );     /* '1'..'4' a skill; '<', '>' a hero; 'b' it is paid; '\n'; 27 */
         void ask( int x, int y ); /* what the thing there is, or why it cannot be */
+        Tip tip( int x, int y ) const; /* tips.cpp */
         static bool prepare( Pack & p );
         const char * wrong() const; /* for tests */
         int seats() const

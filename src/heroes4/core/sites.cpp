@@ -688,14 +688,10 @@ namespace h4
         char names[160];
         namesOf( who, n, names, sizeof names );
         const bool man = n && _map->hero[who[0]].man == 1;
-        const struct
-        {
-            const char *word, *his, *her;
-        } SAID[] = { { "%he", "he", "she" }, { "%his", "his", "her" }, { "%him", "him", "her" }, { "%himself", "himself", "herself" }, { "%He", "He", "She" }, { "%His", "His", "Her" } };
         for ( const char * const word : { "%hero_name", "%hero_names", "%Hero_name", "%Hero_names" } )
             put( word, names );
-        for ( const auto & k : SAID )
-            put( k.word, man ? k.his : k.her );
+        for ( char * const s : { say->text, say->left, say->right } )
+            speaks( s, s == say->text ? sizeof say->text : s == say->left ? sizeof say->left : sizeof say->right, man );
     }
 
     /* ---- hiring and trade ---- */

@@ -120,6 +120,7 @@ namespace h4
                 ok = q;
             }
             if ( !ok ) {
+                printf( "h4: no memory for %u bytes of a picture, %u are there\n", static_cast<unsigned>( here + need ), static_cast<unsigned>( here ) );
                 lastError = "no memory to unpack a picture";
                 return nullptr;
             }
@@ -640,8 +641,10 @@ namespace h4
             return head( *s );
         uint32_t size = 0;
         uint8_t * const from = _store->load( name, size );
-        if ( !from )
+        if ( !from ) {
+            printf( "h4: %s is not there, or cannot be read (%u bytes)\n", name, static_cast<unsigned>( size ) );
             return nullptr;
+        }
         struct Free
         {
             uint8_t * p;
@@ -668,7 +671,11 @@ namespace h4
             }
             r.name = Store::hash( l.name.s, l.name.n );
             r.what = OTHER;
-            if ( !out.smaller( l, r, num, den ) )
+            if ( !out.smaller( l, r, num, den ) ) {
+                printf( "h4: %s, %u bytes: its layer %u of %u, %d x %d\n", name, static_cast<unsigned>( size ), static_cast<unsigned>( i ), static_cast<unsigned>( layers ), l.box.x1 - l.box.x0, l.box.y1 - l.box.y0 );
+                return nullptr;
+            }
+            if ( !leave( out ) ) /* a window over the whole screen has a dozen layers: together they do not fit */
                 return nullptr;
             all = all.with( r.box() );
             ++h.refs;

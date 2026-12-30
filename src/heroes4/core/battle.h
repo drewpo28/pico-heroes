@@ -298,6 +298,12 @@ namespace h4
             int16_t attack[2], defence[2], speed, shots /* -1: it does not shoot, 0: without end */, points, luck, morale;
         };
         bool review( const World & w, const Side & s, bool sea, Sum ( &to )[STACKS] ); /* of all together */
+        Sum sum( const Fighter & f ) const;                                            /* as it is now */
+        int stride( const Fighter & f ) const                                          /* how far it goes, by 100 */
+        {
+            return moveOf( f );
+        }
+        static int kindOf( Ill ill ); /* 1 it is good for who has it, -1 bad, 0 neither */
         int fled() const
         {
             return _fled;

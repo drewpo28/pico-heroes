@@ -178,7 +178,8 @@ namespace h4
                 p += is( "%hero_names" ) ? 11 : 10;
             }
             else if ( is( "%his" ) ) {
-                to += snprintf( to, 8, "%s", _map->hero[one].man == 1 ? "his" : "her" );
+                char is_[24];
+                to += snprintf( to, sizeof is_, "%s", spoken( "%his", _map->hero[one].man == 1, is_, sizeof is_ ) );
                 p += 4;
             }
             else

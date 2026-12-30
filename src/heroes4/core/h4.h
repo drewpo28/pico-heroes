@@ -672,7 +672,9 @@ namespace h4
     /* ---- letters: they are not made smaller, a smaller font stands for them ---- */
     struct Tip /* of what is in a window: a row of the game's table of help */
     {
-        const char *window = nullptr, *item = nullptr, *name = nullptr; /* of the town that it is about */
+        const char *window = nullptr, *item = nullptr, *name = nullptr; /* of the town that it is about; without an item: all that is told */
+        bool yellow = false; /* the window has something of its own for the right button there */
+        int skill = -1, well = 0; /* or that, of a hero */
     };
     class Font
     {
@@ -903,6 +905,18 @@ namespace h4
     /* its colours after h3::paletteEnd( true ), from where it is in the picture, so that a scrolled one is the same */
     void toPalette( const Canvas & c, uint8_t * out, int stride );
 
+    /* the line of figures over the map and the towns: in the screen's first rows, where the frame has nothing to tell. No font: it is away. After a
+       change Show::strip() or TownScreen::strip() */
+    struct Strip
+    {
+        static constexpr int HIGH = 16, CELLS = 6;
+        const Font * font;
+        const char * name[CELLS];
+        char value[CELLS][12];
+        void draw( const Canvas & c ) const; /* in the screen's pixels */
+    };
+    extern Strip strip;
+
     class Notice;
     class Deal;
     class Panel;
@@ -918,6 +932,7 @@ namespace h4
         /* words over the picture, in its corner; they are put together with it, so nothing flickers */
         void letters( const Font * f );
         void say( int line, const char * s );
+        void strip();
         void frame( const Panel * p ) /* it stands around the map, nullptr: the map is on the whole screen; then all() */
         {
             _panel = p;
@@ -940,7 +955,7 @@ namespace h4
             _menu = m;
         }
         void rise( const Store & store, int x, int y, const char * s ); /* words go up from there for a moment */
-        static constexpr int LINES = 4;
+        static constexpr int LINES = 2;
         int x() const
         {
             return _x;
@@ -1515,9 +1530,14 @@ namespace h4
         bool buyShip( int town );
         static constexpr int32_t SHIP_GOLD = 1000, SHIP_WOOD = 10;
         bool phrase( const char * key, char * to, uint32_t room ) const; /* of the game's words; false: empty */
+        const char * spoken( const char * word, bool man, char * to, uint32_t room ) const; /* "%he", "%His".. in the game's language */
+        void speaks( char * text, uint32_t room, bool man ) const; /* all of these in a text */
         /* what the small windows tell (hint.cpp); held: the right button is, and more is told */
         bool advice( const char * window, const char * item, bool held, char * to, uint32_t room ) const;
         void tellStack( const Stack & s, char * to, uint32_t room ) const;
+        void tellCreature( int what, bool held, char * to, uint32_t room ) const; /* its name, or what is told of it */
+        void tellGift( uint32_t gift, bool held, char * to, uint32_t room ) const; /* what a creature can do, by the hash of its picture */
+        void tellMastery( int skill, int well, bool held, char * to, uint32_t room ) const;
         void tellLeader( const Army & a, char * to, uint32_t room ) const;
         uint32_t tellSpot( const Spot & s, char * to, uint32_t room ) const;
         void tellGround( const Spot & s, bool held, char * to, uint32_t room ) const;
@@ -1734,7 +1754,9 @@ namespace h4
         {
             return ending == GOES_ON && _phase == MINE && eye < PLAYERS && _outs >> eye & 1;
         }
-        static const char * colour( int player );
+        static const char * colour( int player ); /* for the log */
+        const char * colour( int player, char * to, uint32_t room ) const; /* in the game's language */
+        const char * side( int alignment, char * to, uint32_t room ) const;
         void beaten( const int player ) /* as a script does it; for tests */
         {
             falls( player );
@@ -2264,6 +2286,7 @@ namespace h4
         Ref ref;
         uint8_t * data;
     };
+    int faceIn( Pack & p, const World & w, int hero ); /* the school whose pictures have its face: a map may give it that of another one (notice.cpp) */
     bool partRead( const Pack & p, Part & to, const Head * h, uint32_t name ); /* that there is no such layer is no mistake: it is empty then */
     void partGrey( Part & p ); /* as the game shows the dead */
     void partFade( Part & p, uint16_t to ); /* a quarter of it is left on a ground of that colour */
@@ -2301,6 +2324,7 @@ namespace h4
             return _box;
         }
         void draw( const Canvas & c ) const; /* in the screen's pixels */
+        Tip tip( int x, int y ) const; /* tips.cpp: what there is a hint about */
         Box solid() const; /* nothing under it is seen there */
         bool point( int x, int y, Box & changed );
         int click( int x, int y, Box & changed ); /* as World::answer(), -1: nothing yet */
@@ -2476,11 +2500,12 @@ namespace h4
         bool drag( int x, int y, Box & changed ); /* the button is held */
         void hint( int x, int y, bool held, char * to, uint32_t room ) const; /* World::advice() */
         bool step( uint32_t ms, Box & changed );  /* at each turn: the creatures in it live */
+        const char * silent() const; /* for tests: a hint without words, nullptr */
         static bool prepare( Pack & p );
         static void count( Pack & p, int type, uint16_t * canvas );
 
     private:
-        static constexpr int PARTS = 130, ITEMS = 230, SPOTS = 40, LETTERS = 5000, FIGURE = 0xFFFF /* Item::letters: Figures, that of the font's number */;
+        static constexpr int PARTS = 140, ITEMS = 270, SPOTS = 40, TOLD = 130, LETTERS = 5000, FIGURE = 0xFFFF /* Item::letters: Figures, that of the font's number */;
         enum { YES = 1, NO, LESS, MORE, BAR, MAN, WOMAN, UTMOST, CELL = 10, PORTRAIT = 40, PANE = 60, CALLED = 70, OURS = 80, THEIRS = 90, ORACLE = 100, FLAG = 112 };
         struct Item
         {
@@ -2510,6 +2535,7 @@ namespace h4
         void button( int id, const char * group, const char * layer, bool dead );
         void lay();
         void hall();
+        void gifts( const uint16_t * who, int n, uint32_t ( *gift )[4] ) const;
         void structure();
         void walls();
         void hire();
@@ -2518,6 +2544,9 @@ namespace h4
         void market();
         void give();
         void puzzle();
+        void tells( const Box & b, const char * window, const char * item, int material = 0 );
+        void said( int n, bool held, char * to, uint32_t room ) const;
+        void gives( const Box & b, uint32_t gift, uint16_t what = 0, uint8_t well = 0 );
         void bar( const char * layer );
         void purse( const char * const ( &names )[7] );
         void cost( const uint16_t * cost, int n, const char * icon, const char * text, int icons );
@@ -2529,7 +2558,8 @@ namespace h4
         View * _gives = nullptr;
         Kind _kind = NONE_;
         int _town = 0, _what = 0, _n = 0, _most = 0, _over = 0, _man = 1, _trade = -1, _for = -1, _from = 0;
-        int _parts = 0, _items = 0, _spots = 0, _letters = 0;
+        int _parts = 0, _items = 0, _spots = 0, _letters = 0, _told = 0;
+        bool _all = false;
         Box _box = {};
         const char * _group = nullptr;
         Head * _head = nullptr;
@@ -2539,6 +2569,14 @@ namespace h4
             uint32_t id[PARTS];
             Item item[ITEMS];
             Spot_ spot[SPOTS];
+            struct Told /* what there is a hint about */
+            {
+                Box at;
+                const char *window, *item; /* a row of the table of help; without it: */
+                uint32_t gift;             /* what a creature can do */
+                uint16_t what;             /* else a creature, a skill */
+                uint8_t well;              /* how well */
+            } told_[TOLD];
             char letters[LETTERS];
             Offer offer[World::TRADES_];
             Figures * figures;
@@ -2591,6 +2629,7 @@ namespace h4
             _yard = -1;
             return is;
         }
+        void strip();
         void changes(); /* another window changed who is there, or who governs */
         void greets(); /* once it is seen: what the one who came has with him */
         bool reads() /* once: the guild was clicked, its book is to open */
@@ -2635,6 +2674,10 @@ namespace h4
         bool opens( Pack & p, World & w, Panel & panel, int town, uint8_t * screen, uint16_t * canvas );
         bool _lent = false; /* it has the room of the sounds */
         bool houses(); /* what is built, as it is seen */
+        bool grows();  /* the same, after something was built */
+        Box freshAt() const;
+        int8_t _fresh = -1, _freshness = 0; /* of _house: it appears, from 0 to 15 */
+        uint32_t _freshSince = 0;
         bool faces();  /* who is in the two rows */
         void panel( const Canvas & c );
         void low() /* the panel is drawn anew */

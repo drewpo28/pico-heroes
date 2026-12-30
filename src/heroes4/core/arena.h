@@ -7,6 +7,7 @@
 
 #include "film.h"
 #include "battle.h"
+#include "detail.h"
 
 namespace h4
 {
@@ -55,9 +56,11 @@ namespace h4
             _sets = false;
             return is;
         }
+        bool ask( int x, int y ); /* the right button: the window about who stands there; true: it did something */
+        void wheel( int by );
         bool asks() const /* a window is open over the field */
         {
-            return _r && _r->notice.is();
+            return _r && ( _r->notice.is() || _r->detail.is() );
         }
         void rush(); /* the computer leads both sides, and nothing is shown: once more until it is over */
         void choose( int spell, int how = -1 /* Battle::Pays */ ); /* it is cast, or its target is asked for */
@@ -191,6 +194,7 @@ namespace h4
             uint8_t reach[Battle::SIZE * Battle::SIZE / 8 + 1];
             Say say;
             Notice notice;
+            Detail detail; /* about one who fights */
             char words[1000], title[40], won[24], lost[24], losses[2][24];
             char deed[64]; /* what is done now stands beside the buttons */
             uint32_t deedTill;
@@ -223,12 +227,17 @@ namespace h4
         void window( const Canvas & c );
         void paint( Box b );
         void mark( const Box & b );
+        void paintMarks();
         void put( const Canvas & c, const Part * p, int x, int y, const Box * clip = nullptr ) const;
         void middle( const Canvas & c, const Font & f, const Box & in, const char * s, uint16_t colour = 0xFFFF ) const;
         Seen seenAt( const Model & m, Head * h, float row, float column, float up, int frame ) const;
         void place( float row, float column, float up, int & x, int & y ) const;
         void start( int who, Doing d, uint32_t ms, bool once );
         uint32_t lasts( Model & m, int doing, int facing );
+        void ready( Model & m, int doing, int facing, uint32_t & room ); /* its pictures are read before it is seen */
+        void readies(); /* while the player thinks: one movement more is unpacked */
+        int16_t _readied = 0;
+        uint32_t _rests = 0; /* since when the mouse does */
         bool busy( int who ) const;
         void voice( int who, const char * does );
         void doorSounds( const char * does ) const;
@@ -261,6 +270,7 @@ namespace h4
         void left( int side, Stack ( &to )[STACKS] ) const; /* who is still there of an army */
         const char * barred( int side, bool pays, int & town, int32_t & cost ); /* why it cannot leave: the text's name, nullptr */
         void answer( int choice );
+        void tellsNoMore(); /* the window about a fighter goes */
         static Box boxOf( const Seen & s )
         {
             return s.head ? Box{ s.head->x0, s.head->y0, s.head->x1, s.head->y1 }.moved( s.x, s.y ) : Box{};
@@ -283,6 +293,7 @@ namespace h4
         uint8_t * _screen = nullptr;
         uint16_t * _canvas = nullptr;
         Font _font, _small, _large;
+        uint32_t _late = 0; /* so long windows about the fighters stood there: nobody moved */
         uint32_t _chance = 1, _now = 0, _hold = 0, _fidget = 0;
         int _models = 0, _things = 0, _next = 0, _marks = 0, _acts = -1, _state = -1, _x = 0, _y = 0;
         int _pointer = 0, _button = -1, _target = -1, _row = 0, _column = 0, _do = 0;

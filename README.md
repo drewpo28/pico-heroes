@@ -202,6 +202,7 @@ Heroes who are beaten and do not flee sit in a town's prison until their player 
 In a battle the button with the screen, or `O`, sets how fast it goes and what is told, also that battles are only decided and not shown.
 `V` opens the view of the world: the buttons at its right, or `1`, `2` and `4`, choose how large it is, the mouse drags it, a click on the small map goes there, `U` shows the other level. `R` gives resources to an ally, `T` shows once more
 what the others did in their last turn, as far as you saw it; Esc ends that. All three are in the game's menu too.
+The settings have a button "Board": the line with frames per second, processor and memory at the top (`F` or `F12` switches it for a while), the brightness, the mouse, the sound's output, the clocks, the date.
 `N` leads back to the main menu, Tab shows the map on the whole screen, Shift and `V` lifts the fog.
 
 ## Heroes I, as far as it is

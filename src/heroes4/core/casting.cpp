@@ -42,6 +42,10 @@ namespace h4
     }
 
     /* ---- what lies on somebody ---- */
+    int Battle::kindOf( const Ill ill )
+    {
+        return GOOD >> ill & 1 ? 1 : ( BAD | of( FROZEN, STUNNED, BOUND ) ) >> ill & 1 ? -1 : 0;
+    }
     void Battle::renew( Fighter & f )
     {
         const auto gives = [&f]( const Ill ill, const uint64_t can ) { f.can |= f.ill[ill] ? can : 0; };

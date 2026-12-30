@@ -1152,8 +1152,8 @@ namespace h4
         if ( eye >= PLAYERS )
             std::swap( none, _fallen[0] );
         for ( int p = 0; p < PLAYERS; ++p )
-            if ( fallen >> p & 1 && ( p != eye || ending == GOES_ON ) )
-                tell( "eliminated.adventure_map", "%name (%color)", colour( p ) );
+            if ( char s[32]; fallen >> p & 1 && ( p != eye || ending == GOES_ON ) )
+                tell( "eliminated.adventure_map", "%name (%color)", colour( p, s, sizeof s ) );
         fallen = 0;
         if ( ending == GOES_ON && _sole >= 0 ) {
             char days[8];

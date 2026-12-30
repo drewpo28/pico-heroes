@@ -86,8 +86,10 @@ namespace h3
         return static_cast<uint32_t>( f_size( &f->f ) );
     }
 
+    uint32_t cardBytes;
     bool fileRead( File * f, const uint32_t at, void * to, const uint32_t n )
     {
+        cardBytes += n;
         soundFeed(); /* a long row of reads would starve the music */
         screenCard( false );
         UINT done = 0;
@@ -117,6 +119,7 @@ namespace h3
 
     bool fileStream( File * f, const uint32_t at, void * to, const uint32_t n )
     {
+        cardBytes += n;
         UINT done = 0;
         return f_lseek( &f->f, at ) == FR_OK && f_read( &f->f, to, n, &done ) == FR_OK && done == n;
     }
@@ -187,6 +190,15 @@ namespace h3
             out[0] = in[0], out[1] = in[1];
         __dmb();
         memcpy( to + ( n & ~7u ), from + ( n & ~7u ), n & 7 );
+    }
+    void * bigPast( void * const p, const size_t n )
+    {
+        if ( reinterpret_cast<uintptr_t>( p ) >> 24 != 0x11 )
+            return p;
+        for ( volatile uint8_t *drop = static_cast<uint8_t *>( p ) + ( XIP_MAINTENANCE_BASE - XIP_BASE ) + 2, *const end = drop + n; drop < end; drop += 8 )
+            *drop = 0;
+        __dmb();
+        return static_cast<uint8_t *>( p ) + ( XIP_NOCACHE_NOALLOC_BASE - XIP_BASE );
     }
     void nextFrame()
     {

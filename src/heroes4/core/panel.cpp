@@ -480,7 +480,7 @@ namespace h4
         uint32_t strong = 0;
         if ( s.what & HERO ) {
             const int hero = s.what & ~HERO;
-            snprintf( group, sizeof group, "layers.icons.hero.%s.52", SCHOOL[_world->schoolOf( hero )] );
+            snprintf( group, sizeof group, "layers.icons.hero.%s.52", SCHOOL[faceIn( *_pack, *_world, hero )] );
             name = _world->hero( hero ).face;
         }
         else {
@@ -602,7 +602,7 @@ namespace h4
                 char group[48];
                 snprintf( group, sizeof group, "%s", CREATURES );
                 if ( hero )
-                    snprintf( group, sizeof group, "layers.icons.hero.%s.52", SCHOOL[_world->schoolOf( s.what & ~HERO )] );
+                    snprintf( group, sizeof group, "layers.icons.hero.%s.52", SCHOOL[faceIn( *_pack, *_world, s.what & ~HERO )] );
                 const uint32_t name = hero ? _world->hero( s.what & ~HERO ).face : hashed( _world->creature( s.what ).word );
                 const bool dead = hero && _world->deeds( s.what & ~HERO ).dead;
                 put( picture( group, name, dead ), name ^ ( dead ? 1 : 0 ), x + to( 15 ), y + to( 15 ) );

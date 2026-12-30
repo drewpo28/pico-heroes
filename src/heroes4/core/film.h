@@ -50,6 +50,8 @@ namespace h4
             return static_cast<uint32_t>( static_cast<uint64_t>( picture ) * _den * 1000000 / _num );
         }
         bool next(); /* false: that was the last one, or the file is broken (then lastError is not nullptr) */
+        bool ahead(); /* one more picture is read and its sound is there, long before next() makes it; false: no room, or there are no more */
+        int read() const; /* how many were read */
         void again(); /* from the first one; what is seen stays till next() */
         /* four pixels of five, as everything of the game is here: the corner in the screen's pixels */
         void draw( const Canvas & c, int x, int y ) const;
@@ -60,18 +62,19 @@ namespace h4
         }
 
         Box changed( int x, int y ) const; /* by the last next() */
+        void paintNew( uint8_t * screen, const Box & where, int x, int y ); /* paint(), of what changed since the last time only */
 
         /* the colours of all films, 256 for each, are found once and kept in a file. It takes some minutes; false: lastError, none is there then */
         static bool learn( const char * file, uint16_t * canvas, void ( *told )( int done, int all ) );
         static bool count( const char * name, uint32_t weight ); /* into the palette that is counted now */
 
-        /* the sound that came with the last picture: 22050 a second, left and right by turns */
+        /* the sound of the picture that was read last: 22050 a second, left and right by turns */
         const int16_t * sound( int & frames ) const;
         struct Took
         {
             uint32_t readUs, soundUs, pictureUs, bytes;
         };
-        Took took() const; /* the last next() */
+        Took took() const; /* the last next(), and the last ahead() */
         static Took all; /* of every film since the start; bytes: how many pictures */
         const uint8_t * look( int plane, int & wide, int & high ) const; /* the light and the two colours as they are: for the test */
 
@@ -110,7 +113,9 @@ namespace h4
     private:
         const char * _round = nullptr;
         uint16_t * _canvas = nullptr;
+        bool hears(); /* reads ahead; false: nothing was read */
         uint32_t _from = 0;
+        uint64_t _heard = 0; /* frames of sound since the first picture */
         Box _changed = {};
         bool _began = false, _over = false, _goesRound = false;
     };

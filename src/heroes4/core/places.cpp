@@ -288,6 +288,7 @@ namespace h4
         void spellless( char * const s, const uint32_t room )
         {
             change( s, room, " of %spell_name", "" );
+            change( s, room, " %spell_name", "" ); /* other languages have no word between */
             change( s, room, "Level %spell_level %magic_type ", "" );
         }
     }
@@ -887,6 +888,14 @@ namespace h4
         if ( relic & ( A_SCROLL | A_PARCHMENT ) ) { /* "Fireball Scroll" */
             const bool sheet = relic & A_PARCHMENT;
             const Told is = told( relic & 0xFF );
+            for ( Table t( *_store, _mute ? "" : RELICS ); t.row(); )
+                if ( t.cell( 0 ).is( sheet ? "parchment" : "scroll" ) ) {
+                    copy( to, room, t.cell( article ? 3 : 2 ) );
+                    if ( strstr( to, "%spell_name" ) ) {
+                        change( to, room, "%spell_name", is.name );
+                        return;
+                    }
+                }
             snprintf( to, room, "%s%s of %s", !article ? "" : "a ", sheet ? ( article ? "parchment" : "Parchment" ) : article ? "scroll" : "Scroll", is.name );
             return;
         }
@@ -1229,10 +1238,7 @@ namespace h4
             namesOf( anew, n, names, sizeof names );
             put( n > 1 ? "%hero_names" : "%hero_name", names );
             put( n > 1 ? "%Hero_names" : "%Hero_name", names );
-            for ( const char * const word : { "%he", "%his", "%him", "%He", "%His" } ) {
-                const bool man = n && _map->hero[anew[0]].man == 1;
-                put( word, !strcmp( word, "%he" ) ? man ? "he" : "she" : !strcmp( word, "%his" ) ? man ? "his" : "her" : !strcmp( word, "%him" ) ? man ? "him" : "her" : !strcmp( word, "%He" ) ? man ? "He" : "She" : man ? "His" : "Her" );
-            }
+            speaks( say->text, sizeof say->text, n && _map->hero[anew[0]].man == 1 );
             for ( int i = 0; i < n; ++i )
                 does( anew[i] );
         };

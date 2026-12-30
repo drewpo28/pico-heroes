@@ -25,6 +25,43 @@ namespace h4
         constexpr uint32_t SUM_FROM = 2166136261u;
     }
 
+    bool fileName( const char * s, const bool russian, char * const to, const size_t room )
+    {
+        size_t n = 0;
+        for ( ; *s; ++s ) {
+            const uint32_t c = static_cast<uint8_t>( *s );
+            const uint32_t v = c < 0x80 ? ( c < 32 || strchr( "\\/:*?\"<>|", static_cast<int>( c ) ) ? '_' : c )
+                               : !russian ? ( c < 0xA0 ? '_' : c )
+                                          : ( c >= 0xC0 ? c - 0xC0 + 0x410 : c == 0xA8 ? 0x401 : c == 0xB8 ? 0x451 : '_' );
+            if ( n + 3 > room )
+                return to[0] = 0, false;
+            if ( v >= 0x80 )
+                to[n++] = static_cast<char>( 0xC0 | v >> 6 );
+            to[n++] = static_cast<char>( v >= 0x80 ? 0x80 | ( v & 63 ) : v );
+        }
+        to[n] = 0;
+        return n;
+    }
+    bool nameOfFile( const char * const s, const size_t many, const bool russian, char * const to, const size_t room )
+    {
+        size_t n = 0;
+        to[0] = 0;
+        for ( size_t i = 0; i < many; ++i ) {
+            uint32_t v = static_cast<uint8_t>( s[i] );
+            if ( v >= 0x80 ) {
+                if ( ( v & 0xE0 ) != 0xC0 || i + 1 == many )
+                    return to[0] = 0, false;
+                v = ( v & 31 ) << 6 | ( static_cast<uint8_t>( s[++i] ) & 63 );
+                v = !russian ? ( v >= 0xA0 && v < 0x100 ? v : 0 ) : v >= 0x410 && v < 0x450 ? v - 0x410 + 0xC0 : v == 0x401 ? 0xA8 : v == 0x451 ? 0xB8 : 0;
+            }
+            if ( !v || n + 1 >= room )
+                return to[0] = 0, false;
+            to[n++] = static_cast<char>( v );
+        }
+        to[n] = 0;
+        return n;
+    }
+
     void Ark::flush()
     {
         if ( held && ok ) {

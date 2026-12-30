@@ -60,6 +60,7 @@ namespace h4
             const Part *still[20], *back, *alone, *inset, *body, *mark, *large, *pressed[FORMS + 1], *face[2][STACKS], *ring[2][3], *lit[2][3], *shown[BUTTONS], *skills[SKILLED][IN_ROW][2], *thing[SACKS], *wear[WORN], *sign[2], *gifts[IN_ROW], *head[LISTED], *hoop[2], *halves[2], *vials, *ground[2];
             uint16_t has[SACKS], wears[WORN], army[LISTED]; /* World::gift()s; NONE */
             uint8_t skillOf[SKILLED][IN_ROW];
+            uint32_t giftOf[IN_ROW]; /* the hash of what a creature can do */
             char name_[48], level_[64], number_[NUMBERS][28], can[480];
             Battle::Sum sum[STACKS];
             Deal deal;

@@ -9,6 +9,7 @@
 #include "window.h"
 
 #include <cstdio>
+#include <strings.h>
 
 namespace h4
 {
@@ -18,7 +19,6 @@ namespace h4
         const char *const TARGET = "layers.dialog.healing_target", *const KNOWN = "layers.dialog.army_right_click", *const GENERIC = "layers.dialog.generic", *const RINGS = "layers.icons.creature_rings",
                           *const SEATS_ = "layers.control.creature_select", *const FACES = "layers.icons.creatures.52", *const MOODS = "layers.icons.morale.34", *const GIFTS = "layers.icons.skills.creature.52",
                           *const OK = "layers.button.ok", *const CANCEL = "layers.button.cancel";
-        const char * const SIDE[TOWNS] = { "Life", "Order", "Death", "Chaos", "Nature", "Might" };
         /* the window has a box for each of these numbers */
         enum { DAMAGE_, STRIKES, STANDS_, HEALTH, MORALE, SPEED_, MOVES, SHOTS_HIT, SHOTS_STAND, SHOTS, POINTS, LUCK, LEARNT };
         const char * const NUMBER[] = { "Damage_Text", "Melee_Attack_Text", "Melee_Defense_Text", "Hit_Points_Text", "Morale_Text", "Speed_Text", "Movement_Text", "Ranged_Attack_Text", "Ranged_Defense_Text", "Shots_Text", "Spell_Points_Text", "Luck_Text", "Experience_Text" };
@@ -47,6 +47,31 @@ namespace h4
         return "thousands";
     }
 
+    int giftsOf( const Creature & c, uint32_t * const to, const int room )
+    {
+        /* what the rules of a battle have no Can for */
+        static const struct
+        {
+            const char *word, *layer;
+            bool casts; /* and other spells, too */
+        } MORE_[] = { { "bandit", "Stealth", false },        { "beholder", "Random_Curse", false }, { "imp", "Mana_Leech", false },     { "zombie", "Toughness", false },  { "archdevil", "Summons_Demons", false },
+                      { "peasant", "Taxpayer", false },      { "ballista", "Siege_Machine", false }, { "catapult", "Siege_Machine", false }, { "archangel", "Resurrection", false }, { "ogre mage", "Bloodlust", false },
+                      { "behemoth", "Strength", false },     { "leprechaun", "Fortune", false },    { "satyr", "Mirth", false },        { "faerie dragon", "Magic_Mirror", true }, { "evil sorceress", "Magic_Mirror", true } };
+        int n = 0;
+        bool casts = c.points != 0;
+        for ( const auto & m : MORE_ )
+            if ( !strcasecmp( m.word, c.word ) && n < room ) {
+                to[n++] = hashed( m.layer );
+                casts = casts && m.casts;
+            }
+        if ( casts && n < room )
+            to[n++] = hashed( "Spellcaster" );
+        const uint64_t can = abilities( c.word );
+        for ( const auto & g : GIFT )
+            if ( can >> g.can & 1 && n < room )
+                to[n++] = hashed( g.layer );
+        return n;
+    }
     bool Sheet::prepare( Pack & p )
     {
         const char * const names[] = { TARGET, KNOWN, GENERIC, RINGS, SEATS_, FACES, MOODS, GIFTS, OK, CANCEL };
@@ -277,9 +302,9 @@ namespace h4
             w.nameOf( *a.on, _r->head, sizeof _r->head );
         else
             w.phrase( a.owner >= PLAYERS ? "right_click_title.neutral_army" : a.owner == w.eye ? "right_click_title.your_army" : "right_click_title.other_army", _r->head, sizeof _r->head );
-        static const char * const COLOURS[PLAYERS] = { "Red", "Blue", "Green", "Orange", "Purple", "Teal" };
+        char dye[32];
         for ( const char * const word : { "%Color", "%color" } )
-            replaced( _r->head, sizeof _r->head, word, a.owner < PLAYERS ? COLOURS[a.owner] : "" );
+            replaced( _r->head, sizeof _r->head, word, a.owner < PLAYERS ? w.colour( a.owner, dye, sizeof dye ) : "" );
         if ( const int is = _knows > 2 ? w.outlook( of ) : -1; is >= 0 ) {
             static const char * const KEY[] = { "severe_loss.outcome", "loss.outcome", "even.outcome", "win.outcom" /* so it is in the table */, "easy_win.outcome" };
             w.phrase( KEY[is], _r->outlook_, sizeof _r->outlook_ );
@@ -352,9 +377,11 @@ namespace h4
             if ( *c >= 'a' && *c <= 'z' && ( c == _r->level_ || c[-1] == ' ' ) )
                 *c = static_cast<char>( *c - 32 );
         const int side = hero ? w.schoolOf( who ) : w.creature( who ).alignment;
-        snprintf( _r->side_, sizeof _r->side_, "%s", side < TOWNS ? SIDE[side] : "" );
+        w.side( side, _r->side_, sizeof _r->side_ );
         for ( auto & s : _r->skills )
             s[0] = s[1] = nullptr;
+        memset( _r->gift, 0, sizeof _r->gift );
+        memset( _r->well, 0, sizeof _r->well );
         for ( auto & s : _r->number_ )
             s[0] = 0;
         for ( const Part *& p : _r->sign )
@@ -377,14 +404,13 @@ namespace h4
                     continue;
                 snprintf( group, sizeof group, "layers.icons.skills.%s.52", FAMILY[familyOf( k )] );
                 _r->skills[n][0] = part( group, WORD[k] );
+                _r->skillOf[n] = static_cast<uint8_t>( k );
+                _r->well[n] = static_cast<uint8_t>( well );
                 _r->skills[n++][1] = well > 1 ? part( group, WELL[well - 2] ) : nullptr;
             }
-        const uint64_t can = hero ? 0 : abilities( w.creature( who ).word );
-        for ( const auto & g : GIFT )
-            if ( can >> g.can & 1 && n < SKILLS_ )
-                _r->skills[n++][0] = part( GIFTS, g.layer );
-        if ( !hero && n < SKILLS_ && w.creature( who ).points )
-            _r->skills[n++][0] = part( GIFTS, "Spellcaster" );
+        if ( !hero )
+            for ( int i = giftsOf( w.creature( who ), _r->gift, SKILLS_ ); i--; )
+                _r->skills[i][0] = part( GIFTS, _r->gift[i] );
         if ( _knows < 4 )
             return;
         const Battle::Sum & s = _r->sum[_on];
@@ -432,6 +458,42 @@ namespace h4
             if ( in( _r->seat[i], x, y ) )
                 pick( i );
         return STAYS;
+    }
+    bool Sheet::holds( const int x, const int y ) const
+    {
+        return in( _r->all, x, y );
+    }
+    void Sheet::hint( const int x, const int y, const bool held, char * const text, const uint32_t room ) const
+    {
+        text[0] = 0;
+        const auto tell = [&]( const char * const window, const char * const item ) { _world->advice( window, item, held, text, room ); };
+        if ( in( _r->ok, x, y ) )
+            return tell( "shared", "ok" );
+        if ( in( _r->cancel, x, y ) )
+            return tell( "shared", "cancel" );
+        if ( in( _r->open, x, y ) )
+            return tell( "army_info", _army >= 0 && _army & World::HELD ? "open_town" : "open_army" );
+        if ( _army < 0 )
+            return;
+        static const char * const NAME[NUMBERS] = { "damage", "melee_attack", "melee_defense", "hit_points", "morale", "speed", "adventure_movement", "ranged_attack", "ranged_defense", "shots", "spell_points", "luck", "experience" };
+        for ( int i = 0; i < NUMBERS; ++i )
+            if ( Box b = _r->number[i]; b.y0 -= to( 40 ) /* and its picture above it */, in( b, x, y ) )
+                return tell( i == STRIKES || i == STANDS_ || i == SHOTS_HIT || i == SHOTS_STAND ? "army_screen" : "shared", NAME[i] );
+        for ( int i = 0; i < SKILLS_; ++i )
+            if ( in( _r->skill[i], x, y ) ) {
+                if ( _r->gift[i] )
+                    _world->tellGift( _r->gift[i], held, text, room );
+                else if ( _r->well[i] )
+                    _world->tellMastery( _r->skillOf[i], _r->well[i], held, text, room );
+                return;
+            }
+        for ( int i = 0; i < _seats; ++i )
+            if ( in( _r->seat[i], x, y ) && _r->who[i] != NONE ) {
+                if ( _r->who[i] & HERO )
+                    snprintf( text, room, "%s", _world->nameless( _r->who[i] & ~HERO ) );
+                else
+                    _world->tellCreature( _r->who[i], held, text, room );
+            }
     }
     Sheet::Did Sheet::key( const uint8_t k )
     {

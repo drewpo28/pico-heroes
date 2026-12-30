@@ -143,7 +143,7 @@ namespace h4
         char group[64];
         const auto face = [&]( const uint16_t what, const int size ) {
             if ( what & HERO ) {
-                snprintf( group, sizeof group, "layers.icons.hero.%s.%d", SCHOOL[_world->schoolOf( what & ~HERO ) % TOWNS], size );
+                snprintf( group, sizeof group, "layers.icons.hero.%s.%d", SCHOOL[faceIn( *_pack, *_world, what & ~HERO )], size );
                 return part( group, _world->hero( what & ~HERO ).face );
             }
             snprintf( group, sizeof group, "layers.icons.creatures.%d", size );

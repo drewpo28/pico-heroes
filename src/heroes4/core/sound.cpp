@@ -362,6 +362,10 @@ namespace h4
             ;
         h3::bigFree( was );
     }
+    uint32_t soundFilmLeft()
+    {
+        return reel.put.load() - reel.got.load( std::memory_order_acquire );
+    }
     void soundFilmPut( const int16_t * const frames, const int n )
     {
         int16_t * const ring = reel.ring.load();

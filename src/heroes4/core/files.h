@@ -41,6 +41,7 @@ namespace h4
         Did key( uint8_t k ); /* those, and letters from the space on */
         void wheel( int by );
         const char * name() const; /* TAKES */
+        Tip tip( int x, int y ) const; /* tips.cpp: what there is a hint about */
         static bool allowed( char c );
         static bool prepare( Pack & p );
         const char * wrong() const; /* for tests */

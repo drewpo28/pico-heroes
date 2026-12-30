@@ -11,6 +11,7 @@
 
 namespace h4
 {
+    constexpr int SPILLS = 5; /* a name of three rows ("Nature magic of the first circle" in Russian) is as much higher than its place; the paper there is, too */
     using namespace skill;
     namespace
     {
@@ -412,9 +413,10 @@ namespace h4
         const Hero & h = _world->hero( hero );
         const bool man = h.man == 1;
         const char * const name = h.name[0] ? h.name : "a hero";
-        const char * const by[][2] = { { "%Hero_name", name }, { "%hero_name", name }, { "%he", man ? "he" : "she" }, { "%He", man ? "He" : "She" }, { "%his", man ? "his" : "her" }, { "%His", man ? "His" : "Her" }, { "%him", man ? "him" : "her" } };
+        const char * const by[][2] = { { "%Hero_name", name }, { "%hero_name", name } };
         for ( const auto & b : by )
             replaced( s, room, b[0], b[1] );
+        _world->speaks( s, room, man );
     }
     /* what a university says of the hero and the course */
     void Lesson::compose()
@@ -547,7 +549,7 @@ namespace h4
         const auto adds = [&b]( const Box & a ) { b = a.empty() ? b : b.empty() ? a : b.with( a ); };
         for ( int i = 0; i < 4; ++i ) {
             adds( button( i ).empty() ? Box{} : button( i ).with( button( i ).moved( 2, 2 ) ) );
-            adds( _r->name[i] );
+            adds( { _r->name[i].x0, _r->name[i].y0 - SPILLS, _r->name[i].x1, _r->name[i].y1 + SPILLS } );
         }
         adds( _r->gold );
         adds( _r->pay );
@@ -780,8 +782,8 @@ namespace h4
         for ( int i = 0; i < 4; ++i ) {
             if ( _r->big[i][0].part && !_r->big[i][0].part->data )
                 return "the picture of a skill is missing";
-            if ( !_r->name[i].empty() && ( !_r->label[i][0] || wrapped( _tiny, _r->label[i], _r->name[i].x1 - _r->name[i].x0, row_, sizeof row_ ) * _tiny.height() > _r->name[i].y1 - _r->name[i].y0 ) )
-                return "the name of a skill has no place";
+            if ( !_r->name[i].empty() && ( !_r->label[i][0] || wrapped( _tiny, _r->label[i], _r->name[i].x1 - _r->name[i].x0, row_, sizeof row_ ) * _tiny.height() > _r->name[i].y1 - _r->name[i].y0 + 2 * SPILLS ) )
+return "the name of a skill has no place";
         }
         for ( int i = 0; i < _seats; ++i ) {
             const Room::Seat & s = _r->seat[i];

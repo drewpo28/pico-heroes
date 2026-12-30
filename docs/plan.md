@@ -708,6 +708,7 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.27 (done, 2026-12-28) | screens and windows appear at once instead of being painted before the eyes |
 | 3.28 (done, 2026-12-28) | the films: logos, the introduction, the results of battles, a game won or lost |
 | 3.29 (done, 2026-12-29) | compared with a second film of the original (the tutorial): the enemy who would run, faces and numbers in the windows, what a scout knows |
+| 3.30 (done, 2026-12-29) | the Russian version, the board's settings, the line of figures, films in time |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are read by `sound.cpp` and `film.cpp`), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1305,6 +1306,39 @@ every number of the final score and the rank (210: Wolf), the question at the en
 - hw-confirmed 2026-12-29 on DV at 504/126/126: the tutorial begun, a walk, the end of the day, a shrine's window with the spell in its rim and the hero's face, the right button on the shrine. The image with the
   correction in `pack.cpp`: only the start, the film and the main menu. NOT hw-tested: the question about the enemy who runs, the counted guards, the other boards.
 
+### Stage 3.30: the Russian version, the board's settings, films in time
+
+- The first start with other archives ended with "No memory to unpack a picture": the window of a campaign's maps has 11 large layers, and all of them stayed in memory till the last was done. `Pack::group()` gives each
+  to the file as soon as it is there (`leave()`). `h4map DATA - -first 0` makes a pack from nothing as the board does, `H3_LESS=KB` with less memory. The files are the same byte for byte.
+- The Russian version (Buka) runs: the archives have other sizes, the texts are cp1251, the maps are the English ones. Words that were ours are the game's own now: he, his, him, the colours of the players, the
+  alignments, "Scroll of ..." (`World::spoken()`, `speaks()`, `colour()`, `side()`, `nameOf()`).
+- The settings of the game have a button "Board" where the original has the larger sizes of the screen. Behind it are the settings of the start page (`src/heroes4/app/board.cpp`): the FPS line, the card's sign, the
+  brightness, the mouse, the sound's output, the clocks, the date, information, restart, USB update. `Board` (`core/board.cpp`) shows any list of names and values in the game's window for loading; English, or Russian
+  with the Russian files. They are the same lines of `settings.cfg` as in the other three games. HoMM4 goes by the date, too: its files bore the day the firmware was built, and with its settings it wrote a date that made the others lose theirs.
+- The line of figures (FPS, processor, picture, memory, card, time) is in the first 16 rows over the map and the towns, where the frame has nothing to tell (`Strip`); F and F12 switch it for a while.
+- Films: `nwc_logo` has 30 pictures a second, and its sound stopped again and again, for it came with pictures that were late. A film is read a second ahead now and its sound is there long before its pictures
+  (`Film::ahead()`, `Reel::hears()`); after a silence the pictures go with the sound. There is one frame, not two: what is new is put there two rows of blocks later, when nothing can be moved from below it any more
+  (no vector is longer than 15). It is read and written past the cache (`bigPast()`), in rows of blocks that moved the same way. Only what changed is painted (`paintNew()`). The pictures are the same byte for byte.
+  On DV at 504/126/126 the logo took 15.2 s with 70 pictures seen, now 13.0 (its own time) with 127; making its pictures 11.4 s, now 7.3. A film needs 440 KB less.
+- HoMM3: "Settings of the board" did not open during a game on a large map: there was no memory for the window over the settings' window. The caches give way now, as for all others (`dialog.cpp`, `h3room`).
+- Saved games with Russian names, the morning's own too, were not written: the card's names are UTF-8, the game's texts cp1251. `fileName()` and `nameOfFile()` (`save.cpp`) turn one into the other; `-files` tries 2000 names.
+- What was built in a town comes out of the air with its shadow in 0.9 s, once the window is closed, and moves only then (`TownScreen::grows()`), as in the original.
+- Battles: a movement was unpacked and read while its clock went on, so its first pictures were left out. The clock goes on by 60 ms at most in one turn now, and all pictures of a movement and of the turns on its way are read
+  before it begins (`Arena::ready()`). The first steps of all who are there are unpacked when the battle opens, what may come next while the player thinks (`readies()`).
+- The map after a jump (a town or an army of the panel, the small map) is painted behind the screen and seen at once (`Show::go()`).
+- The castle's window: grey places for dwellings that are not built, the number with the name ("27 squires"), what each creature can do instead of a line with the number, half the attack hand to hand for
+  those who shoot, "N/A" or "Inf" shots, the closing button with a tick. The window of a purchase begins with all that can be paid.
+- With an army chosen a click on another one of one's own leads to it, the second click goes, and the window for exchange opens, as in the original; only when there is no way there the other one is chosen.
+- Hints: every window was held against the game's table of help (`table.interface`). Yellow hints and the paper on the right button are now also in the window about an army, the castle's, the purchases', the market's, the
+  tavern's, the oracles' and the allies' windows, those for loading and saving, levels, schools and universities, the smithy, the overview, the thieves' guild, the score, the scenario, the campaigns, a new game, the
+  caravans and in all small windows; what a creature can do and a hero's skills tell of themselves everywhere (`Deal::tells()`, `Sheet::hint()`, `tips.cpp`). Only the windows of our own (the board's) have none.
+- The right button on somebody in a battle opens the game's window about them (`Detail`, `detail.cpp`): what they are worth now, wounds, shots, morale and luck, what they can do, what good and bad magic lies on them. Nobody
+  moves meanwhile. More than four spells of a kind go with the wheel or the arrows.
+- A hero whose map gives them the face of another school had none in the panel, in the town and in battles: `faceIn()`.
+- The window about a mine (and any other that only tells something) came again each time an army stopped somewhere: what was told is forgotten now (`answer()`, `hear()` in `app/main.cpp`).
+- Checks: `-first 0`, `-seat` (now also what is built, picture by picture), `-files`, `-walk` with and without `STRIP=1`, `-arena`, `-army`, `-visit`, `-towns`, `-muster`, `-options` on some maps in English and Russian, `-films` with 8 seeds and the
+  sanitizers: 0 wrong. Battles that run at the same time need an `OWN` file each: a shared one is spoiled and they crash.
+- hw-confirmed 2026-12-29 on DV at 504/126/126: the films, the Russian version's menu and a game of two days. NOT hw-tested: the board's window, the line of figures, HoMM3's settings in a game, and all from "Saved games with Russian names" on.
 ### The start page with four games
 
 - Four cards, 2 x 2 (`src/heroes3/core/start.cpp`), a plate on each with the game's name and its maps. The pictures are the games' own: HoMM1's `heroes.bmp` (the AGG of the first part has 14 bytes an

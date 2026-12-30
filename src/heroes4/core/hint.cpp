@@ -160,6 +160,26 @@ namespace h4
         const int most = healthOf( hero );
         snprintf( to, room, "%s\n%d/%d %s\n%d/%d %s", _map->hero[hero].name, most - _deeds[hero].hurt, most, hits, _deeds[hero].points, mostPoints( hero ), points );
     }
+    void World::tellCreature( const int what, const bool held, char * const to, const uint32_t room ) const
+    {
+        to[0] = 0;
+        if ( !held )
+            return static_cast<void>( snprintf( to, room, "%s", _creature[what].name ) );
+        for ( Table t( *_store, "table.creatures" ); t.row(); )
+            if ( t.cell( 0 ).is( _creature[what].word ) && t.number( 5 ) )
+                copy( to, room, t.longer.n ? t.longer : t.last() );
+    }
+    void World::tellGift( const uint32_t gift, const bool held, char * const to, const uint32_t room ) const
+    {
+        to[0] = 0;
+        for ( Table t( *_store, "table.creature_abilities" ); gift && t.row(); )
+            if ( Store::hash( t.cell( 0 ).s, t.cell( 0 ).n ) == gift )
+                copy( to, room, t.cell( held ? 2 : 1 ) );
+    }
+    void World::tellMastery( const int k, const int well, const bool held, char * const to, const uint32_t room ) const
+    {
+        tell( *_store, { nullptr, nullptr, nullptr, false, k, well }, held, to, room );
+    }
     /* "Mullich/Level: 1/Class: Knight/Alignment: Life", as the list of the armies tells it */
     void World::tellLeader( const Army & a, char * const to, const uint32_t room ) const
     {

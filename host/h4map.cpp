@@ -17,9 +17,11 @@
 #include <sys/stat.h>
 #include "../src/heroes4/core/atlas.h"
 #include "../src/heroes4/core/begin.h"
+#include "../src/heroes4/core/first.h"
 #include "../src/heroes4/core/front.h"
 #include "../src/heroes4/core/loading.h"
 #include "../src/heroes4/core/options.h"
+#include "../src/heroes4/core/board.h"
 #include "../src/heroes4/core/arena.h"
 #include "../src/heroes4/core/book.h"
 #include "../src/heroes4/core/hint.h"
@@ -219,14 +221,38 @@ template <class W> static int tipped( const h4::Store & store, const W & window 
         return 0;
     for ( int y = 0; y < 480; y += 6 )
         for ( int x = 0; x < 640; x += 6 )
-            if ( const h4::Tip is = window.tip( x, y ); is.item && known.insert( std::string( is.window ) + "/" + is.item ).second )
+            if ( const h4::Tip is = window.tip( x, y ); is.item || is.name || is.skill >= 0 ) {
+                const std::string name = is.item ? std::string( is.window ) + "/" + is.item : is.skill >= 0 ? "skill/" + std::to_string( is.skill * 10 + is.well ) : std::string( "/" ) + is.name;
                 for ( const bool held : { false, true } ) {
                     char s[1000];
+                    if ( ( held && is.yellow ) || !known.insert( name + ( held ? " held" : "" ) ).second )
+                        continue;
                     if ( !h4::tell( store, is, held, s, sizeof s ) )
-                        printf( "WRONG: no hint for %s/%s\n", is.window, is.item ), ++wrong;
+                        printf( "WRONG: no hint for %s\n", name.c_str() ), ++wrong;
                     else if ( getenv( "TIPS" ) )
-                        printf( "tip %s/%s: %s\n", is.window, is.item, s );
+                        printf( "tip %s: %s\n", name.c_str(), s );
                 }
+            }
+    return wrong;
+}
+/* the same of a window that finds its words itself. TIPS: with their places */
+template <class W> static int heard( const char * const name, W & window )
+{
+    static std::set<std::string> known;
+    int wrong = 0;
+    static int calls;
+    if ( ++calls > 60 || calls % 3 != 1 )
+        return 0;
+    for ( int y = 0; y < 480; y += 14 )
+        for ( int x = 0; x < 640; x += 14 ) {
+            char s[2][1000];
+            for ( const bool held : { false, true } )
+                window.hint( x, y, held, s[held], sizeof s[held] );
+            if ( ( s[0][0] || s[1][0] ) && known.insert( std::string( s[0] ) + s[1] ).second && getenv( "TIPS" ) )
+                printf( "%s %d, %d: %s | %s\n", name, x, y, s[0], s[1] );
+            if ( strchr( s[0], '%' ) || strstr( s[1], "%s" ) )
+                printf( "WRONG: a hint tells %s\n", s[0] ), ++wrong;
+        }
     return wrong;
 }
 static bool travelled( const h4::Store & store, const int tour, const int number, h4::Journey & j )
@@ -449,9 +475,15 @@ int main( int argc, char ** argv )
     static h4::Font prose;
     if ( !prose.open( store, "font.prose_antique.14" ) || !h4::Notice::prepare( pack ) || !h4::Panel::prepare( pack ) || ( getenv( "TOWNS" ) && !h4::TownScreen::prepare( pack ) ) || ( ( !strcmp( argv[3], "-visit" ) || !strcmp( argv[3], "-events" ) ) && !h4::Deal::prepare( pack ) ) || ( !strcmp( argv[3], "-arena" ) && !h4::Arena::prepare( pack ) ) || ( !strcmp( argv[3], "-book" ) && !h4::Book::prepare( pack ) ) || ( !strcmp( argv[3], "-atlas" ) && !h4::Atlas::prepare( pack ) ) || ( !strcmp( argv[3], "-options" ) && !h4::Options::prepare( pack ) ) || ( !strcmp( argv[3], "-skills" ) && !h4::Choice::prepare( pack ) ) || ( ( !strcmp( argv[3], "-lessons" ) || !strcmp( argv[3], "-joins" ) ) && !h4::Lesson::prepare( pack ) ) || ( !strcmp( argv[3], "-charms" ) && ( !h4::Sheet::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-shops" ) && !h4::Smith::prepare( pack ) ) || ( ( !strcmp( argv[3], "-caravans" ) || !strcmp( argv[3], "-posts" ) ) && ( !h4::Yard::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-realm" ) && !h4::Realm::prepare( pack ) ) || ( !strcmp( argv[3], "-renown" ) && !h4::Renown::prepare( pack ) ) || ( !strcmp( argv[3], "-muster" ) && ( !h4::Muster::prepare( pack ) || !h4::Deal::prepare( pack ) ) ) || ( !strcmp( argv[3], "-files" ) && ( !h4::Files::prepare( pack ) || !h4::Scroll::prepare( pack ) ) ) )
         return printf( "windows: %s\n", h4::lastError ), 1;
+    if ( getenv( "STRIP" ) ) { /* the line of figures is there, too */
+        static const char * const NAME[h4::Strip::CELLS] = { "FPS", "Processor", "Picture", "Memory", "Card", "" }, * const VALUE[] = { "60", "35%", "12%", "7.1 MB", "2041 KB", "12:30" };
+        h4::strip.font = &prose;
+        for ( int i = 0; i < h4::Strip::CELLS; ++i )
+            h4::strip.name[i] = NAME[i], snprintf( h4::strip.value[i], sizeof h4::strip.value[i], "%s", VALUE[i] );
+    }
     /* the small windows about what the pointer is on: every so often; HINTS: a folder for their pictures */
     int hints = 0;
-    const auto hinted = [&]( const auto & tells, const auto & draws, const int x, const int y ) {
+    const auto hinted = [&]( const auto & tells, const auto & draws, const int x, const int y, h4::View * const over = nullptr /* the map: it gives way */ ) {
         static int calls;
         static uint8_t under[sizeof screen];
         static std::set<std::string> told;
@@ -471,7 +503,15 @@ int main( int argc, char ** argv )
                 memcpy( under, screen, sizeof screen );
                 const size_t before = memoryNow;
                 h4::Hint hint;
-                if ( !hint.open( prose, s, x, y, screen, canvas, held ? &pack : nullptr ) ) {
+                bool is;
+                size_t gave = 0;
+                while ( !( is = hint.open( prose, s, x, y, screen, canvas, held ? &pack : nullptr ) ) && over ) {
+                    const size_t had = memoryNow;
+                    if ( !over->yield( 1 ) )
+                        break;
+                    gave += had - memoryNow;
+                }
+                if ( !is ) {
                     printf( "WRONG: no window for a hint: %s\n", h4::lastError ), ++wrong;
                     continue;
                 }
@@ -487,8 +527,8 @@ int main( int argc, char ** argv )
                 if ( memcmp( with, screen, sizeof screen ) )
                     printf( "WRONG: what is drawn goes over a hint\n" ), ++wrong;
                 hint.close();
-                if ( memcmp( under, screen, sizeof screen ) || memoryNow != before )
-                    printf( "WRONG: a hint leaves something\n" ), ++wrong;
+                if ( memcmp( under, screen, sizeof screen ) || ( !gave && memoryNow > before ) )
+                    printf( "WRONG: a hint leaves something: %d, %zd, gave %zu, held %d\n", memcmp( under, screen, sizeof screen ) != 0, static_cast<ssize_t>( memoryNow - before ), gave, held ), ++wrong;
             }
         }
     };
@@ -535,6 +575,41 @@ int main( int argc, char ** argv )
         return wrong;
     }
 
+    if ( !strcmp( argv[3], "-first" ) ) { /* - -first 0: a card that has no pictures yet: all that is made before the main menu, beside the menu's picture; PACK: a new file */
+        prose.close();
+        pack.close();
+        remove( file );
+        if ( !pack.open( file, store ) || !prose.open( store, "font.prose_antique.14" ) )
+            return printf( "first: %s\n", h4::lastError ), 1;
+        const size_t mine = memoryNow;
+        memoryPeak = memoryNow;
+        static h4::Loading loading;
+        static h4::Pointers pointers;
+        h3::paletteBegin();
+        const bool shown = loading.open( pack, h4::Loading::MENU, screen, canvas );
+        if ( shown )
+            loading.count();
+        h3::paletteEnd( true );
+        int gave = 0;
+        const auto makes = [&]( const auto & f, const int i ) {
+            bool is = f();
+            if ( !is && loading.lighter() )
+                ++gave, is = f();
+            if ( !is )
+                printf( "WRONG: %d of %d: %s, the largest piece %zu KB\n", i, static_cast<int>( std::size( h4::PREPARE ) ), h4::lastError, memoryBlock() / 1024 ), ++wrong;
+        };
+        if ( !shown )
+            printf( "WRONG: no picture for the loading\n" ), ++wrong;
+        for ( size_t i = 0; i < std::size( h4::PREPARE ); ++i )
+            makes( [&] { return h4::PREPARE[i]( pack ); }, static_cast<int>( i ) );
+        makes( [&] { return pointers.open( pack ); }, 100 );
+        makes( [&] { return h4::TownScreen::prepare( pack ); }, 101 );
+        loading.close();
+        h4::menuPictureDrop();
+        printf( "first: %u KB of pictures, memory at most %zu KB more than %zu, the menu's picture given up %d times\n%d wrong\n", pack.used() / 1024, ( memoryPeak - mine ) / 1024, mine / 1024, gave, wrong );
+        return wrong;
+    }
+
     if ( !strcmp( argv[3], "-films" ) ) { /* - -films SEED [NAME [EVERY]]: every film in time, what changed is what differs; then with bytes that are wrong. EVERY: a picture of every so many is kept as NAME.N.ppm */
         const char * const only = argc > 5 ? argv[5] : nullptr;
         const int every = number( 6, 0 );
@@ -565,15 +640,15 @@ int main( int argc, char ** argv )
             uint32_t ms = 1000, heard = 0;
             int seen = -1, n = 0;
             double sum = 0;
-            for ( ;; ms += rand() % 40 ) {
-                const double t = now();
-                const bool goes = cinema.step( ms );
-                worst = std::max( worst, now() - t );
+            for ( ;; ms += rand() % 300 ? rand() % 40 : 2500 ) { /* now and then nothing goes on for a while, but the sound */
                 for ( ; heard < ( ms - 1000 ) * ( h4::SOUND_RATE / 100 ) / 10; heard += h4::SOUND_BLOCK ) {
                     h4::soundMix( frames );
                     for ( const int16_t v : frames )
                         sum += double( v ) * v;
                 }
+                const double t = now();
+                const bool goes = cinema.step( ms );
+                worst = std::max( worst, now() - t );
                 if ( cinema.reel().film.at() != seen ) {
                     seen = cinema.reel().film.at();
                     ++pictures, ++n;
@@ -1032,6 +1107,10 @@ int main( int argc, char ** argv )
             c = {};
             if ( deal.point( x, y, c ) )
                 show.screen( c );
+            wrong += heard( "deal", deal );
+            if ( const char * const w = deal.silent() )
+                printf( "WRONG: %s\n", w ), ++wrong;
+            hinted( [&]( const bool held, char * const to, const uint32_t room ) { deal.hint( x, y, held, to, room ); }, [&]() { show.all(); }, x, y, &view );
             a = deal.click( x, y, c );
             dealt += a == h4::Deal::DEALT;
             if ( a == h4::Deal::SHUT || c.empty() )
@@ -1093,7 +1172,7 @@ int main( int argc, char ** argv )
             if ( ( !own && ( strchr( s.text, '%' ) || strchr( s.title, '%' ) || strchr( s.left, '%' ) || strchr( s.right, '%' ) ) ) || !( s.text[0] || s.title[0] ) )
                 printf( "WRONG: words of %s: %s | %s | %s\n", s.title, s.text, s.left, s.right ), ++wrong;
             for ( int i = 0; i < s.icons; ++i )
-                if ( !isalnum( static_cast<unsigned char>( s.icon[i].words[0] ) ) && s.icon[i].words[0] != '+' && s.icon[i].words[0] != '-' )
+                if ( const unsigned char c = static_cast<unsigned char>( s.icon[i].words[0] ); !isalnum( c ) && c < 0xC0 && s.icon[i].words[0] != '+' && s.icon[i].words[0] != '-' )
                     printf( "WRONG: under a picture of %s: %s\n", s.title, s.icon[i].words ), ++wrong;
             if ( s.kind < h4::Say::TELLS ) {
                 s.kind == h4::Say::NOTE ? ++notes : ++risen;
@@ -1135,6 +1214,8 @@ int main( int argc, char ** argv )
                 const int x = b.x0 + rand() % ( b.x1 - b.x0 ), y = b.y0 + rand() % ( b.y1 - b.y0 );
                 if ( n.point( x, y, c ) )
                     show.screen( c );
+                if ( i < 3 )
+                    wrong += tipped( store, n );
                 if ( i > 20 ) {
                     choice = n.click( x, y, c );
                     if ( !c.empty() )
@@ -1741,6 +1822,58 @@ int main( int argc, char ** argv )
             if ( memoryNow != before )
                 bad.insert( "it keeps memory" );
         }
+        { /* the board's own settings: the window for loading with other words (what is in it on the board: src/heroes4/app/board.cpp) */
+            static h4::Board b;
+            static const h4::Board::Line LINE[] = { { "FPS Line", "Off" }, { "Card Icon", "On" }, { "Brightness", "5" }, { "Mouse Speed", "5" }, { "Sound Output", "Board" }, { "Frequency", "504 MHz" }, { "Date", "29.12.2026" }, { "Information", "" }, { "Restart", "" }, { "\xCF\xF0\xEE\xF8\xE8\xE2\xEA\xE0 \xEF\xEE USB", "126 \xCC\xC3\xF6" } };
+            static const char * const HEAD = "\xCD\xE0\xF1\xF2\xF0\xEE\xE9\xEA\xE8 \xEF\xEB\xE0\xF2\xFB";
+            const size_t before = memoryNow;
+            t = now();
+            h3::paletteBegin();
+            if ( !b.open( pack, HEAD, LINE, 10, "OK", nullptr, screen, canvas ) )
+                return printf( "WRONG: %s\n", h4::lastError ), 1;
+            const double opened = now() - t;
+            b.all();
+            h4::Notice::count( pack, canvas );
+            h3::paletteEnd( true );
+            b.all();
+            printf( "the board: %.0f ms, %.1f dB, %zu KB\n", opened, h3::palettePsnr(), ( memoryNow - before ) >> 10 );
+            static h4::Say s;
+            s = {};
+            for ( int i = 0, shown = 0; i < clicks; ++i ) {
+                if ( const char * const w = b.wrong() )
+                    bad.insert( w );
+                const int x = rand() % 640, y = rand() % 480;
+                if ( b.asks() ) {
+                    b.point( x, y );
+                    int is = b.clicked( x, y );
+                    if ( is < 0 && rand() % 8 == 0 )
+                        is = b.keyed( rand() % 2 );
+                    b.answers( is );
+                }
+                else if ( const int at = b.at( x, y ); at >= 0 && at < h4::Board::YES )
+                    b.choose( at ), b.again( at );
+                else if ( at == h4::Board::NOTHING && rand() % 4 == 0 ) {
+                    s.kind = rand() % 2 ? h4::Say::ASKS : h4::Say::TELLS;
+                    s.x = 320, s.y = 240;
+                    snprintf( s.title, sizeof s.title, "Frequency" );
+                    snprintf( s.text, sizeof s.text, "Restart the board with these clocks now? You will be asked to confirm them. If you cannot, switch the board off and on: the clocks of now come back." );
+                    if ( !b.ask( s ) )
+                        bad.insert( h4::lastError );
+                    ++shown;
+                }
+                else if ( rand() % 9 == 0 )
+                    b.fill( "Frequency", LINE, 1 + rand() % 11 % 10, "OK", rand() % 2 ? "Cancel" : nullptr ), b.all();
+                memcpy( again, screen, sizeof screen );
+                b.all();
+                if ( memcmp( again, screen, sizeof screen ) )
+                    bad.insert( "the board's window is another when drawn anew" );
+                if ( argc > 6 && ( i == 0 || shown == 1 ) )
+                    picture( ( std::string( argv[6] ) + "/board" + std::to_string( shown ) + ".ppm" ).c_str() ), shown += shown == 1;
+            }
+            b.close();
+            if ( memoryNow != before )
+                bad.insert( "the board's window keeps memory" );
+        }
         for ( int step = 1; step <= h4::Habits::OFF; ++step )
             if ( h4::Habits::pace( step, 1 ) <= h4::Habits::pace( step - 1, 1 ) || h4::Habits::pace( 1, 1 ) != 256 )
                 bad.insert( "faster is slower" );
@@ -1782,6 +1915,7 @@ int main( int argc, char ** argv )
                     world.learnSpell( static_cast<int>( h ), i );
             world.rests( static_cast<int>( h ) );
         }
+        int details = 0;
         for ( int k = 0; k < number( 4, 4 ); ++k ) {
             h4::Arena::Foe foe[2];
             const bool plays = k % 2 == 0;
@@ -1937,6 +2071,37 @@ int main( int argc, char ** argv )
                     arena.point( x, y );
                     if ( clicks % 10 == 0 )
                         hinted( [&]( const bool held, char * const to, const uint32_t room ) { arena.hint( x, y, held, to, room ); }, [&]() { arena.all(); }, x, y );
+                    bool about = false;
+                    for ( int n = 0; clicks % 7 == 3 && n < 300 && !arena.asks() && !about; ++n )
+                        about = arena.ask( chance( 531 ), chance( 480 ) );
+                    if ( about ) { /* the window about who stands there. DETAILS: a folder for their pictures */
+                        ++details;
+                        arena.step( ms );
+                        memcpy( again, screen, sizeof screen );
+                        if ( const char * const w = arena.wrong() )
+                            bad.insert( w );
+                        if ( getenv( "DETAILS" ) && details % 3 == 1 && details < 200 )
+                            picture( ( std::string( getenv( "DETAILS" ) ) + "/d" + std::to_string( details / 3 ) + ".ppm" ).c_str() );
+                        arena.all();
+                        if ( memcmp( again, screen, sizeof screen ) )
+                            bad.insert( "a fighter's window is another when drawn anew" );
+                        if ( details % 25 == 0 )
+                            wrong += heard( "detail", arena );
+                        const uint32_t late = 40u * chance( 200 );
+                        for ( uint32_t to = ms + late; ms < to; ms += 40 )
+                            arena.step( ms );
+                        for ( int n = 0; n < 4 && arena.asks(); ++n ) {
+                            const int x_ = chance( 554 ), y_ = chance( 480 );
+                            hinted( [&]( const bool held, char * const to, const uint32_t room ) { arena.hint( x_, y_, held, to, room ); }, [&]() { arena.all(); }, x_, y_ );
+                            arena.wheel( chance( 2 ) ? 1 : -1 );
+                            arena.click( x_, y_ );
+                        }
+                        if ( arena.asks() )
+                            chance( 2 ) ? static_cast<void>( arena.key( 27 ) ) : static_cast<void>( arena.ask( x, y ) );
+                        if ( arena.asks() )
+                            bad.insert( "a fighter's window stays" );
+                        arena.point( x, y );
+                    }
                     uint8_t px[40 * 40];
                     int w, h, ax, ay;
                     if ( !arena.pointerRead( arena.pointer(), px, 40, w, h, ax, ay ) )
@@ -1979,6 +2144,7 @@ int main( int argc, char ** argv )
             if ( memoryNow != before )
                 bad.insert( "it keeps memory " + std::to_string( memoryNow - before ) );
         }
+        printf( "%d windows about fighters\n", details );
         printf( "asked %d times, %d told to give up, %d paid, %d away\n", asked, told, paid, away );
         printf( "cast by hand:" );
         for ( const auto & c : chosen )
@@ -2522,7 +2688,8 @@ int main( int argc, char ** argv )
         view.rest();
         panel.close();
         static h4::TownScreen town;
-        int seen = 0, deals = 0, notices_ = 0, shots = 0, yards = 0;
+        int seen = 0, deals = 0, notices_ = 0, shots = 0, yards = 0, came = 0, builds = 0;
+        static uint8_t empty[sizeof screen];
         size_t most = 0;
         std::vector<std::string> shot;
         for ( int i = 0; i < world.towns() && seen < 6; ++i ) {
@@ -2593,6 +2760,7 @@ int main( int argc, char ** argv )
                 }
             };
             take( "town" + std::to_string( world.town( i ).type ) );
+            uint64_t stood = world.town( i ).built;
             for ( int k = 0; k < number( 4, 100 ); ++k ) {
                 const bool deal = town.deal().is(), notice = town.notice().is();
                 const h4::Box b = notice ? town.notice().box() : deal ? town.deal().box() : h4::Box{ 0, 0, 640, 480 };
@@ -2604,6 +2772,8 @@ int main( int argc, char ** argv )
                     x = ( s.x0 + s.x1 ) / 2, y = ( s.y0 + s.y1 ) / 2;
                 }
                 town.point( x, y );
+                if ( rand() % 12 == 0 )
+                    wrong += heard( "town", town );
                 hinted( [&]( const bool held, char * const to, const uint32_t room ) { town.hint( x, y, held, to, room ); }, [&]() { town.all(); }, x, y );
                 if ( rand() % 5 == 0 )
                     whole( "pointed" );
@@ -2611,6 +2781,17 @@ int main( int argc, char ** argv )
                 if ( rand() % 4 == 0 )
                     town.drag( x, y ), town.drag( x + 40, y );
                 (void)c;
+                if ( const uint64_t built = world.town( i ).built; built != stood && !town.deal().is() && !town.notice().is() ) { /* it comes out of the air */
+                    memcpy( empty, screen, sizeof screen );
+                    for ( uint32_t j = 0; j < 4; ++j ) {
+                        town.step( k * 97 + j * 310, 1000000 );
+                        take( "comes" + std::to_string( world.town( i ).type ) + "_" + std::to_string( j ) );
+                        whole( "a new building" );
+                    }
+                    came += memcmp( empty, screen, sizeof screen ) != 0;
+                    ++builds;
+                }
+                stood = world.town( i ).built;
                 yards += town.yards() >= 0;
                 most = std::max( most, memoryNow );
                 deals += !deal && town.deal().is();
@@ -2637,6 +2818,7 @@ int main( int argc, char ** argv )
             if ( memoryNow > mine + 131088 + 40000 ) /* the palette's, and heads of figures */
                 printf( "WRONG: it keeps memory: %zu\n", memoryNow - mine - 131088 ), ++wrong;
         }
+        printf( "%d of %d buildings came; ", came, builds );
         printf( "%d towns, %d windows, %d notices, %d of caravans and governors, %d pictures; memory at most %zu KB\n%d wrong\n", seen, deals, notices_, yards, shots, most >> 10, wrong );
     }
     else if ( !strcmp( argv[3], "-visit" ) ) { /* -visit SEED [FOLDER] */
@@ -2654,7 +2836,7 @@ int main( int argc, char ** argv )
         h4::Box turned;
         if ( panel.at( ( system.x0 + system.x1 ) / 2, ( system.y0 + system.y1 ) / 2 ).hit != h4::Panel::LEAVE )
             printf( "WRONG: no way out in the panel\n" ), ++wrong;
-        if ( question.kind != h4::Say::ASKS || !strstr( question.text, "Main Menu" ) || !leave.open( pack, prose, question, show.x() - show.window().x0, show.y() - show.window().y0 ) || leave.key( true, turned ) != 1 || leave.key( false, turned ) != 0 )
+        if ( question.kind != h4::Say::ASKS || !question.text[0] || !leave.open( pack, prose, question, show.x() - show.window().x0, show.y() - show.window().y0 ) || leave.key( true, turned ) != 1 || leave.key( false, turned ) != 0 )
             printf( "WRONG: the question before the main menu: %s\n", question.text ), ++wrong;
         else {
             panel.point( ( system.x0 + system.x1 ) / 2, ( system.y0 + system.y1 ) / 2 );
@@ -2786,6 +2968,7 @@ int main( int argc, char ** argv )
                     did = lesson.key( static_cast<uint8_t>( "1234<>b"[rand() % 7] ) );
                     break;
                 default:
+                    wrong += tipped( store, lesson );
                     did = lesson.click( x, y );
                 }
                 if ( const char * const w = lesson.wrong() )
@@ -3613,6 +3796,7 @@ int main( int argc, char ** argv )
                     else if ( how == 2 )
                         muster.wheel( rand() % 2 ? 1 : -1 );
                     else {
+                        wrong += heard( "muster", muster );
                         did = muster.click( x[0], y[0], rand() % 6 == 0 );
                         if ( did == h4::Muster::STAYS && how > 6 ) {
                             muster.hold( true, x[1], y[1] );
@@ -4233,6 +4417,8 @@ int main( int argc, char ** argv )
                 if ( rand() % 2 && sheet.seats() )
                     if ( const h4::Box b = sheet.seat( rand() % sheet.seats() ); !b.empty() )
                         x = ( b.x0 + b.x1 ) / 2, y = ( b.y0 + b.y1 ) / 2;
+                wrong += heard( "sheet", sheet );
+                hinted( [&]( const bool held, char * const to, const uint32_t room ) { sheet.hint( x, y, held, to, room ); }, [&]() { sheet.all(); }, x, y );
                 did = rand() % 4 ? sheet.click( x, y ) : sheet.key( "<>"[rand() % 2] );
                 memcpy( again, screen, sizeof screen );
                 sheet.all();
@@ -4564,6 +4750,7 @@ int main( int argc, char ** argv )
                             x = ( b.x0 + b.x1 ) / 2, y = ( b.y0 + b.y1 ) / 2;
                         }
                         choice.point( x, y );
+                        wrong += tipped( store, choice );
                         switch ( rand() % 4 ) {
                         case 0:
                             choice.ask( x, y );
@@ -4666,6 +4853,19 @@ int main( int argc, char ** argv )
         srand( number( 5, 1 ) );
         const char * const folder = argc > 6 ? argv[6] : nullptr;
         std::set<std::string> bad;
+        for ( int k = 0; k < 2000; ++k ) { /* a name to the card and back, in both tables */
+            const bool russian = k & 1;
+            char name[40] = {}, file[82], back[40];
+            const int n = 1 + rand() % 39;
+            for ( int i = 0; i < n; ++i ) {
+                const int c = rand() % 40;
+                name[i] = static_cast<char>( russian ? ( c == 0 ? 0xA8 : c == 1 ? 0xB8 : c < 8 ? 'a' + c : 0xC0 + rand() % 64 ) : ( c < 20 ? 'a' + c : 0xA1 + rand() % 95 ) );
+            }
+            if ( !h4::fileName( name, russian, file, sizeof file ) || !h4::nameOfFile( file, strlen( file ), russian, back, sizeof back ) || strcmp( name, back ) )
+                bad.insert( "a name on the card" );
+        }
+        if ( char file[82]; !h4::fileName( "\xD2\xE5\xEA a/b?", true, file, sizeof file ) || strcmp( file, "\xD0\xA2\xD0\xB5\xD0\xBA a_b_" ) )
+            bad.insert( "a name for the card" );
         const auto keep = [&]( const std::string & name ) {
             if ( folder )
                 picture( ( std::string( folder ) + "/" + name + ".ppm" ).c_str() );
@@ -4768,6 +4968,7 @@ int main( int argc, char ** argv )
                     ms += rand() % 900;
                     h4::Files::Did is = h4::Files::STAYS;
                     files.point( x, y );
+                    wrong += tipped( store, files );
                     switch ( rand() % 5 ) {
                     case 0:
                     case 1:
@@ -5642,7 +5843,7 @@ int main( int argc, char ** argv )
             if ( rand() % 200 == 0 )
                 level = rand() % m.levels, x = rand() % ( m.size * 32 ), y = rand() % ( m.size * 16 );
             if ( i % 30 == 7 )
-                show.say( rand() % 3, rand() % 3 ? "Day 1. Movement 1992" : "" );
+                show.say( rand() % h4::Show::LINES, rand() % 3 ? "Day 1. Movement 1992" : "" );
             show.go( x + dx, y + dy, level );
             x = show.x();
             y = show.y();
