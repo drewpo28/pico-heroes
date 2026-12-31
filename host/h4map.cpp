@@ -589,6 +589,20 @@ int main( int argc, char ** argv )
                 if ( h4::Store::hash( argv[k], static_cast<uint32_t>( strlen( argv[k] ) ) ) == r.name )
                     is = argv[k];
             printf( "  %-28s %4d,%4d-%4d,%4d  %dx%d  %u bytes, kind %d\n", is, r.x0, r.y0, r.x1, r.y1, r.x1 - r.x0, r.y1 - r.y0, static_cast<unsigned>( r.bytes ), r.kind );
+            if ( const char * const to = getenv( "DUMP" ); to && strcmp( is, "?" ) && r.bytes ) { /* DUMP=FOLDER: the named parts as pictures, on grey */
+                std::vector<uint8_t> data( r.bytes + 4 );
+                std::vector<uint16_t> px( static_cast<size_t>( r.x1 - r.x0 ) * ( r.y1 - r.y0 ), 0x8410 );
+                const h4::Canvas c{ px.data(), r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0 };
+                if ( pack.read( r.at, data.data(), r.bytes ) ) {
+                    h4::skinDraw( c, c.box(), r, data.data(), true, 0, 0 );
+                    if ( FILE * const f = fopen( ( std::string( to ) + "/" + is + ".ppm" ).c_str(), "wb" ) ) {
+                        fprintf( f, "P6\n%d %d\n255\n", c.w, c.h );
+                        for ( const uint16_t v : px )
+                            fputc( ( v >> 11 ) << 3, f ), fputc( ( v >> 5 & 63 ) << 2, f ), fputc( ( v & 31 ) << 3, f );
+                        fclose( f );
+                    }
+                }
+            }
         }
         return 0;
     }
@@ -1039,6 +1053,7 @@ int main( int argc, char ** argv )
                 return true;
         return false;
     };
+    int allotted = 0; /* windows of spoils in which artifacts were handed out */
     const auto classed = [&]( h4::Say & told ) {
         if ( ( told.lives || told.layout ) && classes++ < 60 ) { /* the window of a new class: its figure lives, and what is drawn is what is there; and the game's windows after a battle (TIDINGS=FOLDER: their pictures) */
             static h4::Notice window;
@@ -1071,6 +1086,41 @@ int main( int argc, char ** argv )
                 picture( ( std::string( argv[6] ) + "/class" + std::to_string( classes ) + ".ppm" ).c_str() );
             if ( static int shots; told.layout && getenv( "TIDINGS" ) && shots++ < 12 )
                 picture( ( std::string( getenv( "TIDINGS" ) ) + "/tiding" + std::to_string( told.layout ) + "_" + std::to_string( shots ) + ".ppm" ).c_str() );
+            if ( const int n = told.of[h4::Say::ALLOTTED]; told.layout == h4::Say::BOOTY && n > 0 && told.icons > n ) { /* the first artifact for the last hero, the last one dragged to the first */
+                const auto middle = [&]( const int i, int & x, int & y ) { x = ( window.spot( i ).x0 + window.spot( i ).x1 ) / 2, y = ( window.spot( i ).y0 + window.spot( i ).y1 ) / 2; };
+                int x, y, x2, y2;
+                middle( 0, x, y );
+                middle( told.icons - 1, x2, y2 );
+                const bool held = window.click( x, y, b ) < 0;
+                paint( window.box() );
+                if ( static int shots; getenv( "TIDINGS" ) && shots++ < 4 )
+                    picture( ( std::string( getenv( "TIDINGS" ) ) + "/spoils_held" + std::to_string( shots ) + ".ppm" ).c_str() );
+                const bool given = window.click( x2, y2, b ) < 0;
+                bool dragged = false;
+                if ( n > 1 ) {
+                    middle( n - 1, x, y );
+                    middle( n, x2, y2 );
+                    window.click( x, y, b );
+                    dragged = window.lets( x2, y2, b ) && !window.lets( x2, y2, b );
+                }
+                paint( window.box() );
+                if ( static int shots; getenv( "TIDINGS" ) && shots++ < 4 )
+                    picture( ( std::string( getenv( "TIDINGS" ) ) + "/spoils_given" + std::to_string( shots ) + ".ppm" ).c_str() );
+                const int answer = window.key( true, b );
+                world.allots( told, answer );
+                const auto has = [&]( const int hero, const int relic ) {
+                    for ( uint32_t g = 0; g < world.relics(); ++g )
+                        if ( world.gift( g ).of == ( h4::OF_HERO | hero ) && world.gift( g ).relic == relic )
+                            return true;
+                    return world.learned( hero, relic & 0xFF ) && relic & h4::A_PARCHMENT; /* read at once */
+                };
+                if ( !allotted++ )
+                    printf( "the spoils are handed out in their window\n" );
+                if ( !held || !given || ( n > 1 && !dragged ) || answer != 1 + ( told.icons - n ) + ( n > 1 ? 1 << ( 3 * ( n - 1 ) ) : 0 ) )
+                    printf( "WRONG: the spoils are not handed out in the window: %d %d %d, answer %d\n", held, given, dragged, answer ), ++wrong;
+                else if ( !has( told.of[told.icons - 1], static_cast<uint16_t>( told.of[0] ) ) || ( n > 1 && !has( told.of[n], static_cast<uint16_t>( told.of[n - 1] ) ) ) )
+                    printf( "WRONG: a hero has not the artifact he was given\n" ), ++wrong;
+            }
             window.close();
             memcpy( screen, under, sizeof under );
         }

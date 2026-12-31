@@ -864,6 +864,8 @@ namespace
         press();
         if ( asking == SEATING )
             return seated();
+        if ( asking == TIDING )
+            world.allots( question, choice ); /* the spoils */
         if ( asking == LEAVING && choice ) {
             if ( leaving == h4::Scroll::QUIT )
                 startPageStart();
@@ -1118,8 +1120,7 @@ namespace
         printf( "h4: %s is whole: %lu ms\n", path, since( t ) );
         snprintf( mapFile, sizeof mapFile, "%s", file );
         journey.clear();
-        mapLoad( path );
-        return true;
+        return mapLoad( path ); /* false: no map is there any more, and the list of them tells why */
     }
     void filesDid( const h4::Files::Did what )
     {
@@ -3133,6 +3134,10 @@ int main()
                 key( input.keys[i] );
         const int px = input.x * 4 / 5, py = input.y * 4 / 5;
         if ( !ready && !files.is() && !begins.is() && !front.is() && !options.is() && !renown.is() && !trail.is() ) {
+            if ( input.click && playable ) { /* something could not be loaded and is told in plain letters: the mouse leaves that for the main menu */
+                frontShow();
+                continue;
+            }
             sleep_ms( 5 );
             continue;
         }
@@ -3396,6 +3401,10 @@ int main()
                 paintOver( changed );
             if ( input.wheel && notice.scroll( input.wheel, changed ) )
                 paintOver( changed );
+            static bool held;
+            if ( held && !input.held && notice.lets( px, py, changed ) ) /* what was dragged is let go */
+                paintOver( changed );
+            held = input.held;
             if ( input.click ) {
                 const int choice = notice.click( px, py, changed );
                 if ( !changed.empty() )

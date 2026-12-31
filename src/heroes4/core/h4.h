@@ -1148,8 +1148,8 @@ namespace h4
             uint8_t well; /* a skill: how well, 1.. */
             bool framed;  /* a spell, a skill */
         };
-        enum Layout : uint8_t { PLAIN, REFUGE, REVIVED, RAISED /* after a battle: icon[0] is the skill, then who lives again, who was raised */, SURRENDER /* icon[0] is the price, then the heroes who leave */, TELEPORT /* the rows are places, of[]: three of them at a time, each with a small map of where it is */, LAMP /* a wish: each row has its icon, of[] below MATERIALS is a material, above it an artifact */, TRANSFORM /* a town's creatures, of[]: row * STACKS + place; several are chosen, the answer is 1 + a bit for each; row[0] names the button of all */, BOOTY /* the artifacts of the beaten, five at most */, PICKS, ARENA, VORTEX, TREE /* the last icon is what it costs */, LAYOUTS }; /* a window of the game's own for it: a sanctuary; icon[0] is given to one of the heroes, who are the rows and the other icons; the same in a coliseum; and at a vortex, where the words of a hero's icon say what that one gains and of[SEAT + i] is the place in the army of the hero of[i] */
-        enum { SEAT = 8 };
+        enum Layout : uint8_t { PLAIN, REFUGE, REVIVED, RAISED /* after a battle: icon[0] is the skill, then who lives again, who was raised */, SURRENDER /* icon[0] is the price, then the heroes who leave */, TELEPORT /* the rows are places, of[]: three of them at a time, each with a small map of where it is */, LAMP /* a wish: each row has its icon, of[] below MATERIALS is a material, above it an artifact */, TRANSFORM /* a town's creatures, of[]: row * STACKS + place; several are chosen, the answer is 1 + a bit for each; row[0] names the button of all */, BOOTY /* the artifacts of the beaten: of[ALLOTTED] of them come first, five at most, then the heroes of the army who may have them, of[] is the artifact or the hero, of[SEAT + i] the hero's place in the army; the answer is 1 + three bits for each artifact: 0, or 1 + which of the heroes has it */, PICKS, ARENA, VORTEX, TREE /* the last icon is what it costs */, LAYOUTS }; /* a window of the game's own for it: a sanctuary; icon[0] is given to one of the heroes, who are the rows and the other icons; the same in a coliseum; and at a vortex, where the words of a hero's icon say what that one gains and of[SEAT + i] is the place in the army of the hero of[i] */
+        enum { SEAT = 8, ALLOTTED = 15 };
         Kind kind;
         Layout layout;
         uint32_t above; /* a small picture of morale over each of the pictures, with the word under it: what each one gained in a temple; 0: none */
@@ -1628,6 +1628,7 @@ namespace h4
         void hand( int relic, uint16_t to );
         bool carries( uint16_t whose, const Stack * s, const Gift & g ) const;
         void spoils( uint16_t whose, const Stack * s, int heir );
+        void allots( const Say & s, int answer ); /* Say::BOOTY: the heroes the person chose have the artifacts */
         void nameOf( int relic, bool article, char * to, uint32_t room ) const;
         int relicNumbered( uint32_t number, uint32_t spell ) const; /* of the files; -1 */
         bool common( const int relic ) const /* it can be found */
@@ -2340,11 +2341,16 @@ namespace h4
         Box solid() const; /* nothing under it is seen there */
         bool point( int x, int y, Box & changed );
         int click( int x, int y, Box & changed ); /* as World::answer(), -1: nothing yet */
+        bool lets( int x, int y, Box & changed ); /* the button is let go there: what was dragged is given */
         int key( bool yes, Box & changed );
         bool step( uint32_t ms, Box & changed ); /* at each turn: who is shown there lives */
         bool scroll( int by, Box & changed ); /* rows of a text that is too long for the screen */
         static bool prepare( Pack & p );                   /* all its pictures into the file, while there is memory */
         static void count( Pack & p, uint16_t * canvas ); /* their colours, for the palette */
+        Box spot( const int i ) const /* for tests: where a picture is */
+        {
+            return _icon[i];
+        }
 
     private:
         void put( const Canvas & c, const Part & p, int x, int y ) const;

@@ -1374,12 +1374,25 @@ every number of the final score and the rank (210: Wolf), the question at the en
 - The question whether the day shall end though armies may still move stands in the lower right corner, by the hourglass, as in the original.
 - The chest's two pictures: the chosen one has the light rim, the other the dark one, as the layer has them; nothing to change.
 - `h4map DATA - -layer GROUP NAME...` prints a layer's parts and where they are at 4/5. `h4map DATA MAP -near KIND[:SORT] FILE NAME` saves a game with the first army beside such a place.
-- Still plain or missing: the sanctuary's resurrection (`resurrect` has a price in gold; the game's words say the monks do it, and name none), the prison's transport, the password, the caravan's and
-  the new game's details, the list of dwellings, the puzzle. What the transport, the list of dwellings and the price of a resurrection are in the original is not known: a film or the game itself is needed.
+- The layers that stay unused, and why (the game's own data, 2026-12-31): `kingdom_overview.dwelling_list` and the hint `creature_dwelling_list` are there, but `kingdom_overview.layout` has three
+  buttons of lists and no fourth; the hints `transfer` and `free` of the prison are there, but `prison` has only its cross, so `prison_transport` is never opened; `resurrect` (a price in gold) has no
+  hint and no words but "Which heroes do you want to resurrect?"; `password` and `multiplayer.*` belong to games over a network. So the list of dwellings and the prison's transport were left out of the released game, as far as its data tell, and nothing
+  is made up for them. `new_game_details` (ticks for size, difficulty, players, allies), `caravan` (another form of the caravans' window) and `puzzle_screen.*` were seen in no film and have no
+  hints of their own: whether the game opens them is not known.
+- The spoils of war as the film has them at 31:19 (full frames now, not the sheets): the artifacts stand in the layer's gold frames (its part `ignore`), the army's heroes in the seven places of the
+  background where they stand in the army, and an artifact is given to a hero: a click takes it up (a red line), a click on a hero gives it, or it is dragged there (`Notice::lets()`: the button is let
+  go); what is given leaves the row. They are with the first heroes already (`spoils()`), `World::allots()` moves what the person chose when the window closes, Esc too. A window has eight pictures:
+  five artifacts and three heroes, fewer artifacts at a time with more heroes. The army's creatures are not shown there (the original shows them, they cannot take anything); no arrows for more than five.
+  `-visit` hands the first artifact to the last hero and drags the last one to the first, and looks who has them: 0 wrong on Cross Island, A Land without a King, Gold Rush (but the old "deal 4" there).
+- Held against full frames of the film, the same: the results of a battle (16:33), the resurrection's narrow window (40:45, after the results and before the level), the order prison - spoils - "You have
+  captured" after a town is taken. Seen and left as it is: the original's window of saved games stands over the map, has "[Parent Folder]" and the file's date and hour; ours fills the screen and has the day of the game.
+- A saved game that cannot be loaded (DV's `w_*.h4s`: "this campaign is not in the archives") left a black screen with plain letters that only Esc could leave, so with a mouse alone until a reset:
+  `gameOpen()` said it had loaded. Now the list of the maps comes with the reason in a window (and a click leaves any such plain message for the main menu). The window said "Version 3.0 strings":
+  `Begin::tells()` looked for an empty key and found the table's own first row. hw-confirmed 2026-12-31 on DV.
+- `h4map DATA - -layer GROUP NAME...` with `DUMP=FOLDER` writes the named parts as pictures.
 - Found on the way, not from this stage, open:
   - `-visit 7`: "the window of ... is another when drawn anew" (some pixels) on Sea Politics and The Dragon's Wrath, "no window for a hint: no memory" on Zanfas's Challenge; the same with the code before;
-  - a game that `h4map` saved on the PC (the English archives) was refused by the board with the Russian ones ("This is not a saved game, or it is damaged."), and after that message from the menu the board
-    stays on a black screen with these words until it is reset. Five such files are on DV's card now: `/pico-heroes/heroes4/w_*.h4s`;
+  - five games that `h4map` saved on the PC are on DV's card (`/pico-heroes/heroes4/w_*.h4s`) and cannot be loaded there; the black screen after that is gone (above);
   - `nwc_logo` on DV: 389 pictures in 13.0 s, 266 of them too late.
   - `-visit 6` and `8`: "a deal 4 keeps memory" on Demonary of Doom and Griffin's Gold: the window of hiring keeps 12 to 17 KB after `close()` when memory ran out while it opened;
   - "a deal 4 keeps memory" (above) comes with "no memory for N bytes of a picture" each time, and again on Gold Rush with `-visit 4` since messages are narrower: probably pictures that had no

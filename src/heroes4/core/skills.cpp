@@ -369,25 +369,29 @@ namespace h4
         --_tides;
         memset( static_cast<void *>( &s ), 0, sizeof s );
         s.kind = Say::TELLS;
-        if ( t.kind == Tiding::SPOILS ) { /* the game's window; there one hands them out, here they are with the first hero already, as its button does it: only the first words of its text */
+        if ( t.kind == Tiding::SPOILS ) { /* the game's window: an artifact is given to the hero one chooses; they are with the first heroes already, as its button leaves them */
             s.layout = Say::BOOTY;
             phrase( "post_combat_booty_title", s.title, sizeof s.title );
             int n = 0;
             for ( const Stack & k : t.what )
                 n += k.what != NONE;
             phrase( n == 1 ? "post_combat_booty_text_singular" : "post_combat_booty_text_plural", s.text, sizeof s.text );
-            if ( char * const more_ = strstr( s.text, "\n\n" ) )
-                *more_ = 0;
-            size_t at = strlen( s.text );
             for ( const Stack & k : t.what )
                 if ( k.what != NONE && s.icons < 5 ) {
-                    char name[56];
-                    nameOf( k.what, false, name, sizeof name );
                     Say::Icon & i = s.icon[s.icons];
                     looks( k.what, i.set, i.name );
-                    at += static_cast<size_t>( std::max( 0, snprintf( s.text + at, sizeof s.text - at, "%s%s", s.icons ? ", " : "\n\n", name ) ) );
-                    at = std::min( at, sizeof s.text - 1 );
-                    ++s.icons;
+                    s.of[s.icons++] = static_cast<int16_t>( k.what );
+                }
+            s.of[Say::ALLOTTED] = s.icons;
+            for ( int i = 0, seen = 0; t.hero < _armies && i < STACKS && s.icons < 8; ++i )
+                if ( const Stack & k = _army[t.hero].stack[i]; k.what != NONE && k.what & HERO && !_deeds[k.what & ~HERO].dead ) {
+                    const int hero = k.what & ~HERO;
+                    Say::Icon & to = s.icon[s.icons];
+                    to = {};
+                    to.set = static_cast<Say::Set>( Say::FACE + schoolOf( hero ) % TOWNS );
+                    to.name = _map->hero[hero].face;
+                    s.of[Say::SEAT + seen++] = static_cast<int16_t>( i );
+                    s.of[s.icons++] = static_cast<int16_t>( hero );
                 }
             return true;
         }

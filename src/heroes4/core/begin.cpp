@@ -678,7 +678,7 @@ namespace h4
         _r->say.kind = Say::TELLS;
         _r->say.x = SHOW_W / 2;
         _r->say.y = SHOW_H / 2;
-        for ( Table t( _pack->store(), "strings.text" ); t.row(); )
+        for ( Table t( _pack->store(), "strings.text" ); key[0] && t.row(); ) /* a row without a key is the table's own */
             if ( t.cell( 0 ).is( key ) )
                 copy( _r->say.text, sizeof _r->say.text, t.cell( 1 ) );
         if ( !_r->say.text[0] )

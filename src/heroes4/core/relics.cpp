@@ -597,7 +597,12 @@ namespace h4
         uint32_t left = _gifts;
         Tiding told = { Tiding::SPOILS, 0, 0, 0, {} }; /* the person is shown what was won, five at a time */
         std::fill( told.what, told.what + STACKS, Stack{ NONE, 0 } );
-        int many = 0;
+        int many = 0, per = 5; /* a window has eight pictures: the heroes who may have them are there too */
+        for ( int i = 0; heir >= 0 && i < STACKS; ++i )
+            if ( const Stack & k = _army[heir].stack[i]; k.what != NONE && k.what & HERO && !_deeds[k.what & ~HERO].dead )
+                per = std::max( 1, per - ( ++many > 3 ) );
+        many = 0;
+        told.hero = static_cast<uint16_t>( std::max( heir, 0 ) );
         const auto tells = [&]() {
             if ( many && heir >= 0 )
                 tide( told, _army[heir].owner );
@@ -617,11 +622,37 @@ namespace h4
             if ( heir >= 0 ) {
                 hand( g.relic, static_cast<uint16_t>( heir ) );
                 told.what[many++] = { g.relic, 1 };
-                if ( many == 5 )
+                if ( many == per )
                     tells();
             }
         }
         tells();
+    }
+
+    void World::allots( const Say & s, const int answer )
+    {
+        const int n = s.layout == Say::BOOTY ? std::clamp<int>( s.of[Say::ALLOTTED], 0, 5 ) : 0;
+        for ( int i = 0; i < n && answer > 0; ++i ) {
+            const int which = ( answer - 1 ) >> ( 3 * i ) & 7;
+            if ( !which || n + which > s.icons )
+                continue;
+            const uint16_t to = static_cast<uint16_t>( OF_HERO | s.of[n + which - 1] ), relic = static_cast<uint16_t>( s.of[i] );
+            for ( uint32_t g = 0; g < _gifts; ++g ) { /* it is with one of the others now */
+                bool theirs = false;
+                for ( int k = n; k < s.icons; ++k )
+                    theirs = theirs || _gift[g].of == static_cast<uint16_t>( OF_HERO | s.of[k] );
+                if ( _gift[g].relic != relic || !theirs || _gift[g].of == to )
+                    continue;
+                uint8_t from = 1, last = 0;
+                bool worn = false;
+                if ( places( relic, from, last ) )
+                    for ( int at = from; at <= last && !worn; ++at )
+                        worn = puts( g, to, static_cast<uint8_t>( at ) );
+                if ( !worn )
+                    puts( g, to, SACK );
+                break;
+            }
+        }
     }
 
     /* ---- at the start ---- */
