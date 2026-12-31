@@ -266,7 +266,7 @@ namespace h4
         void retreats( bool pays );
         bool yields();                                /* the computer gives up, or asks for it, or tells the player to when it leads on for them */
         bool offers( int side, bool pays, const char * text );
-        void says( const char * text, Say::Kind kind ); /* over the field */
+        void says( const char * text, Say::Kind kind, int pays = -1 /* the side that pays _cost to leave: the game's window of a surrender */ ); /* over the field */
         void left( int side, Stack ( &to )[STACKS] ) const; /* who is still there of an army */
         const char * barred( int side, bool pays, int & town, int32_t & cost ); /* why it cannot leave: the text's name, nullptr */
         void answer( int choice );

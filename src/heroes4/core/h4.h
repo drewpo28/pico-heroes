@@ -358,6 +358,8 @@ namespace h4
         uint8_t man = 255; /* the colour; 255: the first that is meant for a person */
         uint8_t kind[PLAYERS] = { 255, 255, 255, 255, 255, 255 }; /* of the towns the map leaves open; 255: chosen by lot */
         uint8_t persons = 0; /* a bit for each colour a person plays, by turns at one board; 0: only man */
+        static constexpr int NAMED = 16;
+        char name[PLAYERS][NAMED] = {}; /* of a person, as it was typed; empty: the colour says who it is */
         int hard() const /* the neutral creatures, by 100 */
         {
             static constexpr uint16_t BY[5] = { 67, 100, 150, 200, 300 };
@@ -1146,7 +1148,12 @@ namespace h4
             uint8_t well; /* a skill: how well, 1.. */
             bool framed;  /* a spell, a skill */
         };
+        enum Layout : uint8_t { PLAIN, REFUGE, REVIVED, RAISED /* after a battle: icon[0] is the skill, then who lives again, who was raised */, SURRENDER /* icon[0] is the price, then the heroes who leave */, TELEPORT /* the rows are places, of[]: three of them at a time, each with a small map of where it is */, LAMP /* a wish: each row has its icon, of[] below MATERIALS is a material, above it an artifact */, TRANSFORM /* a town's creatures, of[]: row * STACKS + place; several are chosen, the answer is 1 + a bit for each; row[0] names the button of all */, BOOTY /* the artifacts of the beaten, five at most */, PICKS, ARENA, VORTEX, TREE /* the last icon is what it costs */, LAYOUTS }; /* a window of the game's own for it: a sanctuary; icon[0] is given to one of the heroes, who are the rows and the other icons; the same in a coliseum; and at a vortex, where the words of a hero's icon say what that one gains and of[SEAT + i] is the place in the army of the hero of[i] */
+        enum { SEAT = 8 };
         Kind kind;
+        Layout layout;
+        uint32_t above; /* a small picture of morale over each of the pictures, with the word under it: what each one gained in a temple; 0: none */
+        char gained[8];
         bool poor;        /* there is no OK */
         bool lives;       /* row[0]: the name of a figure of battles that is shown there, of[0]: the town whose ground it stands on */
         uint8_t icons, rows;
@@ -1280,7 +1287,7 @@ namespace h4
     void replaced( char * s, uint32_t room, const char * what, const char * by ); /* every such %word of a text */
     struct Tiding /* what the person is told of a hero's skill */
     {
-        enum Kind : uint8_t { STUDIES, RETURNS, RISES, CHARMED, BRIBED, CLASSED };
+        enum Kind : uint8_t { STUDIES, RETURNS, RISES, CHARMED, BRIBED, CLASSED, SPOILS /* what: the artifacts of the beaten */ };
         uint8_t kind : 4, whose : 4; /* spells that came with it; the fallen, who live again; the dead of the enemy; who left the person's army; it has another class */
         uint8_t skill;
         uint16_t hero;
@@ -1473,6 +1480,7 @@ namespace h4
         void wares( int place, uint16_t ( &to )[WARES] ) const; /* artifacts; NONE */
         int32_t costOf( int relic ) const;
         Stack customer( int where, int row, int slot ) const;
+        int transforms( int town, int row, int slot, bool does ); /* the undead transformer: -1 they cannot become undead, 0 too few of them, else how many come of it; does: and so they do */
         bool buys( int where, int row, int slot, int relic, int32_t cost );
         const Thing & thingAt( int place ) const
         {
@@ -1756,6 +1764,7 @@ namespace h4
         }
         static const char * colour( int player ); /* for the log */
         const char * colour( int player, char * to, uint32_t room ) const; /* in the game's language */
+        const char * person( int player, char * to, uint32_t room ) const; /* the name that was typed for it, else its colour */
         const char * side( int alignment, char * to, uint32_t room ) const;
         void beaten( const int player ) /* as a script does it; for tests */
         {
@@ -2039,6 +2048,7 @@ namespace h4
         bool sets( uint32_t place );
         void nights( uint32_t place );
         void plunders();
+        void wished( int what );
         int32_t hoards( uint32_t place ) const;
         bool calledOn();
         void recruits();
@@ -2310,9 +2320,11 @@ namespace h4
         static int hit( const Box & track, int x, int y, int seen ); /* so many rows on; 0: not there */
         static constexpr int WIDE = 32;
     };
+    class Panel;
     class Notice
     {
     public:
+        static void charts( Panel * p ); /* who draws the small maps of a teleporter's window; without one there are only names */
         bool open( Pack & p, const Font & f, const Say & s, int x, int y ); /* the picture's corner that is on the screen; false: lastError */
         void close();
         bool is() const
@@ -2341,6 +2353,15 @@ namespace h4
         void rows( const Canvas & c, const char * rows, int n, const Box & in ) const;
         int at( int x, int y ) const;
         void place();
+        bool laidRead(); /* a Say::Layout: its pictures, where its parts are, how it is drawn, what is under the pointer */
+        void laidPlace();
+        void laidDraw( const Canvas & c ) const;
+        int laidAt( int x, int y ) const;
+        void charted(); /* the small maps of the rows that are seen */
+        static Panel * _charts;
+        uint16_t * _chart = nullptr;
+        int _ox = 0, _oy = 0; /* where the window is in its layer */
+        int _told = 0; /* rows of the text, where _rows are the places */
         Box whole( int i, Box & in ) const; /* a picture with what is around it */
         static constexpr int ICONS = 8;
         const Say * _say = nullptr;
@@ -2350,13 +2371,13 @@ namespace h4
         {
             Frame box, paper;
             Slider slider;
-            Part banner, title, ok[3], cancel[3], icon[ICONS], mark[ICONS] /* how well a skill is known */, ring, rim, chest[8], ground;
+            Part banner, title, ok[3], cancel[3], icon[ICONS], mark[ICONS] /* how well a skill is known */, ring, rim, chest[8] /* and the parts of a Say::Layout */, ground, lit /* the ring of who is chosen */, above /* Say::above */;
             Box face, frame; /* where the picture is in a ring, in a rim */
             Figures * live;
             char text[5400], words[ICONS + 2][72];
         };
         Pictures * _p = nullptr;
-        int _rows = 0, _page = 0, _from = 0, /* so many rows at once, and the first of them */ _lines[ICONS + 2] = {}, _over = 0, _picked = 0;
+        int _rows = 0, _page = 0, _from = 0, /* so many rows at once, and the first of them */ _lines[ICONS + 2] = {}, _over = 0, _picked = 0, _tall = 0 /* the tallest of the pictures */;
         Box _box = {}, _text = {}, _paper = {}, _track = {}, _yes = {}, _no = {}, _icon[ICONS] = {}, _word[ICONS + 2] = {}, _list = {}, _show = {};
     };
 
@@ -2691,6 +2712,7 @@ namespace h4
         void answer( int choice );
         void moved();
         void yard( int kind );
+        void transformer();
         Click after( Deal::Answer a, const Box & b );
         int button( int x, int y ) const;
         static constexpr int PANEL_Y_ = 304, NEAR_W = 37, NEAR_H = 39;

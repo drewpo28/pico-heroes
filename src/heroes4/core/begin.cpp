@@ -428,6 +428,18 @@ namespace h4
             if ( seat( i ) >= 0 )
                 paint( _r->row[i] );
     }
+    Box Begin::nameBox( const int row ) const
+    {
+        return Box{ _r->name_.ref.x0 + 10, _r->flagAt.y0, _r->manAt.x0 - 4, _r->flagAt.y1 }.moved( 0, _r->row[row].y0 - _r->row[0].y0 );
+    }
+    void Begin::typed( const int player )
+    {
+        const int was = _typing;
+        _typing = static_cast<int8_t>( player );
+        for ( int i = 0, p; i < PLAYERS && ( p = seat( i ) ) >= 0; ++i )
+            if ( p == was || p == player )
+                paint( nameBox( i ) );
+    }
     int Begin::seat( const int row ) const
     {
         for ( int p = 0, n = 0; p < PLAYERS; ++p )
@@ -545,14 +557,22 @@ namespace h4
                 middle( c, _r->arrows[0], { b.x0, b.y0, b.x1, ( b.y0 + b.y1 ) / 2 } );
                 middle( c, _r->arrows[1], { b.x0, ( b.y0 + b.y1 ) / 2, b.x1, b.y1 } );
             }
-            const Box text{ _r->name_.ref.x0 + 10, _r->flagAt.y0, _r->manAt.x0 - 4, _r->flagAt.y1 };
+            const Box text = nameBox( i );
             const bool man = _how.persons >> p & 1;
             char who[80];
-            if ( man && bits( _how.persons ) > 1 )
+            if ( man && ( _how.name[p][0] || _typing == p ) )
+                snprintf( who, sizeof who, "%s", _how.name[p] );
+            else if ( man && bits( _how.persons ) > 1 )
                 snprintf( who, sizeof who, "%s %d", _r->word[W_PLAYER], bits( _how.persons & ( ( 2u << p ) - 1 ) ) );
             else
                 snprintf( who, sizeof who, "%s", _r->word[man ? W_PLAYER : W_COMPUTER] );
-            words( c, _large, on( text ), who, false, INK, GLINT );
+            words( c, _large, text, who, false, INK, GLINT );
+            if ( _typing == p ) {
+                const int x = std::min( text.x0 + _large.width( who ) + 1, text.x1 - 1 );
+                const Box caret = Box{ x, ( text.y0 + text.y1 - _large.height() ) / 2, x + 1, ( text.y0 + text.y1 + _large.height() ) / 2 }.cut( all_ );
+                for ( int y = caret.y0; y < caret.y1 && caret.x0 < caret.x1; ++y )
+                    *c.at( caret.x0, y ) = INK;
+            }
             if ( m.human >> p & 1 )
                 middle( c, _r->check[man], on( _r->manAt ) );
             if ( allied && m.team[p] < PLAYERS )
@@ -616,7 +636,11 @@ namespace h4
             return ( b == B_LEFT ? _r->left : _r->right ).ref.box();
         if ( b == B_GUARDS )
             return _r->guards[0].ref.box();
-        const int row = b >= B_KIND && b < B_MAN ? ( b - B_KIND ) / 2 : b >= B_MAN && b < B_LINE ? b - B_MAN : -1, p = row < 0 ? -1 : seat( row );
+        if ( b >= B_NAME && b < B_LINE ) {
+            const int p = seat( b - B_NAME );
+            return p >= 0 && _how.persons >> p & 1 ? nameBox( b - B_NAME ) : Box{};
+        }
+        const int row = b >= B_KIND && b < B_MAN ? ( b - B_KIND ) / 2 : b >= B_MAN && b < B_NAME ? b - B_MAN : -1, p = row < 0 ? -1 : seat( row );
         if ( p < 0 || ( b < B_MAN ? !open_( p ) : !( _r->head.human >> p & 1 ) ) )
             return {};
         return ( b < B_MAN ? half( _r->kindAt, ( b - B_KIND ) % 2 ) : _r->manAt ).moved( 0, _r->row[row].y0 - _r->row[0].y0 );
@@ -687,9 +711,16 @@ namespace h4
             return STAYS;
         }
         const int b = at( x, y );
+        if ( _typing >= 0 && ( b < B_NAME || b >= B_LINE || seat( b - B_NAME ) != _typing ) )
+            typed( -1 );
         switch ( b ) {
         case B_FIRST:
-            return _options ? BEGINS : takes();
+            if ( !_options )
+                return takes();
+            for ( int p = 0; p < PLAYERS; ++p ) /* the computer's players have none */
+                if ( !( _how.persons >> p & 1 ) )
+                    _how.name[p][0] = 0;
+            return BEGINS;
         case B_SECOND:
             if ( !_options )
                 return LEAVES;
@@ -733,8 +764,10 @@ namespace h4
         }
         else if ( b >= B_KIND && b < B_MAN )
             turnKind( seat( ( b - B_KIND ) / 2 ), ( b - B_KIND ) % 2 ? 1 : -1 );
-        else if ( b >= B_MAN && b < B_LINE )
+        else if ( b >= B_MAN && b < B_NAME )
             turnMan( seat( b - B_MAN ) );
+        else if ( b >= B_NAME && b < B_LINE )
+            typed( seat( b - B_NAME ) );
         else if ( b >= B_LINE ) {
             const int i = b - B_LINE + _first;
             const bool twice = _chosen == i && _clicked && ms - _clicked < 500;
@@ -757,6 +790,26 @@ namespace h4
                 _ask.close();
                 paint( b );
             }
+            return STAYS;
+        }
+        if ( _typing >= 0 ) {
+            char * const s = _how.name[_typing];
+            const size_t n = strlen( s );
+            int row = 0;
+            while ( seat( row ) != _typing )
+                ++row;
+            const Box at_ = nameBox( row );
+            if ( k == ENTER || k == ESC )
+                typed( -1 );
+            else if ( k == BACK && n )
+                s[n - 1] = 0;
+            else if ( k >= ' ' && k < 127 && ( n || k != ' ' ) && n + 1 < sizeof *_how.name ) {
+                s[n] = static_cast<char>( k ), s[n + 1] = 0;
+                if ( _large.width( s ) > at_.x1 - at_.x0 - 3 )
+                    s[n] = 0;
+            }
+            if ( _typing >= 0 )
+                paint( at_ );
             return STAYS;
         }
         const auto press = [this]( const int b ) {
@@ -796,6 +849,11 @@ namespace h4
                 return "a part of the window has no place";
         if ( _first < 0 || ( _first && _first + LINES > _many ) || _chosen >= _many )
             return "the list is out of its place";
+        if ( _typing >= 0 && ( !_options || !( _how.persons >> _typing & 1 ) ) )
+            return "the name of nobody is typed";
+        for ( int i = 0; i < PLAYERS && seat( i ) >= 0; ++i )
+            if ( _large.width( _how.name[seat( i )] ) > nameBox( i ).x1 - nameBox( i ).x0 )
+                return "a name is too long";
         if ( _options && ( _how.man >= PLAYERS || !( _r->head.playing & _r->head.human & 1 << _how.man ) || !_r->path[0] ) )
             return "nobody is a person";
         return nullptr;

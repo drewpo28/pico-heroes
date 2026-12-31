@@ -70,7 +70,7 @@ namespace h4
 
     Tip Scroll::tip( const int x, const int y ) const
     {
-        static const char * const NAME[ITEMS] = { "load_game", "save_game", "restart_game", "options", "main_menu", "scenario_information", "kingdom_overview", "quests", "marketplace", "thieves_guild", "trade", "view_world", "view_puzzle", nullptr, "replay_turn",
+        static const char * const NAME[ITEMS] = { "new_game", "new_game", "load_game", "save_game", "restart_game", "options", "main_menu", "quit", "scenario_information", "kingdom_overview", "quests", "marketplace", "thieves_guild", "trade", "view_world", "view_puzzle", nullptr, "replay_turn",
                                                   nullptr, "single_scenario", "campaign", nullptr, nullptr, nullptr, "options", "high_score", nullptr, "credits" };
         const Item i = at( x, y );
         return { i < INFORMATION ? "system_menu" : i < SCENARIOS ? "game_menu" : i < GAME_SETTINGS ? "new_game" : "main_menu", nth( NAME, i ) };
@@ -244,7 +244,7 @@ namespace h4
             if ( seat( i ) >= 0 && ( in( _r->flagAt.moved( 0, dy ), x, y ) || in( _r->teamAt.moved( 0, dy ), x, y ) ) )
                 return { WINDOW, in( _r->flagAt.moved( 0, dy ), x, y ) ? "player_color_banner" : "team_id" };
         }
-        return { WINDOW, b >= B_KIND && b < B_MAN ? "alignment" : b == B_LEFT || b == B_RIGHT ? "player_difficulty" : nullptr };
+        return { WINDOW, b >= B_NAME && b < B_LINE ? "player_name" : b >= B_KIND && b < B_MAN ? "alignment" : b == B_LEFT || b == B_RIGHT ? "player_difficulty" : nullptr };
     }
     Tip Yard::tip( const int x, const int y ) const
     {

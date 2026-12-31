@@ -196,6 +196,16 @@ namespace
         h3::nextFrame();
         h4::curtainRises();
     }
+    /* the colours are chosen; the list of them is large, and over a map the grounds have taken what there was */
+    void coloursEnd()
+    {
+        while ( !h3::paletteFits() )
+            if ( !view.yield( 1 ) ) {
+                printf( "h4: no memory to choose the colours, PSRAM free %u KB\n", static_cast<unsigned>( frank_psram_free() / 1024 ) );
+                break;
+            }
+        h3::paletteEnd( true );
+    }
     void coloursShow()
     {
         rises();
@@ -271,11 +281,11 @@ namespace
         screenPointer( false );
         pointerNow = -1;
         if ( !h3::paletteBegin() || !loading.open( pack, which, h3screen, canvas ) ) {
-            h3::paletteEnd( true );
+            coloursEnd();
             return plain();
         }
         loading.count();
-        h3::paletteEnd( true );
+        coloursEnd();
         darkens();
         loading.all();
         loading.words( title, "" );
@@ -397,7 +407,7 @@ namespace
         const uint64_t t = time_us_64();
         static h4::Cinema cinema H3_COLD;
         const bool is = h3::paletteBegin() && cinema.open( pack, name, frame, h3screen, canvas );
-        h3::paletteEnd( true );
+        coloursEnd();
         if ( !is ) {
             printf( "h4: the film %s: %s\n", name, h4::lastError );
             return true;
@@ -527,13 +537,20 @@ namespace
     }
 
     /* back to the start page, or the map anew, when it is so meant */
-    void ask( const Asking what )
+    h4::Scroll::Item leaving = h4::Scroll::MAIN_MENU; /* where a game is left for: the main menu, the list of maps, the campaigns, the start page */
+    void ask( const Asking what, const h4::Scroll::Item to = h4::Scroll::MAIN_MENU )
     {
+        leaving = to;
         panel.leaving( question, mapX( SCREEN_W / 2 ), mapY( SCREEN_H / 2 ) );
+        if ( char quits[sizeof question.text]; what == LEAVING && to == h4::Scroll::QUIT && world.phrase( "ask_quit", quits, sizeof quits ) )
+            snprintf( question.text, sizeof question.text, "%s", quits );
         if ( what == RESTARTING )
             world.phrase( "restart_game.misc", question.text, sizeof question.text );
-        else if ( what == ENDING )
+        else if ( what == ENDING ) { /* in the original it stands in the lower right corner, by the hourglass that was pressed */
             world.phrase( "movement_left.misc", question.text, sizeof question.text );
+            question.x = static_cast<int16_t>( mapX( SCREEN_W ) );
+            question.y = static_cast<int16_t>( mapY( SCREEN_H ) );
+        }
         if ( !noticeOpen( question ) )
             return tell( "%s", h4::lastError );
         asking = what;
@@ -627,12 +644,12 @@ namespace
         if ( !h3::paletteBegin() || !options.open( pack, arena != nullptr, h3screen, canvas ) ) {
             printf( "h4: %s\n", h4::lastError );
             options.close();
-            h3::paletteEnd( true );
+            coloursEnd();
             return optionsLeft();
         }
         darkens();
         options.all();
-        h3::paletteEnd( true );
+        coloursEnd();
         options.all();
         coloursShow();
         if ( arena )
@@ -708,7 +725,7 @@ namespace
         darkens();
         if ( counts )
             show.all();
-        h3::paletteEnd( true );
+        coloursEnd();
         show.all();
         coloursShow();
     }
@@ -804,7 +821,7 @@ namespace
         question.y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
         world.phrase( "player_turn.adventure_frame", question.text, sizeof question.text );
         char who[32];
-        h4::replaced( question.text, sizeof question.text, "%player_name", world.colour( world.eye, who, sizeof who ) );
+        h4::replaced( question.text, sizeof question.text, "%player_name", world.person( world.eye, who, sizeof who ) );
         show.hide( true );
         if ( !noticeOpen( question ) ) {
             show.hide( false );
@@ -847,8 +864,19 @@ namespace
         press();
         if ( asking == SEATING )
             return seated();
-        if ( asking == LEAVING && choice )
-            return frontShow();
+        if ( asking == LEAVING && choice ) {
+            if ( leaving == h4::Scroll::QUIT )
+                startPageStart();
+            if ( leaving == h4::Scroll::NEW_SCENARIO ) {
+                journey.clear();
+                world.setup = wanted;
+                return beginShow();
+            }
+            frontShow();
+            if ( leaving == h4::Scroll::NEW_CAMPAIGN )
+                front.plays();
+            return;
+        }
         if ( world.ending != h4::World::GOES_ON ) {
             notice.close();
             gameEnds( world.ending == h4::World::WON );
@@ -916,7 +944,7 @@ namespace
         h4::Notice::count( pack, canvas );
         h4::Scroll::count( pack, canvas );
         panel.count( canvas );
-        h3::paletteEnd( true );
+        coloursEnd();
         screenPointer( false );
         darkens();
         panelTell();
@@ -1064,7 +1092,7 @@ namespace
         darkens();
         files.all();
         h4::Notice::count( pack, canvas );
-        h3::paletteEnd( true );
+        coloursEnd();
         const uint64_t t2 = time_us_64();
         files.all();
         coloursShow();
@@ -1145,7 +1173,7 @@ namespace
             printf( "h4: %s\n", why );
             atlas.close();
             view.rest();
-            h3::paletteEnd( true );
+            coloursEnd();
             mapShow( true );
             return tell( "%s", why );
         }
@@ -1221,7 +1249,7 @@ namespace
         else if ( what == h4::Scroll::SETTINGS )
             optionsShow();
         else if ( what != h4::Scroll::NOTHING )
-            ask( what == h4::Scroll::RESTART ? RESTARTING : LEAVING );
+            ask( what == h4::Scroll::RESTART ? RESTARTING : LEAVING, what );
     }
 
     /* ---- a hero of a new level ---- */
@@ -1238,7 +1266,7 @@ namespace
         if ( !h3::paletteBegin() || !choice.open( pack, world, hero, h3screen, canvas ) ) {
             printf( "h4: %s\n", h4::lastError );
             choice.close();
-            h3::paletteEnd( true );
+            coloursEnd();
             world.ripens( hero ); /* it chooses by itself */
             return choiceDone();
         }
@@ -1246,7 +1274,7 @@ namespace
         darkens();
         choice.all();
         h4::Notice::count( pack, canvas );
-        h3::paletteEnd( true );
+        coloursEnd();
         const uint64_t t2 = time_us_64();
         choice.all();
         coloursShow();
@@ -1284,7 +1312,7 @@ namespace
         if ( !h3::paletteBegin() || !( joins ? lesson.open( pack, world, sway, h3screen, canvas ) : lesson.open( pack, world, where, h3screen, canvas ) ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
-            h3::paletteEnd( true );
+            coloursEnd();
             if ( inTown )
                 return townPaint();
             world.answer( 0 );
@@ -1296,7 +1324,7 @@ namespace
         darkens();
         lesson.all();
         h4::Notice::count( pack, canvas );
-        h3::paletteEnd( true );
+        coloursEnd();
         const uint64_t t2 = time_us_64();
         lesson.all();
         coloursShow();
@@ -1334,7 +1362,7 @@ namespace
         if ( !h3::paletteBegin() || !smith.open( pack, world, where, h3screen, canvas ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
-            h3::paletteEnd( true );
+            coloursEnd();
             if ( inTown )
                 return townPaint();
             world.answer( 0 );
@@ -1343,7 +1371,7 @@ namespace
         }
         darkens();
         smith.all();
-        h3::paletteEnd( true );
+        coloursEnd();
         smith.all();
         coloursShow();
         printf( "h4: a shop: %lu ms, palette %.1f dB, PSRAM free %u KB\n", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
@@ -1393,7 +1421,7 @@ namespace
         if ( !is ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
-            h3::paletteEnd( true );
+            coloursEnd();
             if ( inTown )
                 return yardLeft();
             mapShow( true );
@@ -1402,7 +1430,7 @@ namespace
         darkens();
         yard.all();
         h4::Notice::count( pack, canvas );
-        h3::paletteEnd( true );
+        coloursEnd();
         yard.all();
         coloursShow();
         printf( "h4: a window of the caravans, %d: %lu ms, palette %.1f dB, PSRAM free %u KB\n", kind, since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
@@ -1580,7 +1608,7 @@ namespace
         h4::Scroll::count( pack, canvas );
         panel.count( canvas );
         loading.step( 1, 1 );
-        h3::paletteEnd( true );
+        coloursEnd();
         const uint32_t colours = since( t );
         darkens();
         loading.close();
@@ -1632,7 +1660,7 @@ namespace
         const uint32_t loaded = since( t );
         darkens();
         town.all();
-        h3::paletteEnd( true );
+        coloursEnd();
         const uint64_t t2 = time_us_64();
         town.all();
         printf( "h4: town %s: loaded in %lu ms, a picture %lu ms, palette %.1f dB, PSRAM free %u KB\n", name, loaded, since( t2 ), h3::palettePsnr(),
@@ -1681,7 +1709,7 @@ namespace
     {
         darkens();
         arena->all();
-        h3::paletteEnd( true );
+        coloursEnd();
         arena->all();
         coloursShow();
         pointerShow( arena->pointer() );
@@ -1737,7 +1765,7 @@ namespace
                 screenAlive();
                 h4::soundFeed();
             }
-            h3::paletteEnd( true );
+            coloursEnd();
             return;
         }
         arena->count();
@@ -1779,13 +1807,13 @@ namespace
         if ( !h3::paletteBegin() || !( army < 0 ? sheet.open( pack, world, casting, h3screen, canvas ) : sheet.look( pack, world, army, h3screen, canvas ) ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
-            h3::paletteEnd( true );
+            coloursEnd();
             mapShow( true );
             return tell( "%s", why );
         }
         darkens();
         sheet.all();
-        h3::paletteEnd( true );
+        coloursEnd();
         sheet.all();
         coloursShow();
         printf( "h4: a window about %s: %lu ms, palette %.1f dB, PSRAM free %u KB\n", army < 0 ? "whom to heal" : "an army", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
@@ -1820,13 +1848,13 @@ namespace
         if ( !h3::paletteBegin() || !muster.open( pack, world, army, other, slot, h3screen, canvas ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
-            h3::paletteEnd( true );
+            coloursEnd();
             mapShow( true );
             return tell( "%s", why );
         }
         darkens();
         muster.all();
-        h3::paletteEnd( true );
+        coloursEnd();
         muster.all();
         coloursShow();
         printf( "h4: an army's window: %lu ms, palette %.1f dB, PSRAM free %u KB\n", since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
@@ -1859,13 +1887,13 @@ namespace
         if ( !h3::paletteBegin() || !realm.open( pack, world, panel, kind, h3screen, canvas, hero ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
-            h3::paletteEnd( true );
+            coloursEnd();
             mapShow( true );
             return tell( "%s", why );
         }
         darkens();
         realm.all();
-        h3::paletteEnd( true );
+        coloursEnd();
         realm.all();
         coloursShow();
         if ( hero < 0 )
@@ -1958,7 +1986,7 @@ namespace
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
             renown.close();
-            h3::paletteEnd( true );
+            coloursEnd();
             if ( !game )
                 return frontShow();
             mapShow( true );
@@ -1966,7 +1994,7 @@ namespace
         }
         darkens();
         renown.all();
-        h3::paletteEnd( true );
+        coloursEnd();
         renown.all();
         coloursShow();
         if ( kind == h4::Renown::GUILD )
@@ -2141,13 +2169,13 @@ namespace
         if ( !h3::paletteBegin() || !book.open( pack, world, arena ? &arena->battle() : nullptr, hero, h3screen, canvas, of ) ) {
             printf( "h4: %s\n", h4::lastError );
             book.close();
-            h3::paletteEnd( true );
+            coloursEnd();
             return false;
         }
         const uint32_t loaded = since( t );
         darkens();
         book.all();
-        h3::paletteEnd( true );
+        coloursEnd();
         const uint64_t t2 = time_us_64();
         book.all();
         const uint32_t drawn = since( t2 );
@@ -2211,7 +2239,7 @@ namespace
             isOver = true;
             if ( !h3::paletteBegin() || !arena->results() ) {
                 printf( "h4: %s\n", h4::lastError );
-                h3::paletteEnd( true );
+                coloursEnd();
                 return battleLeave();
             }
             battlePaint();
@@ -2242,7 +2270,7 @@ namespace
         darkens();
         if ( counts )
             all();
-        h3::paletteEnd( true );
+        coloursEnd();
         all();
         coloursShow();
     }
@@ -2398,7 +2426,7 @@ namespace
         begins.count();
         h4::Notice::count( pack, canvas );
         loading.step( 1, 1 );
-        h3::paletteEnd( true );
+        coloursEnd();
         darkens();
         loading.close(); /* it was seen till now: what is counted is not drawn */
         begins.all();
@@ -2419,11 +2447,11 @@ namespace
             printf( "h4: %s\n", h4::lastError );
             loading.close();
             front.close();
-            h3::paletteEnd( true );
+            coloursEnd();
             return beginShow();
         }
         front.count();
-        h3::paletteEnd( true );
+        coloursEnd();
         darkens();
         loading.close();
         front.all();
@@ -2462,13 +2490,13 @@ namespace
         if ( !ok ) {
             printf( "h4: %s\n", h4::lastError );
             trail.close();
-            h3::paletteEnd( true );
+            coloursEnd();
             return false;
         }
         darkens();
         trail.all();
         h4::Notice::count( pack, canvas );
-        h3::paletteEnd( true );
+        coloursEnd();
         trail.all();
         coloursShow();
         printf( "h4: window %d of campaign %d, map %d: %lu ms, palette %.1f dB, PSRAM free %u KB\n", kind, about.tour, about.map, since( t ), h3::palettePsnr(), static_cast<unsigned>( frank_psram_free() / 1024 ) );
@@ -2771,6 +2799,10 @@ namespace
         if ( begins.is() ) {
             using B = h4::Begin;
             static const uint8_t KEYS[][2] = { { KEY_UP, B::UP }, { KEY_DOWN, B::DOWN }, { KEY_PAGE_UP, B::EARLIER }, { KEY_PAGE_DOWN, B::LATER }, { KEY_LEFT, B::LEFT }, { KEY_RIGHT, B::RIGHT }, { KEY_ENTER, B::ENTER }, { KEY_ESC, B::ESC }, { KEY_L, 'l' }, { KEY_G, 'g' } };
+            if ( begins.types() ) { /* a person's name */
+                const uint8_t c = k >= KEY_A && k <= KEY_Z ? ( input.shift ? 'A' : 'a' ) + k - KEY_A : k >= KEY_1 && k <= KEY_0 ? '0' + ( k - KEY_1 + 1 ) % 10 : k == KEY_MINUS ? ( input.shift ? '_' : '-' ) : k == KEY_SPACE ? ' ' : k == KEY_BACKSPACE ? B::BACK : k == KEY_ENTER ? B::ENTER : k == KEY_ESC ? B::ESC : 0;
+                return c ? beginDid( begins.key( c ) ) : void();
+            }
             for ( const auto & to : KEYS )
                 if ( to[0] == k )
                     return beginDid( begins.key( to[1] ) );
@@ -2974,6 +3006,7 @@ namespace
 
 int main()
 {
+    h4::Notice::charts( &panel );
     frank_init( FW_NAME, FW_VERSION );
     h2speedStart(); /* the clocks chosen on the start page; before the picture and the card take theirs */
     new ( townRoom ) h4::TownScreen;

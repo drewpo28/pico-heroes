@@ -10,6 +10,7 @@
 #include "sound.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <new>
@@ -926,6 +927,8 @@ namespace h4
     {
         const Place & p = _map->place[_at];
         say->kind = Say::TELLS;
+        say->layout = Say::PLAIN;
+        say->above = 0;
         words( p, key, say->text, sizeof say->text );
         put( "%object_name", say->title );
     }
@@ -1076,28 +1079,34 @@ namespace h4
             iconOf( layer, morale, MORALE );
     }
 
+    /* hero < 0: only what it would give, as the window shows it; else that hero has it, and nothing more is said */
     void World::gem( const int hero )
     {
-        const int is = among( _map->place[_at].sort, GEM );
+        static const struct
+        {
+            const char * stat;
+            int by;
+        } GIVES[4] = { { "spell_points", 6 }, { "melee_defense", 6 }, { "melee_attack", 6 }, { "speed", 2 } };
+        const int is = std::clamp( among( _map->place[_at].sort, GEM ), 0, 3 );
+        if ( hero < 0 ) {
+            char s[16];
+            snprintf( s, sizeof s, "+%d", GIVES[is].by );
+            return icon( Say::STAT, hashed( GIVES[is].stat ), s );
+        }
         Deeds & d = _deeds[hero];
-        tells( "initial" );
         switch ( is ) {
         case 0:
             d.more = static_cast<int16_t>( d.more + 6 );
             d.points = static_cast<int16_t>( d.points + 6 );
-            iconOf( "spell_points", 6, POINTS );
             break;
         case 1:
             d.defence = static_cast<int8_t>( std::min( d.defence + 6, 120 ) );
-            iconOf( "melee_defense", 6, DEFENCE );
             break;
         case 2:
             d.attack = static_cast<int8_t>( std::min( d.attack + 6, 120 ) );
-            iconOf( "damage", 6, DAMAGE );
             break;
         default:
             d.speed = static_cast<int8_t>( std::min( d.speed + 2, 120 ) );
-            iconOf( "speed", 2, QUICK );
         }
         take( _map->thing[_map->place[_at].thing] );
     }
@@ -1188,6 +1197,8 @@ namespace h4
         say->kind = Say::NOTHING;
         puzzle = -1;
         say->icons = say->rows = 0;
+        say->layout = Say::PLAIN;
+        say->above = 0;
         say->poor = false;
         say->title[0] = say->text[0] = say->left[0] = say->right[0] = 0;
         say->tune = nullptr;
@@ -1294,6 +1305,7 @@ namespace h4
                 return jump( static_cast<uint32_t>( say->of[to == IS_WHIRLPOOL ? chance( say->rows ) : 0] ) );
             tells( "initial" );
             say->kind = Say::CHOOSES;
+            say->layout = Say::TELEPORT; /* the game's window: each with a small map of where it is */
         };
         March & m = _march[chosen];
 
@@ -1375,15 +1387,17 @@ namespace h4
             take( t );
             break;
         case IS_GEM:
-            if ( heroes == 1 ) {
-                gem( who[0] );
-                break;
-            }
-            tells( heroes ? "help" : "no heroes" );
+            /* the game's window: what it gives, and the heroes one of whom may have it; even when there is only one, for it may be left there */
+            tells( heroes ? "initial" : "no heroes" );
             say->kind = heroes ? Say::CHOOSES : Say::ASKS;
+            if ( heroes ) {
+                say->layout = Say::PICKS;
+                gem( -1 );
+            }
             for ( int i = 0; i < heroes; ++i ) {
                 say->of[i] = static_cast<int16_t>( who[i] );
                 namesOf( who + i, 1, say->row[i], sizeof say->row[i] );
+                face( who[i], say->row[i] );
                 ++say->rows;
             }
             break;
@@ -1532,15 +1546,58 @@ namespace h4
             if ( most )
                 bless( PRAYED + of, 0, most );
             const bool did = say->icons;
-            const int keep = say->icons;
             tells( !most ? "pray.negative" : did ? "pray.positive" : "pray.empty" );
-            say->icons = static_cast<uint8_t>( keep );
+            if ( !did )
+                break;
+            /* as the game shows it: everyone of the army, and over each what he gained */
+            char layer[16];
+            snprintf( layer, sizeof layer, "%d morale", most );
+            say->icons = 0; /* not the large picture of it */
+            say->above = hashed( layer );
+            snprintf( say->gained, sizeof say->gained, "+%d", most );
+            for ( const Stack & k : a.stack )
+                if ( k.what == NONE )
+                    continue;
+                else if ( k.what & HERO )
+                    face( k.what & ~HERO, nameless( k.what & ~HERO ) );
+                else {
+                    char name[24];
+                    snprintf( name, sizeof name, "%s", _creature[k.what].name );
+                    name[0] = static_cast<char>( tolower( static_cast<unsigned char>( name[0] ) ) );
+                    icon( Say::CREATURE, hashed( _creature[k.what].word ), name );
+                }
             break;
         }
         case IS_MANA: {
             const int k = among( p.sort, WELLS );
             const bool vortex = k == 5;
             bool some = false;
+            if ( vortex && !s.left ) { /* one hero steps into it, once a week: the game's window, with what each would gain */
+                int n = 0;
+                for ( int i = 0; i < heroes; ++i )
+                    n += _deeds[who[i]].points < mostPoints( who[i] ) * 2;
+                tells( !heroes ? "no_heroes" : n ? "initial" : "empty" );
+                if ( !n )
+                    break;
+                say->kind = Say::CHOOSES;
+                say->layout = Say::VORTEX;
+                icon( Say::STAT, hashed( "spell_points" ), "" );
+                for ( int i = 0; i < heroes; ++i ) {
+                    const int gain = mostPoints( who[i] ) * 2 - _deeds[who[i]].points;
+                    if ( gain <= 0 )
+                        continue;
+                    char by[12], gains[48];
+                    snprintf( by, sizeof by, "%d", gain );
+                    phrase( "mana_vortex_dialog.icon_text", gains, sizeof gains );
+                    change( gains, sizeof gains, "%gain", by );
+                    say->of[say->rows] = static_cast<int16_t>( who[i] );
+                    say->of[Say::SEAT + say->rows] = static_cast<int16_t>( std::find_if( a.stack, a.stack + STACKS, [&]( const Stack & k ) { return k.what == ( HERO | who[i] ); } ) - a.stack );
+                    namesOf( who + i, 1, say->row[say->rows], sizeof say->row[0] );
+                    face( who[i], gains + ( gains[0] == ' ' ) );
+                    ++say->rows;
+                }
+                break;
+            }
             for ( int i = 0; i < heroes && !( vortex && s.left ); ++i ) {
                 Deeds & d = _deeds[who[i]];
                 const int most = mostPoints( who[i] ), to = vortex ? most * 2 : most * FILLS[std::clamp( k, 0, 4 )] / 100;
@@ -1625,7 +1682,17 @@ namespace h4
             }
             tells( "initial" );
             put( cost, s.kind );
+            /* the game's window: a level, who may have it, and what it costs */
+            say->layout = Say::TREE;
+            char prize[24];
+            phrase( "plus_1_level.tree_of_knowledge", prize, sizeof prize );
+            icon( Say::STAT, hashed( "experience" ), prize );
+            say->rows = std::min<uint8_t>( say->rows, 6 ); /* eight pictures at most */
+            for ( int i = 0; i < say->rows; ++i )
+                face( say->of[i], say->row[i] );
             iconOf( s.kind, cost );
+            if ( char * const end = strchr( say->icon[say->icons - 1].words, ' ' ) ) /* the number alone: its place is small, and the picture says of what */
+                *end = 0;
             say->kind = say->rows > 1 && funds[me][s.kind] >= cost ? Say::CHOOSES : Say::ASKS;
             say->poor = funds[me][s.kind] < cost;
             break;
@@ -1773,6 +1840,8 @@ namespace h4
         const int of = choice > 0 && choice <= say->rows ? say->of[choice - 1] : -1;
         say->kind = Say::NOTHING;
         say->icons = say->rows = 0;
+        say->layout = Say::PLAIN;
+        say->above = 0;
         say->poor = false;
         jumped = false;
         if ( was < Say::ASKS || _at < 0 || ( chosen < 0 && !sheltered( _map->thing[_map->place[_at].thing] ) ) )
@@ -1824,6 +1893,17 @@ namespace h4
         case IS_TREE:
             if ( of >= 0 )
                 learnOfTree( of );
+            break;
+        case IS_LAIR: /* a lamp's wish: without an answer the first of them */
+            if ( was == Say::CHOOSES )
+                wished( of >= 0 ? of : say->of[0] );
+            break;
+        case IS_MANA: /* the vortex */
+            if ( of >= 0 ) {
+                _deeds[of].points = static_cast<int16_t>( std::max<int>( _deeds[of].points, mostPoints( of ) * 2 ) );
+                _state[_at].left = WEEK;
+                tells( "Accepted" );
+            }
             break;
         case IS_PORTAL:
         case IS_ONE_WAY:

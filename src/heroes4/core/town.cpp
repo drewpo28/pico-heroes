@@ -868,6 +868,8 @@ namespace h4
             return yard( Yard::MENU );
         if ( b == PRISON && mine )
             return yard( Yard::CELLS );
+        if ( b == TRANSFORMER && ( mine || guest ) )
+            return transformer();
         _world->titleOf( t.type, b, name, sizeof name, text, sizeof text );
         if ( b == TAVERN && mine ) {
             if ( !t.tavern )
@@ -924,16 +926,61 @@ namespace h4
         _asked = has ? 0 : GRAIL;
         ask( has ? Say::TELLS : Say::ASKS );
     }
+    /* the undead transformer: the game's window with those of the garrison and of the army at the gate who may become undead */
+    void TownScreen::transformer()
+    {
+        Say & s = _x->say;
+        memset( static_cast<void *>( &s ), 0, sizeof s );
+        _world->phrase( "skeleton_transformer_title.misc", s.title, sizeof s.title );
+        _world->phrase( "skeleton_transformer_text.misc", s.text, sizeof s.text );
+        for ( int i = 0; i < 2 * STACKS && s.icons < static_cast<int>( sizeof s.icon / sizeof *s.icon ); ++i ) {
+            if ( _world->transforms( _town, i / STACKS, i % STACKS, false ) < 0 )
+                continue;
+            const Stack k = _world->stackOf( _town, i / STACKS, i % STACKS );
+            Say::Icon & to = s.icon[s.icons];
+            to.set = Say::CREATURE;
+            to.name = hashed( _world->creature( k.what ).word );
+            snprintf( to.words, sizeof to.words, "%d", k.many );
+            s.of[s.icons++] = static_cast<int16_t>( i );
+        }
+        _asked = 0;
+        if ( !s.icons )
+            return ask( Say::TELLS );
+        _world->phrase( "skeleton_transformer_max_button.misc", s.row[0], sizeof s.row[0] );
+        s.layout = Say::TRANSFORM;
+        _asked = TRANSFORMER;
+        ask( Say::CHOOSES );
+    }
     void TownScreen::answer( const int choice )
     {
         if ( choice < 0 )
             return;
         const int asked = _asked;
-        const int of = choice > 0 && _x->say.kind == Say::CHOOSES ? _x->say.of[choice - 1] : -1;
+        const int of = choice > 0 && _x->say.kind == Say::CHOOSES && asked != TRANSFORMER ? _x->say.of[choice - 1] : -1;
         const Box b = _x->notice.box();
         _x->notice.close();
         _asked = 0;
         paint( b );
+        if ( asked == TRANSFORMER ) {
+            bool some = false, few = false;
+            for ( int i = 0; choice > 1 && i < _x->say.icons; ++i )
+                if ( ( choice - 1 ) >> i & 1 ) {
+                    const int n = _world->transforms( _town, _x->say.of[i] / STACKS, _x->say.of[i] % STACKS, true );
+                    some = some || n > 0;
+                    few = few || !n;
+                }
+            if ( some ) {
+                moved();
+                all();
+            }
+            if ( few ) {
+                char title[48], text[100];
+                _world->phrase( "skeleton_transformer_title.misc", title, sizeof title );
+                _world->phrase( "skeleton_transformer_transform_denied.misc", text, sizeof text );
+                tells( title, text );
+            }
+            return;
+        }
         if ( of >= YARDS )
             yard( of - YARDS );
         else if ( of >= 0 )
@@ -1086,6 +1133,8 @@ namespace h4
                 row( "town_view_caravans.misc", YARDS + Yard::VIEW );
                 row( "town_handle_arriving_caravans.misc", YARDS + Yard::ARRIVED );
             }
+            if ( built >> TRANSFORMER & 1 )
+                row( "town_skeleton_transformer.misc", TRANSFORMER );
             row( "town_choose_lord.misc", YARDS + Yard::LORD );
             row( "town_prison.misc", YARDS + Yard::CELLS );
             ask( Say::CHOOSES );

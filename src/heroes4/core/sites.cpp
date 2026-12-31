@@ -19,6 +19,7 @@ namespace h4
     {
         constexpr int LAIRS = 24, KINDS_OF = 3, SHARES = MATERIALS + 1 /* the artifacts */, QUIET = 28, GROWN = 35, FINE = 256;
         constexpr int SHELTER = 200; /* gold a day */
+        constexpr int PAGE = 0x2000; /* a parchment among a lamp's wishes: A_PARCHMENT has no room in Say::of */
         constexpr uint16_t IN_BAND = 0x8000; /* as in events.cpp */
         const uint8_t PRICE[MATERIALS] = { 1, 125, 125, 250, 250, 250, 250 };
         /* what an artifact counts in a hoard, the cheap ones first; as in the table: parchments, scrolls, potions, items, treasures, minor and major ones */
@@ -273,6 +274,44 @@ namespace h4
                 n += of[i];
             return n;
         };
+        const auto drawn = [&]( const int i ) { /* an artifact of that line */
+            const uint8_t sort = BOOTY[i].sort;
+            if ( sort != SHEET && sort != ROLL )
+                return relic( sort == POTION_ ? 8 : sort - ITEM_ );
+            const int spell = oneOf( static_cast<int>( chance( 5 ) ), BOOTY[i].level );
+            return spell >= 0 ? ( sort == ROLL ? A_SCROLL : A_PARCHMENT ) | spell : int{ NONE };
+        };
+        if ( l.word == hashed( "magic_lamp" ) ) {
+            /* one wish, as its words say: all that the lamp holds in one material, or its best artifact. How much the original offers is not known: a guess.
+               Say has eight icons: seven materials leave room for one artifact of the layer's two */
+            tells( "defeat" );
+            say->kind = Say::CHOOSES;
+            say->layout = Say::LAMP;
+            say->rows = say->icons = 0;
+            for ( int k = 0; k < MATERIALS; ++k ) {
+                int32_t many = static_cast<int32_t>( h.worth / PRICE[k] );
+                many -= k == GOLD ? many % 250 : 0;
+                if ( many <= 0 )
+                    continue;
+                iconOf( k, many );
+                if ( char * const space = strchr( say->icon[say->icons - 1].words, ' ' ) )
+                    *space = 0;
+                say->of[say->rows++] = static_cast<int16_t>( k );
+            }
+            for ( int i = BOOTIES - 1; i >= 0 && say->icons < static_cast<int>( sizeof say->icon / sizeof *say->icon ); --i ) {
+                if ( !l.most[BOOTY[i].sort] || BOOTY[i].worth > h.worth )
+                    continue;
+                const int is = drawn( i );
+                if ( is == NONE || is < 0 )
+                    continue;
+                char name[56];
+                nameOf( is, false, name, sizeof name );
+                pictureOf( is, name );
+                say->of[say->rows++] = static_cast<int16_t>( MATERIALS + ( is & A_PARCHMENT ? PAGE | ( is & 0xFF ) : is ) );
+                break;
+            }
+            return;
+        }
         int64_t first = l.worth, later = h.worth - l.worth;
         uint8_t n[BOOTIES] = {};
         int things = 0;
@@ -343,14 +382,7 @@ namespace h4
             }
         for ( int i = 0; i < BOOTIES; ++i )
             for ( ; n[i]; --n[i] ) {
-                const uint8_t sort = BOOTY[i].sort;
-                int is = NONE;
-                if ( sort == SHEET || sort == ROLL ) {
-                    if ( const int spell = oneOf( static_cast<int>( chance( 5 ) ), BOOTY[i].level ); spell >= 0 )
-                        is = ( sort == ROLL ? A_SCROLL : A_PARCHMENT ) | spell;
-                }
-                else
-                    is = relic( sort == POTION_ ? 8 : sort - ITEM_ );
+                const int is = drawn( i );
                 if ( is == NONE || is < 0 )
                     continue;
                 char name[72];
@@ -359,6 +391,20 @@ namespace h4
                 lists( name );
             }
         put( "%reward_list", list );
+    }
+
+    /* the wish of a lamp: what plunders() offered */
+    void World::wished( const int what )
+    {
+        const State & s = _state[_at];
+        if ( what < 0 || s.what[1] == NONE || s.what[1] >= _sites->hoards )
+            return;
+        if ( what >= MATERIALS ) {
+            const int is = what - MATERIALS;
+            return hand( is & PAGE ? A_PARCHMENT | ( is & 0xFF ) : is, static_cast<uint16_t>( chosen ) );
+        }
+        int32_t many = static_cast<int32_t>( _sites->hoard[s.what[1]].worth / PRICE[what] );
+        gain( me, what, many - ( what == GOLD ? many % 250 : 0 ) );
     }
 
     /* ---- visits ---- */
@@ -479,6 +525,8 @@ namespace h4
             const bool full = t.owner < PLAYERS, paid = s.many >> me & 1;
             tells( full ? "Denied" : paid ? "paid" : "Initial" );
             say->kind = !full && ( paid || funds[me][GOLD] >= SHELTER ) ? Say::ASKS : Say::TELLS;
+            say->layout = Say::REFUGE; /* the game's own window, with a door */
+            phrase( "sanctuary_entry.misc", say->row[0], sizeof say->row[0] );
             return true;
         }
         case IS_GAME: { /* the coliseum: who fights */
@@ -492,9 +540,14 @@ namespace h4
             if ( !n )
                 return true;
             say->kind = Say::CHOOSES;
+            say->layout = Say::ARENA; /* the game's own window: the prize, and who may fight for it */
+            char prize[24];
+            phrase( "plus_1_level.tree_of_knowledge", prize, sizeof prize );
+            icon( Say::STAT, hashed( "experience" ), prize );
             for ( int i = 0; i < n; ++i ) {
                 say->of[i] = static_cast<int16_t>( anew[i] );
                 namesOf( anew + i, 1, say->row[i], sizeof say->row[i] );
+                face( anew[i], say->row[i] );
                 ++say->rows;
             }
             return true;

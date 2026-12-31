@@ -40,8 +40,12 @@ namespace h4
         Did click( int x, int y, uint32_t ms );
         void ask( int x, int y );
         void tells( const char * key, const char * otherwise = "" ); /* a window with those words of the game, or these */
-        enum Key : uint8_t { UP = 1, DOWN, EARLIER, LATER, LEFT, RIGHT, ENTER = 10, ESC = 27 };
-        Did key( uint8_t k ); /* those; 'l': a saved game, 'g': the guards */
+        enum Key : uint8_t { UP = 1, DOWN, EARLIER, LATER, LEFT, RIGHT, BACK = 8, ENTER = 10, ESC = 27 };
+        Did key( uint8_t k ); /* those; 'l': a saved game, 'g': the guards; letters where a name is typed */
+        bool types() const /* a person's name: the keys are its letters */
+        {
+            return _typing >= 0;
+        }
         void wheel( int by );
         const char * file() const /* with the folder in it */
         {
@@ -71,7 +75,7 @@ namespace h4
         static constexpr int LINES = 10;
         enum Column : uint8_t { TITLE, SIZE, LEVEL, PLAYERS_, HUMANS, ALLIES, TYPE, COLUMNS };
         enum Word : uint8_t { W_TITLE, W_LOAD, W_CANCEL, W_NEXT, W_BACK, W_BEGIN, W_NAME, W_COLOR, W_ALIGNMENT, W_HUMAN, W_TEAM, W_PLAYER, W_COMPUTER, W_WINS, W_LOSES, W_USUAL_WIN, W_USUAL_LOSS, W_MOVE, W_REMAIN, W_EASY, W_LAST = W_EASY + 4, WORDS };
-        enum Button : uint8_t { NONE_, B_FIRST, B_SECOND, B_THIRD, B_UP, B_DOWN, B_LEFT, B_RIGHT, B_GUARDS, B_COLUMN, B_KIND = B_COLUMN + COLUMNS /* two for each player */, B_MAN = B_KIND + 2 * PLAYERS, B_LINE = B_MAN + PLAYERS };
+        enum Button : uint8_t { NONE_, B_FIRST, B_SECOND, B_THIRD, B_UP, B_DOWN, B_LEFT, B_RIGHT, B_GUARDS, B_COLUMN, B_KIND = B_COLUMN + COLUMNS /* two for each player */, B_MAN = B_KIND + 2 * PLAYERS, B_NAME = B_MAN + PLAYERS /* of a person: it is typed there */, B_LINE = B_NAME + PLAYERS };
         struct Room
         {
             MapCard card[MOST];
@@ -103,6 +107,8 @@ namespace h4
         void first(); /* of the persons: he begins */
         bool open_( int player ) const; /* there is something to choose of its towns */
         int seat( int row ) const; /* the player in that row, -1 */
+        Box nameBox( int row ) const; /* where its name is written */
+        void typed( int player ); /* whose name is typed now, -1 */
         Room * _r = nullptr;
         Pack * _pack = nullptr;
         const World * _world = nullptr;
@@ -115,6 +121,7 @@ namespace h4
         Setup _how;
         bool _options = false, _dragging = false, _back = false;
         uint8_t _by = TITLE;
+        int8_t _typing = -1; /* the player whose name is typed */
         int _many = 0, _first = 0, _chosen = -1, _root = 0;
         uint32_t _clicked = 0;
     };

@@ -2262,12 +2262,28 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
     }
 
     /* ---- who gives up ---- */
-    void Arena::says( const char * const text, const Say::Kind kind )
+    void Arena::says( const char * const text, const Say::Kind kind, const int pays )
     {
         Say & s = _r->say;
         memset( static_cast<void *>( &s ), 0, sizeof s );
         snprintf( s.text, sizeof s.text, "%s", text );
         s.kind = kind;
+        if ( pays >= 0 ) { /* the price, and the heroes who leave with what is left */
+            s.layout = Say::SURRENDER;
+            Say::Icon & gold = s.icon[s.icons++];
+            gold.set = Say::MATERIAL;
+            gold.name = Store::hash( "gold", 4 );
+            snprintf( gold.words, sizeof gold.words, "%ld", static_cast<long>( _cost ) );
+            Stack own[STACKS];
+            left( pays, own );
+            for ( const Stack & k : own )
+                if ( k.what != NONE && k.what & HERO && s.icons < sizeof s.icon / sizeof *s.icon ) {
+                    Say::Icon & i = s.icon[s.icons++];
+                    i.set = static_cast<Say::Set>( Say::FACE + _world->schoolOf( k.what & ~HERO ) % TOWNS );
+                    i.name = _world->hero( k.what & ~HERO ).face;
+                    snprintf( i.words, sizeof i.words, "%s", _world->hero( k.what & ~HERO ).name );
+                }
+        }
         s.x = FIELD_W / 2;
         s.y = SHOW_H / 2;
         if ( _r->notice.open( *_pack, _font, s, 0, 0 ) )
@@ -2324,7 +2340,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             replaced( text, sizeof text, "%an_artifact", "the Shackles of War" );
         }
         _asks = no ? NOTHING : pays ? PAYS : LEAVES;
-        says( text, no ? Say::TELLS : Say::ASKS );
+        says( text, no ? Say::TELLS : Say::ASKS, !no && pays ? _battle.commander( _battle.acting() ) : -1 );
     }
     /* once for an army: when it is less than half as strong as the other, and would not live through the next turn or can do nothing any more */
     bool Arena::yields()
@@ -2395,7 +2411,7 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
         _cost = cost;
         _asks = pays ? OFFERS : LEAVES;
         ++offered;
-        says( text, Say::ASKS );
+        says( text, Say::ASKS, pays ? side : -1 );
         return _asks != NOTHING;
     }
     void Arena::answer( const int choice )

@@ -7,6 +7,7 @@
 #include "magic.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 
@@ -14,7 +15,7 @@ namespace h4
 {
     namespace
     {
-        constexpr uint32_t SIGN = 0x56533448, VERSION = 13, BEFORE = 10; /* 12 had one person, 11 no Journey, 10 no World::fame either */ /* H4SV */
+        constexpr uint32_t SIGN = 0x56533448, VERSION = 14, BEFORE = 10; /* 13 had no names of the persons, 12 one person, 11 no Journey, 10 no World::fame either */ /* H4SV */
         const char * const OTHER_VERSION = "This game was saved by another version.";
         uint32_t summed( uint32_t s, const uint8_t * p, uint32_t n )
         {
@@ -144,11 +145,12 @@ namespace h4
         a.one( day );
         a.one( chosen );
         a.one( eye );
-        if ( a.version >= 13 )
+        if ( a.version >= 14 )
             a.one( setup );
-        else {
-            setup.persons = 0; /* it is the last of them */
-            a.bytes( &setup, sizeof setup - 1 );
+        else { /* the names are the last of it, the persons before them */
+            memset( setup.name, 0, sizeof setup.name );
+            setup.persons = 0;
+            a.bytes( &setup, offsetof( Setup, name ) - ( a.version < 13 ) );
         }
         a.one( ending );
         a.one( _chance );

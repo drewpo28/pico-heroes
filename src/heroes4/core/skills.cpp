@@ -369,6 +369,28 @@ namespace h4
         --_tides;
         memset( static_cast<void *>( &s ), 0, sizeof s );
         s.kind = Say::TELLS;
+        if ( t.kind == Tiding::SPOILS ) { /* the game's window; there one hands them out, here they are with the first hero already, as its button does it: only the first words of its text */
+            s.layout = Say::BOOTY;
+            phrase( "post_combat_booty_title", s.title, sizeof s.title );
+            int n = 0;
+            for ( const Stack & k : t.what )
+                n += k.what != NONE;
+            phrase( n == 1 ? "post_combat_booty_text_singular" : "post_combat_booty_text_plural", s.text, sizeof s.text );
+            if ( char * const more_ = strstr( s.text, "\n\n" ) )
+                *more_ = 0;
+            size_t at = strlen( s.text );
+            for ( const Stack & k : t.what )
+                if ( k.what != NONE && s.icons < 5 ) {
+                    char name[56];
+                    nameOf( k.what, false, name, sizeof name );
+                    Say::Icon & i = s.icon[s.icons];
+                    looks( k.what, i.set, i.name );
+                    at += static_cast<size_t>( std::max( 0, snprintf( s.text + at, sizeof s.text - at, "%s%s", s.icons ? ", " : "\n\n", name ) ) );
+                    at = std::min( at, sizeof s.text - 1 );
+                    ++s.icons;
+                }
+            return true;
+        }
         const Hero & h = _map->hero[t.hero];
         const char * const name = h.name[0] ? h.name : "a hero";
         static const char * const TEXT[] = { "hero_learned_spell.misc", "resurrection.misc", "necromancy.misc", "enemy_charm_result", "enemy_diplomacy_result", "hero_new_class_text.misc" };
@@ -399,6 +421,15 @@ namespace h4
             i.set = static_cast<Say::Set>( Say::FACE + schoolOf( t.hero ) % TOWNS );
             i.name = h.face;
             snprintf( i.words, sizeof i.words, "%s", name );
+        }
+        if ( t.kind == Tiding::RETURNS || t.kind == Tiding::RISES ) { /* the game's window: the skill, then who lives again or who was raised */
+            s.layout = t.kind == Tiding::RETURNS ? Say::REVIVED : Say::RAISED;
+            Say::Icon & i = s.icon[s.icons++];
+            i = {};
+            i.set = static_cast<Say::Set>( Say::SKILL + familyOf( t.skill ) );
+            i.name = Store::hash( WORD[t.skill], static_cast<uint32_t>( strlen( WORD[t.skill] ) ) );
+            i.well = h.skill[t.skill];
+            nameOfSkill( t.skill, i.words, sizeof i.words );
         }
         for ( const Stack & k : t.what ) {
             if ( k.what == NONE || s.icons >= sizeof s.icon / sizeof *s.icon )
@@ -551,6 +582,28 @@ namespace h4
                 more_ += 2 * h.skill[k];
             d.points = static_cast<int16_t>( std::min( d.points + more_ + boon( hero, B_SPRING ), most ) );
         }
+    }
+
+    /* the undead transformer of a town. Its building says who becomes what: the first two levels skeletons, the third ghosts, the fourth vampires. How many is said nowhere:
+       by their experience, as necromancy counts, and never more than there were (a guess; "You don't have enough experience" is the game's word when none comes of it) */
+    int World::transforms( const int town, const int row, const int slot, const bool does )
+    {
+        Stack * const all = slot >= 0 && slot < STACKS ? rowOf( town, row, false ) : nullptr;
+        if ( !all )
+            return -1;
+        Stack & s = all[slot];
+        if ( s.what == NONE || s.what & HERO || !s.many || abilities( _creature[s.what].word ) & NOT_ALIVE )
+            return -1;
+        const int level = _creature[s.what].level;
+        const char * const to = RISEN[level <= 2 ? 0 : level == 3 ? 1 : 2];
+        for ( int c = 0; c < _creatures; ++c )
+            if ( const int one = _creature[c].experience; one && !strcasecmp( _creature[c].word, to ) ) {
+                const int n = std::min<int>( s.many, ( s.many * _creature[s.what].experience + one / 2 ) / one );
+                if ( does && n )
+                    s = { static_cast<uint16_t>( c ), static_cast<uint16_t>( n ) };
+                return n;
+            }
+        return -1;
     }
 
     /* ---- after a battle that was won ---- */

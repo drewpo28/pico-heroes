@@ -709,6 +709,7 @@ taken from it, nor from the GPL-3.0 engines (h4r, free-heroes4). The licence sta
 | 3.28 (done, 2026-12-28) | the films: logos, the introduction, the results of battles, a game won or lost |
 | 3.29 (done, 2026-12-29) | compared with a second film of the original (the tutorial): the enemy who would run, faces and numbers in the windows, what a scout knows |
 | 3.30 (done, 2026-12-29) | the Russian version, the board's settings, the line of figures, films in time |
+| 3.31 (in work) | windows of the game's own for places (sanctuary, gem, coliseum, vortex, temple), held against a film of the original |
 
 What there is: `store.cpp` (seven archives as one, names kept as hashes; music and movies are read by `sound.cpp` and `film.cpp`), `map.cpp`, `picture.cpp`, `view.cpp`; `host/h4map.cpp` reads and
 draws. Checks: `build-host/h4map DATA MAP...` reads every map to its last byte, `h4map DATA MAP -all OUT.ppm 4 LEVEL` draws one whole.
@@ -1339,6 +1340,74 @@ every number of the final score and the rank (210: Wolf), the question at the en
 - Checks: `-first 0`, `-seat` (now also what is built, picture by picture), `-files`, `-walk` with and without `STRIP=1`, `-arena`, `-army`, `-visit`, `-towns`, `-muster`, `-options` on some maps in English and Russian, `-films` with 8 seeds and the
   sanitizers: 0 wrong. Battles that run at the same time need an `OWN` file each: a shared one is spoiled and they crash.
 - hw-confirmed 2026-12-29 on DV at 504/126/126: the films, the Russian version's menu and a game of two days. NOT hw-tested: the board's window, the line of figures, HoMM3's settings in a game, and all from "Saved games with Russian names" on.
+### Stage 3.31 (in work): the windows of the game's own, against a film of the original
+
+- A film of the original (44 minutes at 1024x768: the tutorial, then the first map of "The True Blade") was held against ours window by window: which window comes when, what is in it, the hints. Not by pixels:
+  ours is 640x480, the layers at 4/5. The same already: the menus, the settings, the new game, the chest, shrines, stones, mines, the level and the class, schools, hiring, the army's window, the overview, hints.
+- Windows that are layers of the game's own (`layers.dialog.*`) and were plain messages with us: `Say::Layout` says which, `Notice::laidRead()`, `laidPlace()`, `laidDraw()`, `laidAt()` (`notice.cpp`) lay them out
+  by the layer's named parts. Buttons, rings and words are only places there.
+  - a sanctuary (`sanctuary`): the door is the button, "Enter Sanctuary" under it, the cross closes;
+  - a magic gem (`pick_hero`): what it gives with "+6", and the heroes in the game's rings (`layers.control.creature_select`, the seats `hero_I_of_N`), also when there is only one, who may leave it there;
+  - a coliseum (`coliseum`): the prize ("+1 Level") and who may fight. What the original shows in its picture's place was not seen in the film: a guess;
+  - a tree of knowledge (`tree_of_knowledge`): the cost in its frame, "+1 Level", the button of a purchase (`layers.button.buy`, dim when it cannot be paid), the heroes who have not been there, the cross;
+  - a mana vortex (`mana_vortex`): one hero steps in, once a week, and under the picture is what the chosen one gains ("+N spell points"); the heroes sit in the army's seven places, which are painted there.
+    Before, every hero of the army had the double points at once. Then "Your normal spell points have been doubled."
+  - a gateway with several other ends (`teleporter`): the words on a scroll, the ends three at a time with a small map of each (`Notice::charts()`: the panel draws them, `Panel::near()`) and its name,
+    the chosen one's name dark red, the game's two buttons. With one other end there is no window, as before;
+  - after a battle, the dead who rise by resurrection and the skeletons of necromancy (`necromancy`, the standard frame): the skill's and the creature's large pictures (`.82`), `World::tidings()`
+    says which; `TIDINGS=FOLDER` of `h4map -battle` gives every hero both skills and saves these windows;
+  - the price of leaving a battle (`surrender`): the gold in its frame, the side's heroes, the button of a purchase.
+  - a magic lamp (`magic_lamp`; a creature bank): when its genies are beaten one wish is granted, as its words say, where every bank gave all at once: the whole hoard in one of the seven
+    materials (the small pictures, `layers.icons.materials.32`) or its best artifact; the chosen one's number is dark red, and one has to be taken. How much the original offers is not known: a guess.
+    `Say` has eight pictures, so one artifact of the layer's two. No map of the game's (86, the contest's, the campaigns' 71) has a lamp: `LAMPS=1` of `h4map` makes every bank one;
+  - the undead transformer of a Necropolis (`skeleton_transformer`), from the town's menu ("View Undead Transformer") and from the building: those of the garrison and of the army at the gate
+    who live, each where he stands in the town's two rows, several are chosen (`Say::TRANSFORM`: the answer is 1 + a bit for each), "Select All", the layer's own button. `World::transforms()`:
+    levels 1 and 2 become skeletons, 3 ghosts, 4 vampires, as the building's words say (the window's own words say ghosts for 3 and 4); how many is said nowhere: by experience, as necromancy
+    counts, never more than there were, and with none "You don't have enough experience." (a guess). `UNDEAD=1` of `h4map -seat` gives every town the building and changes every other stack.
+  - the artifacts of the beaten (`booty`, "Spoils of War"; `Tiding::SPOILS`, made in `World::spoils()`): up to five in the layer's places, their names in the text. In the original one hands them
+    out there by dragging; here they are with the army's first hero already, which is what its button does with the rest, so only the first words of its text are shown and the seats stay empty.
+  A window forgets on opening which row was chosen and how far it was scrolled the time before (it never did).
+- A temple shows everyone of the army with the small picture of morale and "+N" over each, the name below (`Say::above`, `gained`). The rule is as it was: one gain for the whole army.
+- A message is as wide as the original's: about 180 points of text up to three rows, about 300 up to five, 520 for longer ones (`tier()` in `notice.cpp`); before always up to 520, over the panel.
+- The menu of a game has the original's eight lines: New Scenario (the list of maps), New Campaign (the main menu with its menu of a new game rolled out, `Front::plays()`) and Quit (the start page,
+  after "Do you really want to quit?") are new; each asks first, as Main Menu does.
+- The question whether the day shall end though armies may still move stands in the lower right corner, by the hourglass, as in the original.
+- The chest's two pictures: the chosen one has the light rim, the other the dark one, as the layer has them; nothing to change.
+- `h4map DATA - -layer GROUP NAME...` prints a layer's parts and where they are at 4/5. `h4map DATA MAP -near KIND[:SORT] FILE NAME` saves a game with the first army beside such a place.
+- Still plain or missing: the sanctuary's resurrection (`resurrect` has a price in gold; the game's words say the monks do it, and name none), the prison's transport, the password, the caravan's and
+  the new game's details, the list of dwellings, the puzzle. What the transport, the list of dwellings and the price of a resurrection are in the original is not known: a film or the game itself is needed.
+- Found on the way, not from this stage, open:
+  - `-visit 7`: "the window of ... is another when drawn anew" (some pixels) on Sea Politics and The Dragon's Wrath, "no window for a hint: no memory" on Zanfas's Challenge; the same with the code before;
+  - a game that `h4map` saved on the PC (the English archives) was refused by the board with the Russian ones ("This is not a saved game, or it is damaged."), and after that message from the menu the board
+    stays on a black screen with these words until it is reset. Five such files are on DV's card now: `/pico-heroes/heroes4/w_*.h4s`;
+  - `nwc_logo` on DV: 389 pictures in 13.0 s, 266 of them too late.
+  - `-visit 6` and `8`: "a deal 4 keeps memory" on Demonary of Doom and Griffin's Gold: the window of hiring keeps 12 to 17 KB after `close()` when memory ran out while it opened;
+  - "a deal 4 keeps memory" (above) comes with "no memory for N bytes of a picture" each time, and again on Gold Rush with `-visit 4` since messages are narrower: probably pictures that had no
+    room before the window and have it after, not a leak; not looked into further;
+  - `-seat 900 3` on Cross Island: "a click of Mayhem, 11 pixels, the first at 608,302"; the same with the code before;
+  - `GIVEUP=1 -arena 8 4` on the campaigns' `*18.0`: "a fighter's window is another when drawn anew"; the same with the code before.
+- Checks: `-visit` over all 86 maps with seeds 4 and 5 before the spoils' window (0 wrong but for Gold Rush's deal and Zanfas's Challenge, where the map leaves no memory for a hint with either
+  code), earlier with three more seeds; on A Land without a King, Demonary of Doom and the tutorial `*18.0`: `-army`, `-events 2`, `-towns 16`, `-seat 60` (with `GUEST=1`, `UNDEAD=1`), `-rivals 28`
+  (three seeds, one with `LAMPS=1`), `-save 8`, `-battle 100`, `-arena 8` (and `WALLS=5`), `-book 60`, `-files 100`, `-skills 20`, `-lessons 100`, `-joins 60`, `-charms 45`, `-muster 30`, `-shops 20`,
+  `-shade 40`, `-caravans 60`, `-posts 40`, `-yield 40`, `-points 300`, `-realm 60`, `-renown 60`, `-atlas 40`, `-options 300`, `-front 200`: 0 wrong (the hints of the menu's new lines were missing
+  at first: `tips.cpp`). `-first 0` with a new pack: 0 wrong. Not run: the 71 maps of the campaigns but the tutorial, the sanitizers, `-films`, `-tours`, `-trail`, `-begin`.
+- hw-confirmed 2026-12-31 on DV at 504/126/126, the Russian version (the army put beside each place and the fog lifted by the probe): the sanctuary's, the temple's, the gem's, the coliseum's, the vortex's
+  and the tree's windows and the words after the vortex; a window in 51 to 55 ms; the gateway's window on Cross Island (three ends: 226 ms with its two small maps), the second end chosen and
+  reached, a gateway with one other end without a window. The menu of a game with its eight lines, "Quit" asked and refused, New Campaign and New Scenario asked and done, the question at the end of a day in its corner (the
+  reminder is a setting), narrow messages. NOT hw-tested: "Quit" answered with yes, the windows of resurrection, necromancy and surrender, of the lamp, the transformer and the spoils, several heroes in these windows, the other boards.
+- A person's name. The original lets one type it in the column "Name" before a scenario (the hint `player_name` of `file_open`: "You can erase the default name and replace it with one of
+  your own"); a hero's name is not asked for there. `Setup::name[PLAYERS][16]`: a click on the name of a ticked row, the letters, Enter or Esc or a click elsewhere ends it (`Begin::typed`, `types()`;
+  as long as it is typed the keys are letters, 'g' and 'l' too). Empty: "Player" or "Player N" as before. `World::person()` gives it, else the colour: "It is %player_name's turn now" of several
+  persons, and the name proposed in the table of scores. Saved games are version 14 (13 without the names is read: NOT tested with a file of 13). `-begin 700` types names and holds the world's
+  against them: 0 wrong with seeds 3, 4, 7; `-save 8`, `-rivals 28 3`, `-seat 60 4`, `-renown 60`, `-points 300`, `-files 100`, `-front 200`, `-visit 5` on Cross Island and A Land without a King: 0 wrong.
+  hw-confirmed 2026-12-31 on DV (keys through the probe): "wita 1" typed with its caret, a second person named, "Теперь ходит wita 1." before the first turn. NOT hw-tested: a real keyboard there, the table of scores.
+- A picture of two colours on DV (the user's finding, seen through the probe 2026-12-31: the window of a creatures' home over the tutorial's map, `h3rgb` held the ten fixed colours and white
+  only). `paletteEnd()` takes up to 393 KB for the list of the counted colours and chooses nothing without them, silently; over a map the grounds have taken what was free. `h3::paletteFits()` asks
+  first, `coloursEnd()` in HoMM4's `main.cpp` lets grounds go till it does (all 38 places). The cause is read from the code: it did not happen again on the board, NOT hw-tested, and not
+  made to happen on the host.
+- SRAM of HoMM4's image on DV: 94.25%; the fullest image of all has 116 bytes left (99.98%).
+
+
 ### The start page with four games
 
 - Four cards, 2 x 2 (`src/heroes3/core/start.cpp`), a plate on each with the game's name and its maps. The pictures are the games' own: HoMM1's `heroes.bmp` (the AGG of the first part has 14 bytes an

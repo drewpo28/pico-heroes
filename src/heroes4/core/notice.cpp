@@ -24,7 +24,7 @@ namespace h4
                                       "layers.icons.skills.tactics.52", "layers.icons.skills.combat.52", "layers.icons.skills.scouting.52", "layers.icons.skills.nobility.52", "layers.icons.skills.life.52", "layers.icons.skills.order.52",
                                       "layers.icons.skills.death.52", "layers.icons.skills.chaos.52", "layers.icons.skills.nature.52", "layers.icons.artifacts.special",
                                       "layers.icons.hero.life.52", "layers.icons.hero.order.52", "layers.icons.hero.death.52", "layers.icons.hero.chaos.52", "layers.icons.hero.nature.52", "layers.icons.hero.might.52" };
-        const char *const RINGS = "layers.icons.creature_rings", *const RIM = "layers.button.frame_52";
+        const char *const RINGS = "layers.icons.creature_rings", *const RIM = "layers.button.frame_52", *const SEATS = "layers.control.creature_select" /* rings of those one of whom is chosen */, *const ABOVE = "layers.icons.morale.34", *const BUY = "layers.button.buy", *const SMALL = "layers.icons.materials.32" /* in a lamp's window */;
         const char * const MARK[] = { "Advanced", "Expert", "Master", "Grandmaster" };
         bool isFace( const int set )
         {
@@ -37,10 +37,34 @@ namespace h4
         enum { C_BACK, C_GOLD, C_GOLD_ON, C_LEARN, C_LEARN_ON, C_GOLD_LABEL, C_LEARN_LABEL, C_TEXT };
         /* the same places: a background, three buttons in turn as they are and lit, where the text is */
         const char * const RUNS_PART[8] = { "background", "run_released", "run_highlighted", "fight_released", "fight_highlighted", "quick_combat_released", "quick_combat_highlighted", "text" };
+        /* by Say::Layout: the game's window, and its parts that are pictures */
+        const char * const LAID[Say::LAYOUTS] = { nullptr, "layers.dialog.sanctuary", "layers.dialog.necromancy", "layers.dialog.necromancy", "layers.dialog.surrender", "layers.dialog.teleporter", "layers.dialog.magic_lamp", "layers.dialog.skeleton_transformer", "layers.dialog.booty", "layers.dialog.pick_hero", "layers.dialog.coliseum", "layers.dialog.mana_vortex", "layers.dialog.tree_of_knowledge" };
+        constexpr int LAID_PARTS = 5;
+        /* the first is the window itself; without one it is only a place there, and the frame of all windows is drawn */
+        const char * const LAID_PART[Say::LAYOUTS][LAID_PARTS] = { {}, { "background", "enter_released", "enter_highlighted", "enter_disabled" }, { nullptr, "resurrection_skill_background", "resurrection_text_background" }, { nullptr, "necromancy_skill_background", "necromancy_text_background", "necromancy_creature_background" }, { nullptr, "background" }, { "background", "title_scroll", "text_scroll", "mini_map_frame", "name_background" }, { nullptr, "background" }, { "background", "transform_button_released", "transform_button_highlighted", "transform_button_disabled" }, { "background" }, { "background" }, { "background" }, { "background", "single_ring_background" }, { "background", "icon_1_frame" } };
+        /* the names of the places there: the window, the text and the title, the two buttons, what is given and the words under it, those one of whom has it */
+        const char * const LAID_BOX[Say::LAYOUTS] = { nullptr, "background", "resurrection", "necromancy", "window_size", "background", "window_size", "background", "background", "background", "background", "background", "background" };
+        const char * const LAID_TEXT[Say::LAYOUTS] = { nullptr, "text", "resurrection_text", "necromancy_text", "text", "text", "text", "text", "text", "text", "text", "text", "text_dialog" };
+        const char * const LAID_TITLE[Say::LAYOUTS] = { nullptr, "title", nullptr, nullptr, "title", "title", "title", "title", "title", "title", "title", "title", "text_title" };
+        const char * const LAID_YES[Say::LAYOUTS] = { nullptr, nullptr, "ok_button_resurrection", "ok_button_necromancy", "purchase_button", "ok_button", "ok_button", "transform_button_released", "ok_button", "ok_button", "ok_button", "ok_button", "purchase_icon" };
+        const char * const LAID_NO[Say::LAYOUTS] = { nullptr, "close_button", nullptr, nullptr, "close_button", "cancel_button", nullptr, "close_button", nullptr, "cancel_button", "cancel_button", "cancel_button", "close_button" };
+        const char * const LAID_GIFT[Say::LAYOUTS] = { nullptr, nullptr, "resurrection_skill_frame", "necromancy_skill_frame", "icon_frame", nullptr, nullptr, nullptr, nullptr, "icon_frame", "icon", "icon", "icon_2" };
+        const char * const LAID_WORDS[Say::LAYOUTS] = { nullptr, nullptr, "resurrection_skill_text", "necromancy_skill_text", "cost", nullptr, nullptr, nullptr, nullptr, "icon_text", "icon_text", "icon_text", "text_icon_2" };
+        const char * const LAID_RINGS[Say::LAYOUTS] = { nullptr, nullptr, "resurrection_creatures", nullptr, "hero_rings", nullptr, nullptr, "garrison_rings", nullptr, "hero_rings", "hero_rings", "hero_rings_single", "hero_portraits" };
+        bool tidings( const int layout )
+        {
+            return layout == Say::REVIVED || layout == Say::RAISED || layout == Say::SURRENDER; /* and the like: a picture with its words, then who it is about */
+        }
+        constexpr int SEEN = 3; /* places of a teleporter at a time */
         const char * const CHEST_PART[8] = { "background", "gold_released", "gold_highlighted", "experience_released", "experience_highlighted", "gold_label", "experience_label", "dialog_text" };
 
         constexpr int NUM = 4, DEN = 5, SPACE = 8, WIDE = 520, CAPTION = 128, LAP = 1;
-        constexpr uint16_t BLACK = 0x0020, LIGHT = 0xCE59, WHITE = 0xFFFF;
+        /* the original's messages are narrow when they are short: about 180 points of text up to three rows, about 300 up to five, wider for long ones (seen in a film of it) */
+        template <typename Rows> int tier( const Rows & rows )
+        {
+            return rows( 180 ) <= 3 ? 180 : rows( 300 ) <= 5 ? 300 : WIDE;
+        }
+        constexpr uint16_t BLACK = 0x0020, LIGHT = 0xCE59, WHITE = 0xFFFF, CHOSEN = 0xA800 /* the place that is chosen: white is not seen on its plate */;
 
         uint32_t hashed( const char * const s )
         {
@@ -82,6 +106,19 @@ namespace h4
         };
         for ( const char * const g : { BOX, PAPER, SLIP, TITLE, OK, CANCEL, CHEST, RUNS, RINGS, RIM } )
             group( g );
+        group( SEATS );
+        group( ABOVE );
+        group( BUY );
+        group( SMALL );
+        for ( int set = Say::SKILL; set < Say::SPECIAL; ++set ) {
+            char large[64];
+            snprintf( large, sizeof large, "%s", ICON[set] );
+            memcpy( large + strlen( large ) - 2, "82", 2 );
+            group( large );
+        }
+        group( "layers.icons.creatures.82" );
+        for ( int i = 1; i < Say::LAYOUTS; ++i )
+            group( LAID[i] );
         for ( const char * const g : ICON )
             group( g );
         for ( const char * const g : SCHOOL ) {
@@ -279,6 +316,8 @@ namespace h4
         _pack = &p;
         _font = &f;
         _say = &s;
+        _from = _picked = _over = 0;
+        _track = {};
         _p = static_cast<Pictures *>( h3::roomAlloc( sizeof( Pictures ) ) );
         bool ok = _p != nullptr;
         if ( !ok )
@@ -293,7 +332,7 @@ namespace h4
         const auto button = [&]( Part ( &to )[3] ) {
             return [&]( const Head * const h ) { return partRead( *_pack, to[0], h, hashed( "released" ) ) && partRead( *_pack, to[1], h, hashed( "highlighted" ) ) && partRead( *_pack, to[2], h, hashed( "disabled" ) ); };
         };
-        group( OK, button( _p->ok ) );
+        group( s.layout == Say::TREE || s.layout == Say::SURRENDER ? BUY : OK, button( _p->ok ) );
         if ( s.kind == Say::CHEST )
             group( CHEST, [&]( const Head * const h ) {
                 for ( int i = 0; i < 8; ++i )
@@ -309,8 +348,8 @@ namespace h4
                 return true;
             } );
         else {
-            ok = ok && frameRead( p, _p->box, BOX ) && ( ( !s.text[0] && !s.rows ) || frameRead( p, _p->paper, !s.rows && wrap( s.text, WIDE, _p->text, sizeof _p->text ) * f.height() < 48 ? SLIP : PAPER ) );
-            if ( s.title[0] )
+            ok = ok && ( s.layout ? laidRead() : frameRead( p, _p->box, BOX ) && ( ( !s.text[0] && !s.rows ) || frameRead( p, _p->paper, !s.rows && wrap( s.text, tier( [&]( const int w ) { return wrap( s.text, w, _p->text, sizeof _p->text ); } ), _p->text, sizeof _p->text ) * f.height() < 48 ? SLIP : PAPER ) ) );
+            if ( s.title[0] && !s.layout )
                 group( TITLE, [&]( const Head * const h ) { return partRead( *_pack, _p->banner, h, hashed( "banner" ) ) && partRead( *_pack, _p->title, h, hashed( "text" ) ); } );
             if ( s.kind == Say::ASKS || s.kind == Say::CHOOSES )
                 group( CANCEL, button( _p->cancel ) );
@@ -320,7 +359,11 @@ namespace h4
                     any = any || s.icon[i].set == set;
                 if ( !any )
                     continue;
-                group( ICON[set], [&]( const Head * const h ) {
+                char large[64]; /* a skill there, and who was raised, are the larger pictures */
+                snprintf( large, sizeof large, "%s", ICON[set] );
+                if ( tidings( s.layout ) && ( ( set >= Say::SKILL && set < Say::SPECIAL ) || ( set == Say::CREATURE && s.layout == Say::RAISED ) ) )
+                    memcpy( large + strlen( large ) - 2, "82", 2 );
+                group( s.layout == Say::LAMP && set == Say::MATERIAL ? SMALL : large, [&]( const Head * const h ) {
                     for ( int i = 0; i < s.icons; ++i )
                         if ( const Ref * const r = s.icon[i].set == set ? find( h, s.icon[i].name ) : nullptr; r && r->bytes ) {
                             Part & to = _p->icon[i];
@@ -353,10 +396,12 @@ namespace h4
                     return true;
                 } );
             };
-            if ( rings )
+            if ( rings && !s.layout ) /* those have rings of their own */
                 around_( RINGS, _p->ring, "drag_border", "portrait", _p->face );
             if ( rims )
                 around_( RIM, _p->rim, "released", "icon", _p->frame );
+            if ( s.above && !s.layout )
+                group( ABOVE, [&]( const Head * const h ) { return partRead( *_pack, _p->above, h, s.above ); } );
         }
         if ( ok && s.lives ) {
             char name[48];
@@ -385,7 +430,7 @@ namespace h4
         }
         /* over what it is about, as far as the screen has room */
         const int w = wide( _box ), h = high( _box );
-        const int left = std::clamp( s.x - x - w / 2, 0, std::max( 0, SHOW_W - w ) ), top = std::clamp( s.y - y - h, 0, std::max( 0, SHOW_H - h ) );
+        const int left = std::clamp( s.x - x - w / 2, 0, std::max( 0, SHOW_W - w ) ) - _box.x0, top = std::clamp( s.y - y - h, 0, std::max( 0, SHOW_H - h ) ) - _box.y0; /* a window of the game's own may be a part of its layer */
         for ( Box * const b : { &_box, &_text, &_paper, &_track, &_yes, &_no, &_list, &_show } )
             *b = b->moved( left, top );
         for ( Box & b : _icon )
@@ -423,6 +468,10 @@ namespace h4
                 drop( a );
             drop( _p->ring );
             drop( _p->rim );
+            drop( _p->lit );
+            drop( _p->above );
+            bigFree( _chart );
+            _chart = nullptr;
             for ( Part & a : _p->chest )
                 drop( a );
             bigFree( _p );
@@ -446,6 +495,8 @@ namespace h4
     {
         const Say & s = *_say;
         const int line = _font->height();
+        if ( s.layout )
+            return laidPlace();
         if ( s.kind == Say::CHEST ) {
             const auto at = [this]( const int i ) { return _p->chest[i].ref.box(); };
             _box = at( C_BACK );
@@ -483,7 +534,7 @@ namespace h4
         const Frame & g = _p->paper;
         const int pl = g.inside.x0 - g.all.x0, pr = g.all.x1 - g.inside.x1, pt = g.inside.y0 - g.all.y0, pb = g.all.y1 - g.inside.y1;
         /* long texts leave less for the rest: they are as wide as they may be */
-        _rows = wrap( s.text, WIDE, _p->text, sizeof _p->text );
+        _rows = wrap( s.text, tier( [&]( const int w ) { return wrap( s.text, w, _p->text, sizeof _p->text ); } ), _p->text, sizeof _p->text );
         if ( !_page )
             _page = _rows;
         const bool slides = _p->slider.part[0].data != nullptr;
@@ -546,8 +597,11 @@ namespace h4
             _list = around( middle - listW / 2, y + pt, listW, s.rows * ( line + 2 ) );
             y = _list.y1 + pb + SPACE;
         }
+        _tall = tall;
+        const int over = _p->above.data ? high( _p->above.ref.box() ) + line + SPACE / 2 : 0; /* a small picture and a word over each */
         for ( int k = 0; k < lines; ++k ) {
             int x = middle - size[k] / 2;
+            y += over;
             for ( int i = first[k]; i < first[k + 1]; ++i ) {
                 Box in_;
                 const Box b = whole( i, in_ );
@@ -571,6 +625,326 @@ namespace h4
             _page = std::max( 4, _page - ( over + line - 1 ) / line );
             place();
         }
+    }
+
+    /* ---- windows of the game's own: its layers say where everything is. Buttons, rings and words are only places there ---- */
+    bool Notice::laidRead()
+    {
+        Head * const h = _pack->group( LAID[_say->layout], NUM, DEN );
+        bool ok = h != nullptr;
+        for ( int i = 0; i < LAID_PARTS && ok; ++i )
+            if ( const char * const name = LAID_PART[_say->layout][i] )
+                ok = partRead( *_pack, _p->chest[i], h, hashed( name ) );
+        bigFree( h );
+        if ( ok && !LAID_PART[_say->layout][0] )
+            ok = frameRead( *_pack, _p->box, BOX );
+        if ( ok && ( _say->layout >= Say::PICKS || _say->layout == Say::REVIVED || _say->layout == Say::SURRENDER || _say->layout == Say::TRANSFORM ) ) {
+            Head * const r = _pack->group( SEATS, NUM, DEN );
+            const Ref *const one = find( r, hashed( "hero_1_of_1" ) ), *const face = find( r, hashed( "hero_icon" ) );
+            ok = one && face && partRead( *_pack, _p->ring, r, hashed( "ring_released" ) ) && partRead( *_pack, _p->lit, r, hashed( "ring_pressed" ) );
+            if ( ok ) { /* where the face and the ring are, from the corner of a seat */
+                _p->face = face->box().moved( -one->x0, -one->y0 );
+                _p->frame = _p->ring.ref.box().moved( -one->x0, -one->y0 );
+            }
+            bigFree( r );
+        }
+        return ok;
+    }
+    void Notice::laidPlace()
+    {
+        const Say & s = *_say;
+        Head * const h = _pack->group( LAID[s.layout], NUM, DEN );
+        const auto at = [&]( const char * const name ) {
+            const Ref * const r = name ? find( h, hashed( name ) ) : nullptr;
+            return r ? r->box() : Box{};
+        };
+        const auto button = []( const Box & b, const Part & p ) { return around( b.x0, b.y0, wide( p.ref.box() ), high( p.ref.box() ) ); };
+        const auto words = [&]( const int i, const char * const of, const char * const name ) {
+            _word[i] = at( name );
+            _lines[i] = wrap( of, std::max( 1, wide( _word[i] ) ), _p->words[i], sizeof _p->words[i] );
+        };
+        _box = at( LAID_BOX[s.layout] );
+        _ox = _box.x0, _oy = _box.y0;
+        _text = at( LAID_TEXT[s.layout] );
+        _page = _rows = _told = wrap( s.text, std::max( 1, wide( _text ) ), _p->text, sizeof _p->text );
+        _word[ICONS] = at( LAID_TITLE[s.layout] );
+        snprintf( _p->words[ICONS], sizeof _p->words[ICONS], "%s", s.title );
+        if ( s.layout == Say::REFUGE ) {
+            _icon[0] = at( "enter_released" );
+            words( 0, s.row[0], "enter_text" );
+            if ( s.kind == Say::TELLS )
+                _yes = button( at( "close_button" ), _p->ok[0] );
+            else
+                _no = button( at( "close_button" ), _p->cancel[0] );
+        }
+        else if ( tidings( s.layout ) ) {
+            _yes = button( at( LAID_YES[s.layout] ), _p->ok[0] );
+            if ( LAID_NO[s.layout] )
+                _no = button( at( LAID_NO[s.layout] ), _p->cancel[0] );
+            const auto middle = [&]( const int i, const char * const name ) {
+                const Box in_ = at( name ), is = _p->icon[i].ref.box();
+                _icon[i] = around( ( in_.x0 + in_.x1 - wide( is ) ) / 2, ( in_.y0 + in_.y1 - high( is ) ) / 2, wide( is ), high( is ) );
+            };
+            middle( 0, LAID_GIFT[s.layout] );
+            words( 0, s.icon[0].words, LAID_WORDS[s.layout] );
+            if ( s.layout == Say::RAISED && s.icons > 1 ) {
+                middle( 1, "necromancy_creature" );
+                words( 1, s.icon[1].words, "necromancy_creature_text" );
+            }
+            else { /* all who live again, in the game's seats, and how many under each */
+                const Box rings = at( LAID_RINGS[s.layout] );
+                Head * const r = _pack->group( SEATS, NUM, DEN );
+                const int n = s.icons - 1;
+                for ( int i = 0; i < n; ++i ) {
+                    char name[24];
+                    snprintf( name, sizeof name, "hero_%d_of_%d", i + 1, n );
+                    const Ref * const seat = find( r, hashed( name ) );
+                    _icon[1 + i] = ( seat ? seat->box() : Box{} ).moved( ( rings.x0 + rings.x1 - ( r ? r->x1 - r->x0 : 0 ) ) / 2, ( rings.y0 + rings.y1 - ( r ? r->y1 - r->y0 : 0 ) ) / 2 );
+                    _word[1 + i] = around( _icon[1 + i].x0, _icon[1 + i].y1 - 8, wide( _icon[1 + i] ), _font->height() );
+                    _lines[1 + i] = s.layout == Say::REVIVED ? wrap( s.icon[1 + i].words, 200, _p->words[1 + i], sizeof _p->words[1 + i] ) : 0;
+                }
+                bigFree( r );
+            }
+        }
+        else if ( s.layout == Say::TELEPORT ) {
+            _yes = button( at( LAID_YES[s.layout] ), _p->ok[0] );
+            _no = button( at( LAID_NO[s.layout] ), _p->cancel[0] );
+            for ( int k = 0; k < SEEN; ++k ) {
+                char name[16];
+                snprintf( name, sizeof name, "mini_map_%d", k + 1 );
+                _icon[k] = at( name );
+                snprintf( name, sizeof name, "name_%d", k + 1 );
+                _word[k] = at( name );
+            }
+            /* the frame of a map and the plate of a name are there once: where they are from the first map and the first name */
+            _p->face = at( "mini_map_frame" ).moved( -_icon[0].x0, -_icon[0].y0 );
+            _p->frame = at( "name_background" ).moved( -_word[0].x0, -_word[0].y0 );
+            _rows = s.rows;
+            _page = std::min<int>( SEEN, s.rows );
+            _from = std::clamp( _from, 0, _rows - _page );
+            if ( _rows > _page ) {
+                const Box bar = at( "slide_bar" );
+                _track = around( ( bar.x0 + bar.x1 - Slider::WIDE ) / 2, bar.y0, Slider::WIDE, high( bar ) );
+            }
+            charted();
+        }
+        else if ( s.layout == Say::BOOTY ) { /* what was won, in the layer's five places; their names are in the text */
+            _yes = button( at( LAID_YES[s.layout] ), _p->ok[0] );
+            for ( int i = 0; i < s.icons && i < 5; ++i ) {
+                char name[12];
+                snprintf( name, sizeof name, "icon_%d", i + 1 );
+                const Box in_ = at( name ), is = _p->icon[i].ref.box();
+                _icon[i] = around( ( in_.x0 + in_.x1 - wide( is ) ) / 2, ( in_.y0 + in_.y1 - high( is ) ) / 2, wide( is ), high( is ) );
+                _lines[i] = 0;
+            }
+        }
+        else if ( s.layout == Say::TRANSFORM ) { /* the two rows of a town, seven places each: who may be changed stands where he stands there; the button of all is its words */
+            const Box yes = at( LAID_YES[s.layout] ), no = at( LAID_NO[s.layout] ), cross = _p->cancel[0].ref.box(), rings = at( LAID_RINGS[s.layout] ), all = at( "max_button" );
+            _yes = around( yes.x0, yes.y0, wide( yes ), high( yes ) );
+            _no = around( std::min( ( no.x0 + no.x1 - wide( cross ) ) / 2, _box.x1 - wide( cross ) - 14 ), ( no.y0 + no.y1 - high( cross ) ) / 2, wide( cross ), high( cross ) );
+            const int cell = wide( rings ) / STACKS, tall = high( rings ) / 2;
+            for ( int i = 0; i < s.icons; ++i ) {
+                const Box is = _p->icon[i].ref.box();
+                _icon[i] = around( rings.x0 + s.of[i] % STACKS * cell + ( cell - wide( is ) ) / 2, rings.y0 + s.of[i] / STACKS * tall + ( tall - high( is ) ) / 2, wide( is ), high( is ) );
+                _word[i] = around( _icon[i].x0, _icon[i].y1 - _font->height() + 2, wide( is ), _font->height() );
+                _lines[i] = wrap( s.icon[i].words, 200, _p->words[i], sizeof _p->words[i] ) ? 1 : 0;
+            }
+            snprintf( _p->words[ICONS + 1], sizeof _p->words[ICONS + 1], "%s", s.row[0] );
+            const int wide_ = _font->width( _p->words[ICONS + 1] );
+            _word[ICONS + 1] = around( ( all.x0 + all.x1 - wide_ ) / 2, ( all.y0 + all.y1 - _font->height() ) / 2, wide_, _font->height() );
+        }
+        else if ( s.layout == Say::LAMP ) { /* a wish: every material has its place and how much under it; an artifact between the layer's two places, its name as wide as the plate */
+            static const char * const OF[MATERIALS] = { "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems" };
+            _yes = button( at( LAID_YES[s.layout] ), _p->ok[0] );
+            _text = { _text.x0, _word[ICONS].y1 + 2, _text.x1, at( "crystal_icon" ).y0 - 2 }; /* the words are long for their place at our size: all the room between the title and the pictures */
+            for ( int i = 0; i < s.icons; ++i ) {
+                const bool thing = s.of[i] >= MATERIALS;
+                char name[24];
+                snprintf( name, sizeof name, "%s_icon", thing ? "artifact_1" : OF[s.of[i]] );
+                Box in_ = at( name );
+                if ( thing )
+                    in_ = in_.with( at( "artifact_2_icon" ) );
+                const Box is = _p->icon[i].ref.box();
+                _icon[i] = around( ( in_.x0 + in_.x1 - wide( is ) ) / 2, ( in_.y0 + in_.y1 - high( is ) ) / 2, wide( is ), high( is ) );
+                memcpy( name + strlen( name ) - 4, "text", 4 );
+                words( i, thing ? "" : s.icon[i].words, name );
+                if ( thing ) {
+                    const Box plate = _p->chest[1].ref.box();
+                    _word[i] = { plate.x0 + 8, _word[i].y0, plate.x1 - 8, _word[i].y1 };
+                    _lines[i] = wrap( s.icon[i].words, std::max( 1, wide( _word[i] ) ), _p->words[i], sizeof _p->words[i] ) ? 1 : 0;
+                }
+            }
+        }
+        else {
+            _yes = button( at( LAID_YES[s.layout] ), _p->ok[0] );
+            _no = button( at( LAID_NO[s.layout] ), _p->cancel[0] );
+            const Box frame = at( LAID_GIFT[s.layout] ), gift = _p->icon[0].ref.box();
+            _icon[0] = around( ( frame.x0 + frame.x1 - wide( gift ) ) / 2, ( frame.y0 + frame.y1 - high( gift ) ) / 2, wide( gift ), high( gift ) );
+            words( 0, s.icon[0].words, LAID_WORDS[s.layout] );
+            /* who may have it: in the place of the rings, as the game's control seats so many */
+            const Box rings = at( LAID_RINGS[s.layout] );
+            Head * const r = _pack->group( SEATS, NUM, DEN );
+            const int n = s.icons - 1 - ( s.layout == Say::TREE );
+            if ( s.layout == Say::TREE ) { /* what it costs */
+                const Box in_ = at( "icon_1" ), cost = _p->icon[n + 1].ref.box();
+                _icon[n + 1] = around( ( in_.x0 + in_.x1 - wide( cost ) ) / 2, ( in_.y0 + in_.y1 - high( cost ) ) / 2, wide( cost ), high( cost ) );
+                words( n + 1, s.icon[n + 1].words, "text_icon_1" );
+            }
+            for ( int i = 0; i < n; ++i ) {
+                char name[24];
+                snprintf( name, sizeof name, "hero_%d_of_%d", i + 1, n );
+                const Ref * const seat = find( r, hashed( name ) );
+                _icon[1 + i] = ( seat ? seat->box() : Box{} ).moved( ( rings.x0 + rings.x1 - ( r ? r->x1 - r->x0 : 0 ) ) / 2, ( rings.y0 + rings.y1 - ( r ? r->y1 - r->y0 : 0 ) ) / 2 );
+                _word[1 + i] = {};
+                _lines[1 + i] = 0;
+                if ( s.layout == Say::VORTEX ) { /* there the army's seven places are painted, and a hero is where he is in the army; and the words: what this one gains */
+                    const Box row = _p->chest[1].ref.box();
+                    const int side = seat ? wide( seat->box() ) : 0;
+                    _icon[1 + i] = around( rings.x0 + std::clamp<int>( s.of[Say::SEAT + i], 0, STACKS - 1 ) * ( wide( row ) - side - 10 ) / ( STACKS - 1 ), rings.y0, side, side );
+                    words( 1 + i, s.icon[1 + i].words, "icon_text" );
+                }
+            }
+            bigFree( r );
+        }
+        bigFree( h );
+    }
+    void Notice::laidDraw( const Canvas & c ) const
+    {
+        const Say & s = *_say;
+        const auto part = [&]( const int i ) { put( c, _p->chest[i], _box.x0 + _p->chest[i].ref.x0 - _ox, _box.y0 + _p->chest[i].ref.y0 - _oy ); };
+        if ( _p->chest[0].data )
+            put( c, _p->chest[0], _box.x0, _box.y0 );
+        else
+            frameDraw( c, _p->box, _box );
+        if ( s.layout == Say::TELEPORT )
+            part( 1 ), part( 2 );
+        if ( tidings( s.layout ) )
+            part( 1 ), part( 2 ), part( 3 );
+        if ( s.layout == Say::SURRENDER )
+            rows( c, _p->words[ICONS], 1, _word[ICONS] );
+        rows( c, _p->words[ICONS], 1, _word[ICONS] );
+        rows( c, _p->text, _told, _text );
+        if ( s.layout == Say::REFUGE )
+            put( c, _p->chest[s.kind == Say::TELLS ? 3 : _over == 3 ? 2 : 1], _icon[0].x0, _icon[0].y0 );
+        else if ( tidings( s.layout ) ) {
+            put( c, _p->icon[0], _icon[0].x0, _icon[0].y0 );
+            if ( _p->mark[0].data )
+                put( c, _p->mark[0], _icon[0].x0 + _p->mark[0].ref.x0 - _p->icon[0].ref.x0, _icon[0].y0 + _p->mark[0].ref.y0 - _p->icon[0].ref.y0 );
+            for ( int i = 1; i < s.icons; ++i ) {
+                if ( s.layout == Say::RAISED )
+                    put( c, _p->icon[i], _icon[i].x0, _icon[i].y0 );
+                else {
+                    put( c, _p->icon[i], _icon[i].x0 + _p->face.x0, _icon[i].y0 + _p->face.y0 );
+                    put( c, _p->ring, _icon[i].x0 + _p->frame.x0, _icon[i].y0 + _p->frame.y0 );
+                }
+                rows( c, _p->words[i], _lines[i], _word[i] );
+            }
+        }
+        else if ( s.layout == Say::TELEPORT ) {
+            for ( int k = 0; k < _page && _from + k < s.rows; ++k ) {
+                const Box map = _icon[k], seen = map.cut( c.box() );
+                put( c, _p->chest[3], map.x0 + _p->face.x0, map.y0 + _p->face.y0 );
+                for ( int v = seen.y0; _chart && v < seen.y1; ++v )
+                    for ( int u = seen.x0; u < seen.x1; ++u )
+                        *c.at( u, v ) = _chart[( k * high( map ) + v - map.y0 ) * wide( map ) + u - map.x0];
+                put( c, _p->chest[4], _word[k].x0 + _p->frame.x0, _word[k].y0 + _p->frame.y0 );
+                const char * const name = s.row[_from + k];
+                const bool lit = _from + k == _picked;
+                _font->draw( c, ( _word[k].x0 + _word[k].x1 - _font->width( name ) ) / 2, ( _word[k].y0 + _word[k].y1 - _font->height() ) / 2, name, lit ? CHOSEN : BLACK, LIGHT );
+            }
+            if ( !_track.empty() )
+                _p->slider.draw( c, _track, _from, _page, _rows );
+        }
+        else if ( s.layout == Say::BOOTY ) {
+            for ( int i = 0; i < s.icons && i < 5; ++i )
+                put( c, _p->icon[i], _icon[i].x0, _icon[i].y0 );
+        }
+        else if ( s.layout == Say::TRANSFORM ) {
+            for ( int i = 0; i < s.icons; ++i ) {
+                put( c, _p->icon[i], _icon[i].x0, _icon[i].y0 );
+                put( c, _picked >> i & 1 ? _p->lit : _p->ring, _icon[i].x0 + _p->frame.x0 - _p->face.x0, _icon[i].y0 + _p->frame.y0 - _p->face.y0 );
+                rows( c, _p->words[i], _lines[i], _word[i] );
+            }
+            _font->draw( c, _word[ICONS + 1].x0, _word[ICONS + 1].y0, _p->words[ICONS + 1], _over == 3 ? CHOSEN : BLACK, LIGHT );
+        }
+        else if ( s.layout == Say::LAMP ) {
+            part( 1 );
+            for ( int i = 0; i < s.icons; ++i ) {
+                put( c, _p->icon[i], _icon[i].x0, _icon[i].y0 );
+                if ( _lines[i] )
+                    _font->draw( c, ( _word[i].x0 + _word[i].x1 - _font->width( _p->words[i] ) ) / 2, ( _word[i].y0 + _word[i].y1 - _font->height() ) / 2, _p->words[i], i == _picked ? CHOSEN : BLACK, LIGHT );
+            }
+        }
+        else {
+            if ( s.layout == Say::VORTEX )
+                put( c, _p->chest[1], _box.x0 + _p->chest[1].ref.x0, _box.y0 + _p->chest[1].ref.y0 );
+            put( c, _p->icon[0], _icon[0].x0, _icon[0].y0 );
+            const int last = s.icons - ( s.layout == Say::TREE );
+            if ( s.layout == Say::TREE ) {
+                put( c, _p->chest[1], _box.x0 + _p->chest[1].ref.x0, _box.y0 + _p->chest[1].ref.y0 );
+                put( c, _p->icon[last], _icon[last].x0, _icon[last].y0 );
+                rows( c, _p->words[last], _lines[last], _word[last] );
+            }
+            for ( int i = 1; i < last; ++i ) {
+                put( c, _p->icon[i], _icon[i].x0 + _p->face.x0, _icon[i].y0 + _p->face.y0 );
+                put( c, i - 1 == _picked && last > 2 ? _p->lit : _p->ring, _icon[i].x0 + _p->frame.x0, _icon[i].y0 + _p->frame.y0 );
+            }
+        }
+        const int says = s.layout == Say::VORTEX && _picked + 1 < s.icons ? _picked + 1 : 0;
+        if ( s.layout != Say::TELEPORT && s.layout != Say::LAMP && s.layout != Say::TRANSFORM )
+            rows( c, _p->words[says], _lines[says], _word[says] );
+        if ( s.layout == Say::TRANSFORM )
+            put( c, _p->chest[!_picked ? 3 : _over == 1 ? 2 : 1], _yes.x0, _yes.y0 );
+        else if ( !_yes.empty() )
+            put( c, _p->ok[s.poor ? 2 : _over == 1 ? 1 : 0], _yes.x0, _yes.y0 );
+        if ( !_no.empty() )
+            put( c, _p->cancel[_over == 2 ? 1 : 0], _no.x0, _no.y0 );
+    }
+    /* 3: the door of the sanctuary; -1 and less: one of those who may be chosen */
+    int Notice::laidAt( const int x, const int y ) const
+    {
+        if ( _say->layout == Say::REFUGE )
+            return _say->kind != Say::TELLS && ( in( _icon[0], x, y ) || in( _word[0], x, y ) ) ? 3 : 0;
+        if ( tidings( _say->layout ) || _say->layout == Say::BOOTY )
+            return 0;
+        if ( _say->layout == Say::TELEPORT ) {
+            for ( int k = 0; k < _page && _from + k < _say->rows; ++k )
+                if ( in( _icon[k], x, y ) || in( _word[k], x, y ) )
+                    return -1 - _from - k;
+            return 0;
+        }
+        if ( _say->layout == Say::LAMP || _say->layout == Say::TRANSFORM ) {
+            for ( int i = 0; i < _say->icons; ++i )
+                if ( in( _icon[i], x, y ) || in( _word[i], x, y ) )
+                    return -1 - i;
+            return _say->layout == Say::TRANSFORM && in( _word[ICONS + 1], x, y ) ? 3 : 0;
+        }
+        for ( int i = 1; i < _say->icons - ( _say->layout == Say::TREE ); ++i )
+            if ( in( _icon[i], x, y ) )
+                return -i;
+        return 0;
+    }
+
+    Panel * Notice::_charts = nullptr;
+    void Notice::charts( Panel * const p )
+    {
+        _charts = p;
+    }
+    void Notice::charted()
+    {
+        const Say & s = *_say;
+        const int w = wide( _icon[0] ), h = high( _icon[0] );
+        if ( !_charts || s.layout != Say::TELEPORT || w <= 0 || h <= 0 )
+            return;
+        if ( !_chart )
+            _chart = static_cast<uint16_t *>( bigAlloc( static_cast<uint32_t>( SEEN * w * h ) * sizeof *_chart ) );
+        if ( !_chart )
+            return;
+        memset( _chart, 0, static_cast<size_t>( SEEN * w * h ) * sizeof *_chart );
+        const Map & m = _charts->map();
+        for ( int k = 0; k < _page && _from + k < s.rows; ++k )
+            if ( const int place = s.of[_from + k]; place >= 0 && place < static_cast<int>( m.places ) )
+                _charts->near( m.thing[m.place[place].thing], _chart + k * w * h, w, h );
     }
 
     /* ---- drawing ---- */
@@ -650,6 +1024,8 @@ namespace h4
             }
             return;
         }
+        if ( s.layout )
+            return laidDraw( c );
         frameDraw( c, _p->box, _box );
         if ( s.title[0] ) {
             put( c, _p->banner, ( _box.x0 + _box.x1 - wide( _p->banner.ref.box() ) ) / 2, _box.y0 );
@@ -687,6 +1063,12 @@ namespace h4
             else if ( s.icon[i].framed )
                 put( c, _p->rim, _icon[i].x0, _icon[i].y0 );
             rows( c, _p->words[i], _lines[i], _word[i] );
+            if ( _p->above.data ) {
+                const Box b = _p->above.ref.box();
+                const int line = _font->height(), top = _word[i].y0 - SPACE / 2 - _tall - SPACE / 2 - line - high( b ), x = ( _word[i].x0 + _word[i].x1 ) / 2;
+                put( c, _p->above, x - wide( b ) / 2, top );
+                _font->draw( c, x - _font->width( s.gained ) / 2, top + high( b ), s.gained, BLACK, LIGHT );
+            }
         }
         if ( s.lives ) {
             put( c, _p->ground, _show.x0, _show.y0 );
@@ -718,6 +1100,8 @@ namespace h4
             return 1;
         if ( in( _no, x, y ) )
             return 2;
+        if ( _say->layout )
+            return laidAt( x, y );
         if ( in( _list, x, y ) )
             return 3 + std::min( ( y - _list.y0 ) / ( _font->height() + 2 ), _say->rows - 1 );
         if ( _say->kind == Say::CHEST )
@@ -732,7 +1116,7 @@ namespace h4
         if ( is == was )
             return false;
         _over = is;
-        const auto of = [this]( const int k ) { return k == 1 ? _yes : k == 2 ? _no : k > 2 ? _say->kind == Say::RUNS ? _icon[k - 3] : _list : Box{}; };
+        const auto of = [this]( const int k ) { return k == 1 ? _yes : k == 2 ? _no : k > 2 ? _say->layout == Say::TRANSFORM ? _word[ICONS + 1] : _say->kind == Say::RUNS || _say->layout ? _icon[k - 3] : _list : Box{}; };
         changed = of( was ).with( of( is ) );
         return true;
     }
@@ -740,8 +1124,17 @@ namespace h4
     {
         const int is = at( x, y );
         changed = {};
+        if ( _say->layout == Say::TRANSFORM && ( is < 0 || is == 3 ) ) { /* several of them */
+            _picked = is < 0 ? _picked ^ 1 << ( -1 - is ) : ( 1 << _say->icons ) - 1;
+            changed = _box;
+            return -1;
+        }
         if ( is < 0 ) {
             _picked = -1 - is;
+            if ( _say->layout ) {
+                changed = _box;
+                return -1;
+            }
             changed = _p->chest[C_GOLD].ref.box().with( _p->chest[C_LEARN].ref.box() ).with( _p->chest[C_GOLD_ON].ref.box() ).with( _p->chest[C_LEARN_ON].ref.box() ).moved( _box.x0, _box.y0 );
             return -1;
         }
@@ -756,15 +1149,23 @@ namespace h4
             return false;
         _from = to;
         changed = _paper;
+        if ( _say->layout == Say::TELEPORT ) {
+            charted();
+            changed = _box;
+        }
         return true;
     }
     int Notice::key( const bool yes, Box & changed )
     {
         changed = {};
         if ( !yes )
-            return _say->kind == Say::CHEST || _say->kind == Say::RUNS ? -1 : 0; /* one of them has to be taken */
+            return _say->kind == Say::CHEST || _say->kind == Say::RUNS || _say->layout == Say::LAMP ? -1 : 0; /* one of them has to be taken */
         if ( _say->kind == Say::CHEST )
             return _picked;
+        if ( _say->layout == Say::TRANSFORM )
+            return _picked ? _picked + 1 : -1;
+        if ( _say->layout >= Say::TELEPORT )
+            return _say->poor ? -1 : _picked + 1;
         return _say->poor || _say->kind == Say::CHOOSES || _say->kind == Say::RUNS ? -1 : 1;
     }
 }

@@ -595,6 +595,15 @@ namespace h4
     void World::spoils( const uint16_t whose, const Stack * const s, const int heir )
     {
         uint32_t left = _gifts;
+        Tiding told = { Tiding::SPOILS, 0, 0, 0, {} }; /* the person is shown what was won, five at a time */
+        std::fill( told.what, told.what + STACKS, Stack{ NONE, 0 } );
+        int many = 0;
+        const auto tells = [&]() {
+            if ( many && heir >= 0 )
+                tide( told, _army[heir].owner );
+            std::fill( told.what, told.what + STACKS, Stack{ NONE, 0 } );
+            many = 0;
+        };
         for ( uint32_t i = 0; i < left; ) {
             if ( !carries( whose, s, _gift[i] ) ) {
                 ++i;
@@ -605,9 +614,14 @@ namespace h4
             _gift[left] = _gift[--_gifts]; /* those that were handed over are behind */
             if ( ( g.of & OF_ALL ) == OF_HERO )
                 counts( g.of & OF_WHO );
-            if ( heir >= 0 )
+            if ( heir >= 0 ) {
                 hand( g.relic, static_cast<uint16_t>( heir ) );
+                told.what[many++] = { g.relic, 1 };
+                if ( many == 5 )
+                    tells();
+            }
         }
+        tells();
     }
 
     /* ---- at the start ---- */

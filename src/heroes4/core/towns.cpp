@@ -464,6 +464,13 @@ namespace h4
             snprintf( to, room, "%s", colour( player ) );
         return to;
     }
+    const char * World::person( const int player, char * const to, const uint32_t room ) const
+    {
+        if ( player < 0 || player >= PLAYERS || !setup.name[player][0] || !human( player ) )
+            return colour( player, to, room );
+        snprintf( to, room, "%s", setup.name[player] );
+        return to;
+    }
     const char * World::side( const int alignment, char * const to, const uint32_t room ) const
     {
         static const char * const KEY[TOWNS] = { "life.town", "order.town", "death.town", "chaos.town", "nature.town", "might.town" };

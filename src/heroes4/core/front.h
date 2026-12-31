@@ -58,6 +58,11 @@ namespace h4
         {
             return _menu.is();
         }
+        void plays() /* the menu of a new game is rolled out: what a game's "New Campaign" leads to */
+        {
+            if ( _r )
+                rolled( NEW );
+        }
         bool asks() const
         {
             return _ask.is();

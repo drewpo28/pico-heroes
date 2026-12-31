@@ -354,8 +354,8 @@ namespace h4
         _r->edit.x0 = static_cast<decltype( _r->edit.x0 )>( _r->at[A_NAME].x0 + _large.width( _r->word[A_NAME] ) + 6 );
         if ( w.cheated )
             phrase( "cheater.misc", _r->name, sizeof _r->name );
-        else
-            snprintf( _r->name, sizeof _r->name, "%s", _about.best->last );
+        else /* as the person was called before the game, else as the last one was */
+            snprintf( _r->name, sizeof _r->name, "%s", w.eye < PLAYERS && w.setup.name[w.eye][0] ? w.setup.name[w.eye] : _about.best->last );
         return _ok;
     }
 
