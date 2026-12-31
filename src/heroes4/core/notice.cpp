@@ -1179,6 +1179,12 @@ namespace h4
             scroll( by, changed );
         return is == 1 ? key( true, changed ) : is == 2 ? 0 : is > 2 ? is - 2 : -1;
     }
+    int Notice::spoil( const int x, const int y, bool & hero ) const
+    {
+        const int is = this->is() && _say->layout == Say::BOOTY ? at( x, y ) : 0;
+        hero = is < 0 && -1 - is >= _say->of[Say::ALLOTTED];
+        return is < 0 ? _say->of[-1 - is] : -1;
+    }
     bool Notice::lets( const int x, const int y, Box & changed )
     {
         changed = {};

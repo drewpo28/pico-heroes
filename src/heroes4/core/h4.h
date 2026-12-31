@@ -1545,6 +1545,7 @@ namespace h4
         bool advice( const char * window, const char * item, bool held, char * to, uint32_t room ) const;
         void tellStack( const Stack & s, char * to, uint32_t room ) const;
         void tellCreature( int what, bool held, char * to, uint32_t room ) const; /* its name, or what is told of it */
+        void tellRelic( int relic, bool held, char * to, uint32_t room ) const; /* an artifact's name; held: and what it does */
         void tellGift( uint32_t gift, bool held, char * to, uint32_t room ) const; /* what a creature can do, by the hash of its picture */
         void tellMastery( int skill, int well, bool held, char * to, uint32_t room ) const;
         void tellLeader( const Army & a, char * to, uint32_t room ) const;
@@ -2342,6 +2343,7 @@ namespace h4
         Box solid() const; /* nothing under it is seen there */
         bool point( int x, int y, Box & changed );
         int click( int x, int y, Box & changed ); /* as World::answer(), -1: nothing yet */
+        int spoil( int x, int y, bool & hero ) const; /* Say::BOOTY: the artifact there that is not given yet, or the hero; -1 */
         bool lets( int x, int y, Box & changed ); /* the button is let go there: what was dragged is given */
         int key( bool yes, Box & changed );
         bool step( uint32_t ms, Box & changed ); /* at each turn: who is shown there lives */

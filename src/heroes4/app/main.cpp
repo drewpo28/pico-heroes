@@ -498,6 +498,7 @@ namespace
     /* a window over the map; the largest maps leave little memory: the grounds give way */
     bool noticeOpen( const h4::Say & s )
     {
+        hint.close(); /* one of the map would stay beside the window */
         while ( !notice.open( pack, font, s, mapX( 0 ), mapY( 0 ) ) )
             if ( !view.yield( 1 ) )
                 return false;
@@ -2095,6 +2096,14 @@ namespace
     {
         to[0] = 0;
         const bool own = trail.is() || begins.is() || renown.is() || realm.is() || smith.is() || yard.is() || files.is() || choice.is() || lesson.is() || notice.is();
+        bool hero = false;
+        if ( const int k = notice.spoil( px, py, hero ); k >= 0 ) { /* what was won: an artifact, or the hero who may have it */
+            if ( !hero )
+                world.tellRelic( k, held, to, room );
+            else if ( !held )
+                snprintf( to, room, "%s", world.hero( k ).name );
+            return to[0];
+        }
         if ( front.is() || own || options.is() || menu.is() || atlas.is() )
             return h4::tell( store,
                              notice.is()   ? notice.tip( px, py )
@@ -2175,6 +2184,8 @@ namespace
             ;
         if ( is )
             input.ask = false;
+        else if ( input.ask )
+            printf( "h4: no hint: %s, PSRAM free %u KB\n", h4::lastError, static_cast<unsigned>( frank_psram_free() / 1024 ) );
     }
     /* while an army is looked for; true: the click was for that */
     bool mireAt( const int army, const bool click, const bool ask )

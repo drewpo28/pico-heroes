@@ -169,6 +169,27 @@ namespace h4
             if ( t.cell( 0 ).is( _creature[what].word ) && t.number( 5 ) )
                 copy( to, room, t.longer.n ? t.longer : t.last() );
     }
+    void World::tellRelic( const int relic, const bool held, char * const to, const uint32_t room ) const
+    {
+        nameOf( relic, false, to, room );
+        const uint32_t n = static_cast<uint32_t>( strlen( to ) );
+        if ( !held || n + 2 >= room )
+            return;
+        char * const more = to + n + 1;
+        more[0] = 0;
+        if ( relic & ( A_SCROLL | A_PARCHMENT ) ) {
+            phrase( relic & A_SCROLL ? "scroll_help.artifact" : "parchment_help.artifact", more, room - n - 1 );
+            replaced( more, room - n - 1, "%spell_name", told( relic & 0xFF ).name );
+        }
+        else {
+            Table t( *_store, "table.artifacts" );
+            for ( int i = -2; t.row(); ++i )
+                if ( i == relic )
+                    copy( more, room - n - 1, t.cell( 7 ) );
+        }
+        if ( more[0] )
+            to[n] = '\n';
+    }
     void World::tellGift( const uint32_t gift, const bool held, char * const to, const uint32_t room ) const
     {
         to[0] = 0;

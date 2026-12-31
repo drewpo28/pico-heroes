@@ -1021,6 +1021,26 @@ int main( int argc, char ** argv )
         world.phrase( key, s, sizeof s );
         printf( "phrase %s: %s\n", key, s );
     }
+    if ( getenv( "GIFTS" ) ) /* GIFTS=1: who carries artifacts at the start: armies and the bands of places, with their owners and where they are */
+    {
+        for ( int i = 0; i < world.armies(); ++i )
+            if ( const h4::Army & o = world.army( i ); o.there && o.owner < h4::PLAYERS && !o.empty() )
+                printf( "gift: the army %d of player %d (the person is %d) stands at %d %d level %d\n", i, o.owner, world.me, o.at.row, o.at.column, o.at.level );
+        for ( uint32_t i = 0; i < world.relics(); ++i ) {
+            const h4::Gift & g = world.gift( i );
+            char name[80] = "";
+            world.nameOf( g.relic, false, name, sizeof name );
+            if ( ( g.of & h4::OF_ALL ) == 0 && g.of < world.armies() ) {
+                printf( "gift %s: army %d owner %d at %d %d level %d:", name, g.of, world.army( g.of ).owner, world.army( g.of ).at.row, world.army( g.of ).at.column, world.army( g.of ).at.level );
+                for ( const h4::Stack & k : world.army( g.of ).stack )
+                    if ( k.what != h4::NONE )
+                        printf( " %d %s", k.many, k.what & h4::HERO ? "hero" : world.creature( k.what ).name );
+                printf( "\n" );
+            }
+            else
+                printf( "gift %s: of %04x\n", name, g.of );
+        }
+    }
     if ( getenv( "TIDINGS" ) ) /* every hero raises the dead and brings his own back: the windows after a battle are seen */
         for ( uint32_t i = 0; i < m.heroes; ++i )
             for ( int k = 0; k < h4::skill::SKILLS; ++k )
@@ -1097,6 +1117,16 @@ int main( int argc, char ** argv )
             if ( const int n = told.of[h4::Say::ALLOTTED]; told.layout == h4::Say::BOOTY && n > 0 && told.icons > n ) { /* the first artifact for the last hero, the last one dragged to the first */
                 const auto middle = [&]( const int i, int & x, int & y ) { x = ( window.spot( i ).x0 + window.spot( i ).x1 ) / 2, y = ( window.spot( i ).y0 + window.spot( i ).y1 ) / 2; };
                 int x, y, x2, y2;
+                for ( int i = 0; i < told.icons; ++i ) { /* what a hint is about there */
+                    bool hero = false;
+                    char name[80], all[1000];
+                    middle( i, x, y );
+                    const int is = window.spoil( x, y, hero );
+                    world.tellRelic( told.of[i], false, name, sizeof name );
+                    world.tellRelic( told.of[i], true, all, sizeof all );
+                    if ( is != told.of[i] || hero != ( i >= n ) || ( i < n && ( !name[0] || strncmp( all, name, strlen( name ) ) ) ) )
+                        printf( "WRONG: the spoils' window has no hint for its picture %d: %d, %s\n", i, is, name ), ++wrong;
+                }
                 middle( 0, x, y );
                 middle( told.icons - 1, x2, y2 );
                 const bool held = window.click( x, y, b ) < 0;

@@ -1461,10 +1461,22 @@ every number of the final score and the rank (210: Wolf), the question at the en
     On DV the red town Kisan was stormed from the saved game of day 43, and "You have captured" came first of all: the place's words were told at once after the results. They wait
     now (`owed` in `main.cpp`) till the tidings are through, and a tiding that is closed does not wipe them; the tidings come before a new level, too. hw-confirmed 2026-12-31 on
     DV: the results, the resurrection, the three heroes in the prison of Kisan, "Вы захватили город Кисан", the town; the two windows over the middle of the map's part. No spoils
-    in that battle: NOT hw-tested with them. Behind the tall window of the resurrection the map is coarse (the grounds give way: PSRAM free 302 KB);
+    in that battle (seen later, below). Behind the tall window of the resurrection the map is coarse (the grounds give way: PSRAM free 302 KB);
   - found on the way: after the view of the world the map had no objects and no army, and the ground of the other level, when the view of the world was left at another level or
     scale: nobody told the view to look at the map again. `Show::again()`. hw-confirmed 2026-12-31 on DV (underground and the smallest scale, then closed: the map as it was);
     `-atlas 40`, `-walk 60 3`, `-visit 4`, `-seat 60 3` on Ancestral Home, Cross Island, A Land without a King: 0 wrong;
+  - the spoils' window on DV (Demonary of Doom; a build of that hour only gave the army crossbowmen and the neutral armies seven artifacts each, and lifted the fog; the map's own
+    spoils, the bandits' potion, stand behind mountains): after the results "Трофеи" with five artifacts in the gold frames, the hero and the six empty places, over the middle of
+    the map's part (with the panel it reaches from the screen's left edge over the panel's edge, as it is 480 wide; without the panel in the middle); a click takes an artifact up
+    (red frame), a click on the hero gives it and it leaves the row; OK, and the second window has the two that are left; then the map. hw-confirmed 2026-12-31 on DV;
+  - it had no hint for what is in it; the original tells of an artifact with the right button. Now the name of an artifact or of a hero under the pointer, and with the right
+    button the artifact's name and what it does (`Notice::spoil()`, `World::tellRelic()`, `hintText()`; the window's words are its own, not `world.say`). hw-confirmed 2026-12-31
+    on DV ("Арбалет" with its text, "Метательная дубина", "Тальбот"). `h4map` asks for the hint of every picture of the window;
+  - a hint of the map ("Река") stood beside the spoils' window: it had opened between the results and the window. `noticeOpen()` closes a hint first. Seen once on DV, not seen
+    again with the change (2026-12-31); this may be the hint under an open window that was not found before;
+  - when a held hint does not open, the log says why ("h4: no hint: ..., PSRAM free");
+  - `h4map`: `GIFTS=1` prints who carries artifacts when a map begins (five of the 85 maps have a neutral army with some: Demonary of Doom, Dungeon Crawl, Head of the Dragon,
+    Rock and a Hard Place, Skull and Crossbones);
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
