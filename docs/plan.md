@@ -1406,7 +1406,10 @@ every number of the final score and the rank (210: Wolf), the question at the en
   portrait ("Cast Mirth") is as ours. `-arena 8` (and `WALLS=5`, `GIVEUP=1`, `PERSONS=3`), `-battle 100`, `-options 300` on Cross Island, A Land without a King, Gold Rush: 0 wrong. NOT hw-tested.
 - Found by `-points 300 3` on A Land without a King: the right button on a dwelling told "%Creature_name can be recruited from here." `World::useful()` puts the name now. `-points 300` with
   seeds 3 and 4 on the three maps: 0 wrong. NOT hw-tested.
-- Not held against the film yet: how the windows come in time; the campaign's story and the final score against full frames.
+- The campaign's windows (11:56-12:08, 42:46-42:56), the final score (11:41) and the table of the best (11:44) are the same as the film's full frames: the three tabs, the picture, the two
+  buttons under the story, the guards and the difficulty with its arrows, the story's words that rise from below with the voice, the proposed name. The original draws them in the middle of a
+  marble frame or over the menu; ours fill 640x480. Nothing changed.
+- Not held against the film: how fast the windows come and go (the film is cut, and its frames say little of that).
 - Found on the way, not from this stage, open:
   - `-visit 7`: "the window of ... is another when drawn anew" (some pixels) on Sea Politics and The Dragon's Wrath, "no window for a hint: no memory" on Zanfas's Challenge; the same with the code before;
   - five games that `h4map` saved on the PC are on DV's card (`/pico-heroes/heroes4/w_*.h4s`) and cannot be loaded there; the black screen after that is gone (above);
