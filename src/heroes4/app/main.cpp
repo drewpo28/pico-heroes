@@ -197,6 +197,38 @@ namespace
         h3::nextFrame();
         h4::curtainRises();
     }
+    /* a window with colours of its own stands on what was seen before it, as the game's stands on the map: the picture is kept with its colours. Without memory it stands on black */
+    struct Below
+    {
+        uint16_t colour[256];
+        uint8_t px[SCREEN_W * SCREEN_H];
+    } * below;
+    void belowFree()
+    {
+        h4::bigFree( below );
+        below = nullptr;
+        sheet.under = nullptr;
+    }
+    void belowKeep()
+    {
+        belowFree();
+        hint.close();
+        if ( h4::curtainIs() || frank_psram_free() < 1024 * 1024 || !( below = static_cast<Below *>( h4::bigAlloc( sizeof( Below ) ) ) ) ) {
+            printf( "h4: nothing is kept below the window: PSRAM free %u KB\n", static_cast<unsigned>( frank_psram_free() / 1024 ) );
+            return;
+        }
+        for ( int i = 0; i < 256; ++i )
+            below->colour[i] = static_cast<uint16_t>( ( h3::palette[i][0] >> 3 ) << 11 | ( h3::palette[i][1] >> 2 ) << 5 | h3::palette[i][2] >> 3 );
+        memcpy( below->px, h3screen, sizeof below->px );
+        sheet.under = []( const h4::Canvas & c ) {
+            for ( int j = 0; j < c.h; ++j ) {
+                const uint8_t * const from = below->px + ( c.y + j ) * SCREEN_W + c.x;
+                uint16_t * const to = c.px + j * c.w;
+                for ( int i = 0; i < c.w; ++i )
+                    to[i] = below->colour[from[i]];
+            }
+        };
+    }
     /* the colours are chosen; the list of them is large, and over a map the grounds have taken what there was */
     void coloursEnd()
     {
@@ -369,6 +401,11 @@ namespace
     int mapY( const int y )
     {
         return show.y() + y - show.window().y0;
+    }
+    /* the middle of what is seen of the map: a window that is about nothing in particular stands there, not over the panel's edge */
+    int mapMiddle()
+    {
+        return ( show.window().x0 + show.window().x1 ) / 2;
     }
 
     /* the army's picture is kept away from the sides */
@@ -802,7 +839,7 @@ namespace
     {
         if ( !world.news( question ) )
             return;
-        question.x = static_cast<int16_t>( mapX( SCREEN_W / 2 ) );
+        question.x = static_cast<int16_t>( mapX( mapMiddle() ) );
         question.y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
         if ( !noticeOpen( question ) )
             return tell( "%s", h4::lastError );
@@ -1468,7 +1505,7 @@ namespace
     {
         if ( !world.tidings( question ) )
             return false;
-        question.x = static_cast<int16_t>( mapX( SCREEN_W / 2 ) );
+        question.x = static_cast<int16_t>( mapX( mapMiddle() ) );
         question.y = static_cast<int16_t>( mapY( SCREEN_H / 2 ) );
         if ( !noticeOpen( question ) ) {
             tell( "%s", h4::lastError );
@@ -1545,6 +1582,7 @@ namespace
         deal.close();
         choice.close();
         sheet.close();
+        belowFree();
         muster.close();
         realm.close();
         renown.close();
@@ -1806,9 +1844,11 @@ namespace
         plain();
         view.rest();
         panel.close();
+        belowKeep(); /* the grounds have given back what they had */
         if ( !h3::paletteBegin() || !( army < 0 ? sheet.open( pack, world, casting, h3screen, canvas ) : sheet.look( pack, world, army, h3screen, canvas ) ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
+            belowFree();
             coloursEnd();
             mapShow( true );
             return tell( "%s", why );
@@ -2039,6 +2079,7 @@ namespace
             return;
         const int whom = what == h4::Sheet::CHOSEN ? sheet.whom() : -1, about = what == h4::Sheet::OPENS ? sheet.about() : -1;
         sheet.close();
+        belowFree();
         plain();
         if ( h4::World::Force f; about >= 0 && world.force( about, f ) )
             return f.on ? townShow( world.townOf( *f.on ) ) : musterShow( about );

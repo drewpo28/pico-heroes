@@ -357,11 +357,19 @@ namespace h4
     }
     bool World::tidings( Say & s )
     {
-        if ( unheard( s ) )
-            return true;
-        int is = 0;
-        while ( is < _tides && _tide[is].whose != eye )
-            ++is;
+        /* who rose and what was learnt first, then the news (heroes in prison), then what was taken: the game's order (the film has the prison before the spoils) */
+        const auto next = [this]( const bool spoils ) {
+            int i = 0;
+            while ( i < _tides && ( _tide[i].whose != eye || ( _tide[i].kind == Tiding::SPOILS ) != spoils ) )
+                ++i;
+            return i;
+        };
+        int is = next( false );
+        if ( is >= _tides ) {
+            if ( unheard( s ) )
+                return true;
+            is = next( true );
+        }
         if ( is >= _tides )
             return false;
         const Tiding t = _tide[is];

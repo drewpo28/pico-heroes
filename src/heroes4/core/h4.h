@@ -2257,7 +2257,7 @@ namespace h4
         uint32_t _heroRoom = 0;
         uint32_t _pointed = 0, _pointedCost = 0, _asks = 0; /* points(): of which army, and what the way took */
         Spot _pointedAt = {};
-        bool _pointedAll = false;
+        bool _pointedAll = false, _pointedFights = false; /* the way ends at who guards the cell */
         int _towns = 0, _calls = 0, _room = 0, _spells = 0;
         Spell * _spell = nullptr;
         uint8_t * _weight = nullptr; /* how likely each skill is for each class */

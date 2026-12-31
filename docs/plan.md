@@ -1442,17 +1442,39 @@ every number of the final score and the rank (210: Wolf), the question at the en
   `h4map`: `PHRASE=KEY` prints the game's words for a key, `LIFT=1` with `-all` paints the map without the fog, `FILMS=FILE` with `-films` learns the films' colours first as the board does
   (without it `win_game` is black and white on the host, too). The Russian edition's `movies.h4r` (88 MB, "Бука" for the first logo: 256 pictures) and the English one (58 MB, 81
   pictures): `-films` with both, 0 wrong.
-  Seen and left, NOT looked into further:
-  - a click on a place that somebody guards (a mine, a laboratory) says "There is no way": the guard itself has to be clicked;
-  - "Day 46. NAME: movement -10 of 1552": the last step before a town cost more than was left;
-  - after a battle the note of the heroes in prison comes before the windows of resurrection and of the trophies; the trophies' window lies over the panel's edge;
-  - a hint of what lies beside a window (the panel's creatures) is shown while that window is open;
-  - an army that visits a town with stables is told of them each time;
-  - a battle on grass or wasteland two cells from the shore has the beach's field;
-  - the window of an army (right button) stands on black, not on the map;
-  - `-shade 40`: "it learns though it was seen" on In War with the In-Laws, Just Another Mine War, Rock and a Hard Place and Three Queens, the same with the code before; `-points 300`:
-    a hint with "%artifact_list" on Horseplay and Neutral Colors (not run with the code before);
-  - the first key after a battle began did not come through the probe once (the second did): the probe's, as far as seen.
+  What was seen then and left was gone through afterwards (2026-12-31):
+  - a click on a place that somebody guards (a mine, a pile of wood) said "There is no way". `Ways::search()` says only that it looked, not that it came there, and `World::searches()`
+    took that for a way: what it did when there was none never ran (another side of the object, too). It asks `costTo()` now; when nothing leads to the place or to another side of
+    it, the cells beside it are asked who keeps them, and the way ends at that one (the nearest, if several), the pointer is the sword (`_pointedFights`); not for a rock or for the
+    sea under an army on foot, where the pointer is an arrow. `World::points()` kept "the search went everywhere" after a search that had stopped where it came to, and then told
+    an arrow for cells one can walk to (`-points 300` on Beebee and the Three Pigs showed it once the searches were told apart): it holds that only after a search that failed.
+    hw-confirmed 2026-12-31 on DV (Ancestral Home: a pile of wood behind 51 skeletons, the way and the battle);
+  - a battle on grass had the shore's field: `Arena::open()` moved the whole field into the map, and on a small map (72) that left the map's very middle for nearly every battle. The
+    field is the land around the place now; beyond the map's edge `View::land()` goes on with the nearest ground, as it did. hw-confirmed 2026-12-31 on DV (the same battle: grass, the
+    shore far at the top); `-arena 8` (and `WALLS=5`): 0 wrong;
+  - the window of an army (the right button) stood on black. What was seen is kept with its colours (`Below` in `main.cpp`, 308 KB of PSRAM while the window is open; none: black as
+    before), counted with the window's own colours and painted around it (`Sheet::under`). hw-confirmed 2026-12-31 on DV: the map and the panel around the window, palette 35.7 dB,
+    PSRAM free 4816 KB. The picture below stands still while the window is open;
+  - after a battle the note of the heroes in prison came before who rose again. `World::tidings()`: who rose and what was learnt, then the news, then the spoils (the film has the
+    prison before the spoils; that the resurrection comes before the prison is taken from its place right after the results, not seen in one row). The windows after a battle and
+    the morning's news stand over the middle of what is seen of the map, not of the screen (`mapMiddle()`): they lay over the panel's edge. `-visit` (3, 4; `TIDINGS`): 0 wrong.
+    NOT hw-tested (the battle on DV was lost, and a new week has no window);
+  - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
+  - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
+    beside another cell of it, or the way was a long one round. Others are looked for around the enemy now, and a way dearer than 1000 is not judged. 0 wrong on the four.
+  Not found:
+  - "Day 46. NAME: movement -10 of 1552": every place that writes an army's movement was read, and none lets it fall below nothing but the mark of a new army in a town (-1);
+    `h4map` holds a negative one against every mode and never saw it. Not made to happen again;
+  - a hint of the panel's creatures while a window was open: with the chest's window open the panel gave no hint on DV (2026-12-31), and every window answers for its own hints in
+    `hintText()`. Which window it was is not known;
+  - "an army that visits a town with stables is told of them each time": nothing in the code tells of a town's stables; they renew the week of faster walking at each visit, without
+    a word. What was seen then is not known.
+  Checks with the last code: `-points 300`, `-seat 60 3`, `-shade 40`, `-visit 4`, `-arena 4 3`, `-rivals 28 3` over the 85 maps, 510 runs: 505 with 0 wrong; the five others are
+  the same with the code before (Gold Rush `-visit 4`, below; `-arena 4 3` on Sisters of Might and Magic and both Valleys of the Damned, "no window for a hint: (null)", and on
+  Zanfas's Challenge, "a picture is missing", "no memory": the largest maps). `./build.sh all heroes4`: the RAM line as before (97.72%, 94.33%, 99.98%, 94.25%). The other modes
+  of the list were not run again.
+  Left: our own notes are English in every edition ("There is no way", "Day N. NAME: movement ..."); `-visit 4` on Gold Rush, "a deal 4 keeps memory: 15892" (hiring; the same with
+  the code before, only that map and seed); the first key after a battle began did not come through the probe once: the probe's, as far as seen.
 - Not held against the film: how fast the windows come and go (the film is cut, and its frames say little of that).
 - Found on the way, not from this stage, open:
   - `-visit 7`: "the window of ... is another when drawn anew" (some pixels) on Sea Politics and The Dragon's Wrath, "no window for a hint: no memory" on Zanfas's Challenge; the same with the code before;

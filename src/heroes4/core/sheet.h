@@ -41,6 +41,7 @@ namespace h4
             return _r != nullptr;
         }
         void all();
+        void ( *under )( const Canvas & c ) = nullptr; /* what stands around it, as the game shows it over the map; nullptr: black */
         Did click( int x, int y );
         Did key( uint8_t k ); /* '<', '>' the next one; '\n'; 27 */
         int whom() const

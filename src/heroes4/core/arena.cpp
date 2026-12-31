@@ -742,10 +742,9 @@ namespace h4
         }
         const Cell * const c = map.cell( place_.row, place_.column, place_.level );
         const int ground = c ? c->ground & 31 : GRASS;
-        /* beside the map's edge the field is moved into the map */
-        const auto within = []( const int v, const int from, const int to ) { return from > to ? ( from + to ) / 2 : std::clamp( v, from, to ); };
-        const int x = within( place_.column - place_.row, 21 - map.size / 2, map.size - map.size / 2 - 21 ), y = within( place_.column + place_.row - map.size, 35 - map.size / 2, map.size - map.size / 2 - 36 ) + map.size;
-        const Spot at{ static_cast<int16_t>( ( y - x ) / 2 ), static_cast<int16_t>( ( y - x ) / 2 + x ), place_.level, false };
+        /* the field is the land around the place itself: beyond the map's edge View::land() goes on with the ground that is nearest. (It was moved into the map once, all of it: on a small map
+           that was nearly always the map's middle, and a battle on grass had the lake's shore) */
+        const Spot at{ place_.row, place_.column, place_.level, false };
         bool ok = room && ( !second.walls || sea || _r->fort.read( own.store(), second.kind, second.walls ) ) && land( view, at );
         view.rest();
         ok = ok && _battle.open( world, first.army, second.army, static_cast<Ground>( sea ? WATER : ground <= CAVE ? ground : GRASS ), sea, seed, _r->fort.level ? &_r->fort : nullptr );

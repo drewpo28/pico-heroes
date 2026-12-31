@@ -292,6 +292,18 @@ namespace h4
             nameOf( t, name, sizeof name );
             replaced( to, room, "%object_name", name );
         }
+        if ( strstr( to, "%artifact_list" ) ) { /* a shop: what it sells, as its window tells */
+            uint16_t has[WARES];
+            char list[400] = "";
+            wares( static_cast<int>( p - _map->place ), has );
+            for ( const uint16_t w : has )
+                if ( w != NONE ) {
+                    const size_t n = strlen( list );
+                    snprintf( list + n, sizeof list - n, "%s", n ? ", " : "" );
+                    nameOf( w, true, list + strlen( list ), static_cast<uint32_t>( sizeof list - strlen( list ) ) );
+                }
+            replaced( to, room, "%artifact_list", list );
+        }
         if ( strstr( to, "%material_name" ) ) { /* a pile is called as what it is of */
             char name[96];
             nameOf( t, name, sizeof name );

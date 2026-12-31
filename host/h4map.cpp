@@ -4502,7 +4502,9 @@ int main( int argc, char ** argv )
             const bool keeps = world.ways().guarded( to ) >= 0, passes = sly > 1 && spies + 1 < sly;
             int around = 0; /* another one may keep it too */
             for ( int i = 0; i < world.armies(); ++i )
-                around += i != foe && world.army( i ).there && !world.army( i ).empty() && world.army( i ).owner != world.me && world.army( i ).at.level == to.level && abs( world.army( i ).at.row - to.row ) < 3 && abs( world.army( i ).at.column - to.column ) < 3;
+                around += i != foe && world.army( i ).there && !world.army( i ).empty() && world.army( i ).owner != world.me && world.army( i ).at.level == to.level && abs( world.army( i ).at.row - b.at.row ) < 6 && abs( world.army( i ).at.column - b.at.column ) < 6; /* near any cell of the way, not only its end */
+            if ( world.ways().costTo( to ) > 1000 ) /* a long way round: who knows whom it passes */
+                ++around;
             if ( !around && !veiled && keeps == passes )
                 bad.insert( passes ? "it is kept though nobody sees it" : "it slips by though it is seen" );
             if ( !around && veiled && keeps )

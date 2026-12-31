@@ -910,23 +910,53 @@ namespace h4
         const int most[2] = { mostOf( a, false, true ), mostOf( a, true, true ) }, left[2] = { a.left, a.left };
         grounds( chosen );
         end = to;
-        if ( _ways.search( a.at, a.boat != 255, left, most, &to ) )
+        /* search() says only that it looked: has it come there? */
+        const auto comes = [&]( const Spot & s ) { return _ways.search( a.at, a.boat != 255, left, most, &s ) && _ways.costTo( s ) != Ways::NEVER; };
+        if ( comes( to ) )
             return true;
-        if ( const Thing * const t = thingAt( to ) )
-            if ( const Head * const h = _view->headOf( *t ) ) { /* that side of it cannot be come to: another one? */
-                Spot best;
-                uint32_t least = Ways::NEVER;
-                for ( int i = 0; i < h->rows * h->columns; ++i ) {
-                    const Spot s{ static_cast<int16_t>( t->row + i / h->columns ), static_cast<int16_t>( t->column + i % h->columns ), t->level, false };
-                    if ( s.is( to ) || !Ways::enters( *t, *h, s ) || !_ways.search( a.at, a.boat != 255, left, most, &s ) )
-                        continue;
-                    if ( const uint32_t c = _ways.costTo( s ); c < least )
-                        least = c, best = s;
-                }
-                end = best;
-                return least != Ways::NEVER && _ways.search( a.at, a.boat != 255, left, most, &best );
+        /* somebody may keep the cells before it: then the way leads to that one, as the game has it. The search went everywhere */
+        Spot keeper;
+        uint32_t near = Ways::NEVER;
+        const auto kept = [&]( const Spot & s ) {
+            for ( int d = -1; d < DIRECTIONS; ++d ) {
+                Spot c = s;
+                if ( d >= 0 && !_ways.next( s, d, c ) )
+                    continue;
+                Spot n; /* the cell itself may be one that only the keeper comes to */
+                for ( int i = 0, k; i < 3 && ( k = _ways.guarded( c ) ) >= 0 && _ways.next( c, k, n ); ++i )
+                    if ( c = n; _ways.held( c ) == Ways::ENEMY ) {
+                        if ( const uint32_t cost = _ways.costTo( c ); cost < near )
+                            near = cost, keeper = c;
+                        break;
+                    }
             }
-        return false;
+        };
+        const Thing * const t = thingAt( to );
+        if ( t || !( _ways.blocked( to ) || ( _ways.sea( to ) && a.boat == 255 && !_ways.calls ) ) ) /* not for a rock or the sea beside a keeper: the pointer is an arrow there */
+            kept( to );
+        if ( const Head * const h = t ? _view->headOf( *t ) : nullptr ) { /* that side of it cannot be come to: another one? */
+            Spot best;
+            uint32_t least = Ways::NEVER;
+            for ( int i = 0; i < h->rows * h->columns; ++i ) {
+                const Spot s{ static_cast<int16_t>( t->row + i / h->columns ), static_cast<int16_t>( t->column + i % h->columns ), t->level, false };
+                if ( s.is( to ) || !Ways::enters( *t, *h, s ) )
+                    continue;
+                if ( !comes( s ) ) {
+                    kept( s );
+                    continue;
+                }
+                if ( const uint32_t c = _ways.costTo( s ); c < least )
+                    least = c, best = s;
+            }
+            if ( least != Ways::NEVER ) {
+                end = best;
+                return comes( best );
+            }
+        }
+        if ( near == Ways::NEVER )
+            return false;
+        end = keeper;
+        return comes( keeper );
     }
 
     /* What a click there would do, as the game tells it by the pointer: whoever stands or lies there decides, then who guards the cell, then the ground */
@@ -954,14 +984,20 @@ namespace h4
         if ( !known || !to.is( _pointedAt ) ) {
             Spot end = to;
             /* it went everywhere and did not come there: what all the others cost is known, too */
-            if ( ( known && _pointedAll && !t ) || searches( to, end ) )
-                _pointedCost = _ways.costTo( end );
+            bool kept = false; /* then searches() may lead to who keeps it */
+            for ( int d = -1; d < DIRECTIONS && !kept; ++d )
+                if ( Spot c = to; d < 0 || _ways.next( to, d, c ) )
+                    kept = _ways.guarded( c ) >= 0;
+            if ( known && _pointedAll && !t && !kept )
+                _pointedCost = _ways.costTo( to ), _pointedFights = false;
+            else if ( searches( to, end ) ) {
+                _pointedCost = _ways.costTo( end ), _pointedFights = !end.is( to );
+                _pointedAll = false; /* that search stopped where it came to */
+            }
             else {
                 _pointedCost = Ways::NEVER;
                 _pointedAll = !t; /* the others may have been looked for one after another */
             }
-            if ( !known && _pointedCost != Ways::NEVER )
-                _pointedAll = false;
             _pointed = now;
             _pointedAt = to;
             _asks = _ways.times;
@@ -971,6 +1007,8 @@ namespace h4
         const int cost = static_cast<int>( _pointedCost );
         days = cost <= a.left ? 0 : std::min<int>( 3, ( cost - a.left + most - 1 ) / most );
         const bool sails = a.boat != 255;
+        if ( _pointedFights )
+            return P_FIGHTS; /* the way ends at who guards it */
         if ( who >= 0 )
             return _army[who].empty() ? P_ACTS : friends( _army[who].owner, me ) ? P_MEETS : P_FIGHTS;
         if ( t ) {
