@@ -96,6 +96,7 @@ namespace h3
     extern uint8_t blendTo[32768];   /* back, by 5 bits a channel */
     bool paletteBegin();
     void paletteCount( int r, int g, int b, uint32_t n );
+    bool paletteFits(); /* is there memory for paletteEnd() to choose the colours? Without it the picture has none */
     void paletteEnd( bool withMix );
     uint8_t paletteNearest( int r, int g, int b );
     uint8_t paletteQuick( int r, int g, int b ); /* the same by 5 bits a channel, remembered */

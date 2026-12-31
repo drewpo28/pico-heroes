@@ -261,6 +261,16 @@ namespace h3
         return psnr;
     }
 
+    bool paletteFits()
+    {
+        int n = 0;
+        for ( int i = 0; counts && i < CELLS; ++i )
+            n += counts[i] != 0;
+        void * const list = n ? bigAlloc( n * sizeof( Colour ) ) : nullptr;
+        bigFree( list );
+        return !n || list;
+    }
+
     void paletteEnd( const bool withMix )
     {
         const uint64_t began = nowUs();
