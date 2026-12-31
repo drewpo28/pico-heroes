@@ -653,6 +653,9 @@ int main( int argc, char ** argv )
         static h4::Reel two;
         const size_t mine = memoryNow;
         memoryPeak = memoryNow;
+        if ( const char * const file = getenv( "FILMS" ) ) /* FILMS=FILE: the films' colours are kept there, as the board does at its first start: a film that begins dark has its colours from there */
+            if ( !h4::Film::learn( file, canvas, nullptr ) )
+                printf( "WRONG: the films' colours: %s\n", h4::lastError ), ++wrong;
         int films = 0, pictures = 0, broken = 0, late = 0;
         double worst = 0;
         int16_t frames[h4::SOUND_BLOCK * 2];
@@ -1013,6 +1016,11 @@ int main( int argc, char ** argv )
                 m.place[i].sort = h4::Store::hash( "magic_lamp", 10 );
     if ( !h3::paletteBegin() || !world.open( m, store, m.seed, asked() ) || !h4::TownScreen::grounds( pack, world, m ) || !view.open( pack, m ) || !world.dress( pack, view ) || !panel.open( pack, m, view, world ) || !view.wake( groundKb * 1024, ringKb * 1024 ) )
         return printf( "view: %s\n", h4::lastError ), 1;
+    if ( const char * const key = getenv( "PHRASE" ) ) { /* PHRASE=KEY: what the game's list of words has for it */
+        char s[600];
+        world.phrase( key, s, sizeof s );
+        printf( "phrase %s: %s\n", key, s );
+    }
     if ( getenv( "TIDINGS" ) ) /* every hero raises the dead and brings his own back: the windows after a battle are seen */
         for ( uint32_t i = 0; i < m.heroes; ++i )
             for ( int k = 0; k < h4::skill::SKILLS; ++k )
@@ -6181,7 +6189,9 @@ int main( int argc, char ** argv )
         if ( argc > 6 )
             picture( argv[6] );
     }
-    else { /* -all OUT DIVISOR LEVEL, in all colours */
+    else { /* -all OUT DIVISOR LEVEL, in all colours; LIFT=1: without the fog */
+        if ( getenv( "LIFT" ) )
+            world.lift( true );
         const int by = std::max( 1, number( 5, 4 ) ), level = number( 6, 0 ), W = m.size * 32 / by, H = m.size * 16 / by;
         std::vector<int> sum( W * H * 3 );
         t = now();

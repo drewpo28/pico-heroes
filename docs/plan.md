@@ -1423,6 +1423,36 @@ every number of the final score and the rank (210: Wolf), the question at the en
     `Front::Did`). hw-confirmed 2026-12-31 on DV: the order, and the second line opens the six campaigns of Winds of War.
   Checks: `-begin 700` (seeds 3, 4, 5), `-front 200` (3, 4), `- -trail 60 0`, `-tours`, `-seat 60` (and `GUEST=1`), `-towns 16`, `-points 300` on Cross Island and A Land without a King: 0 wrong.
   Seen and left: our own notes are English in every edition ("There is no way", "Day 4. NAME: movement 962 of 1816"); a priest's army walks few squares a day (not counted).
+- The same game played to its end on DV, 2026-12-31 (day 51: the orange player's town taken from the sea, the own town lost to a siege and taken back, a garrison that surrendered for gold,
+  heroes in prison, trophies, the red player's town stormed, "Победа близка!" and three days held, the film of the victory, the final score, third in the table of scores). What was wrong,
+  and is put right:
+  - a patch of wrong colours where the pointer had rested, in the window of a new level that came after "you have captured the town": a hint that is shown keeps what is below it in the
+    old colours, and behind a curtain it does not hear of the new picture. `darkens()` closes the hint first. The patch was seen once and not made to happen again; the same row of windows
+    was clean on DV afterwards (2026-12-31), no more than that;
+  - "%name (цвет - %color) уходит из этого мира!" was shown as it stands (the user's finding): the words of a player who is out were looked for as the English "%name (%color)" in one piece.
+    Now the two are filled in apart: a person's name, or the colour alone and then nothing in brackets (`World::news()`). hw-confirmed 2026-12-31 on DV, the Russian edition: "Оранжевый уходит
+    из этого мира!", "Красный уходит из этого мира!"; the English words through `PHRASE=` on the host only;
+  - the film of the victory in black and white (the user's finding): the colours of a film that begins dark come from `films.bin`, and that file was read with none of eleven files free
+    (eight archives, two of pictures, the film), silently, and on DV's card its `win_game` had 10 colours of 256 besides: why it was learnt so is not found. `H3_FILES` is 13 for HoMM4
+    (in PSRAM), `fileOpen()` says "too many files are open", and the file's mark is 2: every card learns the films' colours once more (125 s on DV). hw-confirmed 2026-12-31 on DV: 252
+    colours, the film as on the host;
+  - an enemy's ship kept cells that a ship reaches only over a corner of the land, where none sails: from such a cell there was no way at all, not even to that enemy. `Ways::around()` goes
+    over water as a ship does. NOT hw-tested (the two ships are gone from that game); `-rivals 28` (3, 4), `-shade 40`, `-points 300`, `-seat 60 3`, `-save 8` over the 85 maps: nothing
+    new wrong.
+  `h4map`: `PHRASE=KEY` prints the game's words for a key, `LIFT=1` with `-all` paints the map without the fog, `FILMS=FILE` with `-films` learns the films' colours first as the board does
+  (without it `win_game` is black and white on the host, too). The Russian edition's `movies.h4r` (88 MB, "Бука" for the first logo: 256 pictures) and the English one (58 MB, 81
+  pictures): `-films` with both, 0 wrong.
+  Seen and left, NOT looked into further:
+  - a click on a place that somebody guards (a mine, a laboratory) says "There is no way": the guard itself has to be clicked;
+  - "Day 46. NAME: movement -10 of 1552": the last step before a town cost more than was left;
+  - after a battle the note of the heroes in prison comes before the windows of resurrection and of the trophies; the trophies' window lies over the panel's edge;
+  - a hint of what lies beside a window (the panel's creatures) is shown while that window is open;
+  - an army that visits a town with stables is told of them each time;
+  - a battle on grass or wasteland two cells from the shore has the beach's field;
+  - the window of an army (right button) stands on black, not on the map;
+  - `-shade 40`: "it learns though it was seen" on In War with the In-Laws, Just Another Mine War, Rock and a Hard Place and Three Queens, the same with the code before; `-points 300`:
+    a hint with "%artifact_list" on Horseplay and Neutral Colors (not run with the code before);
+  - the first key after a battle began did not come through the probe once (the second did): the probe's, as far as seen.
 - Not held against the film: how fast the windows come and go (the film is cut, and its frames say little of that).
 - Found on the way, not from this stage, open:
   - `-visit 7`: "the window of ... is another when drawn anew" (some pixels) on Sea Politics and The Dragon's Wrath, "no window for a hint: no memory" on Zanfas's Challenge; the same with the code before;
