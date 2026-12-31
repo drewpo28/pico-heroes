@@ -1400,12 +1400,13 @@ every number of the final score and the rank (210: Wolf), the question at the en
   the two boxes are empty and the buttons of the most and of the purchase are dim.
 - The game's menu (25:14): the original has "View Caravans" before "Replay Turn", ours had them the other way round (`Scroll::Item`). hw-confirmed 2026-12-31 on DV (the Russian edition): the
   eleven lines in the film's order.
-- The battle's panel (26:40-27:06): while something is shown, of mine or of the foe, the original has every button dim but the settings; ours kept the automatic battle alive. Now it is dim then
-  and does nothing (`Arena::dead()`), but when the battle fights by itself it stays pressed and alive, to end that: in the film it is dim then too, and how the original ends it was not seen.
+- The battle's panel (26:40-27:06): while something is shown, of mine or of the foe, the original has every button dim but the automatic battle (the crossed swords); ours kept the settings
+  (the computer) alive too. Now they are dim then and do nothing (`Arena::dead()`). A first try had the two the other way round, a misreading of the film, seen on DV and put right.
   The original's panel has spell points and shots under the hit points; ours has only the hit points, there is no room at 480 rows (the right button tells the rest). The foe's deed under its
-  portrait ("Cast Mirth") is as ours. `-arena 8` (and `WALLS=5`, `GIVEUP=1`, `PERSONS=3`), `-battle 100`, `-options 300` on Cross Island, A Land without a King, Gold Rush: 0 wrong. NOT hw-tested.
+  portrait ("Cast Mirth") is as ours. `-arena 8` (and `WALLS=5`, `GIVEUP=1`, `PERSONS=3`), `-battle 100`, `-options 300` (seeds 3, 4) on Cross Island, A Land without a King, Gold Rush:
+  0 wrong. hw-confirmed 2026-12-31 on DV (the tutorial's first battle, fighting by itself): every button dim but the crossed swords while somebody walks.
 - Found by `-points 300 3` on A Land without a King: the right button on a dwelling told "%Creature_name can be recruited from here." `World::useful()` puts the name now. `-points 300` with
-  seeds 3 and 4 on the three maps: 0 wrong. NOT hw-tested.
+  seeds 3 and 4 on the three maps: 0 wrong. hw-confirmed 2026-12-31 on DV (the Russian edition, the tutorial's factory of golems): the name stands in the words.
 - The campaign's windows (11:56-12:08, 42:46-42:56), the final score (11:41) and the table of the best (11:44) are the same as the film's full frames: the three tabs, the picture, the two
   buttons under the story, the guards and the difficulty with its arrows, the story's words that rise from below with the voice, the proposed name. The original draws them in the middle of a
   marble frame or over the menu; ours fill 640x480. Nothing changed.
