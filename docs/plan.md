@@ -1487,6 +1487,13 @@ every number of the final score and the rank (210: Wolf), the question at the en
     before), and a figure that cannot do something loads how it stands. hw-confirmed 2026-12-31 on DV: the archmage walks in the window, after three tries. `-visit` (3, 4),
     `-skills 20`, `-lessons 100`, `-joins 60`, `-muster 30`, `-seat 60 3`, `-shops 20`, `-arena 8 3` on Ancestral Home, Demonary of Doom, Cross Island and the six towns: 0 wrong;
   - `-visit` (3 and 4) over the 85 maps with the spoils' hints: 0 wrong but Gold Rush's deal and Zanfas's Challenge (no memory for a hint), as before; the spoils' window in 20 runs;
+  - surrender on DV (Ancestral Home, the saved game of day 44 before the red town Kisan, 26650 gold): the white flag in the battle opens "Желаете сдаться ценой 10952 золота? Все
+    герои и войска вернутся в город Вышний Вайкомб." with the gold, the price, the button that pays, the faces of the two heroes and the cross; the cross goes back to the battle;
+    paid: the results say "Враг принял ваши условия и позволил вашему войску вернуться в город Вышний Вайкомб." with the enemy as the winner and no losses, the army stands at its
+    town with all it had, 15698 gold are left. The question of a retreat beside it ("Вы уверены, что хотите отступить в Вышний Вайкомб? Вы потеряете все войска!"). hw-confirmed
+    2026-12-31 on DV. The heroes' names were nowhere in the window: a hint tells them now (`Notice::tip()`), hw-confirmed the same day ("Архимемнон"). `-arena 8 3`, with
+    `GIVEUP=1` and `WALLS=5` too, on Ancestral Home, Cross Island, A Land without a King: 0 wrong. NOT hw-tested: surrender to neutral ones (only a note), the computer's hero
+    who asks to surrender, the advice to surrender;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one

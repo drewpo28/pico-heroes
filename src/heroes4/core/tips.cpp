@@ -309,6 +309,9 @@ namespace h4
             for ( const char * const m : WARE )
                 if ( _say->icon[i].set == Say::MATERIAL && in( _icon[i], x, y ) && _say->icon[i].name == Store::hash( m, static_cast<uint32_t>( strlen( m ) ) ) )
                     return { DISPLAY, m };
+        for ( int i = 1; i < _say->icons && _say->layout == Say::SURRENDER; ++i ) /* the heroes who leave: their names are nowhere else */
+            if ( in( _icon[i], x, y ) && _say->icon[i].words[0] )
+                return { nullptr, nullptr, _say->icon[i].words };
         return {};
     }
     Tip Files::tip( const int x, const int y ) const
