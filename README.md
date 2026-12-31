@@ -14,7 +14,7 @@ and HDMI, on top of [murr-sdk](https://github.com/rh1tech/murr). The start scree
 Sounds and music come through HDMI or the board's own output. What is missing, and what was seen on which board, is in the plans:
 [Heroes I, III and IV](docs/plan.md), [Heroes II](src/heroes2/docs/plan.md).
 
-**The original games' files are needed** (tried with GOG's editions: Heroes III Complete, Heroes II Gold, Heroes IV Complete; Heroes I from its CD of 1995). They are not in this
+**The original games' files are needed** (tried with GOG's editions: Heroes III Complete, Heroes II Gold, Heroes IV Complete, and with the Russian edition of Heroes IV; Heroes I from its CD of 1995). They are not in this
 repository and must not be added to it. [Which ones, and where they go](#files-on-the-sd-card).
 
 ## Boards and firmware
@@ -104,10 +104,10 @@ will do for the end of a game: `HSANIM.SMK`, `HSLOOP.SMK`, `LOSEGAME.SMK` (11 MB
 |---|---|---|---|
 | **needed** | `Data/*.h4r` but the two below (806 MB) | `/heroes4/data/` | pictures, texts, sounds |
 | | `Data/music.h4r` (76 MB) | `/heroes4/data/` | the music |
-| | `Data/movies.h4r` (56 MB) | `/heroes4/data/` | the films |
+| | `Data/movies.h4r` (58 MB; 88 in the Russian edition) | `/heroes4/data/` | the films |
 | **needed** | `Maps/*.h4c` | `/heroes4/maps/` | the maps |
 
-The first start unpacks the towns' pictures, which takes about a minute, and counts the films' colours, about two.
+The first start unpacks the towns' pictures, which takes about a minute, and counts the films' colours, about two; that is done once more when `movies.h4r` is another one, or after a firmware that counts them differently.
 
 ### What the games write
 
@@ -121,8 +121,7 @@ The first start unpacks the towns' pictures, which takes about a minute, and cou
 | `/pico-heroes/heroes1/` | Heroes I: saved games (`*.h1s`, `AUTOSAVE` each day, `SCENWNnn` before each next mission of a campaign), the options, the high scores |
 | `/pico-heroes/heroes4.bin` | the unpacked pictures of Heroes IV, 256 MB; made again if deleted |
 | `/pico-heroes/heroes4b.bin` | the same for the figures of its battles, 96 MB |
-| `/pico-heroes/films4.bin` | the colours of its films; made again if deleted |
-| `/pico-heroes/heroes4/` | Heroes IV: saved games (`*.h4s`); `Autosave This Turn` and `Autosave Last Turn` are written each morning; `best.bin` is the high scores, `won-NN.bin` the heroes of a won campaign. The PC's game cannot read them, nor we its |
+| `/pico-heroes/heroes4/` | Heroes IV: saved games (`*.h4s`); `Autosave This Turn` and `Autosave Last Turn` are written each morning; `best.bin` is the high scores, `won-NN.bin` the heroes of a won campaign, `films.bin` the colours of the films (made again if deleted). The PC's game cannot read them, nor we its |
 | `/pico-heroes/start.page` | the start screen as it was the last time, 1 MB; made again if deleted |
 | `/heroes2/swap.bin`, `/pico-heroes/swap.bin` | the swap files, 96 MB each; made again if deleted |
 
@@ -167,7 +166,7 @@ Codes, the original's and VCMI's (all of them: `src/heroes3/core/cheats.inc`). A
 ## Playing Heroes IV
 
 A click or a key ends a film: the logos at the start, the introduction (Options, Replay Cinematic shows it again).
-The game opens with its main menu: New Game, then Scenarios, leads to the list of the card's maps; below are the campaigns of the game and of both additions, and the tutorial; Quit leads back to the start screen. What is grey is not there yet. In the list a click chooses one and tells of it, "Next" leads to who plays: the tick is on your colour, the arrows beside a flag choose its towns, the two arrows below how hard
+The game opens with its main menu: New Game, then Scenarios, leads to the list of the card's maps; below are the campaigns of Winds of War, of The Gathering Storm and of the game itself, and the tutorial; Quit leads back to the start screen. What is grey is not there yet. In the list a click chooses one and tells of it, "Next" leads to who plays: the tick is on your colour, a click on the name beside it lets you type your own, the arrows beside a flag choose its towns, the two arrows below how hard
 the game is, the picture beside them whether guarding creatures may leave their place. With more than one tick several persons play by turns: the screen is black until the next one clicks, and each sees only what is theirs. "Begin" begins it; the very first start takes a while longer, as pictures are unpacked onto the card.
 A campaign tells its story before each map; its heroes go on to the next one with all they have learnt. The arrows there choose the difficulty, for each map anew.
 A click chooses an army, another shows its way, a second one there sends it; the hourglass ends the day; the pointer tells what a click would do, and the number beside it how many days that takes; a click on a
@@ -176,7 +175,7 @@ or back to the main menu. `L` and `S` open the windows of saved games at once: a
 In a town the scroll button, or a building, opens the game's windows: building, hiring, the tavern. The upper row is the garrison, the lower one the army at the gate: a click takes a
 troop, another puts it down, Shift divides it, the two buttons move all. Enter and Esc answer a window; `1` to `9` open your towns.
 A battle begins with an army one goes to, and with guards when one says yes. In it a click walks, strikes from the side of the pointer or shoots; `D` defends, `W` waits, `M` strikes hand to hand instead of shooting,
-`A` lets the computer lead on, `R` retreats to a town with the heroes alone, `S` surrenders: that costs gold, but the army keeps what is left of it. The buttons on the right do the same. `C` opens the spell book of the hero or the creature whose turn it is: a click on a spell, then on whom it is for; Esc takes it back.
+`A` lets the computer lead on (it may propose to surrender when all seems lost), `R` retreats to a town with the heroes alone, `S` surrenders: that costs gold, but the army keeps what is left of it. The buttons on the right do the same. `C` opens the spell book of the hero or the creature whose turn it is: a click on a spell, then on whom it is for; Esc takes it back.
 A town or a garrison is stormed: a click on the gate strikes it, one on a tower of your own castle sends the creature up, where it is twice as strong. Your own creatures open the gate for themselves.
 On the map `C`, or the button with the book, shows what the army's hero knows; a click on a spell for the map casts it: healing (it asks whom), Summon Ship, Town Gate, Pathfinding,
 Visions, and Mire, which then wants an army near you (the right button takes it back). A click on another hero's ring in the panel opens that hero's book.
@@ -189,7 +188,7 @@ Schools, universities, altars and huts teach skills, a town's seminary or univer
 Before a battle with a much weaker army a hero with Charm or Diplomacy may win some of it over: the window tells who would come and for how much.
 What the map tells is shown when it happens; a long text has more than one page, OK turns it. Seer's huts and quest guards say what they want, and take it when an army brings it; whoever sits in a prison joins the army that opens it.
 At the end of the day the computer's players have their turns; what you can see of them is shown, and when one attacks you, you command the right side of the field. When two persons meet, each leads their own side at the same screen. Who has neither a town nor an army left has lost;
-the last one left has won, or who alone has held towns for three days.
+the last one left has won, or who alone has held towns for three days: each morning tells how many are left. Then the film of the victory, the score and the table of the best.
 `K` shows your kingdom: the land with your income a day, the towns, the heroes, the armies, by the tabs at its side; a click chooses one, a second one right after it opens the town or takes the army. The right button on
 the income tells where it comes from. `Q` opens the quest log: what seers and guards have asked for, and the tents whose keys you have; a click on the small map shows the place.
 `I` tells of the scenario: its description, how it is won and lost, the teams, the difficulty; `G` opens the thieves' guild, which compares the towns, armies and incomes of all players. All four are in the game's menu too.
@@ -198,7 +197,7 @@ A won game is given a score; type a name, and if it is among the best it stands 
 they have, a vein becomes a mine for gold and materials; an army hides in a sanctuary until you click it there.
 In a town with the caravans' building, caravans bring troops from another town of yours or from a dwelling you own on the map; `W` shows all that are on their way. The portrait in the town chooses the hero who governs it: he need not be there. An army that enters an ally's town can send its troops from there by caravan.
 An army that comes to a mine or a pass of yours can leave troops there as guards, and fetch them again.
-Heroes who are beaten and do not flee sit in a town's prison until their player takes that town; the prison's building shows who is there, and lets your own out if there was no room before.
+Who wins a battle is shown the artifacts of the beaten heroes and gives them to heroes of the army. Heroes who are beaten and do not flee sit in a town's prison until their player takes that town; the prison's building shows who is there, and lets your own out if there was no room before.
 In a battle the button with the screen, or `O`, sets how fast it goes and what is told, also that battles are only decided and not shown.
 `V` opens the view of the world: the buttons at its right, or `1`, `2` and `4`, choose how large it is, the mouse drags it, a click on the small map goes there, `U` shows the other level. `R` gives resources to an ally, `T` shows once more
 what the others did in their last turn, as far as you saw it; Esc ends that. All three are in the game's menu too.
@@ -317,7 +316,8 @@ the campaigns' screens: `build-host/h3camp DATA-DIR OUT-DIR`, and one campaign (
 sounds, music and the films' sound: `build-host/h3sound DATA-DIR MUSIC-DIR [OUT-DIR [FILE.h3m]]`;
 random maps: `build-host/h3random DATA-DIR OUT-DIR [FIRST [COUNT [SIZE]]]`, each with a picture from above;
 Heroes I: `build-host/h1map HEROES.AGG FILE.MAP...`, with `-walk` after one map its screen, with `-army` (then days, how many times larger the armies, a seed) its heroes at large, the places and the battles, with `-papers` the hero's screen and the meeting, with `-town` the towns, with `-magic` the spells of the map, with `-rivals` (then days, a seed, `1` for a first player who only sits there) the computer's players, with `-save` (then days, a seed) the saved games; `HEROES.AGG MAPS-FOLDER -menu` the menus, `HEROES.AGG FOLDER -sound` the sounds (it writes four test songs there);
-`-rules` and `-arena` in the map's place after a `-` are battles by themselves, without and with the screen.
+`-rules` and `-arena` in the map's place after a `-` are battles by themselves, without and with the screen;
+Heroes IV: `build-host/h4map DATA-DIR FILE.h4c... [MODE [NUMBERS]]`, with the modes that `CLAUDE.md` lists (`-visit`, `-rivals`, `-seat`, `-arena`, `-save` and the others; `DATA-DIR - -films SEED` the films, `DATA-DIR FILE.h4c -all OUT.ppm` the whole map as a picture); each ends with how many things were wrong. `PACK=FILE` and `OWN=FILE` name the files of unpacked pictures (some 220 MB each: runs at the same time need their own), `FILMS=FILE` keeps the films' colours as the board does, `PHRASE=KEY` prints the game's words for a key, `LIFT=1` paints without the fog.
 
 ## Licence
 
