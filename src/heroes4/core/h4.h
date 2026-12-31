@@ -928,6 +928,7 @@ namespace h4
     public:
         void open( View & v, const Map & m, uint8_t * screen, uint16_t * canvas ); /* canvas: CANVAS pixels of fast memory */
         void go( int x, int y, int level ); /* what is still there is moved, the rest is drawn */
+        void again(); /* somebody else has had the view look elsewhere (the view of the world): it looks where the map is shown once more */
         void all();
         bool step( uint32_t ms, uint32_t us ); /* what moves by itself, for about so long; true: something did */
         void paint( const Box & b );          /* of the map's picture */

@@ -281,6 +281,12 @@ namespace h4
         screen( WHOLE );
     }
 
+    void Show::again()
+    {
+        for ( Box none; _view->veiled( {}, none ); ) /* all of it is drawn anew */
+            ;
+        _view->look( _look, _level );
+    }
     void Show::go( int x, int y, const int level )
     {
         const Box at = window();

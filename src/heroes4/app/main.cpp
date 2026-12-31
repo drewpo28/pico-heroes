@@ -107,6 +107,7 @@ namespace
     enum Asking : uint8_t { NO, LEAVING, RESTARTING, TIDING, ENDING, SEATING } asking; /* what the window is about, when it is not about the world */
     uint8_t looker = 255; /* the person who sits there */
     int taken = -1; /* the town that was taken or come to: into it, when all has been told */
+    bool owed = false; /* after a battle: the place's words are still to be told, hear() */
     bool bare; /* the panel is away */
     h4::Pack own; /* the figures of battles */
     h4::Arena * arena; /* while there is a battle */
@@ -931,7 +932,7 @@ namespace
         paintOver( b );
         if ( const Asking what = asking; what != NO || !asked ) {
             asking = NO;
-            if ( !asked ) /* it was told: the next place the army comes to is not to tell it again */
+            if ( !asked && !( owed && what != NO ) ) /* it was told: the next place the army comes to is not to tell it again. (After a battle the place's own words are still to come) */
                 world.say->kind = h4::Say::NOTHING;
             if ( what == ENDING && choice )
                 return turns( false );
@@ -1212,6 +1213,7 @@ namespace
             printf( "h4: %s\n", why );
             atlas.close();
             view.rest();
+            show.again();
             coloursEnd();
             mapShow( true );
             return tell( "%s", why );
@@ -1228,6 +1230,7 @@ namespace
         atlas.close();
         plain();
         view.rest();
+        show.again(); /* the view looked where the view of the world was, at its level and scale */
         if ( mapShow( true ) && world.chosen >= 0 )
             tellArmy();
     }
@@ -1578,6 +1581,7 @@ namespace
         files.close();
         asking = NO;
         taken = -1;
+        owed = false;
         menu.close();
         deal.close();
         choice.close();
@@ -1832,9 +1836,7 @@ namespace
             follow( 0 );
         const h4::Thing * const t = town_ ? world.thingAt( world.entered ) : nullptr;
         taken = world.say->kind == h4::Say::TELLS ? ownTown( t ) : -1;
-        hear();
-        if ( !notice.is() )
-            taken = -1;
+        owed = true; /* first who rose, who is in prison and what was taken; then what the place says ("you have captured"), as the game has them */
     }
 
     /* ---- spells on the map ---- */
@@ -3375,6 +3377,8 @@ int main()
             battleStep( px, py, clock, input.click, input.ask, input.wheel );
             last = time_us_64();
         }
+        else if ( !notice.is() && !inTown && !world.walking() && world.against() == h4::World::PEACE && !world.turning() && tidingShow() ) /* before a new level, as the game has who rose */
+            last = time_us_64();
         else if ( const int hero = notice.is() || world.walking() || world.against() != h4::World::PEACE ? -1 : world.ripe(); hero >= 0 ) {
             choiceShow( hero );
             last = time_us_64();
@@ -3387,8 +3391,13 @@ int main()
             stirs();
             last = time_us_64();
         }
-        else if ( !notice.is() && !inTown && !world.walking() && world.against() == h4::World::PEACE && !world.turning() && tidingShow() )
+        else if ( owed && !notice.is() && !inTown && !world.walking() && !world.turning() ) {
+            owed = false;
+            hear();
+            if ( !notice.is() )
+                taken = -1;
             last = time_us_64();
+        }
         else if ( !notice.is() && !inTown && !world.walking() && world.fell() ) { /* of several persons one is out: he is told, then the next one has his turn */
             morning();
             if ( !notice.is() )

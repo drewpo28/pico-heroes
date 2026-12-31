@@ -1458,7 +1458,14 @@ every number of the final score and the rank (210: Wolf), the question at the en
   - after a battle the note of the heroes in prison came before who rose again. `World::tidings()`: who rose and what was learnt, then the news, then the spoils (the film has the
     prison before the spoils; that the resurrection comes before the prison is taken from its place right after the results, not seen in one row). The windows after a battle and
     the morning's news stand over the middle of what is seen of the map, not of the screen (`mapMiddle()`): they lay over the panel's edge. `-visit` (3, 4; `TIDINGS`): 0 wrong.
-    NOT hw-tested (the battle on DV was lost, and a new week has no window);
+    On DV the red town Kisan was stormed from the saved game of day 43, and "You have captured" came first of all: the place's words were told at once after the results. They wait
+    now (`owed` in `main.cpp`) till the tidings are through, and a tiding that is closed does not wipe them; the tidings come before a new level, too. hw-confirmed 2026-12-31 on
+    DV: the results, the resurrection, the three heroes in the prison of Kisan, "Вы захватили город Кисан", the town; the two windows over the middle of the map's part. No spoils
+    in that battle: NOT hw-tested with them. Behind the tall window of the resurrection the map is coarse (the grounds give way: PSRAM free 302 KB);
+  - found on the way: after the view of the world the map had no objects and no army, and the ground of the other level, when the view of the world was left at another level or
+    scale: nobody told the view to look at the map again. `Show::again()`. hw-confirmed 2026-12-31 on DV (underground and the smallest scale, then closed: the map as it was);
+    `-atlas 40`, `-walk 60 3`, `-visit 4`, `-seat 60 3` on Ancestral Home, Cross Island, A Land without a King: 0 wrong;
+  - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
     beside another cell of it, or the way was a long one round. Others are looked for around the enemy now, and a way dearer than 1000 is not judged. 0 wrong on the four.
