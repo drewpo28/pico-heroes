@@ -907,8 +907,8 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             return !mine || _battle.fighter( who ).waits;
         case HAND:
             return !mine || !_battle.fighter( who ).is( SHOOTS );
-        case AUTO:
-            return _battle.over() != Battle::GOES_ON;
+        case AUTO: /* while something is shown the original has only the settings alive; ours stays so when it fights by itself, to end that */
+            return _battle.over() != Battle::GOES_ON || ( plays() && !( _auto >> leads() & 1 ) );
         case RETREAT:
         case SURRENDER:
             return !mine;
@@ -2240,6 +2240,8 @@ const int x = c.x * 2 + 1 - 553, y = ( ( c.y + j ) * 2 + 1 ) * 2 + 570; /* 590 *
             }
             return true;
         case 'a':
+            if ( dead( AUTO ) )
+                return true;
             _auto = static_cast<uint8_t>( _auto ^ 1 << leads() );
             if ( !plays() )
                 turns();

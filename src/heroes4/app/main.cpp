@@ -703,7 +703,7 @@ namespace
 
     void menuShow( const bool game = false )
     {
-        while ( !( game ? menu.open( pack, world, 591, 47, h4::Scroll::INFORMATION, h4::Scroll::CARAVANS ) : menu.open( pack, world, 591, 17 ) ) )
+        while ( !( game ? menu.open( pack, world, 591, 47, h4::Scroll::INFORMATION, h4::Scroll::REPLAY ) : menu.open( pack, world, 591, 17 ) ) )
             if ( !view.yield( 1 ) )
                 return tell( "%s", h4::lastError );
         show.menu( &menu );

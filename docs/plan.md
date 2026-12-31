@@ -1396,7 +1396,17 @@ every number of the final score and the rank (210: Wolf), the question at the en
 - The old finding of Cross Island's `-seat` ("a click of Mayhem, 11 pixels, the first at 608,302") is gone: a piece of the town's picture that ended one or two rows above the panel's border was
   drawn without the panel, and something of the panel stands above that border (`TownScreen::draw()`: the panel from four rows higher). `-seat 900 5`, `-seat 900 3`, `-seat 60 3` there: 0 wrong;
   `-seat` (and `GUEST`, `UNDEAD`), `-towns 16`, `-caravans 60`, `-posts 40` on A Land without a King and Gold Rush: 0 wrong. NOT hw-tested.
-- Not held against full frames yet: the market, the book of spells, the battle, how the windows come in time.
+- The market (25:20), the book of spells (25:17) and the kingdom's window (19:24, 25:23) are the same as the film's full frames: with nothing chosen the market's right side has no rates,
+  the two boxes are empty and the buttons of the most and of the purchase are dim.
+- The game's menu (25:14): the original has "View Caravans" before "Replay Turn", ours had them the other way round (`Scroll::Item`). hw-confirmed 2026-12-31 on DV (the Russian edition): the
+  eleven lines in the film's order.
+- The battle's panel (26:40-27:06): while something is shown, of mine or of the foe, the original has every button dim but the settings; ours kept the automatic battle alive. Now it is dim then
+  and does nothing (`Arena::dead()`), but when the battle fights by itself it stays pressed and alive, to end that: in the film it is dim then too, and how the original ends it was not seen.
+  The original's panel has spell points and shots under the hit points; ours has only the hit points, there is no room at 480 rows (the right button tells the rest). The foe's deed under its
+  portrait ("Cast Mirth") is as ours. `-arena 8` (and `WALLS=5`, `GIVEUP=1`, `PERSONS=3`), `-battle 100`, `-options 300` on Cross Island, A Land without a King, Gold Rush: 0 wrong. NOT hw-tested.
+- Found by `-points 300 3` on A Land without a King: the right button on a dwelling told "%Creature_name can be recruited from here." `World::useful()` puts the name now. `-points 300` with
+  seeds 3 and 4 on the three maps: 0 wrong. NOT hw-tested.
+- Not held against the film yet: how the windows come in time; the campaign's story and the final score against full frames.
 - Found on the way, not from this stage, open:
   - `-visit 7`: "the window of ... is another when drawn anew" (some pixels) on Sea Politics and The Dragon's Wrath, "no window for a hint: no memory" on Zanfas's Challenge; the same with the code before;
   - five games that `h4map` saved on the PC are on DV's card (`/pico-heroes/heroes4/w_*.h4s`) and cannot be loaded there; the black screen after that is gone (above);

@@ -217,6 +217,11 @@ namespace h4
                     return;
             words( p, "help", to, room );
         };
+        const auto named = [&]() { /* some dwellings' words name who lives there */
+            const char * const name = _creature[s.what[0] < _creatures ? s.what[0] : 0].name;
+            for ( const char * const key : { "%creature_name", "%Creature_name" } )
+                replaced( to, room, key, name );
+        };
         if ( is == IS_SHRINE )
             return s.kind >> eye & 1 ? says( { "help_visited" } ) : says( {} );
         if ( is != IS_LAIR && is != IS_OLD_MINE && is != IS_DWELLING )
@@ -226,7 +231,7 @@ namespace h4
         const Force f{ held ? &_map->band[p.band].stack : &NOBODY_, &t, { static_cast<int16_t>( t.row ), static_cast<int16_t>( t.column ), t.level, false }, t.owner, 0, false };
         const int knows = insight( f );
         if ( !knows && !( is == IS_LAIR && eye < PLAYERS && s.kind >> eye & 1 ) )
-            return says( {} );
+            return says( {} ), is == IS_DWELLING ? named() : void();
         if ( is == IS_DWELLING && !held ) {
             const Creature & c = _creature[s.what[0] < _creatures ? s.what[0] : 0];
             if ( t.owner != eye && friends( t.owner, eye ) )
@@ -237,7 +242,8 @@ namespace h4
                 says( { "help_visited" } );
             char list[64];
             snprintf( list, sizeof list, "%d %s", s.many, s.many == 1 && c.one[0] ? c.one : c.name );
-            return replaced( to, room, "%creatures", list );
+            replaced( to, room, "%creatures", list );
+            return named();
         }
         if ( !held )
             return is == IS_OLD_MINE && t.owner == eye ? says( { "help.after" } ) : says( { "help_empty" } );
@@ -249,6 +255,7 @@ namespace h4
             replaced( to, room, "%creatures", list );
             listOf( *f.stack, false, list, sizeof list, knows > 1 );
             replaced( to, room, "%the_guards", list );
+            named();
         }
         else {
             says( { "help_visited" } );
