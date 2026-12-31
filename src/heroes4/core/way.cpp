@@ -463,6 +463,8 @@ namespace h4
                 if ( !next( s, d, to ) || to.up || std::abs( to.row - r ) > 2 || std::abs( to.column - c ) > 2 || std::abs( to.row - r ) + std::abs( to.column - c ) < away || blocked( to ) || wall( s, d )
                      || sea( to ) != water )
                     continue;
+                if ( Spot b; water && d & 1 && ( !next( s, ( d + 1 ) & 7, b ) || !sea( b ) || !next( s, d - 1, b ) || !sea( b ) ) )
+                    continue; /* as a ship sails: not over a corner of the land */
                 const uint8_t cost = static_cast<uint8_t>( by + ( d & 1 ? 3 : 2 ) );
                 uint8_t & is = far[to.row - r + 2][to.column - c + 2];
                 if ( is <= cost )
