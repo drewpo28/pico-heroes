@@ -2329,6 +2329,7 @@ namespace h4
     public:
         static void charts( Panel * p ); /* who draws the small maps of a teleporter's window; without one there are only names */
         bool open( Pack & p, const Font & f, const Say & s, int x, int y ); /* the picture's corner that is on the screen; false: lastError */
+        bool figured = false; /* a window whose figure cannot be shown is not opened: who has memory to give asks again */
         void close();
         bool is() const
         {

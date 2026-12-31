@@ -499,9 +499,13 @@ namespace
     bool noticeOpen( const h4::Say & s )
     {
         hint.close(); /* one of the map would stay beside the window */
+        notice.figured = true; /* the figure of a new class, too */
         while ( !notice.open( pack, font, s, mapX( 0 ), mapY( 0 ) ) )
-            if ( !view.yield( 1 ) )
-                return false;
+            if ( !view.yield( 1 ) ) {
+                if ( !notice.figured )
+                    return false;
+                notice.figured = false; /* then without it */
+            }
         return true;
     }
 

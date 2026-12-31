@@ -1477,6 +1477,16 @@ every number of the final score and the rank (210: Wolf), the question at the en
   - when a held hint does not open, the log says why ("h4: no hint: ..., PSRAM free");
   - `h4map`: `GIFTS=1` prints who carries artifacts when a map begins (five of the 85 maps have a neutral army with some: Demonary of Doom, Dungeon Crawl, Head of the Dragon,
     Rock and a Hard Place, Skull and Crossbones);
+  - resurrection and necromancy on DV (the same map; a build of that hour gave the hero both skills, crossbowmen and forty centaurs to fight): 5 crossbowmen lost, 40 centaurs
+    slain; after the results "Воскрешение" with the skill's picture, the 2 crossbowmen who live again and "Тальбот воскрешает часть ваших павших воинов.", then "Некромантия"
+    with 4 ghosts and "Пользуясь темным искусством Некромантии, Тальбот оживляет существ: 4 Призраки.", then the new level, then the new class; both over the middle of the map's
+    part, the panel has the 97 crossbowmen and the ghosts. hw-confirmed 2026-12-31 on DV. Their pictures have no hints (not known what the original tells there);
+  - the window of the new class after it (archmage) had the ground and no figure: "no memory for 18528 bytes of a picture". The view had all the memory again, the figure's first
+    sequence found none, and nobody asked the view for some: `Figures::set()` said yes to a figure with nothing to show, and `Notice::open()` did not look at what it said. Now
+    such a figure is not set, a window whose figure is not there is not opened while `noticeOpen()` can make the view give way (`Notice::figured`; then without the figure, as
+    before), and a figure that cannot do something loads how it stands. hw-confirmed 2026-12-31 on DV: the archmage walks in the window, after three tries. `-visit` (3, 4),
+    `-skills 20`, `-lessons 100`, `-joins 60`, `-muster 30`, `-seat 60 3`, `-shops 20`, `-arena 8 3` on Ancestral Home, Demonary of Doom, Cross Island and the six towns: 0 wrong;
+  - `-visit` (3 and 4) over the 85 maps with the spoils' hints: 0 wrong but Gold Rush's deal and Zanfas's Challenge (no memory for a hint), as before; the spoils' window in 20 runs;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one

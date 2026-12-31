@@ -123,6 +123,10 @@ namespace h4
         s.since = _now;
         begins( s, WAITS );
         lastError = why;
+        if ( !s.head[s.shown] ) { /* no memory for what it does first: nothing of it would be seen */
+            drop( i );
+            return false;
+        }
         return true;
     }
 
@@ -132,6 +136,8 @@ namespace h4
         s.act = static_cast<uint8_t>( doing );
         Head * const h = head( s, doing );
         s.shown = h ? s.act : static_cast<uint8_t>( STANDS );
+        if ( !h )
+            head( s, STANDS ); /* then it only stands */
         s.frame = 0;
         const uint32_t frames = h ? std::max<uint32_t>( h->frames, 1 ) : 1, lasts = doing == WAITS ? 2 : doing == WALKS ? 6 : 0, fps = std::max<uint32_t>( s.fps[doing], 1 );
         s.times = static_cast<uint8_t>( std::clamp<uint32_t>( ( fps * lasts + frames - 1 ) / frames, 1, 255 ) );

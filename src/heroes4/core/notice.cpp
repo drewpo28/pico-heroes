@@ -312,7 +312,9 @@ namespace h4
 
     bool Notice::open( Pack & p, const Font & f, const Say & s, const int x, const int y )
     {
+        const bool must = figured; /* closing forgets all */
         close();
+        figured = must;
         _pack = &p;
         _font = &f;
         _say = &s;
@@ -437,8 +439,12 @@ namespace h4
             b = b.moved( left, top );
         for ( Box & b : _word )
             b = b.moved( left, top );
-        if ( _p->live )
-            _p->live->set( 0, s.row[0], _show, 1 );
+        if ( _p->live && !_p->live->set( 0, s.row[0], _show, 1 ) && figured ) { /* with more memory it has its figure */
+            const char * const why = lastError;
+            close();
+            lastError = why;
+            return false;
+        }
         return true;
     }
     bool Notice::step( const uint32_t ms, Box & changed )
