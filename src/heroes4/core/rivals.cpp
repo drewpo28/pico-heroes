@@ -1152,8 +1152,29 @@ namespace h4
         if ( eye >= PLAYERS )
             std::swap( none, _fallen[0] );
         for ( int p = 0; p < PLAYERS; ++p )
-            if ( char s[32]; fallen >> p & 1 && ( p != eye || ending == GOES_ON ) )
-                tell( "eliminated.adventure_map", "%name (%color)", colour( p, s, sizeof s ) );
+            if ( fallen >> p & 1 && ( p != eye || ending == GOES_ON ) ) {
+                /* "%name (%color) has been eliminated!", and in another edition "%name (the colour: %color) ...": a person's name, or the colour alone */
+                char s[300], name[32], is[32];
+                phrase( "eliminated.adventure_map", s, sizeof s );
+                person( p, name, sizeof name );
+                colour( p, is, sizeof is );
+                if ( char * const c = strstr( s, "%color" ); c && !strcmp( name, is ) ) {
+                    char *a = c, *b = c + 6;
+                    while ( a > s && a[-1] != '(' && a[-1] != '%' )
+                        --a;
+                    if ( a > s && a[-1] == '(' && *b == ')' )
+                        --a, ++b; /* all that is in the brackets */
+                    else
+                        a = c;
+                    while ( a > s && a[-1] == ' ' )
+                        --a;
+                    memmove( a, b, strlen( b ) + 1 );
+                }
+                replaced( s, sizeof s, "%color", is );
+                replaced( s, sizeof s, "%name", name );
+                const int n = snprintf( to + at, room - at, "%s%s", at ? "\n" : "", s );
+                at = std::min( room - 1, at + static_cast<uint32_t>( std::max( n, 0 ) ) );
+            }
         fallen = 0;
         if ( ending == GOES_ON && _sole >= 0 ) {
             char days[8];
