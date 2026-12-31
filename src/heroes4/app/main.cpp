@@ -3402,15 +3402,15 @@ int main()
             morning();
             last = time_us_64();
         }
-        else if ( !notice.is() && !inTown && !world.walking() && world.against() == h4::World::PEACE && !world.turning() && world.busy() ) {
-            stirs();
-            last = time_us_64();
-        }
-        else if ( owed && !notice.is() && !inTown && !world.walking() && !world.turning() ) {
+        else if ( owed && !notice.is() && !inTown && !world.walking() && !world.turning() ) { /* before the map's scripts go on: they have words of their own */
             owed = false;
             hear();
             if ( !notice.is() )
                 taken = -1;
+            last = time_us_64();
+        }
+        else if ( !notice.is() && !inTown && !world.walking() && world.against() == h4::World::PEACE && !world.turning() && world.busy() ) {
+            stirs();
             last = time_us_64();
         }
         else if ( !notice.is() && !inTown && !world.walking() && world.fell() ) { /* of several persons one is out: he is told, then the next one has his turn */

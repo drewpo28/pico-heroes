@@ -1494,6 +1494,18 @@ every number of the final score and the rank (210: Wolf), the question at the en
     2026-12-31 on DV. The heroes' names were nowhere in the window: a hint tells them now (`Notice::tip()`), hw-confirmed the same day ("Архимемнон"). `-arena 8 3`, with
     `GIVEUP=1` and `WALLS=5` too, on Ancestral Home, Cross Island, A Land without a King: 0 wrong. NOT hw-tested: surrender to neutral ones (only a note), the computer's hero
     who asks to surrender, the advice to surrender;
+  - the magic lamp on DV (Beyond the lake, a death town at the start; no map has a lamp, so a build of that hour made every creature bank one, as `LAMPS=1` does, gave the army
+    500 of each and the town its transformer): "Волшебная лампа ... Вы все равно хотите потереть лампу?" with the genies ("Группа") over the place, the battle, the results, the
+    hero's own necromancy (10 ghosts), and then nothing: the wish was lost. The place's words that wait after a battle (`owed`) came after the map's scripts in the loop, and
+    `World::stir()` wipes what is to be said. They come before the scripts now. Then the wish: "Покоренные джинны согласились исполнить ваше желание ...", crystal, gems, mercury
+    and sulfur 20 each, 5000 gold (chosen at first, red), wood and ore 40, the artifact "Арбалет Вальдера"; a click chooses, OK closes. hw-confirmed 2026-12-31 on DV. That the
+    hero has the artifact then was not looked at there (`-visit` with `LAMPS=1` does);
+  - the undead transformer on DV (the same town, from the list of what a town does, "Посмотреть преобразователь нежити"): "Преобразователь нежити превращает существ уровня 1 и
+    2 в скелетов, а уровня 3 и 4 — в призраков.", the garrison's row with 28 imps and the army's with 486, each where it stands in the town, "Выбрать все", the button that
+    transforms (its hint is "OK") and the cross; a click lights a ring (yellow, not orange) and puts it out again, "Выбрать все" lights both; transformed with only the army's
+    chosen: 405 skeletons in its place, the garrison's imps as they were. hw-confirmed 2026-12-31 on DV;
+  - `LAMPS=1 -visit` (3, 4), `UNDEAD=1 -seat 60 3`, `-events 2`, `-walk 60 3` on Beyond the lake and Ancestral Home: 0 wrong (the change is in the board's loop, which `h4map`
+    has not);
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
