@@ -312,6 +312,10 @@ namespace h4
         for ( int i = 1; i < _say->icons && _say->layout == Say::SURRENDER; ++i ) /* the heroes who leave: their names are nowhere else */
             if ( in( _icon[i], x, y ) && _say->icon[i].words[0] )
                 return { nullptr, nullptr, _say->icon[i].words };
+        if ( _say->layout == Say::PICKS || _say->layout == Say::ARENA ) /* one of whom is chosen: the rows are their names */
+            for ( int i = 0, first = _say->icons - _say->rows; i < _say->rows && first >= 0; ++i )
+                if ( in( _icon[first + i], x, y ) && _say->row[i][0] )
+                    return { nullptr, nullptr, _say->row[i] };
         return {};
     }
     Tip Files::tip( const int x, const int y ) const

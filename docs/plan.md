@@ -1506,6 +1506,18 @@ every number of the final score and the rank (210: Wolf), the question at the en
     chosen: 405 skeletons in its place, the garrison's imps as they were. hw-confirmed 2026-12-31 on DV;
   - `LAMPS=1 -visit` (3, 4), `UNDEAD=1 -seat 60 3`, `-events 2`, `-walk 60 3` on Beyond the lake and Ancestral Home: 0 wrong (the change is in the board's loop, which `h4map`
     has not);
+  - the teleporter's window on DV (Marauders of the High Seas, "Шквалы открытого моря": a portal with three ends six cells from the start; the ship lands, which ends the day,
+    and the army walks in the next day): "Портал — Ступив в портал, вы чувствуете, как ваше тело переносится в дальние края.", the two other ends each with its small map (dark
+    where nothing is known, a dot where the end is) and "Портал 1", "Портал 2" below, the first one red, the cross and OK; a click makes the other one red, OK: the army stands
+    at that portal, where the small map had the dot. PSRAM free 142 KB with the window open. hw-confirmed 2027-01-01 on DV;
+  - the coliseum's window on DV (Midnight Mayhem, "Полуночный кошмар", eight cells from the start): "Колизей Магии — Здесь избранный герой может сразиться с несколькими
+    волшебными драконами и получить в награду полный уровень опыта. Кто из героев желает войти в Колизей?", the prize with "+1 Уровень", the hero's face, the cross and OK;
+    the hero chosen and OK: the field with the hero alone and one faerie dragon; lost at level 1, the results ("Увы, превосходящие силы противника нанесли вам поражение!"),
+    then "... Мало Волшебные драконы оказались слишком сильны для героя (Ксерксон). Его тело было возвращено вам ...": the word for how many and the brackets are the Russian
+    data's own. hw-confirmed 2027-01-01 on DV. A fight that is won there: NOT hw-tested;
+  - the face in that window had no hint: the heroes one of whom is chosen (the coliseum, and the window of a gem and the like, `Say::PICKS`) tell their names now
+    (`Notice::tip()`). hw-confirmed 2027-01-01 on DV in the coliseum ("Ксерксон");
+  - the saved game "w_coliseum" on the card is of a campaign that is not there: "this campaign is not in the archives", and the list of scenarios; as it should be;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
