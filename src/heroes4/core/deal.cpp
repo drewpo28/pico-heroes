@@ -560,7 +560,8 @@ namespace h4
         /* three in the upper row, four in the lower */
         const uint16_t * const cost_ = _world->costOf( t.type, _what );
         cost( cost_, 1, "resource_%d", "resource_%d_text", 7 );
-        button( YES, BUY, "buy_button", may != MAY );
+        if ( may != BUILT ) /* what is built has no button of a purchase at all in the original, only its cross */
+            button( YES, BUY, "buy_button", may != MAY );
         button( NO, CANCEL, "cancel_button", false );
     }
 

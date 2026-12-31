@@ -1390,6 +1390,13 @@ every number of the final score and the rank (210: Wolf), the question at the en
   `gameOpen()` said it had loaded. Now the list of the maps comes with the reason in a window (and a click leaves any such plain message for the main menu). The window said "Version 3.0 strings":
   `Begin::tells()` looked for an empty key and found the table's own first row. hw-confirmed 2026-12-31 on DV.
 - `h4map DATA - -layer GROUP NAME...` with `DUMP=FOLDER` writes the named parts as pictures.
+- More windows against full frames of the film: the town hall and the blacksmith are the same. The purchase of a building that stands has no button of a purchase in the original (2:17, only its
+  cross; the one that can be bought has it, 2:27, and both windows close after it): ours showed a dim one, now none (`Deal::structure()`). Whether the original shows one for a building that cannot
+  be bought for another reason was not seen: ours stays dim there.
+- The old finding of Cross Island's `-seat` ("a click of Mayhem, 11 pixels, the first at 608,302") is gone: a piece of the town's picture that ended one or two rows above the panel's border was
+  drawn without the panel, and something of the panel stands above that border (`TownScreen::draw()`: the panel from four rows higher). `-seat 900 5`, `-seat 900 3`, `-seat 60 3` there: 0 wrong;
+  `-seat` (and `GUEST`, `UNDEAD`), `-towns 16`, `-caravans 60`, `-posts 40` on A Land without a King and Gold Rush: 0 wrong. NOT hw-tested.
+- Not held against full frames yet: the market, the book of spells, the battle, how the windows come in time.
 - Found on the way, not from this stage, open:
   - `-visit 7`: "the window of ... is another when drawn anew" (some pixels) on Sea Politics and The Dragon's Wrath, "no window for a hint: no memory" on Zanfas's Challenge; the same with the code before;
   - five games that `h4map` saved on the PC are on DV's card (`/pico-heroes/heroes4/w_*.h4s`) and cannot be loaded there; the black screen after that is gone (above);

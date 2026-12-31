@@ -502,7 +502,7 @@ namespace h4
             for ( int i = 1; i < back.head->refs; ++i ) /* what grows before the buildings */
                 put( back, back.head->ref() + i, -UP );
         }
-        if ( c.y + c.h > PANEL_Y ) {
+        if ( c.y + c.h > PANEL_Y - 4 ) { /* something of it stands two rows above its border: a piece that ends just there would be without it */
             const Group & bar = _group[BAR];
             for ( const char * const name : PANEL )
                 put( bar, find( bar, name ), 0 );
