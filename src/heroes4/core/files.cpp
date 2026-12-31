@@ -485,7 +485,7 @@ namespace h4
         bigFree( h );
         _text = size.ref.box();
         _end = end.ref.y1 - end.ref.y0;
-        static const char * const WORD[ITEMS] = { "new_scenario", "new_campaign", "load_game", "save_game", "restart_game", "options", "main_menu", "quit", "scenario_information", "kingdom_overview", "quests", "marketplace", "thieves_guild", "trade", "view_world", "view_puzzle", "dig_treasure", "view_caravans", "replay_turn", "main_menu_scenario.misc", "storm_new_campaign_original", "storm_new_campaign_storm", "new_campaign_x2", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_replay_intro.misc", "main_menu_credits.misc" };
+        static const char * const WORD[ITEMS] = { "new_scenario", "new_campaign", "load_game", "save_game", "restart_game", "options", "main_menu", "quit", "scenario_information", "kingdom_overview", "quests", "marketplace", "thieves_guild", "trade", "view_world", "view_puzzle", "dig_treasure", "view_caravans", "replay_turn", "main_menu_scenario.misc", "new_campaign_x2", "storm_new_campaign_storm", "storm_new_campaign_original", "main_menu_tutorial.misc", "main_menu_settings.misc", "main_menu_high_score.misc", "main_menu_replay_intro.misc", "main_menu_credits.misc" };
         _r->first = first;
         _r->rows = static_cast<int8_t>( last - first + 1 );
         for ( int i = 0; i < _r->rows; ++i )

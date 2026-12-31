@@ -1208,9 +1208,12 @@ namespace h4
                     if ( const Stack s = _world->stackOf( _town, row, i ); s.what != NONE )
                         return _world->tellStack( s, text, room );
         static const char * const FUND[] = { "gold", "wood", "ore", "crystal", "sulfur", "mercury", "gems" };
-        for ( const char * const f : FUND )
-            if ( const Ref * const r = find( _group[BAR], f ); r && in( r->box(), x, y ) )
+        for ( const char * const f : FUND ) { /* a heap's layer may be far wider than the heap (sulfur's is 201 pixels): the place is that of its number, and what stands above it */
+            char number[24];
+            snprintf( number, sizeof number, "%s_number", f );
+            if ( const Ref * const r = find( _group[BAR], number ); r && in( Box{ r->x0, r->y0 - 28, r->x1, r->y1 }, x, y ) )
                 return tell( f, "shared" );
+        }
         if ( const int is = at( x, y ); is >= 0 ) {
             char name[48];
             _world->titleOf( _type, _house[is].building, name, sizeof name, held ? text : nullptr, room );

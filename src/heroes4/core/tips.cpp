@@ -71,7 +71,7 @@ namespace h4
     Tip Scroll::tip( const int x, const int y ) const
     {
         static const char * const NAME[ITEMS] = { "new_game", "new_game", "load_game", "save_game", "restart_game", "options", "main_menu", "quit", "scenario_information", "kingdom_overview", "quests", "marketplace", "thieves_guild", "trade", "view_world", "view_puzzle", nullptr, nullptr,
-                                                  "replay_turn", "single_scenario", "campaign", nullptr, nullptr, nullptr, "options", "high_score", nullptr, "credits" };
+                                                  "replay_turn", "single_scenario", nullptr, nullptr, "campaign", nullptr, "options", "high_score", nullptr, "credits" };
         const Item i = at( x, y );
         return { i < INFORMATION ? "system_menu" : i < SCENARIOS ? "game_menu" : i < GAME_SETTINGS ? "new_game" : "main_menu", nth( NAME, i ) };
     }

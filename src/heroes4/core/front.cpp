@@ -211,7 +211,7 @@ namespace h4
         const Box b = _r->released[i].ref.box();
         uint32_t off = 0;
         for ( int set = 0; plays && set < 3; ++set ) /* an addition that is not on the card */
-            off |= Trail::there( *_pack, set ) ? 0 : 1u << ( Scroll::CAMPAIGNS + set );
+            off |= Trail::there( *_pack, set ) ? 0 : 1u << ( Scroll::CAMPAIGNS - set ) /* the newest is the first line, as in the original */;
         if ( !plays && !Film::there( "intro" ) )
             off |= 1u << Scroll::FILM;
         if ( !_menu.open( *_pack, *_world, SHOW_W - 4, b.y0, plays ? Scroll::SCENARIOS : Scroll::GAME_SETTINGS, plays ? Scroll::TUTORIAL : Scroll::CREDITS, off ) )

@@ -1676,7 +1676,7 @@ namespace
         plain();
         town.close();
         pack.sync();
-        if ( world.chosen >= 0 && ( !world.army( world.chosen ).there || world.army( world.chosen ).empty() ) ) /* it went into the garrison */
+        if ( world.chosen < 0 ? gate >= 0 : !world.army( world.chosen ).there || world.army( world.chosen ).empty() ) /* it went into the garrison: and if nobody is chosen any more, who stands at the gate now is */
             world.choose( gate );
         if ( mapShow( true ) && world.chosen >= 0 ) {
             panel.reveal( world.chosen );
@@ -2648,8 +2648,8 @@ namespace
         press();
         if ( what == h4::Front::SCENARIOS )
             beginShow();
-        else if ( what >= h4::Front::CAMPAIGNS && what <= h4::Front::WINDS )
-            toursShow( ( what - h4::Front::CAMPAIGNS ) * 6 );
+        else if ( what >= h4::Front::WINDS && what <= h4::Front::CAMPAIGNS )
+            toursShow( ( h4::Front::CAMPAIGNS - what ) * 6 );
         else if ( what == h4::Front::TUTORIAL ) {
             tourFile( h4::TUTORIAL, 0 );
             world.setup = h4::Setup();

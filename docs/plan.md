@@ -1410,6 +1410,19 @@ every number of the final score and the rank (210: Wolf), the question at the en
 - The campaign's windows (11:56-12:08, 42:46-42:56), the final score (11:41) and the table of the best (11:44) are the same as the film's full frames: the three tabs, the picture, the two
   buttons under the story, the guards and the difficulty with its arrows, the story's words that rise from below with the voice, the proposed name. The original draws them in the middle of a
   marble frame or over the menu; ours fill 640x480. Nothing changed.
+- A game played on DV, 2026-12-31 (the Russian edition; "Владения предков", S, the easiest level, five days: a town with its hall, tavern, dwellings and purchases, a chest, a new level,
+  a wagon, a campfire, two battles fought by themselves, a hero who fell and rose again in the town, a mine that an army without a hero may not take, a sawmill and a crystal mine, a game saved
+  with a typed name and loaded after a new firmware). What was wrong, and is put right:
+  - the town's hints of the heaps: gems and mercury were told as sulfur. The layer of sulfur is 201 pixels wide and lay over them; the place is now that of the number and what stands above
+    it (`TownScreen::hint()`). hw-confirmed 2026-12-31 on DV. Ore is told as "Ртуть" still: these are the edition's own words for `shared`/`ore`;
+  - after the town was left the panel's seven places were empty until the army was clicked: the chosen army had gone into the garrison (nobody chosen then) and the garrison had come out as
+    a new one. `townLeave()` chooses who stands at the gate when nobody is chosen. hw-confirmed 2026-12-31 on DV;
+  - before a game the words under the guards' button were cut ("Стражи остаются на", of "Стражи остаются на месте."): they have as many rows as they need now and begin higher
+    (`Begin::guardsBox()`). hw-confirmed 2026-12-31 on DV: three rows;
+  - the menu of a new game had the campaigns from the oldest to the newest; the original (the film, 11:56) has Winds of War first, then The Gathering Storm, then Heroes IV (`Scroll::Item`,
+    `Front::Did`). hw-confirmed 2026-12-31 on DV: the order, and the second line opens the six campaigns of Winds of War.
+  Checks: `-begin 700` (seeds 3, 4, 5), `-front 200` (3, 4), `- -trail 60 0`, `-tours`, `-seat 60` (and `GUEST=1`), `-towns 16`, `-points 300` on Cross Island and A Land without a King: 0 wrong.
+  Seen and left: our own notes are English in every edition ("There is no way", "Day 4. NAME: movement 962 of 1816"); a priest's army walks few squares a day (not counted).
 - Not held against the film: how fast the windows come and go (the film is cut, and its frames say little of that).
 - Found on the way, not from this stage, open:
   - `-visit 7`: "the window of ... is another when drawn anew" (some pixels) on Sea Politics and The Dragon's Wrath, "no window for a hint: no memory" on Zanfas's Challenge; the same with the code before;

@@ -590,7 +590,7 @@ namespace h4
         put( c, all_, _r->left );
         put( c, all_, _r->right );
         words( c, _small, { _r->hardAt.x0 - 6, _r->hardAt.y0, _r->hardAt.x1 + 6, _r->hardAt.y1 }, _r->word[W_EASY + _how.level], true, INK, GLINT );
-        rows( c, FONTS + 2, 1, _r->moves, _r->word[_how.roams ? W_MOVE : W_REMAIN] );
+        rows( c, FONTS + 2, 1, guardsBox(), _r->word[_how.roams ? W_MOVE : W_REMAIN] ); /* a translation may need three rows ("Стражи остаются на месте"): then they begin higher, there is room on the parchment */
     }
     void Begin::draw( const Canvas & c ) const
     {
@@ -625,6 +625,17 @@ namespace h4
     }
 
     /* ---- the mouse and the keys ---- */
+    Box Begin::guardsBox() const
+    {
+        int most = 1; /* of the two captions, so that the box is the same for both */
+        for ( const int w : { W_MOVE, W_REMAIN } ) {
+            static char text[96] H3_COLD;
+            most = std::max( most, wrapped( _tiny, _r->word[w], _r->moves.x1 - _r->moves.x0, text, sizeof text ) );
+        }
+        const int high = most * _tiny.height();
+        const int y = ( _r->moves.y0 + _r->moves.y1 - high ) / 2;
+        return { _r->moves.x0, std::min<int>( y, _r->moves.y0 ), _r->moves.x1, std::max<int>( y + high, _r->moves.y1 ) };
+    }
     Box Begin::boxOf( const int b ) const
     {
         const auto half = [&]( const Box & a, const int i ) { return Box{ a.x0, i ? ( a.y0 + a.y1 ) / 2 : a.y0, a.x1, i ? a.y1 : ( a.y0 + a.y1 ) / 2 }; };
@@ -692,7 +703,7 @@ namespace h4
             return;
         if ( in( _r->square.ref.box().with( _r->hardAt ), x, y ) )
             tells( HELP[_how.level] );
-        else if ( in( boxOf( B_GUARDS ).with( _r->moves ), x, y ) )
+        else if ( in( boxOf( B_GUARDS ).with( guardsBox() ), x, y ) )
             tells( _how.roams ? "new_map_guards_pressed.misc" : "new_map_guards_released.misc" );
     }
     Begin::Did Begin::click( const int x, const int y, const uint32_t ms )
@@ -739,7 +750,7 @@ namespace h4
             return STAYS;
         case B_GUARDS:
             _how.roams = !_how.roams;
-            paint( boxOf( B_GUARDS ).with( _r->moves ) );
+            paint( boxOf( B_GUARDS ).with( guardsBox() ) );
             return STAYS;
         default:
             break;

@@ -96,6 +96,7 @@ namespace h4
         void drawOptions( const Canvas & c ) const;
         void paint( const Box & b );
         Box boxOf( int button ) const;
+        Box guardsBox() const; /* where the words under the guards' button may stand: two rows */
         Box thumbBox() const;
         int at( int x, int y ) const;
         void choose( int i );
