@@ -184,6 +184,7 @@ namespace
     void darkens()
     {
         static const uint8_t black[256][3] = {};
+        hint.close(); /* what it keeps of the picture below has the old colours, and behind a curtain it would not hear of the new one */
         if ( ( !h4::curtainIs() && frank_psram_free() < 400 * 1024 ) || !h4::curtainFalls( h3screen ) ) /* the pictures need some, too */
             printf( "h4: black for a while: PSRAM free %u KB\n", static_cast<unsigned>( frank_psram_free() / 1024 ) ), screenPalette( black );
     }
