@@ -1164,7 +1164,7 @@ namespace h4
         const char * const KNOWN_[] = { "3do_logo", "nwc_logo", "intro", "win_game", "lose_game", "capture_town_intro", "capture_town_loop", "defend_town_intro", "defend_town_loop", "lose_battle_intro",
                                         "lose_battle_loop", "retreat_intro", "retreat_loop", "surrender_loop", "townportal_intro", "townportal_loop", "win_battle_intro", "win_battle_loop" };
         constexpr int MANY = sizeof KNOWN_ / sizeof *KNOWN_;
-        constexpr uint32_t MARK = 0x31463448, HEAD = 8; /* and how big the archive was */
+        constexpr uint32_t MARK = 0x32463448, HEAD = 8; /* and how big the archive was. 2: a file of 1 could have a film nearly black (win_game on DV, 2026-12-31) */
         char learnt[80] H3_COLD;
     }
     void Film::colours() const /* some of each picture */

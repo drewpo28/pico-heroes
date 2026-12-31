@@ -46,8 +46,10 @@ namespace h3
         for ( File & i : files )
             if ( !i.used )
                 f = &i;
-        if ( !f )
+        if ( !f ) {
+            printf( "h3: %s: too many files are open\n", name );
             return nullptr;
+        }
         memset( &f->f, 0, sizeof f->f );
         FRESULT r = f_open( &f->f, name, size ? FA_READ | FA_WRITE | FA_OPEN_ALWAYS : FA_READ );
         if ( r != FR_OK ) {

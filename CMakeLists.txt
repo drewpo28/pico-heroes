@@ -82,7 +82,7 @@ set(H4_PORT src/heroes3/app/input.cpp src/heroes3/two/two.cpp src/heroes2/src/po
 foreach(t heroes4 heroes4_image)
     h3_firmware(${t} ${t} ${H4_APP} ${H4_PORT})
     target_include_directories(${t} PRIVATE src/heroes2/src/port)
-    target_compile_definitions(${t} PRIVATE H3_FILES=11)   # eight archives, the pictures and those of battles, a map
+    target_compile_definitions(${t} PRIVATE H3_FILES=13)   # eight archives, the pictures and those of battles, a map or a film, the films' colours, one to spare
 endforeach()
 target_link_options(heroes4_image BEFORE PRIVATE "LINKER:-L${CMAKE_CURRENT_LIST_DIR}/src/heroes4/ld")
 pico_add_link_depend(heroes4_image ${CMAKE_CURRENT_LIST_DIR}/src/heroes4/ld/pico_flash_region.ld)
