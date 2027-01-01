@@ -1716,6 +1716,11 @@ every number of the final score and the rank (210: Wolf), the question at the en
     by the computer for him (a hero of level 1), the results, and the note "В ходе жестокой битвы, Мало Волшебные драконы оказались слишком сильны для героя (Куртос). Его тело
     было возвращено вам, ...", the hero dead in his army: hw-confirmed 2027-01-01 on DV. "Мало" with its capital is the table's word for how many. The chosen face has no mark
     in the window. NOT hw-tested: a victory there and the level it gives.
+  - The portals (Danger in the Trees): the gateway at 42,36 takes the army to the other one (27,23) at once, with no window between two; the teleporter's entrance at 52,18
+    ("Односторонний портал" in the hint, the way's arrows to it) takes it to its exit: hw-confirmed 2027-01-01 on DV. NOT hw-tested: more than two gateways of a kind and
+    their window with the small maps.
+  - The whirlpool (Head of the Dragon, 42,48): a ship bought at the yard of 41,58 (behind the yard's house, only its sails are seen there; a click on them and the army is
+    aboard), beside the whirlpool "Водоворот" in the hint, a click and the ship is on the other whirlpool (69,39), nothing lost and no window: hw-confirmed 2027-01-01 on DV.
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
