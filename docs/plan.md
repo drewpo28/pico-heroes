@@ -1628,7 +1628,9 @@ every number of the final score and the rank (210: Wolf), the question at the en
     in the garrison), the seminary without a hero ("В этом месте только герой может учиться навыкам по 2000 золота каждый", no rings) and with him ("Архимемнон
     считает, что курс навыка Шарм I ступени слишком сложен. Но за 2000 золота он может выучить Магия Порядка I круга", the lesson, "Теперь ваш герой искушен
     ..."). PSRAM free 2591 KB. hw-confirmed 2027-01-01 on DV. A label of three rows ("Магия Природы I круга" under the second course) is higher than its place
-    even in the smallest font and its first row lies on the frame of the picture: seen, not mended, NOT compared with the game;
+    even in the smallest font and its first row lay on the frame of the picture: the rows of a text that has too many stand closer now (`Lesson::draw()`,
+    three quarters of the font's height at the least), and the three rows are on the plate. hw-confirmed 2027-01-01 on DV (the seminary once more). NOT
+    compared with the game;
   - a game saved with a caravan on its way and loaded again on DV (Revolution, "unicar"): the caravans' window has it as before (1 day, 16 crossbowmen, "Из
     Стрельбище в Авсибо"), and the next day they stand in the garrison. The name of a new saved game begins with the name of the one loaded ("uni"), as the
     game has it. hw-confirmed 2027-01-01 on DV;
@@ -1645,6 +1647,14 @@ every number of the final score and the rank (210: Wolf), the question at the en
   - the dream teacher there (25 38; the kind "sphinx"): "Толкователь снов — Кристиан садится перед огромной крысиной головой ... Кристиан: +500 опыта". A guard
     on the way was beaten in a quick combat and the new level's window came after its results (space took what it offered, as Enter does). hw-confirmed
     2027-01-01 on DV;
+  - after the change of the battle's computer `-battle 100`, `-arena 8 3`, `-rivals 28` with 3 and 4 over all 85 maps: 0 wrong but `-arena 8 3` on Sisters of
+    Might and Magic (1), Valleys of the Damned (5), its allied one (1) and Zanfas's Challenge (27): "no window for a hint" with "no memory for a picture"
+    around it. With the battle's code of before: 5 and 28 on the two that were run again, so it is not of this change; the largest maps and the host's memory
+    for a window: NOT looked into;
+  - a battle lost on DV (Ancestral Home: 16 crossbowmen, 36 squires and the priest against 6 and 9, fought by the computer for the person; the priest stayed
+    behind till nobody else was left): "Итоги боя — Увы, превосходящие силы противника нанесли вам поражение!", the losses of both, then the map without the
+    army, the town still the person's. hw-confirmed 2027-01-01 on DV. (One shot of the probe showed the main menu in the middle of it, with "error writing USB
+    data": the probe's, the board went on.)
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one

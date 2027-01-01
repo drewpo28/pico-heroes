@@ -501,8 +501,11 @@ namespace h4
                 if ( rows = wrapped( *fonts[k], s, b.x1 - b.x0, row_, sizeof row_ ); rows * fonts[k]->height() <= b.y1 - b.y0 || k == n - 1 )
                     break;
             const Font & f = *fonts[k];
-            int y = middle ? ( b.y0 + b.y1 - rows * f.height() ) / 2 : b.y0;
-            for ( const char * r = row_; rows--; r += strlen( r ) + 1, y += f.height() )
+            int step = f.height(); /* too many rows even so ("Магия Природы I круга" under a course): closer, and not over the frame above */
+            if ( rows > 1 && rows * step > b.y1 - b.y0 )
+                step = std::max( step * 3 / 4, ( b.y1 - b.y0 - step ) / ( rows - 1 ) );
+            int y = middle ? ( b.y0 + b.y1 - ( rows - 1 ) * step - f.height() ) / 2 : b.y0;
+            for ( const char * r = row_; rows--; r += strlen( r ) + 1, y += step )
                 h4::words( c, f, { b.x0, y, b.x1, y + f.height() }, r, true, INK, GLINT );
         };
         const Font * const text[] = { &_font, &_small, &_tiny };
