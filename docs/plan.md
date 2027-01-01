@@ -1518,6 +1518,21 @@ every number of the final score and the rank (210: Wolf), the question at the en
   - the face in that window had no hint: the heroes one of whom is chosen (the coliseum, and the window of a gem and the like, `Say::PICKS`) tell their names now
     (`Notice::tip()`). hw-confirmed 2027-01-01 on DV in the coliseum ("Ксерксон");
   - the saved game "w_coliseum" on the card is of a campaign that is not there: "this campaign is not in the archives", and the list of scenarios; as it should be;
+  - the tree of knowledge's window on DV (Run! Cronx is coming!, "Спасайся! Кронкс идет!", seven cells from the start, trolls and bandits beside it): "Древо познания —
+    Ветви этого древнего, могучего дерева раскачиваются ... зарой 2500 золота у моих корней!", the price's picture with "2500" (hint "Золото"), the prize with
+    "+1 Уровень", the button that buys, the hero's face, the cross. The cross: nothing is paid. Bought: "Вы закопали 2500 золота у корней Древа познания, и ваш уровень
+    опыта немедленно повышается!" with "Дерден (2): +1000 опыта", 18954 of gold became 16454, then the window of a new level. Once more: "Это Древо познания не поможет
+    вам." An army whose hero fell (Chasing Reptiles): "Только герои могут получать опыт от Древа познания." PSRAM free 520 KB with the window open.
+    hw-confirmed 2027-01-01 on DV. A tree that wants gems, and a choice among several heroes: NOT hw-tested;
+  - the mana vortex's window on DV (the same map, 34 34): "Вихрь магической энергии — Историки считают ...", the picture with "+20 очков магии", the army's seven places
+    with the hero in his own, the cross and OK. The cross: nothing happens. OK: "Ваша предельная магическая энергия удвоилась."; then the hint over it
+    "Вихрь магической энергии (уже посещено)" and at a visit "Вы уже посетили Вихрь магической энергии. До конца недели вы не сможете воспользоваться им вновь."
+    PSRAM free 58 KB with the window open the first time, 188 KB the second. hw-confirmed 2027-01-01 on DV. Several heroes there: NOT hw-tested;
+  - the faces in those two windows had no hint: they tell the heroes' names now, as in the coliseum (`Notice::tip()`). hw-confirmed 2027-01-01 on DV ("Дерден" in both);
+  - an army without a hero was told "(уже посещена)" over a fountain of magic it had not been to (seen on DV on Chasing Reptiles): the wells of mana say so only
+    to an army with heroes now, as a tree does (`World::useOf()` for `IS_MANA`). NOT hw-tested after the change;
+  - in the windows where creatures are hired in a town the button with the coins hires and the tick only closes: as the game has it; a click on a dwelling of the map
+    on the way opens its window of hiring. hw-confirmed 2027-01-01 on DV;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one

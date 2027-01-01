@@ -1806,7 +1806,7 @@ namespace h4
             for ( int i = 0; i < heroes; ++i )
                 if ( const int most = mostPoints( who[i] ); _deeds[who[i]].points < ( k == 5 ? most * 2 : most * FILLS[std::clamp( k, 0, 4 )] / 100 ) && !( k == 5 && _state[at].left ) )
                     return nullptr;
-            return NONE_;
+            return heroes ? NONE_ : nullptr; /* creatures alone have not been there */
         }
         default:
             return nullptr;
