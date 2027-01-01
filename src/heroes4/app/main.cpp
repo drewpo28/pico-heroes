@@ -3188,6 +3188,8 @@ int main()
         const int ms = static_cast<int>( std::min<uint64_t>( ( now - last ) / 1000, 60 ) );
         last = now;
         inputPoll( false );
+        if ( input.keyCount )
+            hint.close(); /* before the key does its deed: the picture may move under the hint, and what it keeps of it would be put back elsewhere */
         for ( int i = 0; i < input.keyCount; ++i )
             if ( playable || input.keys[i] == KEY_ESC )
                 key( input.keys[i] );

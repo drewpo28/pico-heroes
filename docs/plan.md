@@ -1544,6 +1544,17 @@ every number of the final score and the rank (210: Wolf), the question at the en
     узник. ... 'Освободи меня, и я буду служить тебе!' — кричит Хексс." with OK; the prison is gone from the map, Хексс is the fourth in the army and its face in the
     panel's list. PSRAM free 642 KB with the window open. hw-confirmed 2027-01-01 on DV. An army that is full (the hero beside it): NOT hw-tested;
   - the list of scenarios opens at the top after a start of the board and at the scenario chosen last after "Новый сценарий" in a game. hw-confirmed 2027-01-01 on DV;
+  - the gem's window in a game on DV (Danger in the Trees, "Опасная чаща"; the forest and the fog are in the way, so the army was put beside the gem at 14 30 by a key
+    of the test, its guard fled): "Сапфир Защиты — Вы берете Сапфир Защиты и успеваете подумать о его ценности, пока его сила перетекает в вас. Все, что осталось от
+    самоцвета — безжизненный серый камешек.", the picture of defence with "+6", the hero's face (hint "Тамара"), the cross and OK; OK: the gem is gone from the map
+    and nothing more is said. PSRAM free 306 KB with the window open. hw-confirmed 2027-01-01 on DV. Several heroes, and the cross: NOT hw-tested in a game;
+  - the temple's window there (the Temple of Life at 29 35): "Храм Жизни — Вы подходите к Храму Жизни, благоговейно потупив голову ...", everyone of the army in a row
+    (Тамара, Арбалетчики, Крестьяне) with the sign of morale and "+2" over each and the name under, OK; once more the same day: "Вы уже молились сегодня. Не досаждайте
+    богам лишний раз." The faces have no hints: their names are under them. PSRAM free 581 KB with the window open. hw-confirmed 2027-01-01 on DV. An army the temple
+    does nothing for (`pray.negative`): NOT hw-tested;
+  - a hint left a piece of itself on the map ("Сухая трава" and "рава" beside it, seen on DV) when a key moved the picture under it (space: the army in the middle):
+    the key did its deed first and the hint put back what it kept of the picture afterwards, elsewhere. A key closes the hint before it acts now (the loop of `main.cpp`).
+    hw-confirmed 2027-01-01 on DV ("Луг", the view moved a little, space: only the new hint is there);
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
