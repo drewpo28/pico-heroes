@@ -1277,7 +1277,8 @@ namespace h4
             const int high = _r->thumb->ref.y1 - _r->thumb->ref.y0, way = _r->track.y1 - _r->track.y0 - 2 * to( 54 ) - high;
             at( _r->thumb, Box{ _r->track.x0 + to( 9 ), _r->track.y0 + to( 54 ) + way * _first / ( _many - _seen ), 0, 0 } );
         }
-        h4::words( c, _large.width( _r->head ) <= _r->title.x1 - _r->title.x0 ? _large : _font, _r->title, _r->head, true, INK, PALE );
+        const int wide = _r->title.x1 - _r->title.x0; /* "View caravans going to the town of ..." is long in some languages */
+        h4::words( c, _large.width( _r->head ) <= wide ? _large : _font.width( _r->head ) <= wide ? _font : _small.width( _r->head ) <= wide ? _small : _tiny, _r->title, _r->head, true, INK, PALE );
         if ( _kind != CELLS )
             block( c, _font, _small, far ? _r->days_[0] : _r->text, _r->words );
         if ( far && _r->large )

@@ -840,7 +840,7 @@ namespace h4
                     nameOfSkill( _named, chosen_, sizeof chosen_ );
                     change( to, room, "%skill_name", chosen_ );
                 }
-                else if ( !i )
+                else if ( !i && _named != UNNAMED )
                     change( to, room, "%skill_name", name );
                 const bool last = i == 3 || courseAt( _state[&p - _map->place], i + 1 ) < 0;
                 at += static_cast<uint32_t>( snprintf( list + at, sizeof list - at, "%s%s%s%s", !i ? "" : last ? " " : ", ", i && last ? _word[AND] : "", i && last ? " " : "", name ) );

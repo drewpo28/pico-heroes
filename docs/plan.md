@@ -1576,6 +1576,26 @@ every number of the final score and the rank (210: Wolf), the question at the en
     of the test; palette 33.7 dB, PSRAM free 4296 and 4280 KB) and the map whole again after each. hw-confirmed 2027-01-01 on DV. The caravans' window (no
     caravans on those maps), these windows in a town, and with less than 1 MB free: NOT hw-tested. The thieves' guild, the kingdom and the saved games fill the
     screen and stay as they were;
+  - the university's window in a game on DV (Revolution, the magic university at 19 30; its guards fled from 500 crossbowmen and squires of the test): four
+    courses, the price, the button, the hero, OK, over the map. Its words were wrong on the map (not in a town): `World::words()` had put the name of the first
+    course for "%skill_name" before `Lesson::compose()` could put the skill with its level there ("... курс навыка Мистицизм I ступени слишком сложен. Но за
+    2000 золота она может выучить Мистицизм", "уже знает навык Мистицизм" for the course of Целительство). `World::told()` with `UNNAMED` leaves the word alone
+    now. Seen after it: "... может выучить Магия Жизни II круга", "... уже знает навык Целительство I ступени ...", "... Шарм I ступени слишком сложен ...
+    Магия Порядка I круга"; the lesson: "Теперь ваш герой искушен в навыке Магия Порядка I круга. Валлия: Магия Порядка I круга", then "Валлия уже выучил
+    навык ..." (the translation's own "выучил"), price 0 and a grey button. hw-confirmed 2027-01-01 on DV. The war college and a town's university: NOT hw-tested
+    in a game after this;
+  - the caravans in a game on DV (Revolution, the town Авсибо): the caravanserai built (4000 gold, 10 wood), its menu over the town with "Создать", "Отчеты",
+    "Прибывшие" and what each says when there is nothing ("У караванов должно быть место назначения ...", "Ни один караван не идет к городу Авсибо", "У стен
+    города Авсибо нет караванов ..."); after a dwelling of crossbowmen was taken: "Создать караван" (from "Стрельбище: 1" to Авсибо, "Вы можете купить до 16
+    ... за 1 день"), the hiring window over it, "Сегодня караван отправляется в путь и прибудет в Авсибо через 1 день", the reports with the caravan (1 day,
+    16 crossbowmen, "Из Стрельбище в Авсибо"), and the next day the 16 stand in the town's garrison. The menu is back over the town after each window. PSRAM free
+    3104 KB. hw-confirmed 2027-01-01 on DV. The title of the reports was cut ("Посмотреть караваны, идущие к городу Авс"): `Yard::draw()` takes a smaller font
+    still when the 14 is too wide; that: NOT hw-tested. Also NOT hw-tested: the caravans of all towns from the map (the game's menu) with some on the way, a
+    caravan that waits at the walls ("Прибывшие"), heroes in a caravan;
+  - a hero that retreats from a battle (the button, "Вы уверены, что хотите отступить в Авсибо? Вы потеряете все войска!") stands at its town's gate afterwards.
+    hw-confirmed 2027-01-01 on DV;
+  - `-visit 3` on Sea Politics: 2 wrong after the random artifacts changed ("the window of Ore Deposit ... is another when drawn anew", 10 and 40 pixels, with
+    "no memory for a picture" around them: the host's memory of that run, as Gold Rush with seed 4 before, which is at 0 now). NOT looked into further;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one

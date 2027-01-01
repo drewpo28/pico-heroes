@@ -1381,7 +1381,8 @@ namespace h4
         bool lessons( int town, Class & c ) const;
         Lesson_ lesson( const Class & c, int hero, int i ) const;
         int teach( const Class & c, int hero, int i ); /* it is paid and learnt: the skill, -1: it was not possible */
-        void told( const Class & c, const char * key, char * to, uint32_t room, int skill = -1 ) const; /* the place's words; skill: the one they name where the place has several, -1: its first */
+        void told( const Class & c, const char * key, char * to, uint32_t room, int skill = -1 ) const; /* the place's words; skill: the one they name where the place has several, -1: its first, UNNAMED: "%skill_name" stays */
+        enum { UNNAMED = -2 };
         /* charms.cpp: the spells on the map. They are cast by a hero of the chosen army */
         enum Cast : uint8_t { REFUSED /* say has the reason */, WORKED, WHOM /* a hero of needy() is to be chosen */, WHERE /* an army: mires() */, GATED /* the army is at a town now: gate */ };
         bool castable( int hero, int spell, int how = 0 /* World::with */ ) const;

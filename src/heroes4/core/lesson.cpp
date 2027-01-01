@@ -282,7 +282,7 @@ namespace h4
             w.told( c, "name", _r->head, sizeof _r->head );
         if ( c.form == Class::UNIVERSITY )
             for ( int i = 0; i < WORDS_; ++i )
-                w.told( c, KEY[i], _r->key[i], sizeof _r->key[i] );
+                w.told( c, KEY[i], _r->key[i], sizeof _r->key[i], World::UNNAMED ); /* compose() names the skill, with its level */
         else
             w.told( c, "initial", _r->words, sizeof _r->words );
         if ( c.form != Class::UNIVERSITY )
