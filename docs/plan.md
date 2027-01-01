@@ -1637,6 +1637,14 @@ every number of the final score and the rank (210: Wolf), the question at the en
   - the quick combat once more (the guards on the way to a dwelling, 18 of them): no losses. hw-confirmed 2027-01-01 on DV;
   - the hiring window of a dwelling on that map with 33 KB of PSRAM free: "black for a while", then the window over the map in 1091 ms with the creature's
     face where the figures go (no room for them; 141 KB free with it open); with 62 KB free the figures were there. Seen on DV 2027-01-01, as it is meant;
+  - the mercenary camp on DV (Danger in the Trees, 11 45; its guards, 9 and 16, beaten by the computer for the person with the key A: one squire lost, the hero,
+    a knight, alive): "Лагерь наемников — Кристиан бьется с новичками-наемниками ... Кристиан: +1 скорости" with the picture. hw-confirmed 2027-01-01 on DV;
+  - the blacksmith there (42 41): "Кузница", four things (1000, 1000, 500, 250) and five potions at 500 on their shelves, the arrows under each, the army, the
+    gold; one potion chosen ("Больше"), the sum 500, "Купить": 19,500 gold left and the counters at 0 again. A shop in 1957 ms, PSRAM free 4231 KB. hw-confirmed
+    2027-01-01 on DV. What was bought in the hero's sheet: not looked at;
+  - the dream teacher there (25 38; the kind "sphinx"): "Толкователь снов — Кристиан садится перед огромной крысиной головой ... Кристиан: +500 опыта". A guard
+    on the way was beaten in a quick combat and the new level's window came after its results (space took what it offered, as Enter does). hw-confirmed
+    2027-01-01 on DV;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
