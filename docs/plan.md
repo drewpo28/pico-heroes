@@ -1629,6 +1629,14 @@ every number of the final score and the rank (210: Wolf), the question at the en
     считает, что курс навыка Шарм I ступени слишком сложен. Но за 2000 золота он может выучить Магия Порядка I круга", the lesson, "Теперь ваш герой искушен
     ..."). PSRAM free 2591 KB. hw-confirmed 2027-01-01 on DV. A label of three rows ("Магия Природы I круга" under the second course) is higher than its place
     even in the smallest font and its first row lies on the frame of the picture: seen, not mended, NOT compared with the game;
+  - a game saved with a caravan on its way and loaded again on DV (Revolution, "unicar"): the caravans' window has it as before (1 day, 16 crossbowmen, "Из
+    Стрельбище в Авсибо"), and the next day they stand in the garrison. The name of a new saved game begins with the name of the one loaded ("uni"), as the
+    game has it. hw-confirmed 2027-01-01 on DV;
+  - the other witch's hut of Revolution (23 39; its guard fled and is seen to walk away) says the same as the first ("Магия Жизни не учится"): both teach Life
+    Magic there, which the hero has. A hero who learns in a hut: still NOT hw-tested in a game;
+  - the quick combat once more (the guards on the way to a dwelling, 18 of them): no losses. hw-confirmed 2027-01-01 on DV;
+  - the hiring window of a dwelling on that map with 33 KB of PSRAM free: "black for a while", then the window over the map in 1091 ms with the creature's
+    face where the figures go (no room for them; 141 KB free with it open); with 62 KB free the figures were there. Seen on DV 2027-01-01, as it is meant;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
