@@ -1663,7 +1663,8 @@ every number of the final score and the rank (210: Wolf), the question at the en
     data": the probe's, the board went on.)
   - a game loaded in which the person has no army (the "Текущий Ход" of Ancestral Home after the lost battle: day 2, 19,500 gold, the town) showed the middle
     of the map, which is dark there: only stars. `mapLoad()` puts the view on a town of the person's when there is nobody to choose. hw-confirmed 2027-01-01 on
-    DV (the same game loaded again: the town in the middle). The saved games' list has the day's game first and the one of before as "Предыдущий Ход";
+    DV (the same game loaded again: the town in the middle). The saved games' list has the day's game first and the one of before as "Предыдущий Ход"; that one, of another map
+    (Revolution, day 2, the army at its dwelling, 16,186 gold), loaded from the game's menu of Ancestral Home: hw-confirmed 2027-01-01 on DV;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
