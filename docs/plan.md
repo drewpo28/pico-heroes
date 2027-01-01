@@ -1721,6 +1721,34 @@ every number of the final score and the rank (210: Wolf), the question at the en
     their window with the small maps.
   - The whirlpool (Head of the Dragon, 42,48): a ship bought at the yard of 41,58 (behind the yard's house, only its sails are seen there; a click on them and the army is
     aboard), beside the whirlpool "Водоворот" in the hint, a click and the ship is on the other whirlpool (69,39), nothing lost and no window: hw-confirmed 2027-01-01 on DV.
+  - The windows after a battle (Danger in the Trees, an enemy's hero; the test keys gave the heroes necromancy and resurrection and the enemy seven artifacts): the
+    battle's results, then "Воскрешение" ("Кристиан воскрешает часть ваших павших воинов", one of the four fallen is back), then "Некромантия" ("... оживляет существ:
+    5 Скелеты."), then "Трофеи" with five artifacts (the hint "Зелье мага"; a click on one and on a hero's face gives it to him) and, after its OK, a second one with
+    the other two: hw-confirmed 2027-01-01 on DV.
+  - Surrender and retreat: without a town "У вас нет города, куда можно вернуться, поэтому сдаться вы не можете." (Danger in the Trees); with too little gold "У вас
+    недостаточно золота, чтобы откупиться." (Ice Age, two stacks of 500); `r`: "Вы уверены, что хотите отступить в Леф? Вы потеряете все войска!", the results "Куртос
+    постыдно бежит в город Леф" and the hero alone at the town; `s` with the army of the beginning: "Желаете сдаться ценой 3554 золота? Все герои и войска вернутся в
+    город Леф.", paid, "Враг принял ваши условия и позволил вашему войску вернуться в город Леф", the army with all its troops at the town, the gold 3554 less:
+    hw-confirmed 2027-01-01 on DV.
+  - The largest map on the board (Zanfas's Challenge, 304x304, two levels, 436 armies): a new game, saved from the menu (392185 bytes in 4.1 s, PSRAM free 2850 KB in
+    that window) and loaded again. After the saving or the loading the menu's button, the keys and clicks on the map did nothing, only hints came. Two things:
+    - `View::wake()` found room for 4 grounds there (960 KB for the objects, 536 KB free), the place of the beginning (grass, rough land, water, two roads, in several
+      textures) has 8: each picture read them from the card again, a step of the picture took 2.1-2.5 s and the next one 0.32 s, about 100 grounds read in 3 s (with 5
+      grounds, too). Now `View::ground()` counts the grounds it reads instead of others: more than 6 in a second, and it takes one slot more of what `wake()` left for the
+      others (256 KB of those 512 stay; `yield()` gives the slots back as before); when there is nothing for it, the objects' pictures give 192 KB (in `dirty()`, down
+      to 384 KB, till the next `wake()`). The same game after it: 8 grounds, 768 KB for the objects, no ground read at rest, 110-116 pictures in 3 s, the longest step
+      0.1 s, PSRAM free 583 KB; the same after a saving from the menu (with "Перезаписать файл zanz2?" before it). About 130 objects' pictures a second are read there
+      (2 MB in 3 s): that is what is left of it.
+    - `inputPoll()` was deaf for 60 ms after every pause of more than 150 ms (what was pressed while something loaded): with pictures that take longer each one was such
+      a pause, and nothing was heard at all. Now only the first long pause does that, not the one after another long one. It is the input of all the images: NOT
+      hw-tested with HoMM3 and the others.
+    The end of the first day there: the others took 44.2 s (3 battles, 20 visits; the longest step 0.6 s), the autosave 392185 bytes, PSRAM free 480 KB, day 2 and the
+    game goes on; the menu at the first click, a way of 27 cells found in 51 ms: hw-confirmed 2027-01-01 on DV. NOT hw-tested: the other boards; a long game there.
+    Checks: `-walk 60 3`, `-visit` (3, 4), `-atlas 40 3`, `-towns 16`, `-seat 60`, `-yield 40`, `-save 8` over all 85 maps: 0 wrong but Sea Politics (`-visit 3`: 2) and
+    Zanfas's Challenge (`-visit`: 817 and 571), as before; `-save 8` on Zanfas's Challenge had 0 wrong this time. `./build.sh all heroes4`: RAM 97.83%, 97.72%, 94.33%,
+    99.98%, 94.25% (the first was 97.72%).
+  - The debug probe and a running board: `read_memory` without `halt` (as `tools/remote.sh` does) leaves the game alone; `halt` and `resume` of one core, or gdb's
+    attach and detach, leave it standing ("resume of a SMP target failed") and it has to be started again: hw-confirmed 2027-01-01 on DV.
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one

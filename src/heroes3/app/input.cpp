@@ -47,8 +47,10 @@ void inputPoll( const bool menu )
     /* what was pressed while something was loading was not meant for the window that came of it: the second click on
        a town opened its guild. Some reports are still in the mouse then */
     static uint64_t deafTill;
-    if ( now - last > 150000 )
+    static bool slow; /* the pause before was as long: that is how it goes here, on the largest maps, and nothing was loading */
+    if ( now - last > 150000 && !slow )
         deafTill = now + 60000;
+    slow = now - last > 150000;
     last = now;
     const int wasX = input.x, wasY = input.y;
     input.keyCount = 0;

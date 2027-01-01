@@ -39,6 +39,9 @@ namespace h4
         constexpr int NEARS = 1400, PIECES = 3500, SETS = 20, SIDE = 10, SLOTS = 40;
         constexpr uint32_t LEFT = 512 * 1024; /* two tables of texts at once, too, and a window */
         constexpr uint32_t RING_LEAST = 384 * 1024;
+        constexpr uint32_t KEPT = 256 * 1024; /* of LEFT, when a place has more grounds than wake() found room for */
+        constexpr uint32_t RING_LESS = 192 * 1024; /* what the objects' pictures give then, till the next wake(): a ground and a half */
+        constexpr int AGAIN = 6; /* so many grounds read in a second instead of others: the same ones go round */
         H3_COLD View * awake_; /* who gives way to what is loaded, for h3::roomAlloc() */
         uint16_t flat_[2][64 * 32]; /* fast memory: the rhombus, column by column */
         uint8_t ends[64 * 31];
@@ -321,6 +324,28 @@ namespace h4
             }
             if ( k->used < oldest->used )
                 oldest = k;
+        }
+        /* a place with a road, a shore and three lands in two textures has more grounds than the four of the largest maps: each
+           picture read them from the card again, 2.5 s for one. Then one more of what is left for the others; yield() gives it back */
+        if ( oldest->hash && _slots < SLOTS ) {
+            const uint32_t now = static_cast<uint32_t>( h3::nowUs() / 1000 );
+            if ( now - _againAt > 1000 )
+                _againAt = now, _again = 0;
+            if ( ++_again > AGAIN ) {
+                _held = true; /* nothing gives way for it */
+                void * const kept = bigAlloc( KEPT );
+                uint8_t * const more = kept ? static_cast<uint8_t *>( bigAlloc( Pack::GROUND ) ) : nullptr;
+                bigFree( kept );
+                _held = false;
+                if ( more ) {
+                    oldest = _slot + _slots++;
+                    *oldest = {};
+                    oldest->data = more;
+                }
+                else
+                    _tight = true; /* then the objects' pictures give way: dirty(), where nobody has one of them */
+                _again = 0;
+            }
         }
         char name[64];
         nameOf( name, what, road, texture );
@@ -700,6 +725,13 @@ namespace h4
     }
     bool View::dirty( Box & b )
     {
+        if ( _tight ) { /* the grounds go round and nothing is left for one more: a ground takes some 25 ms to read, an object's picture a few */
+            _tight = false;
+            if ( _ring.size() && _ringMost >= RING_LEAST + RING_LESS ) {
+                _ringMost -= RING_LESS;
+                _ring.open( _ringMost );
+            }
+        }
         if ( !_marks )
             return false;
         b = _mark[--_marks];

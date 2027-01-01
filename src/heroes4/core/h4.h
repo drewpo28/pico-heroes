@@ -901,7 +901,9 @@ namespace h4
         int _slots = 0, _nears = 0, _pieces = 0, _lying = 0, _turn = 0, _level = 0, _top = 0, _from = 0, _to = 64;
         int16_t _above[2] = {};
         uint8_t _most = 0; /* the slots of the last wake() */
-        bool _held = false;
+        uint8_t _again = 0; /* grounds read instead of others since _againAt, ms */
+        uint32_t _againAt = 0;
+        bool _held = false, _tight = false;
         uint32_t _ringMost = 0;
         uint32_t _clock = 0;
         Box _looked = {};
