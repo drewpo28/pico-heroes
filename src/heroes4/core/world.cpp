@@ -604,8 +604,10 @@ namespace h4
     void World::nameOf( const Army & a, char * const to, const uint32_t room ) const
     {
         const Stack & s = a.stack[leader( a )];
-        if ( s.what == NONE )
-            snprintf( to, room, "a ship" );
+        if ( s.what == NONE ) {
+            if ( !phrase( "empty_ship_name.misc", to, room ) || !to[0] )
+                snprintf( to, room, "a ship" );
+        }
         else if ( s.what & HERO ) {
             const Hero & h = _map->hero[s.what & ~HERO];
             snprintf( to, room, "%s", h.name[0] ? h.name : "a hero" );

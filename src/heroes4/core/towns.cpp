@@ -1287,12 +1287,24 @@ namespace h4
     {
         const Head * const h = _view->headOf( t );
         constexpr int FAR = 3;
-        int best = -1;
+        /* the water nearest to where one leaves the yard, with land beside it to go aboard from: else the ship may lie at another shore */
+        Spot door{};
+        const bool known = exitOf( t, false, door, true );
+        int best = -1, least = 1 << 20;
         for ( int r = t.row - FAR; h && r < t.row + h->rows + FAR; ++r )
             for ( int c = t.column - FAR; c < t.column + h->columns + FAR; ++c ) {
                 const Spot s{ static_cast<int16_t>( r ), static_cast<int16_t>( c ), t.level, false };
-                if ( r + c <= best || !_ways.there( s ) || !_ways.sea( s ) || _ways.held( s ) != Ways::FREE || _ways.enters( s ) )
+                if ( !_ways.there( s ) || !_ways.sea( s ) || _ways.held( s ) != Ways::FREE || _ways.enters( s ) )
                     continue;
+                int far = 1 << 19; /* no land beside it: only when there is nothing better */
+                for ( int d = 0; d < DIRECTIONS; ++d ) {
+                    const Spot by{ static_cast<int16_t>( r + ROW_BY[d] ), static_cast<int16_t>( c + COLUMN_BY[d] ), t.level, false };
+                    if ( _ways.there( by ) && !_ways.sea( by ) && !_ways.blocked( by ) && !_ways.enters( by ) )
+                        far = std::min( far, known ? std::max( std::abs( by.row - door.row ), std::abs( by.column - door.column ) ) * 2 + ( d & 1 ) : d & 1 );
+                }
+                if ( far > least || ( far == least && r + c <= best ) )
+                    continue;
+                least = far;
                 best = r + c;
                 to = s;
             }

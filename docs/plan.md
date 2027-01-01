@@ -1683,6 +1683,21 @@ every number of the final score and the rank (210: Wolf), the question at the en
     750): 750 gold for 3 wood bought, what one has and what is left shown before the deal, "Купить все" puts the bar to its end and does not buy by itself (the layer calls it
     `max_button`; what the original does with it is not known), the window shut without a deal leaves all as it was: hw-confirmed 2027-01-01 on DV (0.9 s, palette 35.5 dB). Heroes
     The hall of the Death town there has no marketplace among its buildings.
+  - The tavern of the map (A Land without a King): the wheel of the eleven classes with the one of the town in the middle, "Он" and "Она", a click on a class shows the hero, the
+    name, the two skills, 2,000 gold and the life's story; hired, she is in the army and the gold is 18,000: hw-confirmed 2027-01-01 on DV (1.1 s, "black for a while" with 29 KB of
+    PSRAM free, 137 KB with the window there).
+  - The shipyard of the map (the same map, 101,58): "Верфь" asks for 1000 gold and 10 wood with both pictures, the ship is there at once and the yard has the flag; with no wood
+    the master's words and one button. The ship lay where nobody could come to it: `World::shipBy()` took the water with the largest row and column within three cells, here at the
+    other shore of the bay ("There is no way" to 105,62 and to the sand beside it). Now it takes the water that has land beside it nearest to where one leaves the yard
+    (`exitOf()`), and only without such water the old one; the towns' ships go the same way. hw-confirmed 2027-01-01 on DV: the ship beside the pier (103,61), a click and the army
+    is aboard, "movement 0 of 1500".
+  - A town's shipyard: grey in the hall of a town with no water ("Это здание нельзя строить" in the purchase window: A Land without a King, Marantea's island); on Sea Politics
+    built for 2000 gold and 20 wood, the ships and the sheds stand in the town; a click on the sheds: "Вы не можете себе позволить новый корабль" with no wood, with 10 bought at
+    the market "Желаете приобрести корабль?" with 1000 and 10, "Вы построили новый корабль", the ship beside the gate, and the army goes aboard: hw-confirmed 2027-01-01 on DV. A
+    click on the masts in the town did nothing: NOT looked into.
+    Checks: `-towns 16`, `-rivals 28` (3, 4), `-visit` (3, 4), `-seat 60 3` over all 85 maps: 0 wrong but Sea Politics (`-visit 3`: 2) and Zanfas's Challenge (`-visit`: 817
+    and 571), both as before.
+  - A ship with nobody aboard was "a ship" in the hint, in every language: it is the game's `empty_ship_name.misc` now ("Корабль"): hw-confirmed 2027-01-01 on DV.
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
