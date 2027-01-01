@@ -1635,7 +1635,13 @@ every number of the final score and the rank (210: Wolf), the question at the en
     Стрельбище в Авсибо"), and the next day they stand in the garrison. The name of a new saved game begins with the name of the one loaded ("uni"), as the
     game has it. hw-confirmed 2027-01-01 on DV;
   - the other witch's hut of Revolution (23 39; its guard fled and is seen to walk away) says the same as the first ("Магия Жизни не учится"): both teach Life
-    Magic there, which the hero has. A hero who learns in a hut: still NOT hw-tested in a game;
+    Magic there, which the hero has;
+  - a hero who learns in a hut on DV (Ancestral Home, underground): the beastmaster's hut at 19 43, "Хижина зверолова — Старый зверолов предлагает вам
+    деревянную миску ... и будет тебе Тактика. Кто тут не брезгливый?", the skill (Тактика I ступени), the button, the hero; learnt: "Жуков вам пробовать еще не
+    доводилось ... Пирвиан: Тактика I ступени", the button grey after it. The witch's hut at 45 26: "Ведьмина лачуга — ... Это зелье научит тебя навыку
+    Магия Хаоса", left with OK and nothing learnt, the same offer at the next visit, then learnt: "Опасно, конечно, принимать зелье из рук этой странной старухи
+    ... Пирвиан: Магия Хаоса I круга". PSRAM free 4653 KB. hw-confirmed 2027-01-01 on DV. An altar of any skill (`random_teacher`): none on the small maps
+    looked at, NOT hw-tested in a game;
   - the quick combat once more (the guards on the way to a dwelling, 18 of them): no losses. hw-confirmed 2027-01-01 on DV;
   - the hiring window of a dwelling on that map with 33 KB of PSRAM free: "black for a while", then the window over the map in 1091 ms with the creature's
     face where the figures go (no room for them; 141 KB free with it open); with 62 KB free the figures were there. Seen on DV 2027-01-01, as it is meant;
