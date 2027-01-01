@@ -1288,7 +1288,7 @@ namespace h4
             for ( int turn = 0; turn < 2 && !open; ++turn )
                 for ( uint32_t i = 0; i < _map->places; ++i ) {
                     const Place & o = _map->place[i];
-                    if ( static_cast<int>( i ) == _at || KIND[o.kind].is != to || ( to != IS_WHIRLPOOL && o.sort != p.sort ) )
+                    if ( static_cast<int>( i ) == _at || KIND[o.kind].is != to || ( to != IS_WHIRLPOOL && to != IS_FERRY /* its second word is how the pier lies, not where it leads */ && o.sort != p.sort ) )
                         continue;
                     n += !turn;
                     if ( !turn && !exitOf( _map->thing[o.thing], sea, out ) )
