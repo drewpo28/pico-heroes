@@ -173,10 +173,15 @@ namespace h4
             a -= PI / 2;
             _light[i] = static_cast<uint16_t>( 0x1555 + ( a > 0 ? a * 0xD556 / ( PI / 2 ) : 0 ) );
         }
+        _top = _above[0] = _above[1] = 0;
         for ( int l = 0; l < m.levels; ++l )
             for ( int r = 0; r <= m.size; ++r )
                 for ( int k = 0; k <= m.size + 1; ++k )
-                    _top = std::max( _top, m.height( r, k, l ) );
+                    if ( const int h = m.height( r, k, l ); h > 0 ) {
+                        _top = std::max( _top, h );
+                        if ( l < 2 && h > m.y( r, k ) ) /* a hill at the upper edge: one can look up to its top */
+                            _above[l] = static_cast<int16_t>( std::max<int>( _above[l], h - m.y( r, k ) ) );
+                    }
         for ( uint32_t i = 0; i < m.things; ++i ) {
             const Thing & t = m.thing[i];
             const Head * const h = headOf( t );
@@ -986,18 +991,18 @@ namespace h4
         int high = 0; /* it is seen in the cells around, too */
         for ( int k = 0; k < 16; ++k )
             high = std::max( high, m.height( row - 1 + k / 4, column - 1 + k % 4, level ) );
-        for ( int j = std::max( 0, y - 32 - high ) / BLOCK_H; j <= ( y + 63 ) / BLOCK_H; ++j )
+        for ( int j = std::max( 0, y - 32 - high + OVER ) / BLOCK_H; j <= ( y + 63 + OVER ) / BLOCK_H; ++j )
             for ( int i = std::max( 0, x - 96 ) / BLOCK_W; i <= ( x + 95 ) / BLOCK_W; ++i )
                 _block[j % BLOCKS_H][i % BLOCKS_W / 32] |= 1u << i % 32;
     }
     bool View::veiled( const Box & on, Box & b )
     {
-        const int top = std::max( 0, on.y0 ) / BLOCK_H, left = std::max( 0, on.x0 ) / BLOCK_W;
+        const int top = std::max( 0, on.y0 + OVER ) / BLOCK_H, left = std::max( 0, on.x0 ) / BLOCK_W;
         for ( int j = top; j < top + BLOCKS_H; ++j )
             for ( int i = left; i < left + BLOCKS_W; ++i )
                 if ( uint32_t & bits = _block[j % BLOCKS_H][i % BLOCKS_W / 32]; bits >> i % 32 & 1 ) {
                     bits &= ~( 1u << i % 32 );
-                    b = Box{ i * BLOCK_W, j * BLOCK_H, ( i + 1 ) * BLOCK_W, ( j + 1 ) * BLOCK_H }.cut( on );
+                    b = Box{ i * BLOCK_W, j * BLOCK_H - OVER, ( i + 1 ) * BLOCK_W, ( j + 1 ) * BLOCK_H - OVER }.cut( on );
                     if ( !b.empty() )
                         return true;
                 }

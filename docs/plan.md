@@ -1665,6 +1665,24 @@ every number of the final score and the rank (210: Wolf), the question at the en
     of the map, which is dark there: only stars. `mapLoad()` puts the view on a town of the person's when there is nobody to choose. hw-confirmed 2027-01-01 on
     DV (the same game loaded again: the town in the middle). The saved games' list has the day's game first and the one of before as "Предыдущий Ход"; that one, of another map
     (Revolution, day 2, the army at its dwelling, 16,186 gold), loaded from the game's menu of Ancestral Home: hw-confirmed 2027-01-01 on DV;
+  - The land above the picture's upper edge: the ground of a hill in the first rows is drawn higher than the cell's own place, and the view stopped at `y = 0`, so on Danger in the
+    Trees some 95 rows of the screen at the top (an oracle, a fountain, a chest, the dragons that guard them; 162 on Ancestral Home) were never seen and could not be clicked; the
+    world view had known of it (`ABOVE` in `atlas.cpp`). `View::above( level )` is how far the ground rises over that edge, `Show::go()` lets the view up so far; above the ground
+    there is the dark with its stars. The fog's blocks (`View::changed()`, `veiled()`) begin `OVER` above the edge now: else what the fog gave up there was not painted until all was
+    drawn anew (`-visit 4` on Ancestral Home said so: 3 wrong, 0 after it). hw-confirmed 2027-01-01 on DV: the oracle at 37,2 of Danger in the Trees seen and visited, the one at 1,37
+    too; a new game there begins at the upper edge, with the dark above the hills. The blocks' part is NOT hw-tested (the fog was lifted by a key of the test there). The same at the
+    lower edge is the other way round and was left: under a hill of the last rows the screen is dark (seen at 69,34 there, a corner of some 50 pixels).
+    Checks: `-visit` (3, 4), `-walk 60 3`, `-points 300`, `-atlas 40 3`, `-rivals 28 3` over all 85 maps: 0 wrong but Sea Politics (`-visit 3`: 2, as before) and Zanfas's
+    Challenge (`-visit 3`: 985, `-visit 4`: 585, of the same kinds and about as many with the code of before: no words for the hints "shared damage", "tavern gender" and "puzzle_map gold", and the host's
+    "no memory"; not looked into).
+  - The oracles and the puzzle: "Черный Оракул" and its greeting in a note beside it, then the puzzle over the whole screen with "Посещено 1 из 4 оракулов" and a part of the
+    painting, more of it after the second and the third, and after the fourth the land around the place in grey, with the dark beyond the map's edge; `P` shows it again from the map:
+    hw-confirmed 2027-01-01 on DV (0.9 to 1.2 s each, "black for a while" with 61 to 77 KB of PSRAM free). Nothing marks the place in that land: it is the middle of the picture, as
+    far as was seen; `D` there said "Ничего, кроме ямы", so either the middle was missed by a cell or more, or the place is another: NOT hw-tested, what is dug up.
+  - The market: a trading post of Ice Age ("Базар", a unit of wood or ore for 250 gold, of the others for 500, wood sold for 62) and the market of the map's `M` ("Рынок", 375 and
+    750): 750 gold for 3 wood bought, what one has and what is left shown before the deal, "Купить все" puts the bar to its end and does not buy by itself (the layer calls it
+    `max_button`; what the original does with it is not known), the window shut without a deal leaves all as it was: hw-confirmed 2027-01-01 on DV (0.9 s, palette 35.5 dB). Heroes
+    The hall of the Death town there has no marketplace among its buildings.
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one

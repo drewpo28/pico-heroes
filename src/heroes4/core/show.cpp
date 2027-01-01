@@ -292,7 +292,7 @@ namespace h4
         const Box at = window();
         const int W = at.x1 - at.x0, H = at.y1 - at.y0;
         x = std::clamp( x, 0, std::max( 0, _map->size * 32 - W ) );
-        y = std::clamp( y, 0, std::max( 0, _map->size * 16 - H ) );
+        y = std::clamp( y, -_view->above( level ), std::max( 0, _map->size * 16 - H ) ); /* the hills of the first rows are seen whole */
         const int dx = x - _x, dy = y - _y;
         if ( level != _level )
             for ( Box none; _view->veiled( {}, none ); ) /* all of it is drawn anew */

@@ -822,7 +822,7 @@ namespace h4
         bool fog( const Fog * f );
         void changed( int row, int column, int level );
         bool veiled( const Box & on, Box & b ); /* the next of them there; those that are not are forgotten */
-        static constexpr int BLOCK_W = 128, BLOCK_H = 80;
+        static constexpr int BLOCK_W = 128, BLOCK_H = 80, OVER = 4 * BLOCK_H; /* OVER: the hills of the first rows stand above the picture's edge, and the blocks begin so far above it */
         void drop( Thing & t ); /* it is no longer there */
         void wears( Thing & t, uint16_t model ); /* it looks otherwise now */
         const Head * headOf( const Thing & t ) const
@@ -842,6 +842,10 @@ namespace h4
         int grounds() const
         {
             return _slots;
+        }
+        int above( const int level ) const /* how far over the picture's upper edge the ground of the first rows rises */
+        {
+            return level >= 0 && level < 2 ? _above[level] : 0;
         }
         uint32_t holds() const { return static_cast<uint32_t>( _slots ) * ( Pack::GROUND + 16 ) + _ring.size(); } /* what may give way */
         uint32_t seen() const
@@ -895,6 +899,7 @@ namespace h4
         uint16_t _light[256] = {};
         Ring _ring;
         int _slots = 0, _nears = 0, _pieces = 0, _lying = 0, _turn = 0, _level = 0, _top = 0, _from = 0, _to = 64;
+        int16_t _above[2] = {};
         uint8_t _most = 0; /* the slots of the last wake() */
         bool _held = false;
         uint32_t _ringMost = 0;
