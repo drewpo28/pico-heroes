@@ -267,6 +267,7 @@ namespace h4
         _heap = static_cast<uint16_t *>( bigAlloc( _nodes * sizeof( uint16_t ) ) );
         if ( _node && _heap ) {
             memset( static_cast<void *>( _node ), 0, _nodes * sizeof( Node ) );
+            _low = 1, _high = 0;
             return true;
         }
         slim();
@@ -488,10 +489,16 @@ namespace h4
         const Map & m = *_map;
         uint8_t * const guards = _guard + m.cells() * level;
         memset( guards, 0, m.cells() );
-        for ( int r = 0; r < m.size; ++r )
-            for ( int c = 0; c < m.size; ++c ) {
+        /* a row's cells lie one after another, without a look at every cell's place */
+        const uint16_t * const bits = _bits + m.cells() * level;
+        for ( int r = 0; r < m.size; ++r ) {
+            const int from = std::max<int>( m.row( r ).from, 0 ), to = std::min<int>( m.row( r ).to, m.size );
+            const uint16_t * b = from < to ? bits + m.index( r, from ) : nullptr;
+            for ( int c = from; c < to; ++c, ++b ) {
+                if ( ( *b >> 12 & 3 ) != ENEMY )
+                    continue;
                 const Spot enemy{ static_cast<int16_t>( r ), static_cast<int16_t>( c ), static_cast<uint8_t>( level ), false };
-                if ( m.index( r, c ) < 0 || held( enemy ) != ENEMY || ( minds && !minds( with, enemy, true ) ) )
+                if ( minds && !minds( with, enemy, true ) )
                     continue;
                 around( enemy, [&]( const Spot & to, const uint8_t cost, const int d ) {
                     uint8_t & g = guards[m.index( to.row, to.column )];
@@ -499,6 +506,7 @@ namespace h4
                         g = static_cast<uint8_t>( std::min<int>( cost, 15 ) << 4 | ( ( ( d + 4 ) & 7 ) + 1 ) );
                 } );
             }
+        }
     }
     int Ways::guarded( const Spot & s ) const
     {
@@ -521,7 +529,12 @@ namespace h4
         ++times;
         if ( first < 0 || ( to && last < 0 ) || first == last || !whole() )
             return false;
-        memset( static_cast<void *>( _node ), 0, ( m.cells() + here ) * sizeof( Node ) );
+        /* only what the search before wrote: all 46512 nodes of the largest map are 744 KB, 48 ms each time on the board, and an army
+           that roams looks half a day around itself, 450 times a day */
+        if ( _low <= _high )
+            memset( static_cast<void *>( _node + _low ), 0, ( _high - _low + 1 ) * sizeof( Node ) );
+        memset( static_cast<void *>( _node + m.cells() ), 0, ( _nodes - m.cells() ) * sizeof( Node ) ); /* the bridges, of any level */
+        _low = _high = static_cast<uint32_t>( std::min<int>( first, static_cast<int>( m.cells() ) - 1 ) );
         int heap = 0;
         const auto sift = [&]( int i ) { /* towards the root */
             const uint16_t n = _heap[i];
@@ -626,6 +639,8 @@ namespace h4
                 const uint16_t where = _node[k].heap;
                 _node[k] = { a.cost + cost, t.row, t.column, static_cast<uint16_t>( rest > 0 ? rest : most[afloat] ), where, static_cast<uint8_t>( d ),
                              static_cast<uint8_t>( KNOWN | ( t.up ? UP : 0 ) | ( afloat ? SEA : 0 ) | ( ends ? ENTERS : 0 ) ) };
+                if ( static_cast<uint32_t>( k ) < m.cells() )
+                    _low = std::min<uint32_t>( _low, static_cast<uint32_t>( k ) ), _high = std::max<uint32_t>( _high, static_cast<uint32_t>( k ) );
                 if ( !where )
                     _heap[heap++] = static_cast<uint16_t>( k );
                 sift( where ? where - 1 : heap - 1 );

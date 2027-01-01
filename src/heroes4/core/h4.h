@@ -381,6 +381,10 @@ namespace h4
         bool corner( int row, int column ) const;
         /* its place among the cells of a level, -1 */
         int index( int row, int column ) const;
+        Row row( const int r ) const /* the columns it has: their cells lie one after another */
+        {
+            return _row[r];
+        }
         uint32_t cells() const
         {
             return _cells;
@@ -1107,6 +1111,7 @@ namespace h4
         Node * _node = nullptr;
         uint16_t * _heap = nullptr;
         uint32_t _bridges = 0, _corners = 0, _nodes = 0;
+        uint32_t _low = 1, _high = 0; /* the nodes of the cells that the last search wrote; none */
     };
 
     /* ---- the armies and the days (world.cpp) ---- */

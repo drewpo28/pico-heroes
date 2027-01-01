@@ -1747,6 +1747,14 @@ every number of the final score and the rank (210: Wolf), the question at the en
     Checks: `-walk 60 3`, `-visit` (3, 4), `-atlas 40 3`, `-towns 16`, `-seat 60`, `-yield 40`, `-save 8` over all 85 maps: 0 wrong but Sea Politics (`-visit 3`: 2) and
     Zanfas's Challenge (`-visit`: 817 and 571), as before; `-save 8` on Zanfas's Challenge had 0 wrong this time. `./build.sh all heroes4`: RAM 97.83%, 97.72%, 94.33%,
     99.98%, 94.25% (the first was 97.72%).
+  - The others' turn on the largest map took 38 to 44 s on the board, 27 to 29.5 s of it thinking. Measured there (the host's profile showed another share:
+    `Ways::guard()`, which is 2 s of it on the board, 60 times a day): 455 searches of a way a day took 22 s, 48 ms each, nearly all of them for the armies that
+    roam, who look half a day around themselves; each search cleared all the nodes first, 744 KB in the PSRAM for the 46512 cells of that map. Now `Ways::search()`
+    clears what the search before wrote, from the lowest to the highest node of it, and the bridges. The same days after it: 447 searches in 1.3 s, the others' turn
+    6.4 s and 10.6 s: hw-confirmed 2027-01-01 on DV. `Ways::guard()` goes along the rows now and not by `Map::index()` of every cell (1.7 s for 53 times there).
+    NOT hw-tested: the other boards.
+    Checks: `-walk 60 3`, `-visit` (3, 4), `-rivals 28` (3, 4), `-events 2`, `-seat 60`, `-caravans 60`, `-posts 40`, `-save 8` over all 85 maps: 0 wrong but Sea
+    Politics (`-visit 3`: 2) and Zanfas's Challenge (`-visit`: 817 and 571), as before. `./build.sh all heroes4`: the RAM line as before.
   - The debug probe and a running board: `read_memory` without `halt` (as `tools/remote.sh` does) leaves the game alone; `halt` and `resume` of one core, or gdb's
     attach and detach, leave it standing ("resume of a SMP target failed") and it has to be started again: hw-confirmed 2027-01-01 on DV.
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
