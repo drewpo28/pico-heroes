@@ -1694,6 +1694,13 @@ namespace
         show.all();
         printf( "h4: palette %lu ms, %.1f dB; the first picture %lu ms, again %lu ms, missing %lu\n", colours, h3::palettePsnr(), first, since( t ), view.missing );
         choose( saved && world.chosen >= 0 ? world.chosen : world.nextArmy( -1 ) );
+        if ( world.chosen < 0 ) /* nobody to follow: a town of the person's, and not the middle of the map, which may be dark */
+            for ( int i = 0; i < world.towns(); ++i )
+                if ( const h4::Thing & at = world.where( world.town( i ) ); at.owner == world.me ) {
+                    const h4::Box on = show.window();
+                    show.go( map.x( at.row, at.column ) - ( on.x1 - on.x0 ) / 2, map.y( at.row, at.column ) - ( on.y1 - on.y0 ) / 2, at.level );
+                    break;
+                }
         coloursShow();
         looker = static_cast<uint8_t>( world.setup.persons ? 255 : world.eye );
         show.hide( false );
