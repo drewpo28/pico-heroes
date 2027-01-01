@@ -1616,8 +1616,19 @@ every number of the final score and the rank (210: Wolf), the question at the en
     за 2000 золота он может выучить Тактика I ступени", the lesson: "Теперь ваш герой искушен в навыке Тактика I ступени". hw-confirmed 2027-01-01 on DV. A
     town's university: NOT hw-tested in a game after the change of its words;
   - the quick combat ("Быстрый бой" of the question when the enemy flees): the results at once ("Вы сразили врага!", the losses of both). The hero (a priest of
-    level 1) fell there with 500 crossbowmen and 500 squires against 6 and 21: seen once on DV 2027-01-01, NOT looked into (whether the computer that fights for
-    the person sends the hero forward);
+    level 1) fell there with 500 crossbowmen and 500 squires against 6 and 21, and in the same battle fought by the computer for the person (the key A) he was
+    seen to walk before the squires towards the enemy: `Battle::think()` sent whoever cannot strike this turn nearer, a hero too, and let him strike whatever
+    the answer. A hero whom the enemy would kill in two turns and who has creatures on his side keeps out of it now (`shy`: no blow whose answer costs more than
+    it is worth, and he waits or defends instead of walking nearer); the easiest computer (`dull`) is as before. After it the same quick combat: no losses, the
+    hero alive. hw-confirmed 2027-01-01 on DV. `-battle 100`, `-arena 8` (3 and 4; `WALLS=5`, `GIVEUP=1`, `PERSONS=3` with 5), `-rivals 28` with 3 and 4,
+    `-visit`, `-seat 60` on Ancestral Home, Revolution, A Land without a King, Gold Rush, Chasing Reptiles: 0 wrong. How it changes who wins among the computers:
+    NOT measured;
+  - the windows of a town over the town on DV (Ancestral Home, the town Брисбэйт): the purchase of a building (the abbey, then the seminary: "Дает базовый
+    уровень в 4 навыках за 2000 золотых каждый ...", 5750 gold and more), the tavern ("Таверна", the ring of heroes, "Архимемнон, Рыцарь", 1500; hired: he stands
+    in the garrison), the seminary without a hero ("В этом месте только герой может учиться навыкам по 2000 золота каждый", no rings) and with him ("Архимемнон
+    считает, что курс навыка Шарм I ступени слишком сложен. Но за 2000 золота он может выучить Магия Порядка I круга", the lesson, "Теперь ваш герой искушен
+    ..."). PSRAM free 2591 KB. hw-confirmed 2027-01-01 on DV. A label of three rows ("Магия Природы I круга" under the second course) is higher than its place
+    even in the smallest font and its first row lies on the frame of the picture: seen, not mended, NOT compared with the game;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one

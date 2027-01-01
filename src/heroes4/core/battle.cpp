@@ -1843,6 +1843,19 @@ namespace h4
         int how = 0, whom = -1, row = 0, column = 0;
         const bool heeds = !( dull >> commander( who ) & 1 );
         const bool shoots = canShoot( who ), stays = keeps( who );
+        bool shy = false; /* a hero whom the enemy would kill in two turns, and an army to do the fighting: it keeps out of it (a priest of level 1 went before 500 squires and fell) */
+        if ( heeds && f.hero() ) {
+            int64_t theirs = 0;
+            bool army = false;
+            for ( int i = 0; i < _n; ++i )
+                if ( _f[i].alive() && i != who ) {
+                    if ( commander( i ) != commander( who ) )
+                        theirs += mean( i, who, _f[i].is( SHOOTS ) && _f[i].shots > 0 );
+                    else
+                        army = army || !_f[i].hero();
+                }
+            shy = army && theirs * 2 >= f.hits();
+        }
         _within = stays;
         for ( int i = 0; i < _n; ++i ) {
             if ( !_f[i].alive() || i == who || commander( i ) == commander( who ) )
@@ -1888,6 +1901,8 @@ namespace h4
                     v -= value( who, mean( i, who, false ) ) * ( f.is( STRIKES_FIRST ) ? 0.4 : 0.7 );
                 if ( t.is( SHOOTS ) && t.shots > 0 && !near( i ) ) /* it will not shoot any more */
                     v += value( who, mean( i, who, true ) ) * 0.5;
+                if ( shy && v < 0 ) /* the answer costs more than the blow is worth */
+                    continue;
                 v = std::max( v, 0.001 );
                 if ( shoots )
                     v *= 0.5;
@@ -1927,6 +1942,13 @@ namespace h4
             return;
         if ( stays && manTheWall() )
             return;
+        if ( shy ) {
+            if ( f.waits )
+                defend();
+            else
+                wait();
+            return;
+        }
         /* nearer: to the enemy that is worth the most for the way */
         int aim = -1, turns = 1;
         best = 0;
