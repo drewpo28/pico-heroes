@@ -1698,6 +1698,12 @@ every number of the final score and the rank (210: Wolf), the question at the en
     Checks: `-towns 16`, `-rivals 28` (3, 4), `-visit` (3, 4), `-seat 60 3` over all 85 maps: 0 wrong but Sea Politics (`-visit 3`: 2) and Zanfas's Challenge (`-visit`: 817
     and 571), both as before.
   - A ship with nobody aboard was "a ship" in the hint, in every language: it is the game's `empty_ship_name.misc` now ("Корабль"): hw-confirmed 2027-01-01 on DV.
+  - The lighthouse (A Land without a King, 114,57): "Маяк" and its words in a note, the flag on it; once more: "Вы проверили: над этим маяком по-прежнему развевается ваш флаг";
+    then a ship bought at the yard and the army aboard: "movement 0 of 2500", 1500 without the lighthouse: hw-confirmed 2027-01-01 on DV.
+  - The port (`port`, "Морское Святилище": a sanctuary for ships): none of the 85 maps nor the 20 contest maps has one, so a key of the test made the map's sanctuary (86,45) a
+    port: the hint, the port's own words ("Не человеческие руки возвели это Морское Святилище! ..."), the door with "Войти в убежище" and the cross; through the door the army is
+    gone from the map and the panel, the flag is on the place, 200 gold less; a click on it: "Желаете покинуть это святое место?", and the army stands beside it again:
+    hw-confirmed 2027-01-01 on DV. NOT hw-tested: a real port at sea, entered and left by a ship (`exitOf()` with the water).
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
