@@ -293,6 +293,18 @@ namespace h4
                     w.nameOfSkill( c.skill[i], _r->label[i], sizeof _r->label[i] );
             }
         _on = 0;
+        if ( c.form == Class::SCHOOL ) { /* the first of its skills that somebody may learn: with the other the price is 0 and the button grey, as if nothing could be had */
+            const auto nobody = [this] {
+                for ( int i = 0; i < _seats; ++i )
+                    if ( may( i ) )
+                        return false;
+                return true;
+            };
+            while ( _on + 1 < c.skills && nobody() )
+                ++_on;
+            if ( nobody() )
+                _on = 0;
+        }
         for ( int i = _seats; i--; )
             if ( may( i ) )
                 _who = i, _among |= 1u << i;
@@ -466,7 +478,10 @@ namespace h4
     }
     void Lesson::draw( const Canvas & c ) const
     {
-        memset( c.px, 0, c.w * c.h * sizeof *c.px );
+        if ( under )
+            under( c );
+        else
+            memset( c.px, 0, c.w * c.h * sizeof *c.px );
         const Box all_ = c.box(), sheet = _r->sheet.cut( all_ );
         for ( int y = sheet.y0; y < sheet.y1; ++y ) /* it would be black where its parts meet */
             std::fill( c.px + ( y - c.y ) * c.w + sheet.x0 - c.x, c.px + ( y - c.y ) * c.w + std::max( sheet.x1, sheet.x0 ) - c.x, PAPER );
@@ -615,7 +630,7 @@ namespace h4
         if ( c.form == Class::UNIVERSITY )
             _world->phrase( "learned_skill_university.dialog", s.text, sizeof s.text );
         else
-            _world->told( c, c.form == Class::HUT ? "accept" : c.form == Class::ALTAR ? "learned_skill" : "paid", s.text, sizeof s.text );
+            _world->told( c, c.form == Class::HUT ? "accept" : c.form == Class::ALTAR ? "learned_skill" : "paid", s.text, sizeof s.text, c.form == Class::SCHOOL ? c.skill[_on] : -1 );
         int n = 0;
         for ( int i = 0; i < _seats; ++i ) {
             const int hero = chosen( i ) ? heroAt( c, i ) : -1;
@@ -754,7 +769,7 @@ namespace h4
                 if ( _r->of.form == Class::HUT )
                     _world->phrase( fit == Lesson_::KNOWS ? "already_known.beastmaster" : "brain_full.beastmaster", s.text, sizeof s.text );
                 else
-                    _world->told( _r->of, _r->of.form == Class::ALTAR ? "help.denied" : _r->of.form == Class::SCHOOL && fit == Lesson_::LEARNT ? "help_visited" : _r->of.form == Class::SCHOOL && fit == Lesson_::KNOWS ? "help.already_knows" : "help.rejected", s.text, sizeof s.text );
+                    _world->told( _r->of, _r->of.form == Class::ALTAR ? "help.denied" : _r->of.form == Class::SCHOOL && fit == Lesson_::LEARNT ? "help_visited" : _r->of.form == Class::SCHOOL && fit == Lesson_::KNOWS ? "help.already_knows" : "help.rejected", s.text, sizeof s.text, _r->of.form == Class::SCHOOL ? _r->of.skill[_on] : -1 );
                 replaced( s.text, sizeof s.text, "%skill_name", _r->label[_on] );
                 words( s.text, sizeof s.text, hero );
             }

@@ -852,7 +852,10 @@ namespace h4
     }
     void Realm::draw( const Canvas & c ) const
     {
-        memset( c.px, 0, c.w * c.h * sizeof *c.px );
+        if ( under )
+            under( c );
+        else
+            memset( c.px, 0, c.w * c.h * sizeof *c.px );
         const Box all_ = c.box();
         if ( _kind == LOG ) {
             put( c, all_, *_r->back, _dx, _dy );

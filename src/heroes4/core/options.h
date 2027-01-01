@@ -15,6 +15,7 @@ namespace h4
         bool open( Pack & p, bool battle, uint8_t * screen, uint16_t * canvas );
         void close();
         Tip tip( int x, int y ) const; /* tips.cpp: what there is a hint about */
+        void ( *under )( const Canvas & c ) = nullptr; /* what stands around it, as the game shows it over the map; nullptr: black */
         bool is() const
         {
             return _r != nullptr;

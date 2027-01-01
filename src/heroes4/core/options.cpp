@@ -169,7 +169,10 @@ namespace h4
     {
         const Box all_ = c.box();
         Options * const me = const_cast<Options *>( this );
-        memset( c.px, 0, c.w * c.h * sizeof *c.px );
+        if ( under )
+            under( c );
+        else
+            memset( c.px, 0, c.w * c.h * sizeof *c.px );
         put( c, all_, _r->back, _x, _y );
         words( c, _large, _r->title, _r->word[W_TITLE], true, INK, GLINT );
         words( c, _font, _r->size[0], _r->word[W_SIZE], true, INK, GLINT );

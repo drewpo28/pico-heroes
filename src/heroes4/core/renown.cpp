@@ -422,7 +422,10 @@ namespace h4
     }
     void Renown::draw( const Canvas & c ) const
     {
-        memset( c.px, 0, c.w * c.h * sizeof *c.px );
+        if ( under )
+            under( c );
+        else
+            memset( c.px, 0, c.w * c.h * sizeof *c.px );
         draws( c, BACK, _dx, _dy );
         fitted( c, _r->title, _r->head, true );
         if ( _kind == SCENARIO )

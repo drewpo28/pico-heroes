@@ -150,7 +150,7 @@ namespace h4
     {
         return classOf( town >= 0 ? -1 : _at, town, c );
     }
-    void World::told( const Class & c, const char * const key, char * const to, const uint32_t room ) const
+    void World::told( const Class & c, const char * const key, char * const to, const uint32_t room, const int skill ) const
     {
         World & w = const_cast<World &>( *this ); /* the table is read, and nothing else */
         Table t( *_store, "table.adventure object" );
@@ -158,7 +158,9 @@ namespace h4
         if ( c.place >= 0 ) {
             Table * const was = _table;
             w._table = &t;
+            w._named = skill;
             w.words( _map->place[c.place], key, to, room );
+            w._named = -1;
             w._table = was;
         }
         else /* a town says the words of the universities */

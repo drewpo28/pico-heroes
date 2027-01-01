@@ -20,6 +20,7 @@ namespace h4
         {
             return _r != nullptr;
         }
+        void ( *under )( const Canvas & c ) = nullptr; /* what stands around it, as the game shows it over the map; nullptr: black */
         void all();
         void point( int x, int y );
         Did click( int x, int y );

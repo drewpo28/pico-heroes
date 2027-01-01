@@ -208,7 +208,7 @@ namespace
     {
         h4::bigFree( below );
         below = nullptr;
-        sheet.under = nullptr;
+        sheet.under = lesson.under = choice.under = yard.under = realm.under = renown.under = options.under = nullptr;
     }
     void belowKeep()
     {
@@ -221,7 +221,7 @@ namespace
         for ( int i = 0; i < 256; ++i )
             below->colour[i] = static_cast<uint16_t>( ( h3::palette[i][0] >> 3 ) << 11 | ( h3::palette[i][1] >> 2 ) << 5 | h3::palette[i][2] >> 3 );
         memcpy( below->px, h3screen, sizeof below->px );
-        sheet.under = []( const h4::Canvas & c ) {
+        lesson.under = choice.under = yard.under = realm.under = renown.under = options.under = sheet.under = []( const h4::Canvas & c ) {
             for ( int j = 0; j < c.h; ++j ) {
                 const uint8_t * const from = below->px + ( c.y + j ) * SCREEN_W + c.x;
                 uint16_t * const to = c.px + j * c.w;
@@ -674,6 +674,7 @@ namespace
     Paced fightClock H3_COLD, armyClock H3_COLD, othersClock H3_COLD;
 
     bool russian();
+    void belowSeen();
     void optionsShow()
     {
         const uint64_t t = time_us_64();
@@ -684,6 +685,7 @@ namespace
             front.close();
             view.rest();
             panel.close();
+            belowSeen();
         }
         if ( !h3::paletteBegin() || !options.open( pack, arena != nullptr, h3screen, canvas ) ) {
             printf( "h4: %s\n", h4::lastError );
@@ -980,6 +982,7 @@ namespace
     /* the map's colours and its picture where it was */
     bool mapShow( const bool wake )
     {
+        belowFree();
         inTown = false;
         world.dressed();
         if ( !h3::paletteBegin() || ( wake && ( !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) ) ) {
@@ -1299,6 +1302,17 @@ namespace
             ask( what == h4::Scroll::RESTART ? RESTARTING : LEAVING, what );
     }
 
+    /* a window that is smaller than the screen comes: the map or the town stays around it, as the game has it. After another such window the
+     * picture kept for that one is there still; over anything else there is black */
+    void belowSeen()
+    {
+        if ( below )
+            return;
+        if ( ready && !arena && !front.is() && !trail.is() && !begins.is() && !options.is() && !renown.is() && !atlas.is() && !choice.is() && !lesson.is() && !book.is() && !muster.is() && !realm.is() && !smith.is() &&
+             !yard.is() && !sheet.is() && !guild.is() && !files.is() )
+            belowKeep();
+    }
+
     /* ---- a hero of a new level ---- */
     void choiceShow( const int hero )
     {
@@ -1309,6 +1323,7 @@ namespace
             panel.close(); /* there is no memory for both */
         }
         rising = hero;
+        belowSeen();
         h4::musicTune( "dialogue.level_up" );
         if ( !h3::paletteBegin() || !choice.open( pack, world, hero, h3screen, canvas ) ) {
             printf( "h4: %s\n", h4::lastError );
@@ -1356,9 +1371,11 @@ namespace
             view.rest();
             panel.close(); /* there is no memory for both */
         }
+        belowSeen();
         if ( !h3::paletteBegin() || !( joins ? lesson.open( pack, world, sway, h3screen, canvas ) : lesson.open( pack, world, where, h3screen, canvas ) ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
+            belowFree();
             coloursEnd();
             if ( inTown )
                 return townPaint();
@@ -1384,6 +1401,7 @@ namespace
             return;
         press();
         lesson.close();
+        belowFree();
         plain();
         if ( inTown )
             return townPaint();
@@ -1458,6 +1476,7 @@ namespace
             view.rest();
             panel.close();
         }
+        belowSeen();
         bool is = h3::paletteBegin() && yard.open( pack, world, panel, kind, town_, h3screen, canvas );
         if ( !is && inTown ) { /* beside the largest maps the town gives way */
             town.close();
@@ -1686,6 +1705,7 @@ namespace
 
     void townShow( const int which )
     {
+        belowFree();
         plain();
         view.rest();
         panel.close(); /* there is no memory for both */
@@ -1766,6 +1786,7 @@ namespace
 
     void battleShow()
     {
+        belowFree();
         plain();
         const uint64_t t = time_us_64();
         h4::World::Host h[2];
@@ -1933,6 +1954,7 @@ namespace
         plain();
         view.rest();
         panel.close();
+        belowSeen();
         if ( !h3::paletteBegin() || !realm.open( pack, world, panel, kind, h3screen, canvas, hero ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
@@ -2031,6 +2053,7 @@ namespace
         static h4::MapHead head H3_COLD;
         if ( kind == h4::Renown::SCENARIO && !head.open( mapFile, &mapWords ) )
             memset( static_cast<void *>( &mapWords ), 0, sizeof mapWords );
+        belowSeen();
         if ( !h3::paletteBegin() || !renown.open( pack, world, kind, { &map, &mapWords, &annals, line, campaigns }, h3screen, canvas ) ) {
             const char * const why = h4::lastError;
             printf( "h4: %s\n", why );
@@ -2325,6 +2348,7 @@ namespace
     /* a town in its colours, or the guild's book over it */
     void townPaint()
     {
+        belowFree();
         const auto all = []() { guild.is() ? guild.all() : town.all(); };
         const bool counts = h3::paletteBegin();
         darkens();
@@ -2498,6 +2522,7 @@ namespace
     /* the main menu */
     void frontShow()
     {
+        belowFree();
         shut( loading.is() );
         journey.clear();
         world.setup = wanted; /* not the tutorial's, nor a loaded game's */

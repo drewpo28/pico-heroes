@@ -42,6 +42,7 @@ namespace h4
     public:
         bool open( Pack & p, World & w, int hero, uint8_t * screen, uint16_t * canvas ); /* false: lastError */
         void close();
+        void ( *under )( const Canvas & c ) = nullptr; /* what stands around it, as the game shows it over the map; nullptr: black */
         bool is() const
         {
             return _r != nullptr;

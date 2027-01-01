@@ -242,7 +242,10 @@ namespace h4
 
     void Choice::draw( const Canvas & c ) const
     {
-        memset( c.px, 0, c.w * c.h * sizeof *c.px );
+        if ( under )
+            under( c );
+        else
+            memset( c.px, 0, c.w * c.h * sizeof *c.px );
         const Box all_ = c.box();
         for ( const Part & a : _r->back )
             put( c, all_, a, LEFT, TOP );

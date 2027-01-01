@@ -397,7 +397,7 @@ namespace h4
                     r.level = static_cast<uint8_t>( i );
             if ( r.level < 4 && t.cell( 4 ).is( "potion" ) )
                 r.level |= POTION;
-            if ( r.level == 255 || !t.cell( 10 ).is( "x" ) )
+            if ( r.level == 255 || !t.cell( 10 ).is( "x" ) || r.set == Say::SPECIAL ) /* the parts of the statue of legion are marked as the others, but their pictures for the map say DELETE in large letters: none of those comes at random */
                 continue;
             for ( const char * const folder : FOLDERS ) {
                 for ( int k = 0; k < 4 && !r.picture; ++k ) {
@@ -835,7 +835,12 @@ namespace h4
             for ( int i = 0, k; i < 4 && ( k = courseAt( _state[&p - _map->place], i ) ) >= 0 && at < sizeof list; ++i ) {
                 char name[48];
                 nameOfSkill( k, name, sizeof name );
-                if ( !i )
+                if ( !i && _named >= 0 ) { /* the one of its skills that was chosen */
+                    char chosen_[48];
+                    nameOfSkill( _named, chosen_, sizeof chosen_ );
+                    change( to, room, "%skill_name", chosen_ );
+                }
+                else if ( !i )
                     change( to, room, "%skill_name", name );
                 const bool last = i == 3 || courseAt( _state[&p - _map->place], i + 1 ) < 0;
                 at += static_cast<uint32_t>( snprintf( list + at, sizeof list - at, "%s%s%s%s", !i ? "" : last ? " " : ", ", i && last ? _word[AND] : "", i && last ? " " : "", name ) );

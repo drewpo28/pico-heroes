@@ -1555,6 +1555,27 @@ every number of the final score and the rank (210: Wolf), the question at the en
   - a hint left a piece of itself on the map ("Сухая трава" and "рава" beside it, seen on DV) when a key moved the picture under it (space: the army in the middle):
     the key did its deed first and the hint put back what it kept of the picture afterwards, elsewhere. A key closes the hint before it acts now (the loop of `main.cpp`).
     hw-confirmed 2027-01-01 on DV ("Луг", the view moved a little, space: only the new hint is there);
+  - the witch's hut in a game on DV (Revolution, "Революция", the hut at 31 15): the note "Ведьмина лачуга ... Магия Жизни не учится" with the skill's picture
+    for a hero who cannot learn it. hw-confirmed 2027-01-01 on DV. A hero who learns there: NOT hw-tested in a game;
+  - the school's window there (the school of magic at 49 26; the army was put beside it by a key of the test, 500 peasants for its guards): two skills, the price,
+    the button that teaches, the hero's face, OK. Two things were wrong and are put right:
+    the window opened on its first skill even when nobody of the army may learn it (price 0, a grey button), it opens on the first one somebody may learn now
+    (`Lesson::open`); and the note after the lesson named the school's first skill ("Магия Жизни") when "Магия Природы" was learnt: `World::told` is given the
+    skill now (`_named`, `%skill_name` in `words()`). Seen after it: price 2000, the button alive, "... обучение навыку Магия Природы ... Валлия: Магия Природы
+    I круга", 2000 gold less. hw-confirmed 2027-01-01 on DV. The school of war, the university and the war college: NOT hw-tested in a game;
+  - the altar's window there (the altar of Life Magic at 49 28): the skill, the hero, the cross and OK; OK: "Вы усвоили навык Магии Жизни. Валлия: Магия Жизни
+    II круга", and the altar is gone from the map. hw-confirmed 2027-01-01 on DV. An altar of any skill (`IS_ANY_ALTAR`): NOT hw-tested in a game;
+  - a picture with the word "DELETE" lay on that map: a random artifact had become "Руки легионера" (`arms_of_legion`). The parts of the statue of legion are
+    of the type Special and marked as coming at random in `table.artifacts`, but their pictures for the map are that placeholder (in the English data, too);
+    `World::relics()` leaves the Special ones out now. On the board that spot has another artifact after it; hw-confirmed 2027-01-01 on DV for that one spot only;
+  - the windows that are smaller than the screen stand over the map now, as the hero's sheet does and as the game shows them, not on black: the lessons (school,
+    altar, hut, university, joins), the new level, the caravans, the quest log, the scenario's information and the settings. Each has `under` (what `draw()` puts
+    around it; nullptr: black), `belowSeen()` of `main.cpp` keeps the map's picture and colours when such a window opens on the map (1 MB of PSRAM free and no
+    curtain, else black as before), and the map, a town, the menu and a battle let it go (`belowFree()`). Seen on DV: the school and the altar, the quest log (Q),
+    the scenario's information (I), the settings (palette 36.3 dB, PSRAM free 4843 KB), the new level twice in a row (Ancestral Home, experience given by a key
+    of the test; palette 33.7 dB, PSRAM free 4296 and 4280 KB) and the map whole again after each. hw-confirmed 2027-01-01 on DV. The caravans' window (no
+    caravans on those maps), these windows in a town, and with less than 1 MB free: NOT hw-tested. The thieves' guild, the kingdom and the saved games fill the
+    screen and stay as they were;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
