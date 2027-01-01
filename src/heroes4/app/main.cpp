@@ -1632,10 +1632,19 @@ namespace
         if ( !keeps )
             plain();
     }
+    bool prepares();
     bool mapLoad( const char * const saved )
     {
         shut( true );
         say( "%s", mapFile + strlen( MAPS ) + 1 );
+        if ( !pack.room( 64u << 20 ) ) { /* the windows' pictures went with the others: they are made again while no map takes the memory they need */
+            say( "the file of the pictures was full: it is made anew" );
+            loads( h4::Loading::MENU, "The pictures are unpacked again.." );
+            if ( !prepares() ) {
+                loadFails();
+                return false;
+            }
+        }
         int which = static_cast<int>( time_us_32() / 1024 % h4::Loading::PICTURES );
         if ( static h4::MapHead head H3_COLD; strchr( mapFile, '*' ) && head.open( mapFile, &mapWords ) ) /* a campaign's map has its own */
             if ( const int is = h4::Loading::of( mapWords.scene[0].picture ); is >= 0 )
@@ -1655,8 +1664,6 @@ namespace
         say( "%s: %dx%d, levels %d, %lu ms", map.name, map.size, map.size, map.levels, since( t ) );
         t = time_us_64();
         pack.made = 0;
-        if ( !pack.room( 64u << 20 ) )
-            say( "the file of the pictures was full: it is made anew" );
         if ( !h3::paletteBegin() || !world.open( map, store, map.seed, world.setup ) || ( saved && !h4::gameLoad( saved, map, world ) ) || !h4::TownScreen::grounds( pack, world, map ) || !view.open( pack, map, bar ) || !world.dress( pack, view ) || !panel.open( pack, map, view, world ) || !view.wake( GROUNDS, RING ) ) {
             loadFails();
             return false;
@@ -3059,9 +3066,8 @@ namespace
 namespace
 {
     /* the windows' pictures; they are there after the first time */
-    bool unpacks()
+    bool prepares()
     {
-        loads( h4::Loading::MENU, pack.used() < 1u << 20 ? "The first time this takes some minutes.." : "" );
         using h4::PREPARE;
         loading.part( 0, 60 );
         for ( uint32_t i = 0; i < std::size( PREPARE ); ++i ) {
@@ -3072,6 +3078,14 @@ namespace
             loading.step( i + 1, std::size( PREPARE ) );
             screenAlive();
         }
+        loading.part( 60, 100 );
+        return h4::TownScreen::prepare( pack, townTold ) || ( loading.lighter() && h4::TownScreen::prepare( pack, townTold ) );
+    }
+    bool unpacks()
+    {
+        loads( h4::Loading::MENU, pack.used() < 1u << 20 ? "The first time this takes some minutes.." : "" );
+        if ( !prepares() )
+            return false;
         if ( h4::Film::learn( FILM_COLOURS, canvas, []( const int done, const int all ) {
                  char s[80];
                  snprintf( s, sizeof s, "The first time only: the films' colours, %d of %d", done + 1, all );
@@ -3084,8 +3098,7 @@ namespace
             printf( "h4: the films are there\n" );
         else
             printf( "h4: no films: %s\n", h4::lastError );
-        loading.part( 60, 100 );
-        return pointers.open( pack ) && ( h4::TownScreen::prepare( pack, townTold ) || ( loading.lighter() && h4::TownScreen::prepare( pack, townTold ) ) );
+        return pointers.open( pack );
     }
 }
 

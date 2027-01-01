@@ -1596,6 +1596,28 @@ every number of the final score and the rank (210: Wolf), the question at the en
     hw-confirmed 2027-01-01 on DV;
   - `-visit 3` on Sea Politics: 2 wrong after the random artifacts changed ("the window of Ore Deposit ... is another when drawn anew", 10 and 40 pixels, with
     "no memory for a picture" around them: the host's memory of that run, as Gold Rush with seed 4 before, which is at 0 now). NOT looked into further;
+  - the file of the pictures (`heroes4.bin`) was full on DV after many games (191 MB; a map wants 64 MB free) and `mapLoad()` made it anew, as it is meant to: but
+    the windows' pictures, which are unpacked into it when the board starts, went with the others, and a map in memory leaves no room to unpack them: "no memory for
+    75168 bytes of a picture", a question that took 2266 ms instead of 101, and the school's window did not open ("bad zlib data"). The next start of the board
+    unpacked them again (some minutes), so it was only till then. `mapLoad()` asks for the room before the map is opened now and, when the file is made anew,
+    shows "The pictures are unpacked again.." and runs `prepares()` (the windows' and the towns' pictures; `unpacks()` of the start is that and the films and the
+    pointers). With a build of the test whose second map finds the file full: "Начать сначала", the words and the bar for about two and a half minutes, the file
+    108 MB, then the question of the guards in 101 ms and the college's window, no "no memory" in the log. hw-confirmed 2027-01-01 on DV;
+  - "Начать сначала" of the game's menu ("Вы действительно хотите начать игру заново? Текущая игра будет потеряна."): the map begins again. hw-confirmed
+    2027-01-01 on DV;
+  - the caravans' reports with the title whole ("Посмотреть караваны, идущие к городу Авсибо.") and the caravans of all towns from the map (W: "Посмотреть
+    караваны", the caravan on its way; it fills the screen; PSRAM free 4435 KB). hw-confirmed 2027-01-01 on DV;
+  - the library on DV (Revolution, 53 42; a school by its kind, a window of its own size over the map): "Библиотека — Библиотекарь тихим голосом зачитывает ...",
+    2000 gold, the button, the hero; paid: "Вы платите взнос, и кто-то указывает вам путь. Спешите — читальный зал скоро закрывается! Валлия: Магия Жизни II
+    круга", then price 0 and a grey button. hw-confirmed 2027-01-01 on DV;
+  - the school of war on DV (Ancestral Home, "Владения предков", underground at 24 42): "Военная школа", two skills (Ратное дело I, Благородство I), 2000; the
+    second one chosen and paid: "Вы платите взнос за обучение навыку Благородство ... Пирвиан: Благородство I ступени". hw-confirmed 2027-01-01 on DV;
+  - the war college there (12 38; its guards let go): "Военный университет", four courses, "Пирвиан считает, что курс навыка Атака I ступени слишком сложен. Но
+    за 2000 золота он может выучить Тактика I ступени", the lesson: "Теперь ваш герой искушен в навыке Тактика I ступени". hw-confirmed 2027-01-01 on DV. A
+    town's university: NOT hw-tested in a game after the change of its words;
+  - the quick combat ("Быстрый бой" of the question when the enemy flees): the results at once ("Вы сразили врага!", the losses of both). The hero (a priest of
+    level 1) fell there with 500 crossbowmen and 500 squires against 6 and 21: seen once on DV 2027-01-01, NOT looked into (whether the computer that fights for
+    the person sends the hero forward);
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
