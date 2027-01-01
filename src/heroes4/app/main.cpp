@@ -602,8 +602,11 @@ namespace
         paintOver( notice.box() );
     }
 
+    uint32_t figuresIrq, figuresBytes; /* what was counted when the line's second began */
     void figuresSwitch( const bool is )
     {
+        figuresIrq = &psxv_irq_us ? psxv_irq_us : 0; /* not since it was seen last: "Picture 58457%", "Card 1333654 KB" in its first second */
+        figuresBytes = h3::cardBytes;
         figures = is;
         figuresNew = true;
         h4::strip.font = is ? &font : nullptr;
@@ -611,7 +614,7 @@ namespace
     /* each second. frames: so many; slept, span: us */
     void figuresCount( const uint32_t frames, const uint32_t slept, const uint32_t span )
     {
-        static uint32_t irq, bytes;
+        uint32_t & irq = figuresIrq, & bytes = figuresBytes;
         static const char * const NAME[h4::Strip::CELLS] = { "FPS", "Processor", "Picture", "Memory", "Card", "" };
         const uint32_t irqUs = &psxv_irq_us ? psxv_irq_us : 0, read = h3::cardBytes;
         const tm t = h2clockGet();

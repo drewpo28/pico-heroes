@@ -1755,6 +1755,13 @@ every number of the final score and the rank (210: Wolf), the question at the en
     NOT hw-tested: the other boards.
     Checks: `-walk 60 3`, `-visit` (3, 4), `-rivals 28` (3, 4), `-events 2`, `-seat 60`, `-caravans 60`, `-posts 40`, `-save 8` over all 85 maps: 0 wrong but Sea
     Politics (`-visit 3`: 2) and Zanfas's Challenge (`-visit`: 817 and 571), as before. `./build.sh all heroes4`: the RAM line as before.
+  - The line of figures (F12) showed "Picture 58457%" and "Card 1333654 KB" in its first second: both were counted since the line was seen last. Now from the
+    moment it is switched on: "Picture 14%", then 31%, "Card 964 KB", then 731 KB (Zanfas's Challenge at rest, FPS 35, what the objects' pictures read there):
+    hw-confirmed 2027-01-01 on DV. A right click on the town there (Нельсприт, nobody in it) opens its window with seven empty places.
+  - The subterranean gate (Ice Age, 97,25): "Туннель" in the hint, two clicks and the army stands before the gate of the lower level, the small map and the
+    level's button are those of the underground; back the same way. A dwelling on the map (84,10): "Нанять: Крестьяне", 15 gold each, 36 there, 540 for all; hired,
+    36 peasants are in the army, the gold is 14,460, the dwelling has the flag (PSRAM free 108 KB in that window). The sphinx (70,65): "Толкователь снов" in the
+    hint, its guards flee from two stacks of 500, then the window with its tale and "Куртос: +500 опыта": hw-confirmed 2027-01-01 on DV.
   - The debug probe and a running board: `read_memory` without `halt` (as `tools/remote.sh` does) leaves the game alone; `halt` and `resume` of one core, or gdb's
     attach and detach, leave it standing ("resume of a SMP target failed") and it has to be started again: hw-confirmed 2027-01-01 on DV.
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
