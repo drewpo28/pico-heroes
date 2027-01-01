@@ -1533,6 +1533,17 @@ every number of the final score and the rank (210: Wolf), the question at the en
     to an army with heroes now, as a tree does (`World::useOf()` for `IS_MANA`). NOT hw-tested after the change;
   - in the windows where creatures are hired in a town the button with the coins hires and the tick only closes: as the game has it; a click on a dwelling of the map
     on the way opens its window of hiring. hw-confirmed 2027-01-01 on DV;
+  - the sanctuary's window in a game on DV (Revolution, "Революция", seven cells from the start, evil eyes and orcs before it): the hint "Святилище" over it; "Святилище —
+    Какие-то монахи построили это Святилище на благословенной земле. Они уберегут вас от врагов за плату в 200 золота в день. Они обладают также способностью воскрешать
+    мертвых героев.", the door that is the button, "Войти в убежище" under it, the cross. The door: 20000 of gold became 19800, the army left the map and the panel's
+    list, the sanctuary has the player's flag. A click on it then: "Желаете покинуть это святое место?" with yes and no; yes: the army stands beside it and is in the
+    panel again. Once more the same day: "Вы уже заплатили за ночёвку в этом Святилище, поэтому можете заходить свободно." PSRAM free 454 KB with the window open.
+    hw-confirmed 2027-01-01 on DV. A dead hero who lives again there, a night in it and an enemy who comes by: NOT hw-tested;
+  - the prison on DV (Manifestations, "Состязания"; the army stands in a pocket of the map's own at the start and was put beside the prison at 37 53 by a key of
+    the test): the hint "Тюрьма" over it, the guard fled, then "Тюрьма — Стража покинула Тюрьму, оставив ключи от замка висеть лишь чуть дальше, чем может дотянуться
+    узник. ... 'Освободи меня, и я буду служить тебе!' — кричит Хексс." with OK; the prison is gone from the map, Хексс is the fourth in the army and its face in the
+    panel's list. PSRAM free 642 KB with the window open. hw-confirmed 2027-01-01 on DV. An army that is full (the hero beside it): NOT hw-tested;
+  - the list of scenarios opens at the top after a start of the board and at the scenario chosen last after "Новый сценарий" in a game. hw-confirmed 2027-01-01 on DV;
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
   - a hint with "%artifact_list" (a blacksmith, a conservatory, held): `World::tellThing()` fills in what the shop sells. `-points 300` on Horseplay and Neutral Colors: 0 wrong;
   - `-shade 40`, "it learns though it was seen" on four maps: the test's, not the game's. It looked for other armies only around the end of the way; the hero had slipped by one
