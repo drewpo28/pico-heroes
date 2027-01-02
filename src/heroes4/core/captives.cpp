@@ -65,6 +65,7 @@ namespace h4
         }
         if ( !n || ( !human( owner ) && !human( winner ) ) )
             return;
+        const Aloud aloud( _mute );
         char text[400];
         phrase( "combat_results_prisoner.misc", text, sizeof text );
         replaced( text, sizeof text, "%town", _town[town].name );
@@ -122,6 +123,7 @@ namespace h4
         }
         if ( !human( player ) )
             return;
+        const Aloud aloud( _mute );
         for ( int k = 0; k < 2; ++k ) {
             if ( !n[k] )
                 continue;

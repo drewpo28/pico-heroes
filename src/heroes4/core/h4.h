@@ -1992,6 +1992,15 @@ namespace h4
         void raids( int town, int player );
         int cellIn( int hero ) const;
         void hears( const char * text, int player ); /* a person is told it, as soon as it looks */
+        struct Aloud /* a person is told something in another one's turn, or in the morning, which is still the others': the words are needed */
+        {
+            bool & mute;
+            const bool was;
+            explicit Aloud( bool & m ) : mute( m ), was( m ) { mute = false; }
+            ~Aloud() { mute = was; }
+            Aloud( const Aloud & ) = delete;
+            Aloud & operator=( const Aloud & ) = delete;
+        };
         Convoys * _convoys = nullptr;
         int16_t _pair[2] = { -1, -1 }, _lodger = -1;
         void billets( int place, int army );

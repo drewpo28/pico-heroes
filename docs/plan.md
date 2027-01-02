@@ -1700,22 +1700,22 @@ every number of the final score and the rank (210: Wolf), the question at the en
   - A ship with nobody aboard was "a ship" in the hint, in every language: it is the game's `empty_ship_name.misc` now ("Корабль"): hw-confirmed 2027-01-01 on DV.
   - The lighthouse (A Land without a King, 114,57): "Маяк" and its words in a note, the flag on it; once more: "Вы проверили: над этим маяком по-прежнему развевается ваш флаг";
     then a ship bought at the yard and the army aboard: "movement 0 of 2500", 1500 without the lighthouse: hw-confirmed 2027-01-01 on DV.
-  - The port (`port`, "Морское Святилище": a sanctuary for ships): none of the 85 maps nor the 20 contest maps has one, so a key of the test made the map's sanctuary (86,45) a
+  - The port (`port`, "Морское Святилище": a sanctuary for ships): it was thought that no map has one (wrong: 20 on a dozen maps, below), so a key of the test made the map's sanctuary (86,45) a
     port: the hint, the port's own words ("Не человеческие руки возвели это Морское Святилище! ..."), the door with "Войти в убежище" and the cross; through the door the army is
     gone from the map and the panel, the flag is on the place, 200 gold less; a click on it: "Желаете покинуть это святое место?", and the army stands beside it again:
-    hw-confirmed 2027-01-01 on DV. NOT hw-tested: a real port at sea, entered and left by a ship (`exitOf()` with the water).
+    hw-confirmed 2027-01-01 on DV. A real port at sea: below, 2027-01-02.
   - The ferry: every one was broken ("Переправа: Эту переправу уже давно никто не использовал. Возможно, она сломана."). A ferry's second word (`1` to `4`) is how its pier
     lies, and the two of a map have different ones (Ice Age 3 and 4, Head of the Dragon 2 and 4, Beyond the lake 1 and 3, Cross Island 2 and 4), but the way out was looked for
     among the ferries of the same word, as among portals. Now any other ferry is one (`goes()` in `places.cpp`); with more than two the window to choose comes. hw-confirmed
-    2027-01-01 on DV, Ice Age: from the pier at the lower edge of the map (118,104) to the one at the upper edge (46,33) and back, no window between them. NOT hw-tested: three
-    ferries and their window, a ferry from a ship.
+    2027-01-01 on DV, Ice Age: from the pier at the lower edge of the map (118,104) to the one at the upper edge (46,33) and back, no window between them. Three
+    ferries and their window: below. NOT hw-tested: a ferry from a ship.
     Checks: `-visit` (3, 4), `-rivals 28` (3, 4), `-events 2`, `-save 8` over all 85 maps: 0 wrong but Sea Politics (`-visit 3`: 2) and Zanfas's Challenge (`-visit`: 817 and
     571), as before, and `-save 8` on Zanfas's Challenge, the same with the code of before: "not saved: no memory for the saved game" on the third day, and then `h4map` itself
     falls over the empty game (`host/h4map.cpp:5578`). Whether the board saves a game of that map (304x304, two levels, 436 armies): NOT hw-tested, not looked into.
   - The coliseum (Ice Age, 58,90): the window as before, the hero chosen, OK, the battle of the hero alone against a few faerie dragons (2.0 s to load, 2.9 MB of PSRAM free), lost
     by the computer for him (a hero of level 1), the results, and the note "В ходе жестокой битвы, Мало Волшебные драконы оказались слишком сильны для героя (Куртос). Его тело
     было возвращено вам, ...", the hero dead in his army: hw-confirmed 2027-01-01 on DV. "Мало" with its capital is the table's word for how many. The chosen face has no mark
-    in the window. NOT hw-tested: a victory there and the level it gives.
+    in the window. A victory there: below.
   - The portals (Danger in the Trees): the gateway at 42,36 takes the army to the other one (27,23) at once, with no window between two; the teleporter's entrance at 52,18
     ("Односторонний портал" in the hint, the way's arrows to it) takes it to its exit: hw-confirmed 2027-01-01 on DV. NOT hw-tested: more than two gateways of a kind and
     their window with the small maps.
@@ -1781,10 +1781,44 @@ every number of the final score and the rank (210: Wolf), the question at the en
   - Sea Politics, `-visit 3`: "no memory for 35840 bytes of a picture" eight times, a creature in a dwelling's window was only its face: what unpacks a
     picture (`Pack::Out::more()`) asked for memory without the map giving way, and the view had borrowed grounds meanwhile. Now with `h3::roomAlloc()`: no
     such line there. The two wrong of that run are left and are not of memory: 10 and 40 pixels of reeds beside a resource that is taken, under a message,
-    another when the whole is drawn anew (why is not found yet; perhaps a picture that moves was turned and not painted; the game paints the map anew
-    when the message goes).
+    another when the whole is drawn anew (found on 2027-01-02, below).
     NOT hw-tested but a game loaded and a window opened on DV 2027-01-02.
     Checks: `-visit` (3, 4), `-seat 60`, `-towns 16`, `-walk 60 3` over all 85 maps: 0 wrong but those two. `./build.sh all heroes4`: the RAM line as before.
+  - Sea Politics, the two wrong of `-visit 3`: `View::wears()` marked the place of a thing's new model with the height of the old one (`_high` was counted only after
+    the loop), so a strip of it was not painted. Now it is counted before the place is marked: 0 wrong there.
+  - A caravan that found the garrison full said nothing: in the others' turn the words are mute (`_mute`), and the person's own morning (`World::back()`) is still a
+    part of it, so `arrives()` looked for its text and got an empty one. `raids()` already knew that; now `arrives()`, `releases()` and `jails()` do as well
+    (`World::Aloud`): who camps before a town, who hides, heroes freed or brought to prison. `-caravans` holds it now: "they camp or wait, and nothing is told" (with
+    the old code 1 wrong on Ice Age and Gold Rush). Ice Age, day 2: "Ваш караван прибыл в город Пастон, но там недостаточно места для войск. ...": hw-confirmed
+    2027-01-02 on DV (the caravan made by the test). The news of a prison in the others' turn: NOT hw-tested.
+  - "card read failed" and a black screen for good, then a HardFault in `memcpy`, both on DV in the test: not the card. The test painted the map under a window that
+    had all the grounds (`_slots` 0), and `View::ground()` read one to address 0; the CRC is counted from there, so five tries in a row failed, and FatFs keeps
+    an error in the open file (`FIL.err`), so everything after it failed, too. Now `ground()` gives nothing without a slot, `fileRead()` refuses a null address in
+    words, and a file whose read or write failed is healed (`fileHeals()`) and read once more. The game itself was not seen to paint the map then. The
+    healing, with the error set in all the files by the probe: "they are read", the game goes on (an earlier form of it, in pieces); the map painted under the
+    army's window: nothing happens: hw-confirmed 2027-01-02 on DV. That sector read by itself: at 42 MHz 23000 times without a failure; at 25.2 MHz 13500 times, some ten
+    failures, each well at the next try. It is the platform of HoMM3 and HoMM1, too: HoMM3
+    came to its main menu with sound and back (hw-confirmed 2027-01-02 on DV); more of it and HoMM1: NOT hw-tested.
+  - Seen on DV, hw-confirmed 2027-01-02 (the Russian version; the test put the army there, lifted the fog, and made the enemy one weak creature):
+    - the coliseum won (Ice Age, 89,48): the results, the levels chosen, "После его победы, ..." and the experience;
+    - the conservatory (Ice Age, 57,47; not 58,47): its window, the hints with its wares, two scrolls bought for 1000;
+    - a real port at sea (Unhappy Times, 147,130): entered by ship, 200 gold, the flag, left again on the ship. There are 20 ports on a dozen maps (Ancestral Home,
+      Barbarians from Below, Gold Rush, Marauders of the High Seas, Sea Politics, Straight of Sharks, Unhappy Times, both Wheel of Misfortune, Zanfas's Challenge);
+    - a vein of gold (Unhappy Times, 138,106): its guards, the price, the mine with its flag;
+    - the grail (Unhappy Times, 25,99): the obelisks' picture, dug up with `d`, brought to a town, its building stands;
+    - the undead transformer (Ice Age): one stack, then all of them. The game's own texts differ: the window says levels 3 and 4 become ghosts, the building's words
+      that level 4 becomes vampires; ours does as the building says;
+    - the window of a caravan that waits: as many come in as there is room for;
+    - three ferries (Manifestations, 44,48): the window with two little maps, the second chosen and reached;
+    - the magic lamp (Beyond the lake, a creature bank made one: no map has any): the question, the battle, the wish with its seven materials and the artifact, a hint in
+      it, the ring chosen;
+    - an event's trigger (The Beowulf Tales, 37,16): its verses when the army steps there;
+    - the file of the pictures became full and was made anew on the board (488 pictures in 34.4 s and the six towns), the game went on.
+    Left: a ferry from a ship, more than two gateways of a kind, the other boards.
+    Checks with the last code: `-caravans 60` (1, 2), `-visit 5`, `-yield 40`, `-army 14 2` over all 85 maps, 425 runs: 0 wrong but Sandstorm `-visit 5` ("a deal 4 keeps
+    memory: 19924", the same with the code before); `-caravans 60`, `-visit 3`, `-rivals 28 3`, `-walk 60 3`, `-events 2`, `-save 8` over the 71 maps of the campaigns, 426
+    runs: 0 wrong. Before the caravans' words and the null read, with `wears()` mended: `-visit` (3, 4), `-walk 60 3`, `-rivals 28 3`, `-events 2`, `-seat 60`, `-save 8` over
+    the 85 maps, 595 runs: 0 wrong. The other modes of the list were not run. `./build.sh all`: HoMM4's RAM 97.83, 97.72, 94.43, 99.98 and 94.25%, as before.
   - The debug probe and a running board: `read_memory` without `halt` (as `tools/remote.sh` does) leaves the game alone; `halt` and `resume` of one core, or gdb's
     attach and detach, leave it standing ("resume of a SMP target failed") and it has to be started again: hw-confirmed 2027-01-01 on DV.
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);
@@ -1806,7 +1840,7 @@ every number of the final score and the rank (210: Wolf), the question at the en
   the code before, only that map and seed); the first key after a battle began did not come through the probe once: the probe's, as far as seen.
 - Not held against the film: how fast the windows come and go (the film is cut, and its frames say little of that).
 - Found on the way, not from this stage, open:
-  - `-visit 7`: "the window of ... is another when drawn anew" (some pixels) on Sea Politics and The Dragon's Wrath, "no window for a hint: no memory" on Zanfas's Challenge; the same with the code before;
+  - (0 wrong on 2027-01-02: `-visit 7` on Sea Politics, The Dragon's Wrath and Zanfas's Challenge, `-visit 6` and `8` on Demonary of Doom and Griffin's Gold, `-visit 4` on Gold Rush, `-seat 900 3` on Cross Island;)
   - five games that `h4map` saved on the PC are on DV's card (`/pico-heroes/heroes4/w_*.h4s`) and cannot be loaded there; the black screen after that is gone (above);
   - `nwc_logo` on DV: 389 pictures in 13.0 s, 266 of them too late.
   - `-visit 6` and `8`: "a deal 4 keeps memory" on Demonary of Doom and Griffin's Gold: the window of hiring keeps 12 to 17 KB after `close()` when memory ran out while it opened;

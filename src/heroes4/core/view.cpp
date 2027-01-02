@@ -333,6 +333,10 @@ namespace h4
             if ( k->used < oldest->used )
                 oldest = k;
         }
+        if ( !oldest->data ) { /* a window over the map has them all: till regain() there is nothing to read one into */
+            ++missing;
+            return nullptr;
+        }
         /* a place with a road, a shore and three lands in two textures has more grounds than the four of the largest maps: each
            picture read them from the card again, 2.5 s for one. Then one more of what is left for the others; yield() gives it back */
         if ( oldest->hash && _slots < SLOTS ) {
@@ -726,9 +730,9 @@ namespace h4
             if ( const Head * const h = headOf( t ); h && t.level == _level )
                 mark( Box{ h->x0, h->y0, h->x1, h->y1 }.moved( _map->x( t.row, t.column ), _map->y( t.row, t.column ) - highOf( t ) ) );
             t.model = model;
+            if ( const Head * const h = headOf( t ) ) /* the new one may stand higher or lower: before its place is marked */
+                _high[&t - _map->thing] = static_cast<int16_t>( standsAt( t, *h ) );
         }
-        if ( const Head * const h = headOf( t ) )
-            _high[&t - _map->thing] = static_cast<int16_t>( standsAt( t, *h ) );
         look( _looked, _level );
     }
     bool View::dirty( Box & b )

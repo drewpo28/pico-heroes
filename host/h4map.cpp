@@ -4284,6 +4284,13 @@ int main( int argc, char ** argv )
                         n += world.caravan( i ).owner == me && world.caravan( i ).day <= world.day;
                     return n;
                 };
+                const auto ours = [&]() {
+                    int n = 0;
+                    for ( int i = 0; i < world.armies(); ++i )
+                        n += world.army( i ).there && world.army( i ).owner == me && !world.army( i ).empty();
+                    return n;
+                };
+                const int had = ours();
                 world.yield();
                 for ( h4::World::Turn is; ( is = world.rival( clock += 40 ) ) != h4::World::DONE; )
                     if ( is == h4::World::FIGHTS )
@@ -4293,11 +4300,15 @@ int main( int argc, char ** argv )
                     if ( const h4::Caravan & c = world.caravan( i ); world.arrived( c ) && c.owner == me && world.where( world.town( c.town ) ).owner == me && std::any_of( world.town( c.town ).stack, world.town( c.town ).stack + h4::STACKS, []( const h4::Stack & s ) { return s.what == h4::NONE; } ) && due() )
                         bad.insert( "one waits though there is room" );
                 h4::Say s;
+                int heard = 0;
                 for ( int n = 0; n < 40 && world.tidings( s ); ++n ) {
                     told += strstr( s.text, "aravan" ) != nullptr;
+                    ++heard;
                     if ( strstr( s.text, "%town" ) || strstr( s.text, "%count" ) || strstr( s.text, "%hero" ) || strstr( s.text, "%days" ) || strstr( s.text, "%Count" ) )
                         bad.insert( std::string( "what is told: " ) + s.text );
                 }
+                if ( !heard && ( due() || ours() > had ) && world.ending == h4::World::GOES_ON ) /* they camp as an army or wait before the town: that is told in the morning */
+                    bad.insert( "they camp or wait, and nothing is told" );
             }
         }
         for ( const std::string & s : bad )

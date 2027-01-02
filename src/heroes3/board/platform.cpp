@@ -88,12 +88,18 @@ namespace h3
         return static_cast<uint32_t>( f_size( &f->f ) );
     }
 
-    uint32_t cardBytes;
-    bool fileRead( File * f, const uint32_t at, void * to, const uint32_t n )
+    /* FatFs remembers a failure of the card in the open file, and every read after it fails at once, though the card is well again.
+     * true: it was the card, and the file can be asked once more */
+    static bool fileHeals( File * const f )
     {
-        cardBytes += n;
-        soundFeed(); /* a long row of reads would starve the music */
-        screenCard( false );
+        const bool was = f->f.err;
+        f->f.err = 0;
+        return was;
+    }
+
+    uint32_t cardBytes;
+    static bool fileReads( File * f, const uint32_t at, void * to, const uint32_t n )
+    {
         UINT done = 0;
         const uint32_t from = at & ~511u, skip = at - from;
         uint32_t span = ( skip + n + 511 ) & ~511u;
@@ -118,12 +124,34 @@ namespace h3
         }
         return true;
     }
+    bool fileRead( File * f, const uint32_t at, void * to, const uint32_t n )
+    {
+        if ( !to && n ) { /* the card's CRC is counted from there: it looked like a card that fails */
+            printf( "h3: %lu bytes at %lu to nowhere\n", static_cast<unsigned long>( n ), static_cast<unsigned long>( at ) );
+            return false;
+        }
+        cardBytes += n;
+        soundFeed(); /* a long row of reads would starve the music */
+        screenCard( false );
+        if ( fileReads( f, at, to, n ) )
+            return true;
+        if ( !fileHeals( f ) )
+            return false;
+        alive();
+        const bool ok = fileReads( f, at, to, n );
+        printf( "h3: the card failed: %lu bytes at %lu, once more: %s\n", static_cast<unsigned long>( n ), static_cast<unsigned long>( at ), ok ? "they are read" : "it failed again" );
+        fileHeals( f ); /* what is asked next may be read */
+        return ok;
+    }
 
     bool fileStream( File * f, const uint32_t at, void * to, const uint32_t n )
     {
         cardBytes += n;
         UINT done = 0;
-        return f_lseek( &f->f, at ) == FR_OK && f_read( &f->f, to, n, &done ) == FR_OK && done == n;
+        const bool ok = f_lseek( &f->f, at ) == FR_OK && f_read( &f->f, to, n, &done ) == FR_OK && done == n;
+        if ( !ok )
+            fileHeals( f );
+        return ok;
     }
 
     bool fileWrite( File * f, const uint32_t at, const void * from, const uint32_t n )
@@ -135,8 +163,10 @@ namespace h3
         UINT done = 0;
         for ( uint32_t left = n; left; ) {
             const uint32_t k = left < 65536 ? left : 65536;
-            if ( f_write( &f->f, p, k, &done ) != FR_OK || done != k )
+            if ( f_write( &f->f, p, k, &done ) != FR_OK || done != k ) {
+                fileHeals( f );
                 return false;
+            }
             p += k;
             left -= k;
             alive();

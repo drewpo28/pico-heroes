@@ -312,6 +312,7 @@ namespace h4
         }
         if ( !human( player ) )
             return;
+        const Aloud aloud( _mute );
         static const char * const KEY[4] = { "caravan.arrived_occupied", "caravan.arrived_full_dropped", "caravan.failed_occupied", "caravan.arrived_full" };
         for ( const int k : { 0, 2, 1, 3 } ) {
             if ( !many[k] )
