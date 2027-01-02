@@ -1778,6 +1778,13 @@ every number of the final score and the rank (210: Wolf), the question at the en
     hired for 3400: hw-confirmed 2027-01-02 on DV. NOT hw-tested: the other boards.
     Checks: `-walk 60 3`, `-visit` (3, 4), `-rivals 28` (3, 4), `-events 2`, `-towns 16`, `-seat 60`, `-atlas 40 3`, `-yield 40`, `-caravans 60`, `-save 8`
     over all 85 maps: 0 wrong but Sea Politics (`-visit 3`: 2, as before). `./build.sh all heroes4`: RAM 97.83, 97.72, 94.43, 99.98 and 94.25%.
+  - Sea Politics, `-visit 3`: "no memory for 35840 bytes of a picture" eight times, a creature in a dwelling's window was only its face: what unpacks a
+    picture (`Pack::Out::more()`) asked for memory without the map giving way, and the view had borrowed grounds meanwhile. Now with `h3::roomAlloc()`: no
+    such line there. The two wrong of that run are left and are not of memory: 10 and 40 pixels of reeds beside a resource that is taken, under a message,
+    another when the whole is drawn anew (why is not found yet; perhaps a picture that moves was turned and not painted; the game paints the map anew
+    when the message goes).
+    NOT hw-tested but a game loaded and a window opened on DV 2027-01-02.
+    Checks: `-visit` (3, 4), `-seat 60`, `-towns 16`, `-walk 60 3` over all 85 maps: 0 wrong but those two. `./build.sh all heroes4`: the RAM line as before.
   - The debug probe and a running board: `read_memory` without `halt` (as `tools/remote.sh` does) leaves the game alone; `halt` and `resume` of one core, or gdb's
     attach and detach, leave it standing ("resume of a SMP target failed") and it has to be started again: hw-confirmed 2027-01-01 on DV.
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);

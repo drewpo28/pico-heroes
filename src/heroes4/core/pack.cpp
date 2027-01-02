@@ -111,8 +111,8 @@ namespace h4
             if ( ok && here + need > room ) {
                 room = std::max( here + need, room + room / 2 );
                 uint8_t * q = static_cast<uint8_t *>( bigAlloc( room ) );
-                if ( !q ) /* then without any to spare */
-                    q = static_cast<uint8_t *>( bigAlloc( room = here + need ) );
+                if ( !q ) /* then without any to spare, and the map gives way: a creature in a dwelling's window was only its face on Sea Politics */
+                    q = static_cast<uint8_t *>( h3::roomAlloc( room = here + need ) );
                 if ( q && here )
                     memcpy( q, p, here );
                 bigFree( p );
