@@ -136,6 +136,7 @@ namespace h4
     {
         close();
         _pack = &p;
+        _coarse = 0;
         _map = &m;
         _head = static_cast<Head **>( bigAlloc( m.models * sizeof( Head * ) + 1 ) );
         _high = static_cast<int16_t *>( bigAlloc( m.things * sizeof( int16_t ) + 1 ) );
@@ -274,9 +275,12 @@ namespace h4
 
     void View::regain()
     {
+        const char * const why = lastError;
+        if ( _first )
+            _first( _whose ); /* before the grounds take the rest */
+        lastError = why;
         if ( !_slots )
             return;
-        const char * const why = lastError;
         if ( _ring.size() < ( _ringMost & ~7u ) )
             for ( uint32_t n = _ringMost; !_ring.open( n ) && n > _ringMost / 8; n -= _ringMost / 8 )
                 ;
@@ -288,7 +292,11 @@ namespace h4
     {
         if ( _slots <= least ) { /* at last the objects' pictures: they are read more often then */
             const uint32_t n = _ring.size() / 2;
-            if ( least != 1 || _held || !n )
+            if ( least != 1 || _held )
+                return false;
+            if ( _more && _more( _whose ) ) /* what nobody misses while a window is over the map */
+                return true;
+            if ( !n )
                 return false;
             if ( n < RING_LEAST ) /* nothing of them till regain(): a window is over the map */
                 _ring.close();
@@ -1058,6 +1066,17 @@ namespace h4
 
     bool View::step( const uint32_t ms, Box & changed )
     {
+        /* Where the objects' memory is small and many of them move (the largest map's beginning: more than 1152 KB of pictures, 768 KB
+           for them), every picture was read from the card again, 700 KB a second. Then they show every second picture, and every
+           fourth if that is not enough: half and a quarter of them to keep. Not while the view moves: that reads, too */
+        const uint32_t now = static_cast<uint32_t>( h3::nowUs() / 1000 );
+        if ( _stale || _ring.readBytes < _readWas )
+            _readAt = now, _readWas = _ring.readBytes;
+        else if ( now - _readAt > 2000 ) {
+            if ( _ring.readBytes - _readWas > _ring.size() / 2 && _coarse < 2 && !steady )
+                ++_coarse;
+            _readAt = now, _readWas = _ring.readBytes;
+        }
         if ( _stale )
             gather();
         while ( _turn < _nears + _seens ) {
@@ -1067,7 +1086,7 @@ namespace h4
                 if ( n.head->frames > 1 && _fog && _fog->best( _map->thing[n.thing], n.head->rows, n.head->columns ) != Fog::SEEN )
                     continue;
                 /* not all alike: each begins somewhere else */
-                if ( n.head->frames > 1 && n.head->fps && turn( *n.head, n.frame, static_cast<uint16_t>( ( ms * n.head->fps / 1000 + n.thing * 7u ) % n.head->frames ), n.x, n.y, changed ) )
+                if ( n.head->frames > 1 && n.head->fps && turn( *n.head, n.frame, static_cast<uint16_t>( ( ms * n.head->fps / 1000 + n.thing * 7u ) % n.head->frames >> _coarse << _coarse ), n.x, n.y, changed ) )
                     return true;
                 continue;
             }

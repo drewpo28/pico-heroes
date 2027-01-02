@@ -1762,6 +1762,22 @@ every number of the final score and the rank (210: Wolf), the question at the en
     level's button are those of the underground; back the same way. A dwelling on the map (84,10): "Нанять: Крестьяне", 15 gold each, 36 there, 540 for all; hired,
     36 peasants are in the army, the gold is 14,460, the dwelling has the flag (PSRAM free 108 KB in that window). The sphinx (70,65): "Толкователь снов" in the
     hint, its guards flee from two stacks of 500, then the window with its tale and "Куртос: +500 опыта": hw-confirmed 2027-01-01 on DV.
+  - Zanfas's Challenge at rest read about 700 KB a second of the objects' pictures from the card (FPS 35, the processor 100%): the frames of what moves
+    there do not fit in the ring together. `View::step()` counts what the ring reads in two seconds; more than half of the ring: the objects show every
+    second frame, then every fourth (`_coarse`), till another map is opened; not in `h4map` (`steady`), where a picture must not depend on the clock: `-save 8` found that. Card 20 to 70 KB a second (at times 200), FPS 79 to 101, the processor 82 to 87%:
+    hw-confirmed 2027-01-02 on DV. Ice Age reads 16 KB a second at rest and is as it was.
+  - The ways' nodes (817 KB on that map) stayed in memory after the others' turn, and a window over the map found none: `-visit` on Zanfas's Challenge had
+    817 and 571 wrong (the hints' texts and pictures), the market on the board did not open. The view lends them now (`View::lends()`, set in
+    `World::dress()`): `yield( 1 )` asks the ways first (`Ways::spare()`, not in the middle of a search), `regain()` gives them back before the grounds
+    (`Ways::whole()`), `holds()` counts them. `-visit 3` and `-visit 4` there: 0 wrong.
+  - A window over the map with little memory left (fewer than 4 grounds, or less than 400 KB and no curtain: "black for a while") painted the whole land
+    twice for its colours, each ground from the card again and again: the market on Zanfas's Challenge 48 s of a black screen, after the others' turn 10 s.
+    Now such a window keeps the map's colours and only it is painted, with no land under it (`dealPaint()`, `Show::bare()`; not the obelisks' window, which
+    shows the land): the market there 380 to 398 ms (palette 33.7 dB), a hint in it, a trade, and the map is back after Esc; the dwelling of Ice Age (97,36,
+    "Ледяные ворота", after the battle with its guards and the necromancy's window) 393 ms with 101 KB of PSRAM free, the hint of an ability, four ice demons
+    hired for 3400: hw-confirmed 2027-01-02 on DV. NOT hw-tested: the other boards.
+    Checks: `-walk 60 3`, `-visit` (3, 4), `-rivals 28` (3, 4), `-events 2`, `-towns 16`, `-seat 60`, `-atlas 40 3`, `-yield 40`, `-caravans 60`, `-save 8`
+    over all 85 maps: 0 wrong but Sea Politics (`-visit 3`: 2, as before). `./build.sh all heroes4`: RAM 97.83, 97.72, 94.43, 99.98 and 94.25%.
   - The debug probe and a running board: `read_memory` without `halt` (as `tools/remote.sh` does) leaves the game alone; `halt` and `resume` of one core, or gdb's
     attach and detach, leave it standing ("resume of a SMP target failed") and it has to be started again: hw-confirmed 2027-01-01 on DV.
   - "movement 1327 of 2062" was read off the screen wrongly: the log has 2052 (1552 and the stables' 500);

@@ -129,8 +129,10 @@ namespace h4
                 const Canvas on{ _canvas, x, y, std::min( wide, all.x1 - x ), std::min( high, all.y1 - y ) };
                 const Canvas c{ _canvas, x + dx, y + dy, on.w, on.h };
                 _to = _screen + y * SHOW_W + x;
+                /* with few grounds left the land under a window is read from the card ground by ground: the window stands on black then */
+                const bool bare = _deal && _bare && !Box{ x, y, x + on.w, y + on.h }.cut( _deal->box() ).empty();
                 if ( solid.empty() ) {
-                    if ( map && !_hidden )
+                    if ( map && !_hidden && !bare )
                         _view->draw( c );
                     else
                         memset( _canvas, 0, on.w * on.h * sizeof *_canvas );
@@ -171,6 +173,7 @@ namespace h4
         if ( _deal && _deal->looks( at ) )
             _view->look( _look, _level );
         _deal = d;
+        _bare = false;
         if ( const Spot * const s = d ? d->looks( at ) : nullptr ) {
             const int x = _map->x( s->row, s->column ), y = _map->y( s->row, s->column ) + 16, w = at.x1 - at.x0, h = at.y1 - at.y0;
             _view->look( { x - w / 2 - 96, y - h / 2 - 96, x + w / 2 + 96, y + h / 2 + 96 }, s->level );

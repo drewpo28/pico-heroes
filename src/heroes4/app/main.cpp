@@ -770,6 +770,14 @@ namespace
     /* its colours are counted together with those of the map */
     void dealPaint()
     {
+        /* on the largest map the window takes the grounds' memory, too, or leaves no room for a curtain, and the land painted twice for
+           the window's colours reads every ground from the card again and again: 10 to 48 s of a black screen. Then the window has the
+           map's colours, and only it is painted; the obelisks' window shows the land itself */
+        if ( deal.kind() != h4::Deal::PUZZLE && ( view.grounds() < 4 || ( !h4::curtainIs() && frank_psram_free() < 400 * 1024 ) ) ) {
+            hint.close();
+            show.bare();
+            return paintOver( deal.box() );
+        }
         const bool counts = h3::paletteBegin();
         darkens();
         if ( counts )

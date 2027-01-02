@@ -503,7 +503,7 @@ int main( int argc, char ** argv )
                         printf( "WRONG: a hint tells %s\n", s ), ++wrong;
                 draws();
                 memcpy( under, screen, sizeof screen );
-                const size_t before = memoryNow;
+                const size_t before = memoryNow - ( over ? over->holds() : 0 ); /* a place may have taken a ground more meanwhile */
                 h4::Hint hint;
                 bool is;
                 size_t gave = 0;
@@ -529,8 +529,8 @@ int main( int argc, char ** argv )
                 if ( memcmp( with, screen, sizeof screen ) )
                     printf( "WRONG: what is drawn goes over a hint\n" ), ++wrong;
                 hint.close();
-                if ( memcmp( under, screen, sizeof screen ) || ( !gave && memoryNow > before ) )
-                    printf( "WRONG: a hint leaves something: %d, %zd, gave %zu, held %d\n", memcmp( under, screen, sizeof screen ) != 0, static_cast<ssize_t>( memoryNow - before ), gave, held ), ++wrong;
+                if ( memcmp( under, screen, sizeof screen ) || ( !gave && memoryNow - ( over ? over->holds() : 0 ) > before ) )
+                    printf( "WRONG: a hint leaves something: %d, %zd, gave %zu, held %d\n", memcmp( under, screen, sizeof screen ) != 0, static_cast<ssize_t>( memoryNow - ( over ? over->holds() : 0 ) - before ), gave, held ), ++wrong;
             }
         }
     };
@@ -1003,6 +1003,7 @@ int main( int argc, char ** argv )
         return printf( "map: %s\n", h4::lastError ), 1;
     printf( "%s: %dx%d, levels %d\n", m.name, m.size, m.size, m.levels );
     h4::View view;
+    h4::View::steady = true; /* or a picture depends on how long the run took */
     h4::World world;
     world.travels( &journey );
     h4::Panel panel;

@@ -396,8 +396,10 @@ namespace h4
 
     void World::close()
     {
-        if ( _view )
+        if ( _view ) {
             _view->rest(); /* its cache knows our pictures */
+            _view->lends( nullptr, nullptr, nullptr, nullptr );
+        }
         bigFree( _aboard );
         _aboard = nullptr;
         _view = nullptr;
@@ -705,6 +707,9 @@ namespace h4
     {
         _pack = &p;
         _view = &v;
+        /* the largest map left no memory for a window's picture of 1 MB or the words of its hints, with 837 KB for a search that no window needs */
+        v.lends( []( void * const w ) { return static_cast<World *>( w )->_ways.spare(); }, []( void * const w ) { static_cast<World *>( w )->_ways.whole(); },
+                 []( void * const w ) { return static_cast<World *>( w )->_ways.holds(); }, this );
         int flagged = 0, mines = 0; /* each has a place for its flag; a vein may have one later */
         for ( uint32_t i = 0; i < _map->places; ++i )
             mines += KIND[_map->place[i].kind].is == IS_VEIN;

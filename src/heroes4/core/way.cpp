@@ -259,12 +259,25 @@ namespace h4
         _node = nullptr;
         _heap = nullptr;
     }
+    bool Ways::spare()
+    {
+        if ( !_node || _searching )
+            return false;
+        slim();
+        return true;
+    }
+    uint32_t Ways::holds() const
+    {
+        return _node ? _nodes * static_cast<uint32_t>( sizeof( Node ) + sizeof( uint16_t ) ) + 32 : 0;
+    }
     bool Ways::whole()
     {
         if ( _node )
             return true;
+        _searching = true; /* the second is not to take the first away: spare() */
         _node = static_cast<Node *>( bigAlloc( _nodes * sizeof( Node ) ) );
         _heap = static_cast<uint16_t *>( bigAlloc( _nodes * sizeof( uint16_t ) ) );
+        _searching = false;
         if ( _node && _heap ) {
             memset( static_cast<void *>( _node ), 0, _nodes * sizeof( Node ) );
             _low = 1, _high = 0;
@@ -531,6 +544,7 @@ namespace h4
             return false;
         /* only what the search before wrote: all 46512 nodes of the largest map are 744 KB, 48 ms each time on the board, and an army
            that roams looks half a day around itself, 450 times a day */
+        _searching = true;
         if ( _low <= _high )
             memset( static_cast<void *>( _node + _low ), 0, ( _high - _low + 1 ) * sizeof( Node ) );
         memset( static_cast<void *>( _node + m.cells() ), 0, ( _nodes - m.cells() ) * sizeof( Node ) ); /* the bridges, of any level */
@@ -646,6 +660,7 @@ namespace h4
                 sift( where ? where - 1 : heap - 1 );
             }
         }
+        _searching = false;
         return true;
     }
 

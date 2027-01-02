@@ -793,6 +793,11 @@ namespace h4
             return !_ring.size();
         }
         void regain();
+        /* who has more to give when the grounds are given, before the objects' pictures go, and takes it back first: the ways' search */
+        void lends( bool ( * const more )( void * ), void ( * const first )( void * ), uint32_t ( * const has )( void * ), void * const whose )
+        {
+            _more = more, _first = first, _has = has, _whose = whose;
+        }
         static constexpr uint32_t SPARE = 8192;
         static uint8_t * spare(); /* so much fast memory, for somebody else while it is at rest */
         void calm() /* only the grounds stay, for land() */
@@ -842,6 +847,7 @@ namespace h4
             return _looked;
         }
 
+        static inline bool steady = false; /* for tests: every picture of the objects whatever is read, a picture does not depend on the clock then */
         uint32_t loads = 0, loadedBytes = 0, missing = 0, tiles = 0, headBytes = 0;
         int grounds() const
         {
@@ -851,7 +857,7 @@ namespace h4
         {
             return level >= 0 && level < 2 ? _above[level] : 0;
         }
-        uint32_t holds() const { return static_cast<uint32_t>( _slots ) * ( Pack::GROUND + 16 ) + _ring.size(); } /* what may give way */
+        uint32_t holds() const { return static_cast<uint32_t>( _slots ) * ( Pack::GROUND + 16 ) + _ring.size() + ( _has ? _has( _whose ) : 0 ); } /* what may give way */
         uint32_t seen() const
         {
             return _nears;
@@ -906,8 +912,14 @@ namespace h4
         int16_t _above[2] = {};
         uint8_t _most = 0; /* the slots of the last wake() */
         uint8_t _again = 0; /* grounds read instead of others since _againAt, ms */
+        uint8_t _coarse = 0; /* the objects show every second picture of theirs (1), every fourth (2) */
+        uint32_t _readAt = 0, _readWas = 0; /* what the ring had read then, ms */
         uint32_t _againAt = 0;
         bool _held = false, _tight = false;
+        bool ( *_more )( void * ) = nullptr;
+        void ( *_first )( void * ) = nullptr;
+        uint32_t ( *_has )( void * ) = nullptr;
+        void * _whose = nullptr;
         uint32_t _ringMost = 0;
         uint32_t _clock = 0;
         Box _looked = {};
@@ -960,6 +972,10 @@ namespace h4
             _over = n;
         }
         void deal( const Deal * d ); /* the same, but then all(): its colours may be others */
+        void bare() /* till the window goes: no land under it, there is no memory for that */
+        {
+            _bare = true;
+        }
         void hide( const bool is ) /* nothing but the message: another person sits down */
         {
             _hidden = is;
@@ -989,7 +1005,7 @@ namespace h4
         uint8_t * _screen = nullptr;
         uint16_t * _canvas = nullptr;
         int _x = 0, _y = 0, _level = 0;
-        bool _drawn = false, _hidden = false;
+        bool _drawn = false, _hidden = false, _bare = false;
         const Panel * _panel = nullptr;
         Box _look = {};
         Box on() const; /* what of the map's picture may be seen */
@@ -1084,6 +1100,8 @@ namespace h4
         static int costOf( int ground );
         void slim();  /* the search's room is free for something else: it is some 800 KB on the largest maps */
         bool whole(); /* and there again; search() sees to it, too, but then there may be no memory */
+        bool spare(); /* slim(), if there is something and no search goes on; costTo() and path() know nothing then */
+        uint32_t holds() const; /* the bytes that are */
         uint32_t looked = 0; /* cells, the last time */
         uint32_t times = 0;  /* it was searched */
 
@@ -1112,6 +1130,7 @@ namespace h4
         uint16_t * _heap = nullptr;
         uint32_t _bridges = 0, _corners = 0, _nodes = 0;
         uint32_t _low = 1, _high = 0; /* the nodes of the cells that the last search wrote; none */
+        bool _searching = false;
     };
 
     /* ---- the armies and the days (world.cpp) ---- */
